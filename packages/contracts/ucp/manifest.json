@@ -5,7 +5,8 @@
   "protocolVersion": "2026-08-25",
   "artifactKind": "Unmodified upstream source schemas and REST binding; not generated website artifacts",
   "sourceVersionPolicy": "The official release build injects release versions for dev.ucp schemas. Individual third-party versions are never inferred.",
-  "authentication": "Registered OAuth client bound to approved platform profile; managed provider verification pending",
+  "authentication": "Anonymous catalog; private guest commerce requires ownership proof scoped to the configured platform profile. Auth0 protects operators only.",
+  "extensions": ["/ucp/shopping-sessions", "X-Shopping-Session"],
   "capabilities": [
     "dev.ucp.shopping.catalog.search",
     "dev.ucp.shopping.catalog.lookup",

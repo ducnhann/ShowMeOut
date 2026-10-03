@@ -2,7 +2,7 @@
 
 **Updated:** 2026-10-03  
 **Scope:** Refines [revision 4](RETAIL_COMMERCE_MIDDLEWARE_PRODUCTION_PLAN.md); planning only. Existing behavior is retained.  
-**Status:** The local implementation passes its checks, but Git has no commit and none of the new milestones below is complete. See [onboarding readiness](docs/PLAN_DECISIONS_AND_ONBOARDING.md).  
+**Status:** Baseline commit f43032a matches the passing source snapshot; none of the new feature milestones below is complete. See [onboarding readiness](docs/PLAN_DECISIONS_AND_ONBOARDING.md).
 **History:** [Revision 3](docs/history/SHOWMEOUT_PHASED_IMPLEMENTATION_PLAN_REVISION_3.md) is preserved byte-for-byte; historical phase completion does not satisfy the expanded scope.
 
 Use the [implementation audit](docs/IMPLEMENTATION_AUDIT_2026-10-03.md), [immutable protocol research](docs/PROTOCOL_RESEARCH_2026-10-03.md), [response guidelines](docs/SHOPPING_AGENT_RESPONSE_GUIDELINES.md), [contribution guide](CONTRIBUTING.md), [UI contracts](docs/UI_CONTRACTS.md), and [developer ownership plan](docs/DEVELOPER_OWNERSHIP.md).
@@ -15,7 +15,7 @@ Retain public catalog access, private guest ownership, the common MCP/UCP operat
 
 | Milestone | Incremental result | Dependencies and scope |
 |---|---|---|
-| M0 preparation | Reviewed, committed, tested baseline; bounded presentation contract and ownership | Documentation review is complete; initial commit and second-machine setup remain outstanding |
+| M0 preparation | Reviewed, committed, tested baseline; bounded presentation contract and ownership | Baseline commit exists; narrow presentation adapter and second-machine setup remain outstanding |
 | M1 targeted corrections | Accurate metadata/no-payment claims, qualified checkout reuse and strict consumed retailer results | Existing core; meaningful regression/invalid-result fixtures before affected changes |
 | M2 UCP web journey | Chat, product carousel/detail/variant selection, existing retailer cart, vouchers and hosted handoff | M1 for new mutation UI; pure product presentation can proceed against the catalog contract after M0 |
 | M3a early Apps spike | One resource renders; authorized model/widget private state sharing and fallback work | Existing SDK plus pinned compatible Apps candidate; test host first, intended Claude client next; before a large Apps UI investment |
@@ -26,6 +26,8 @@ Retain public catalog access, private guest ownership, the common MCP/UCP operat
 This is an incremental sequence, not a requirement to design every future payment or production system before M2. The early M3a spike may run during M2 once its small session/resource contract is fixed. Parallel work follows explicit file ownership rather than having both developers edit the central controller.
 
 ## M1 — targeted existing-core corrections
+
+**Status — 2026-10-03:** implemented locally in the uncommitted code cleanup. Full suite: 68 passed; final edits: typecheck and 20 affected tests passed. See [current audit](docs/IMPLEMENTATION_AUDIT_2026-10-03.md) and [verification sequence](docs/evidence/2026-10-03-codebase-cleanup.json). Requirements below remain the maintenance/acceptance contract. M2–M5 remain planned.
 
 **Deliver:** bounded corrections to current behavior, not a rewrite or payment subsystem.
 

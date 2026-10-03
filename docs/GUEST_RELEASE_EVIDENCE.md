@@ -1,6 +1,6 @@
 # Guest implementation evidence — 2026-10-03
 
-The synthetic UCP and MCP guest routes are implemented and locally testable. D remains incomplete pending the live browser/Claude journey and applicable deployment/provider gates. The earlier [release evidence](RELEASE_EVIDENCE.md) and its hashes describe the account-bound milestone; they have been preserved.
+The synthetic UCP and MCP guest routes are implemented and locally testable. D remains incomplete pending the live browser/Claude journey and applicable deployment/provider gates. The earlier [release evidence](history/RELEASE_EVIDENCE_2026-10-03.md) and its hashes describe the account-bound milestone; they have been preserved.
 
 ## What changed
 

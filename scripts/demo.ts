@@ -50,7 +50,7 @@ try {
   const result = await client.callTool({ name: 'search_products', arguments: { query: 'ao thun' } });
   console.log('MCP search result:', JSON.stringify(result, null, 2));
   console.log('PASSED: retailer HTTP → approved mapping → PostgreSQL catalog → public MCP HTTP client without shopper authentication.');
-  console.log('Commerce remains blocked. UCP catalog routes require a separately registered and configured demo client.');
+  console.log('This run verifies public MCP catalog only. Guest commerce is opt-in; UCP requires a configured platform profile.');
 } finally {
   await client.close(); await api.close(); await retailer.close();
   await pool.end(); await retailerDb.end(); await pg.postgres.stop();

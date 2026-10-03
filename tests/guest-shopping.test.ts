@@ -80,9 +80,25 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
       const voucher = await call('PUT', `/carts/${cartId}`, { line_items: lines(), discounts: { codes: ['SAVE10', 'SALE10'] } });
       assert.equal(voucher.statusCode, 200); assert.equal(voucher.json().totals.at(-1).amount, 135000);
       assert.equal(voucher.json().messages[0].code, 'discount_code_not_applied');
-      const checkout = await call('POST', '/checkout-sessions', { cart_id: cartId, line_items: [] });
+      const conversionKey = randomUUID(); const conversion = { cart_id: cartId, line_items: [] };
+      lose = true;
+      assert.equal((await call('POST', '/checkout-sessions', conversion, proof, conversionKey)).statusCode, 503);
+      assert.equal((await call('POST', '/checkout-sessions', conversion)).statusCode, 409);
+      const checkout = await call('POST', '/checkout-sessions', conversion, proof, conversionKey);
       assert.equal(checkout.statusCode, 201, checkout.body); checkoutId = checkout.json().id; continuation = new URL(checkout.json().continue_url).search;
       assert.equal((await retailerDb.query('SELECT buyer_subject FROM checkouts WHERE id=$1', [checkoutId])).rows[0].buyer_subject, null);
+      const reused = await call('POST', '/checkout-sessions', { cart_id: cartId, line_items: lines(20) });
+      assert.equal(reused.statusCode, 201, reused.body); assert.equal(reused.json().id, checkoutId);
+      assert.equal(reused.json().continue_url, checkout.json().continue_url);
+      assert.equal(reused.json().expires_at, checkout.json().expires_at);
+      const keys = [randomUUID(), randomUUID()];
+      const raced = await Promise.all(keys.map(key => call('POST', '/checkout-sessions', conversion, proof, key)));
+      for (let index = 0; index < raced.length; index++) {
+        assert([201, 409].includes(raced[index]!.statusCode), raced[index]!.body);
+        const result = raced[index]!.statusCode === 201 ? raced[index]! : await call('POST', '/checkout-sessions', conversion, proof, keys[index]);
+        assert.equal(result.statusCode, 201, result.body); assert.equal(result.json().id, checkoutId);
+      }
+      assert.equal((await retailerDb.query('SELECT count(*)::int AS n FROM checkouts WHERE cart_id=$1', [cartId])).rows[0].n, 1);
     });
     await t.test('link previews do not redeem; invalid guest information/CSRF rejected, exactly one late-bound order', async () => {
       const preview = await retailer.inject({ url: `/checkout/continue${continuation}` });
@@ -97,11 +113,13 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
       assert.equal((await retailer.inject({ method: 'POST', url: '/checkout/guest', headers: hostHeaders, payload: form })).statusCode, 403);
       const buyerHeaders = { cookie: cookie(bound.headers['set-cookie']), origin: 'https://retailer.example' };
       const review = await retailer.inject({ url: `/checkout/${checkoutId}`, headers: buyerHeaders }); assert.equal(review.statusCode, 200);
+      assert(review.body.includes('No payment is collected or processed'));
       const confirmations = await Promise.all([1, 2].map(() => retailer.inject({ method: 'POST', url: `/checkout/${checkoutId}/confirm`, headers: buyerHeaders, payload: { csrf: field(review.body, 'csrf') } })));
       assert(confirmations.every(result => result.statusCode === 303)); assert.equal(confirmations[0]!.headers.location, confirmations[1]!.headers.location);
       assert.equal((await retailerDb.query('SELECT count(*)::int AS n FROM orders')).rows[0].n, 1);
       const minimal = await call('GET', `/checkout-sessions/${checkoutId}`);
       assert.equal(minimal.json().status, 'completed'); assert(minimal.json().order.id);
+      assert(minimal.json().messages.some((message: { code: string }) => message.code === 'order_placed_unpaid'));
       for (const sensitive of ['Synthetic Buyer', '0901234567', 'Synthetic test address', 'retailer-guest:']) assert(!minimal.body.includes(sensitive));
     });
     await t.test('browser cookie and journal survive restart and retained-cookie backup restoration', async () => {

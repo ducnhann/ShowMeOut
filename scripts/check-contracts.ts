@@ -24,4 +24,4 @@ for (const kind of ['cart','checkout'] as const) for (const action of ['create',
   if (kind === 'cart' && action === 'complete') continue;
   for (const discount of [false,true]) ajv.compile(requestSchema(ajv, kind, action, discount));
 }
-console.log('Locked mutation request projections compile. Behavioral tests and actual Auth0/UCP browser acceptance are separate checks.');
+console.log('Locked mutation request projections compile. Behavioral tests and actual guest UCP browser acceptance are separate checks.');

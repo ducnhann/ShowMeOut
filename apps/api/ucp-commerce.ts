@@ -61,7 +61,8 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
           if (!validated.get(schemaKey)!(body)) throw new AppError('invalid_request');
         }
         const input = body as Row;
-        if (['buyer','context','signals','attribution'].some(field => input[field] !== undefined) ||
+        const convertingCart = kind === 'checkout' && action === 'create' && Boolean(input.cart_id);
+        if ((!convertingCart && ['buyer','context','signals','attribution'].some(field => input[field] !== undefined)) ||
           (input.payment && Object.keys(input.payment).length)) throw new AppError('unsupported_field');
         const load = async () => kind === 'cart' ? await readCart(pool, scope, owner, id!, config.retailer) :
           (await syncCheckout(pool, scope, owner, id!, config.retailer)).checkout;
@@ -90,12 +91,14 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
               { type: 'terms_of_service', url: `${retailerOrigin}/policies/terms` }], expires_at: new Date(resource.expiresAt).toISOString() });
             if (status === 'requires_escalation') {
               response.continue_url = resource.continueUrl;
-              response.messages.push({ type: 'error', code: 'buyer_review_required', content: 'Confirm this purchase on the retailer page.', severity: 'requires_buyer_review' });
+              response.messages.push({ type: 'error', code: 'buyer_review_required', content: 'Confirm this synthetic order on the retailer page. No payment is collected or processed.', severity: 'requires_buyer_review' });
               if (!response.continue_url) throw new AppError('checkout_handoff_unavailable', 503);
             }
             if (status === 'incomplete') response.messages.push({ type: 'error', code: 'checkout_expired',
               content: 'This checkout has expired. Start a new cart.', severity: 'unrecoverable' });
             if (resource.orderId) response.order = { id: resource.orderId, permalink_url: `${retailerOrigin}/orders/${resource.orderId}` };
+            if (status === 'completed') response.messages.push({ type: 'info', code: 'order_placed_unpaid',
+              content: 'Synthetic order placed. No payment was collected or processed.' });
           }
           const validate = commerceResponseValidator(ajv, kind, discount);
           if (!validate(response)) throw new Error(`Invalid locked commerce response: ${JSON.stringify(validate.errors)}`);

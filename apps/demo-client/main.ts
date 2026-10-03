@@ -84,7 +84,7 @@ if (journal) {
       const resource = entry.response?.body;
       return `<article><p>${escape(entry.method)} ${escape(entry.path)} · ${entry.response ? `HTTP ${entry.response.status}` : 'Pending — recover the original request before another change'}</p>${resource?.id ? `<a href="/shopping/${kind}/${encodeURIComponent(resource.id)}">Read current ${kind}</a>` : ''}${!entry.response ? `<form method="post" action="/commerce/recover"><input type="hidden" name="csrf" value="${escape(session.csrf)}"><input type="hidden" name="key" value="${entry.key}"><button>Recover original request</button></form>` : ''}${commerceInspector(entry)}</article>`;
     }).join('');
-    return reply.type('text/html').send(page('Shopping', `<p><a href="/">Search products</a></p><p>Retailer-confirmed synthetic shopping. No real payment.</p>${rows || '<p>No requests yet. Search a product and create a cart.</p>'}`, request));
+    return reply.type('text/html').send(page('Shopping', `<p><a href="/">Search products</a></p><p>Retailer-confirmed synthetic shopping. No payment is collected or processed.</p>${rows || '<p>No requests yet. Search a product and create a cart.</p>'}`, request));
   });
   app.get('/shopping/:kind/:id', async (request, reply) => {
     const { kind, id } = z.object({ kind: z.enum(['cart','checkout']), id: z.string().uuid() }).parse(request.params);

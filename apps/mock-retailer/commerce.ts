@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
-import { RetailerOperationSchema, type RetailerOperation } from '../../packages/contracts/commerce.ts';
+import { RetailerOperationSchema, RetailerCheckoutSchema, type RetailerOperation } from '../../packages/contracts/commerce.ts';
 import type { SourceItem } from '../../packages/contracts/catalog.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 
@@ -14,6 +14,13 @@ const checkoutView = (row: Record<string, unknown>) => ({ id: row.id, cartId: ro
   revision: row.revision, currency: row.currency, total: Number(row.total), expiresAt: row.continuation_expires_at,
   ...(row.cart ? { cart: row.cart } : {}),
   ...(row.continue_url ? { continueUrl: row.continue_url } : {}), ...(row.order_id ? { orderId: row.order_id } : {}) });
+async function continuationUrl(db: Pool | PoolClient, checkout: Record<string, unknown>, hostedOrigin: string) {
+  if (checkout.continuation_redeemed_at) return `${hostedOrigin}/checkout/${checkout.id}`;
+  const original = (await db.query(`SELECT outcome->'checkout'->>'continueUrl' AS url FROM retailer_operations
+    WHERE owner_key=$1 AND outcome->'checkout'->>'id'=$2 AND kind='create_checkout'
+    ORDER BY created_at,operation_id LIMIT 1`, [checkout.owner_key, checkout.id])).rows[0];
+  return original?.url;
+}
 const discounts = (codes: string[], subtotal: number) => {
   const results = [...new Set(codes.map(code => code.toUpperCase()))].map(code => ({ code, status: code === 'SAVE10' ? 'accepted' : 'rejected' }));
   return { results, codes: results.map(row => row.code), discount: results.some(row => row.status === 'accepted') ? Math.floor(subtotal / 10) : 0 };
@@ -55,8 +62,22 @@ async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: str
     const cart = (await db.query('SELECT * FROM carts WHERE id=$1 AND owner_key=$2 FOR UPDATE', [input.cartId, input.ownerKey])).rows[0];
     if (!cart) return failed('cart_not_found');
     if (new Date(cart.expires_at) <= new Date()) return failed('cart_expired');
-    if (cart.status !== 'active') return failed('cart_not_active');
     if (cart.revision !== input.expectedRevision) return failed('revision_conflict');
+    if (input.type === 'create_checkout') {
+      const existing = (await db.query('SELECT * FROM checkouts WHERE cart_id=$1 AND owner_key=$2 FOR UPDATE', [input.cartId, input.ownerKey])).rows[0];
+      if (existing) {
+        // The demo's unexpired handoff state maps to requires_escalation, not literal UCP incomplete.
+        if (existing.status !== 'requires_buyer') return failed('checkout_not_active');
+        const expiresAt = new Date(existing.continuation_expires_at);
+        if (!Number.isFinite(expiresAt.getTime()) || expiresAt <= new Date()) return failed('checkout_expired');
+        const checkout = { ...checkoutView(existing), cart: cartView(cart),
+          continueUrl: await continuationUrl(db, existing, hostedOrigin) };
+        const valid = RetailerCheckoutSchema.safeParse({ ...checkout, expiresAt: expiresAt.toISOString() });
+        if (!valid.success || !checkout.continueUrl) return failed('checkout_state_conflict');
+        return { status: 'succeeded', checkout: valid.data };
+      }
+    }
+    if (cart.status !== 'active') return failed('cart_not_active');
     if (input.type === 'replace_cart') {
       const priced = await priceLines(db, input.items);
       if ('error' in priced) return failed(priced.error);
@@ -67,11 +88,9 @@ async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: str
       return { status: 'succeeded', cart: cartView(row) };
     }
     if (input.type === 'set_vouchers') {
-      const codes = [...new Set(input.codes.map(code => code.toUpperCase()))];
-      const voucherResults = codes.map(code => ({ code, status: code === 'SAVE10' ? 'accepted' : 'rejected' }));
-      const discount = codes.includes('SAVE10') ? Math.floor(Number(cart.subtotal) / 10) : 0;
+      const voucher = discounts(input.codes, Number(cart.subtotal));
       const row = (await db.query(`UPDATE carts SET voucher_codes=$1,voucher_results=$2,discount=$3,total=subtotal-$3,
-        revision=revision+1,updated_at=now() WHERE id=$4 RETURNING *`, [JSON.stringify(codes), JSON.stringify(voucherResults), discount, input.cartId])).rows[0];
+        revision=revision+1,updated_at=now() WHERE id=$4 RETURNING *`, [JSON.stringify(voucher.codes), JSON.stringify(voucher.results), voucher.discount, input.cartId])).rows[0];
       return { status: 'succeeded', cart: cartView(row) };
     }
     if (input.type === 'cancel_cart') {
@@ -170,15 +189,15 @@ export function registerRetailerCommerce(app: FastifyInstance, pool: Pool, allow
     const row = (await pool.query(`SELECT c.*,o.id AS order_id FROM checkouts c LEFT JOIN orders o ON o.checkout_id=c.id
       WHERE c.id=$1 AND c.owner_key=$2`, [id, ownerKey])).rows[0];
     if (!row) throw new AppError('checkout_not_found', 404);
-    const original = (await pool.query("SELECT outcome->'checkout'->>'continueUrl' AS url FROM retailer_operations WHERE owner_key=$1 AND outcome->'checkout'->>'id'=$2 AND kind='create_checkout' LIMIT 1", [ownerKey, id])).rows[0];
-    row.continue_url = row.continuation_redeemed_at ? `${hostedOrigin}/checkout/${id}` : original?.url;
+    row.continue_url = await continuationUrl(pool, row, hostedOrigin);
     row.cart = cartView((await pool.query('SELECT * FROM carts WHERE id=$1 AND owner_key=$2', [row.cart_id, ownerKey])).rows[0]);
     return checkoutView(row);
   });
   app.get('/commerce/orders/:id', async request => {
     const { id } = request.params as { id: string }; const ownerKey = String((request.query as { ownerKey?: string }).ownerKey ?? '');
-    const row = (await pool.query('SELECT id,status,currency,total,revision,created_at FROM orders WHERE id=$1 AND owner_key=$2', [id, ownerKey])).rows[0];
+    const row = (await pool.query('SELECT id,checkout_id,status,currency,total,revision,created_at FROM orders WHERE id=$1 AND owner_key=$2', [id, ownerKey])).rows[0];
     if (!row) throw new AppError('order_not_found', 404);
-    return { ...row, total: Number(row.total) };
+    const { checkout_id, ...order } = row;
+    return { ...order, checkoutId: checkout_id, total: Number(order.total) };
   });
 }

@@ -2,13 +2,20 @@ import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import { request as httpsRequest } from 'node:https';
 import { request as httpRequest } from 'node:http';
+import type { ZodType } from 'zod';
 import { SourcePageSchema } from '../../packages/contracts/catalog.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import type { CompleteSnapshot } from './catalog.ts';
-import { RetailerOperationSchema, RetailerOutcomeSchema } from '../../packages/contracts/commerce.ts';
+import { RetailerOperationSchema, RetailerOutcomeSchema, RetailerCartSchema, RetailerCheckoutSchema,
+  RetailerOrderSchema, type RetailerOperation } from '../../packages/contracts/commerce.ts';
 import type { RetailerCommerce } from './operations.ts';
 
 const blocked = new BlockList();
+function parseRetailer<T>(schema: ZodType<T>, raw: unknown): T {
+  const result = schema.safeParse(raw);
+  if (!result.success) throw new AppError('retailer_response_rejected', 502);
+  return result.data;
+}
 for (const [address, prefix] of [['0.0.0.0',8],['10.0.0.0',8],['100.64.0.0',10],['127.0.0.0',8],['169.254.0.0',16],['172.16.0.0',12],['192.0.0.0',24],['192.168.0.0',16],['198.18.0.0',15],['224.0.0.0',4],['240.0.0.0',4]] as const) blocked.addSubnet(address,prefix,'ipv4');
 for (const [address, prefix] of [['::',128],['::1',128],['::ffff:0:0',96],['fc00::',7],['fe80::',10],['ff00::',8]] as const) blocked.addSubnet(address,prefix,'ipv6');
 
@@ -50,40 +57,77 @@ export async function readJson(url: URL, token: string, allowLocal = false): Pro
   return response.body;
 }
 
-export function retailerOperations(origin: string, token: string, allowLocal = false): RetailerCommerce {
+export function retailerOperations(origin: string, token: string, allowLocal = false, hostedOrigin = 'https://retailer.example'): RetailerCommerce {
   const endpoint = new URL(origin);
   if (endpoint.pathname !== '/' || endpoint.search || endpoint.hash) throw new AppError('invalid_source_origin');
+  const hosted = new URL(hostedOrigin);
+  if (hosted.protocol !== 'https:' || hosted.username || hosted.password || hosted.pathname !== '/' || hosted.search || hosted.hash)
+    throw new AppError('invalid_hosted_origin');
+  const checkoutResult = (raw: unknown) => {
+    const checkout = parseRetailer(RetailerCheckoutSchema, raw);
+    if (checkout.continueUrl) {
+      const url = new URL(checkout.continueUrl);
+      if (url.origin !== hosted.origin || url.username || url.password || url.hash) throw new AppError('retailer_response_rejected', 502);
+    }
+    return checkout;
+  };
+  const outcomeResult = (raw: unknown, operation?: RetailerOperation) => {
+    const outcome = parseRetailer(RetailerOutcomeSchema, raw);
+    if (outcome.status === 'failed_confirmed') return outcome;
+    const checkoutOperation = operation?.type.includes('checkout');
+    if ('checkout' in outcome) {
+      checkoutResult(outcome.checkout);
+      if (operation && (!checkoutOperation || ('checkoutId' in operation && outcome.checkout.id !== operation.checkoutId) ||
+        ('cartId' in operation && outcome.checkout.cartId !== operation.cartId) ||
+        (operation.type === 'create_checkout' && !outcome.checkout.continueUrl) ||
+        ('checkoutId' in operation && outcome.checkout.revision !== operation.expectedRevision + 1) ||
+        (operation.type === 'cancel_checkout' ? outcome.checkout.status !== 'canceled' : outcome.checkout.status !== 'requires_buyer')))
+        throw new AppError('retailer_response_rejected', 502);
+    } else if (operation && (checkoutOperation || ('cartId' in operation && outcome.cart.id !== operation.cartId) ||
+      ('cartId' in operation && outcome.cart.revision !== operation.expectedRevision + 1) ||
+      (operation.type === 'cancel_cart' ? outcome.cart.status !== 'canceled' : outcome.cart.status !== 'active')))
+      throw new AppError('retailer_response_rejected', 502);
+    return outcome;
+  };
   return {
     guarantee: 'durable_idempotency',
     execute: async operation => {
       const response = await requestJson(new URL('/commerce/operations', endpoint), token, allowLocal, 'POST', RetailerOperationSchema.parse(operation)) as { status: number; body: unknown };
       if (response.status !== 200) throw new AppError('retailer_response_rejected', 502);
-      return RetailerOutcomeSchema.parse(response.body);
+      return outcomeResult(response.body, operation);
     },
-    lookup: async (operationId, ownerKey) => {
+    lookup: async (operationId, ownerKey, operation) => {
       const url = new URL(`/commerce/operations/${encodeURIComponent(operationId)}`, endpoint); url.searchParams.set('ownerKey', ownerKey);
       const response = await requestJson(url, token, allowLocal) as { status: number; body: unknown };
       if (response.status === 404) return null;
       if (response.status !== 200) throw new AppError('retailer_response_rejected', 502);
-      return RetailerOutcomeSchema.parse(response.body);
+      return outcomeResult(response.body, operation);
     },
     getCart: async (id, ownerKey) => {
       const url = new URL(`/commerce/carts/${encodeURIComponent(id)}`, endpoint); url.searchParams.set('ownerKey', ownerKey);
       const response = await requestJson(url, token, allowLocal) as { status: number; body: unknown };
       if (response.status !== 200 || !response.body || typeof response.body !== 'object') throw new AppError('retailer_response_rejected', 502);
-      return response.body as Record<string, unknown>;
+      const cart = parseRetailer(RetailerCartSchema, response.body);
+      if (cart.id !== id) throw new AppError('retailer_response_rejected', 502);
+      return cart;
     },
     getCheckout: async (id, ownerKey) => {
       const url = new URL(`/commerce/checkouts/${encodeURIComponent(id)}`, endpoint); url.searchParams.set('ownerKey', ownerKey);
       const response = await requestJson(url, token, allowLocal) as { status: number; body: unknown };
       if (response.status !== 200 || !response.body || typeof response.body !== 'object') throw new AppError('retailer_response_rejected', 502);
-      return response.body as Record<string, unknown>;
+      const checkout = checkoutResult(response.body);
+      if (checkout.id !== id || !checkout.cart || (checkout.status === 'requires_buyer' && !checkout.continueUrl) ||
+        (checkout.status === 'completed' && !checkout.orderId))
+        throw new AppError('retailer_response_rejected', 502);
+      return checkout;
     },
     getOrder: async (id, ownerKey) => {
       const url = new URL(`/commerce/orders/${encodeURIComponent(id)}`, endpoint); url.searchParams.set('ownerKey', ownerKey);
       const response = await requestJson(url, token, allowLocal) as { status: number; body: unknown };
       if (response.status !== 200 || !response.body || typeof response.body !== 'object') throw new AppError('retailer_response_rejected', 502);
-      return response.body as Record<string, unknown>;
+      const order = parseRetailer(RetailerOrderSchema, response.body);
+      if (order.id !== id) throw new AppError('retailer_response_rejected', 502);
+      return order;
     },
   };
 }

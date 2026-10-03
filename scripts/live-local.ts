@@ -59,9 +59,10 @@ try {
   await runImportJob(pool, scope, retailerOrigin, retailerToken, true);
   const authenticate = authenticator({ issuer: AUTH_ISSUER, audience: AUTH_AUDIENCE,
     clients: AUTH_CLIENT_IDS.split(',').map(value => value.trim()).filter(Boolean) });
+  const commerceRetailer = anyCommerce ? retailerOperations(retailerOrigin, retailerToken, true, hostedOrigin!) : undefined;
   api = apiServer(pool, { origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, scope, authenticate, ucp, guestShopping: anyCommerce,
-    commerce: commerceEnabled ? { retailer: retailerOperations(retailerOrigin, retailerToken, true) } : undefined,
-    ucpCommerce: ucpCommerceEnabled ? { retailer: retailerOperations(retailerOrigin, retailerToken, true), clients: [] } : undefined });
+    commerce: commerceEnabled ? { retailer: commerceRetailer! } : undefined,
+    ucpCommerce: ucpCommerceEnabled ? { retailer: commerceRetailer!, clients: [] } : undefined });
   await api.listen({ host: '127.0.0.1', port: 3100 });
   refresh = setInterval(async () => {
     if (refreshing) return;

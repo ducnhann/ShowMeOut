@@ -1,0 +1,92 @@
+{
+  "date": "2026-10-03",
+  "scope": "Documentation consolidation only",
+  "baselineCommit": "f43032aa5fd915974386517318acc5f4df2c0753",
+  "archivedDocuments": [
+    {
+      "original": "SHOWMEOUT_PLAN_REVIEW_AND_AGENT_NOTES.md",
+      "archive": "docs/history/SHOWMEOUT_PLAN_REVIEW_AND_AGENT_NOTES.md",
+      "sha256": "26bf4c684407cb93d9d805c044a5f3a623a9759db7b449e407e0e825bae775cb"
+    },
+    {
+      "original": "docs/AUTH0_CLAUDE_LIVE_CHECK.md",
+      "archive": "docs/history/AUTH0_CLAUDE_LIVE_CHECK.md",
+      "sha256": "c401900b8ab37b5153bb8b3a9a7a849eda22a9376c5dc016ac55eb5923d9527e"
+    },
+    {
+      "original": "docs/AUTH0_USER_PERMISSION_SETUP.md",
+      "archive": "docs/history/AUTH0_USER_PERMISSION_SETUP.md",
+      "sha256": "3d40704d50dd20e35c3f0e27570133b33e551039bf920e94b3b58fdf8e757a99"
+    },
+    {
+      "original": "docs/MCP_COMMERCE_TEST.md",
+      "archive": "docs/history/MCP_COMMERCE_TEST.md",
+      "sha256": "f44cc8ec464f30fb3a3501a7a37cea0a5f0d4a05375bde9746b6aa483ec62b56"
+    },
+    {
+      "original": "docs/UCP_COMMERCE_TEST.md",
+      "archive": "docs/history/UCP_COMMERCE_TEST.md",
+      "sha256": "7d7b0e8cccd112e4839ae2cb7ec2a9841f5a8736495fc312e54ae2cc90a0e4af"
+    },
+    {
+      "original": "docs/UCP_GEMINI_CATALOG_ACCESS_RESEARCH.md",
+      "archive": "docs/history/UCP_GEMINI_CATALOG_ACCESS_RESEARCH.md",
+      "sha256": "1fe6b26fcf7ebef45fd795e974ef60e446f611294b7b8dffce47530c0b690671"
+    },
+    {
+      "original": "docs/IMPLEMENTATION_STATUS.md",
+      "archive": "docs/history/IMPLEMENTATION_STATUS_2026-10-03.md",
+      "sha256": "aea671093242e89a360d2495ff060cadef23e9e4d6699cbc4615a200a7aeacfa"
+    },
+    {
+      "original": "docs/RELEASE_EVIDENCE.md",
+      "archive": "docs/history/RELEASE_EVIDENCE_2026-10-03.md",
+      "sha256": "eea7d268179f792df650f9f530d184b78bd1964cb8cf594528bc5326660e8b76"
+    },
+    {
+      "original": "docs/GUEST_SHOPPING_DESIGN.md",
+      "archive": "docs/history/GUEST_SHOPPING_DESIGN_2026-10-03.md",
+      "sha256": "fcfd1af63134f7a9016770297ca421c05b0c85ff486395fec7b64d13c707eb14"
+    },
+    {
+      "original": "HANDOFF.md",
+      "archive": "docs/history/HANDOFF_THROUGH_REVISION_4_2.md",
+      "sha256": "7b40ccee73b8d81e4aade83531feb2960ef73c0f9e355a5ae6cbef1bd1903565"
+    },
+    {
+      "original": "docs/IMPLEMENTATION_AUDIT_2026-10-03.md",
+      "archive": "docs/history/IMPLEMENTATION_AUDIT_FULL_2026-10-03.md",
+      "sha256": "831f5710f33313a71989f900d02a5087a2c5b442c88a1561197e010b4a5f3084"
+    },
+    {
+      "original": "docs/PLAN_DECISIONS_AND_ONBOARDING.md",
+      "archive": "docs/history/PLAN_DECISIONS_AND_ONBOARDING_FULL_2026-10-03.md",
+      "sha256": "f999e90c0b4c4f117f981875081a61f2f28e18b486f3d7651470bea3be1205b0"
+    },
+    {
+      "original": "docs/PROTOCOL_RESEARCH_2026-10-03.md",
+      "archive": "docs/history/PROTOCOL_RESEARCH_FULL_2026-10-03.md",
+      "sha256": "7d9e1aae6b70115a7d0477c2747337a79a7992af649bf605ef64e6bf0d1e668b"
+    }
+  ],
+  "archiveByteMismatches": [],
+  "sourceHashComparison": {
+    "files": 138,
+    "mismatches": []
+  },
+  "handoff": {
+    "beforeLines": 411,
+    "afterLines": 58,
+    "beforeCharacters": 65712,
+    "afterCharacters": 5818,
+    "reductionPercent": 91
+  },
+  "currentDocumentation": {
+    "beforeFiles": 36,
+    "afterFiles": 27,
+    "relativeLinks": 110,
+    "brokenLinks": []
+  },
+  "runtimeTestsRepeated": false,
+  "reason": "No runtime changes; archive/source hashes and document links checked"
+}

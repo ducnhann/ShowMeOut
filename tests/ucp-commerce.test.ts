@@ -134,6 +134,7 @@ test('UCP HTTP commerce, hosted confirmation, ownership and durable lost-respons
       assert.equal((await call('POST', '/carts', { line_items: lines() }, undefined, 'catalog')).status, 403);
       assert.equal((await call('POST', '/carts', { line_items: lines() }, undefined, 'foreign-user')).status, 403);
       assert.equal((await call('POST', '/carts', { line_items: lines(), operationId: randomUUID() })).status, 400);
+      assert.equal((await call('POST', '/carts', { line_items: lines(), buyer: { first_name: 'Ignored buyer' } })).status, 400);
       assert.equal((await api!.inject({ method: 'POST', url: '/ucp/carts', headers: { ...headers(), 'request-id': 'bad' }, payload: { line_items: lines() } })).statusCode, 400);
       assert.equal((await retailerDb.query('SELECT count(*)::int AS n FROM carts')).rows[0].n, 0);
     });
@@ -157,10 +158,22 @@ test('UCP HTTP commerce, hosted confirmation, ownership and durable lost-respons
       await call('PUT', `/carts/${cartId}`, { line_items: lines() });
     });
     await t.test('checkout ignores overlapping cart payload; update and pre-review complete cannot place orders', async () => {
-      const checkout = await call('POST', '/checkout-sessions', { cart_id: cartId, line_items: lines(20), discounts: { codes: ['SAVE10'] } });
+      const key = randomUUID();
+      const payload = { cart_id: cartId, line_items: lines(20), discounts: { codes: ['SAVE10'] },
+        buyer: { first_name: 'Ignored buyer' }, context: { currency: 'USD', language: 'en' } };
+      const checkout = await call('POST', '/checkout-sessions', payload, key);
       assert.equal(checkout.status, 201, JSON.stringify(checkout)); checkoutId = checkout.body.id;
       assert.equal(checkout.body.status, 'requires_escalation'); assert.equal(checkout.body.totals.at(-1).amount, 150000);
       assert.equal(checkout.body.line_items[0].quantity, 1); assert(checkout.body.continue_url);
+      assert.equal(checkout.body.buyer, undefined); assert.equal(checkout.body.context, undefined);
+      assert.deepEqual(await call('POST', '/checkout-sessions', payload, key), checkout);
+      assert.equal((await call('POST', '/checkout-sessions', { ...payload, line_items: lines() }, key)).status, 409);
+      assert.equal((await call('POST', '/checkout-sessions', payload, undefined, 'client-b')).status, 403);
+      const reused = await call('POST', '/checkout-sessions', { cart_id: cartId, line_items: [], discounts: { codes: ['SALE10'] },
+        buyer: { first_name: 'Another ignored buyer' }, context: { currency: 'USD' } });
+      assert.equal(reused.status, 201, JSON.stringify(reused));
+      assert.equal(reused.body.id, checkoutId); assert.equal(reused.body.continue_url, checkout.body.continue_url);
+      assert.equal(reused.body.expires_at, checkout.body.expires_at); assert.equal(reused.body.totals.at(-1).amount, 150000);
       const edit = await call('PUT', `/checkout-sessions/${checkoutId}`, { line_items: lines(2), discounts: { codes: ['SAVE10'] } });
       assert.equal(edit.status, 200, JSON.stringify(edit)); assert.equal(edit.body.totals.at(-1).amount, 270000);
       const complete = await call('POST', `/checkout-sessions/${checkoutId}/complete`, { payment: {} });
@@ -168,7 +181,13 @@ test('UCP HTTP commerce, hosted confirmation, ownership and durable lost-respons
       const empty = await call('PUT', `/checkout-sessions/${checkoutId}`, { line_items: [] });
       assert.equal(empty.body.messages[0].code, 'empty_checkout'); assert.equal(empty.body.totals.at(-1).amount, 270000);
       assert.equal((await retailerDb.query('SELECT count(*)::int AS n FROM orders')).rows[0].n, 0);
-      assert.equal((await call('POST', '/checkout-sessions', { cart_id: cartId, line_items: lines() })).status, 409);
+      const current = await call('POST', '/checkout-sessions', { cart_id: cartId, line_items: lines() });
+      assert.equal(current.status, 201, JSON.stringify(current)); assert.equal(current.body.id, checkoutId);
+      assert.equal(current.body.totals.at(-1).amount, 270000); assert.equal(current.body.line_items[0].quantity, 2);
+      await retailerDb.query('UPDATE checkouts SET total=total+1 WHERE id=$1', [checkoutId]);
+      assert.equal((await call('POST', '/checkout-sessions', { cart_id: cartId, line_items: [] })).status, 409);
+      await retailerDb.query('UPDATE checkouts SET total=total-1 WHERE id=$1', [checkoutId]);
+      assert.equal((await retailerDb.query('SELECT count(*)::int AS n FROM checkouts WHERE cart_id=$1', [cartId])).rows[0].n, 1);
     });
     await t.test('hosted review fences changed revisions; confirmation produces one minimal order', async () => {
       const wire = (await call('GET', `/checkout-sessions/${checkoutId}`)).body;
@@ -188,6 +207,8 @@ test('UCP HTTP commerce, hosted confirmation, ownership and durable lost-respons
       for (let attempt = 0; attempt < 2; attempt++) assert.equal((await retailer.inject({ method: 'POST', url: `/checkout/${checkoutId}/confirm`, headers: { cookie }, payload: { csrf: nextCsrf } })).statusCode, 303);
       const final = (await call('GET', `/checkout-sessions/${checkoutId}`)).body;
       assert.equal(final.status, 'completed'); assert(final.order.id); assert.equal(final.totals.at(-1).amount, 135000);
+      assert(final.messages.some((message: any) => message.code === 'order_placed_unpaid'));
+      assert.equal((await call('POST', '/checkout-sessions', { cart_id: cartId, line_items: [] })).status, 409);
       assert.equal((await retailerDb.query('SELECT count(*)::int AS n FROM orders')).rows[0].n, 1);
       assert.equal((await call('POST', `/checkout-sessions/${checkoutId}/complete`, { payment: {} })).body.status, 'completed');
     });
@@ -299,10 +320,14 @@ test('UCP HTTP commerce, hosted confirmation, ownership and durable lost-respons
       const direct = await call('POST', '/checkout-sessions', { line_items: lines(), discounts: { codes: ['SAVE10'] } });
       assert.equal(direct.status, 201, JSON.stringify(direct)); assert.equal(direct.body.totals.at(-1).amount, 135000);
       assert.equal((await call('POST', `/checkout-sessions/${direct.body.id}/cancel`, {})).body.status, 'canceled');
+      const canceledCart = (await retailerDb.query('SELECT cart_id FROM checkouts WHERE id=$1', [direct.body.id])).rows[0].cart_id;
+      assert.equal((await call('POST', '/checkout-sessions', { cart_id: canceledCart, line_items: [] })).status, 409);
       const expired = await call('POST', '/checkout-sessions', { line_items: lines() }); assert.equal(expired.status, 201);
       await retailerDb.query("UPDATE checkouts SET continuation_expires_at=now()-interval '1 minute' WHERE id=$1", [expired.body.id]);
       const result = await call('POST', `/checkout-sessions/${expired.body.id}/complete`, { payment: {} });
       assert.equal(result.body.status, 'incomplete'); assert.equal(result.body.order, undefined);
+      const expiredCart = (await retailerDb.query('SELECT cart_id FROM checkouts WHERE id=$1', [expired.body.id])).rows[0].cart_id;
+      assert.equal((await call('POST', '/checkout-sessions', { cart_id: expiredCart, line_items: [] })).status, 409);
     });
     await t.test('revoked grants reject cached responses and cannot be auto-provisioned active again', async () => {
       const owner = { subject, client: 'ucp' };

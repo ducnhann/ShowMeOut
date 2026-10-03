@@ -45,8 +45,8 @@ export async function runAgent(prompt: string, model: (contents: Content[], forc
 
 async function gemini(contents: Content[], forced: boolean): Promise<ModelReply> {
   const key = process.env.GEMINI_API_KEY;
-  if (!key) throw new Error('GEMINI_API_KEY is required');
-  const name = process.env.GEMINI_MODEL || 'gemini-3.5-flash';
+  const name = process.env.GEMINI_MODEL?.trim();
+  if (!key || !name) throw new Error('GEMINI_API_KEY and an explicitly configured GEMINI_MODEL are required');
   if (!/^[a-zA-Z0-9._-]+$/.test(name)) throw new Error('invalid_gemini_model');
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${name}:generateContent`, {
     method: 'POST', signal: AbortSignal.timeout(30000),

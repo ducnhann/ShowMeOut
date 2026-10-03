@@ -42,7 +42,7 @@ Open the client URL and search `áo thun`. Open a product and expand **UCP proto
 
 ## Own AI agent
 
-Set `GEMINI_API_KEY` in `.env` (keep it private) and explicitly set `GEMINI_MODEL` to a currently available model with supported function calling, verified against the provider. The runtime still contains a historical hardcoded default; the revised plan requires replacing that assumption. From a local terminal run:
+Set `GEMINI_API_KEY` in `.env` (keep it private) and explicitly set `GEMINI_MODEL` to a currently available model with supported function calling, verified against the provider. The runtime now requires both settings and has no default model; `.env.example` leaves the model blank. Local injected-model tests do not verify provider availability. From a local terminal run:
 
 `pnpm demo:agent -- "Find a blue T-shirt and tell me its price"`
 
@@ -52,4 +52,4 @@ The model-driven CLI agent remains read-only. Browser commerce is separately opt
 
 ### Provider verification boundary
 
-Earlier dated model results remain in [implementation history](IMPLEMENTATION_STATUS.md); they do not establish current availability. This audit made no paid model call. Choose a current configured model and record its actual tool-call result instead of silently trusting an old default/fallback. Provider failure must produce an honest error, never fabricated catalog or commerce data.
+Earlier dated model results remain in [implementation history](../HANDOFF.md); they do not establish current availability. This audit made no paid model call. Choose a current configured model and record its actual tool-call result instead of silently trusting an old default/fallback. Provider failure must produce an honest error, never fabricated catalog or commerce data.

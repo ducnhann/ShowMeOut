@@ -33,9 +33,9 @@ Actual stack: strict TypeScript, Fastify, PostgreSQL, pnpm, server-rendered HTML
 
 On 2026-10-03, `pnpm check`, `pnpm contracts:check`, `pnpm test` (66 passed; zero failed/skipped) and `pnpm demo` passed. The restricted Windows shell could not launch tsx (`uv_os_get_passwd ENOMEM`); unmodified commands passed in the authorized normal shell. Tests use real local PostgreSQL/HTTP and injected model/browser/fault seams. They do not establish actual Apps rendering, current Claude guest acceptance, deployed TLS, provider payment, Google admission or full UCP conformance. Historical load results were not rerun.
 
-Follow-up checks passed again (66 tests). Git is an unborn `master`, with an empty index, all project files untracked and one worktree. There is **no tested baseline commit** to give another developer. Source hashes match the earlier audit; this documentation review adds no runtime changes. A reviewed initial commit with recorded checks is an onboarding prerequisite; no commit is made during this task.
+Baseline commit f43032aa5fd915974386517318acc5f4df2c0753 retains the earlier 138-file/66-test snapshot. Subsequent uncommitted M1 code cleanup passed typecheck/contracts/demo and the full suite (68 passed; zero failed/skipped); final conversion-field/model/message edits passed typecheck and 20 affected tests. [Cleanup evidence](docs/evidence/2026-10-03-codebase-cleanup.json) records the sequence and final source hashes. Fresh checkout installation and remote CI remain unverified.
 
-The seven-column [audit matrix](docs/IMPLEMENTATION_AUDIT_2026-10-03.md) records old requirements, actual symbols/endpoints/tests, status, changes and dependencies. Material conflicts:
+The [current audit summary](docs/IMPLEMENTATION_AUDIT_2026-10-03.md) records corrected defects and remaining gaps; the full dated matrix preserves earlier findings. Material conflicts and their current treatment:
 
 | Documentation/code conflict | Revised treatment |
 |---|---|
@@ -43,11 +43,11 @@ The seven-column [audit matrix](docs/IMPLEMENTATION_AUDIT_2026-10-03.md) records
 | Revision 3 §12 / ADR 0007 permit only retailer-hosted completion | Retain handoff; add platform-native sandbox UI using retailer-authorized completion |
 | Revision 3 §12 says simulated payment controls exist; retailer says no payment is collected | Preserve valid unpaid placement; correct claims. Native sandbox payment is new functionality, not a reason to invalidate every unpaid/deferred order |
 | Original phases require callbacks/inbox; code uses authenticated polling | Polling is acceptable for order/checkout status. Payment still needs verified server/handler evidence |
-| Lock manifest says registered OAuth; normal entry points select guest mode | Authentication metadata is stale. Correct application metadata in M1 while preserving upstream schema bytes in this audit |
+| Former lock metadata claimed registered shopper OAuth | Corrected locally: anonymous catalog/private guest commerce, operator Auth0 and explicit session extensions; frozen upstream hashes retained |
 | Full UCP cart editing versus Google transfer-only support | Existing edit/cancel is a demo capability, not Google synchronization |
-| UCP cart requires incomplete-checkout reuse; mock `create_checkout` and test expect conflict on another key | Separate conversion from request replay; define eligible status/owner/input cases and preserve uniqueness. The immutable prose does not enumerate every eligible status |
+| Former mock conversion conflicted under another key | Corrected locally: owned/unexpired/consistent requires_buyer handoff reuse, separate matching-body replay, preserved uniqueness/expiry and terminal/foreign denials; this is the qualified demo policy |
 | UCP checkout requires confirmation email; no retailer receipt/outbox exists | Track conformance gap; add inspectable synthetic receipt behavior, no real messages required for demo |
-| CLI has hardcoded default model; requested agent requires a verified configured model | Plan explicit model/provider configuration and controlled fallback; no model availability checked here |
+| Former CLI assumed a default model | Removed locally: GEMINI_MODEL is required and the example leaves it blank. Actual model availability remains unverified; integrated controller/fallback remains M2 |
 | Old D criteria omit new Apps/chat/native-payment scope | Revision 4 D stays incomplete until its milestone evidence exists |
 
 Old plans are archived; related historical documents are explicitly superseded where they conflict. Passing historical evidence remains valid for its own scope.
@@ -111,7 +111,7 @@ Extend existing `RetailerCommerce` and finite `RetailerOperationSchema`; avoid a
 | Price/availability | Validate variant/quantity against current authority; definitive stock/price conflict | Mock `priceLines` exists; inventory is boolean, not stock reservation/decrement |
 | Retailer cart mapping | Preserve retailer/variants/quantities; return owned ID/revision/expiry and confirmed lines | Existing direct retailer-cart lifecycle is retained |
 | Voucher | Accepted/rejected codes, backend reason, discount and totals | SAVE10 fixture exists; reasons generic, no temporal/eligibility rule model |
-| Checkout creation/recovery | Stable key, atomic uniqueness, linkage/reuse, outcome lookup | Existing safety reusable; incomplete-checkout reuse needs correction |
+| Checkout creation/recovery | Stable key, atomic uniqueness, linkage/reuse, outcome lookup | Qualified owned/unexpired handoff reuse now implemented; matching-body replay and original-key uncertain recovery retained |
 | Checkout update | Validate revision/lines/codes/required fields/fulfillment; recompute totals | Lines/codes only now; shipping/tax/native information missing |
 | Handoff | Allowed destination, expiry, safe redemption, purchase preservation/status | Existing hosted flow reusable; live browser acceptance open |
 | Native completion | Revision-bound explicit confirmation, valid fulfillment, opaque verified payment reference and final validation | Missing; current UCP complete only reads/escalates |
@@ -121,9 +121,9 @@ Extend existing `RetailerCommerce` and finite `RetailerOperationSchema`; avoid a
 
 Retain immutable operation states `prepared → executing → succeeded / failed_confirmed / unknown_outcome`, expiry before dispatch, changed-input conflicts and lookup-only uncertain recovery. Not-found is not failure while delayed commitment is possible. Existing unique operation/checkout/order constraints protect existing effects; they do not prove future payment uniqueness.
 
-Fulfillment and payment additions belong to retailer authority and the shared core, not UI/channel calculation. In M1, strictly validate currently consumed outcomes/reads before expanded mutation UI: requested identity/linkage, money/currency, known status/revision/expiry, lines/quantities/totals and allowed continuation URLs. Current passthrough/object checks are insufficient. Reject malformed results without inventing facts; a bad post-dispatch reply may mean unknown outcome and must not justify fresh-key redispatch. Tenant/retailer routing and credentials come from trusted configuration, never LLM arguments or arbitrary executable forms. Future payment/fulfillment contracts belong immediately before M4, rather than blocking M2 on their complete design.
+Fulfillment and payment additions belong to retailer authority and the shared core, not UI/channel calculation. M1 now strictly validates consumed outcomes/reads: requested identity/linkage, money/currency, known status/revision/timestamps, lines/quantities/totals and configured HTTPS continuation origin. Malformed post-dispatch or recovery replies remain unknown and use original-key lookup. Tenant/retailer routing and credentials come from trusted configuration, never LLM arguments or arbitrary executable forms. Future payment/fulfillment contracts belong immediately before M4.
 
-For cart conversion, verify [the immutable normative sources](docs/PROTOCOL_RESEARCH_2026-10-03.md). Reuse only an owned eligible existing incomplete checkout; the current handoff-escalation mapping needs an explicit tested policy. Same request key with changed body still conflicts. Under a new conversion request, overlapping cart fields are ignored as required; different cart/owner, canceled/expired/completed checkout and changed stored cart snapshot are separate cases. Keep one-checkout-per-cart uniqueness; do not reopen terminal resources or create another effect.
+Cart conversion uses the [implemented qualified policy and immutable sources](docs/PROTOCOL_RESEARCH_2026-10-03.md): reuse the owned/unexpired/consistent requires_buyer handoff mapped to requires_escalation; expired wire incomplete is ineligible. Same-key changed bodies conflict. New conversion requests ignore overlapping cart fields and preserve authoritative current cart state, continuation and expiry. Different owner, terminal/expired checkout and inconsistent snapshot cases are denied. One-checkout-per-cart uniqueness remains.
 
 ## 6. Verified protocols and compatibility targets
 
@@ -198,7 +198,7 @@ Reuse current independent HTTP negotiation/client, validators, guest cookie/CSRF
 
 The collapsible **Developer view** shows offered/negotiated capabilities, versions, redacted request/response, nonsecret current resource/revision/pending state and correlations. No raw guest proof/continuation/payment credential or buyer data. Show actual UCP failures, not hidden fallback commerce data.
 
-Buttons/forms can skip an LLM turn, but use the same session controller/UCP dispatcher as chat. Refresh confirmed state after edits; agent must not act on remembered stale totals. Keep model/provider key server-side and enforce spend/turn/request limits. Configure a currently verified model; current hardcoded default is an audit gap. Deterministic scripted actions remain for repeatable tests. Model choice is not Google shopping-product approval.
+Buttons/forms can skip an LLM turn, but use the same session controller/UCP dispatcher as chat. Refresh confirmed state after edits; agent must not act on remembered stale totals. Keep model/provider key server-side and enforce spend/turn/request limits. The current read-only CLI now requires explicit GEMINI_MODEL; actual provider verification and integrated controller limits remain M2 work. Deterministic scripted actions remain for repeatable tests. Model choice is not Google shopping-product approval.
 
 [Shopping Agent Response Guidelines](docs/SHOPPING_AGENT_RESPONSE_GUIDELINES.md) govern our controlled instructions and response rendering. External agents receive advisory tool/resource guidance; backend rules enforce authorization/correctness.
 
@@ -207,7 +207,7 @@ Buttons/forms can skip an LLM turn, but use the same session controller/UCP disp
 | Action | Scope |
 |---|---|
 | Retain | Catalog/import/search/RLS; retailer HTTP seam; guest ownership; durable intent/idempotency/lookup recovery; journal; handoff/status polling; admission/shutdown; locked UCP artifacts and historical evidence |
-| Modify | Shared/retailer contracts for fulfillment/native completion/payment; response validation; capability/config admin; options/images/specifications; versioned UCP translation; browser state/UI; read-only CLI into integrated structured agent controller; stale metadata |
+| Modify | Shared/retailer contracts and response validation for future fulfillment/native payment; capability/config admin; options/images/specifications; versioned UCP translation; browser state/UI; read-only CLI into integrated structured agent controller. Existing M1 validation/metadata corrections are complete locally |
 | Add | Sandbox handler, confirmation/reconciliation/receipt tests; minimal admin configuration UI; MCP Apps resources/structured results/fallback; chat/UI synchronization; Developer view |
 | Retire after replacement | Hardcoded unverified model fallback, stale current shopper OAuth instructions and false paid/Google-sync claims; preserve useful historical account-bound tests |
 
@@ -217,10 +217,10 @@ Retain useful legacy account-bound safety fixtures until justified to remove; do
 
 The [phased plan](SHOWMEOUT_PHASED_IMPLEMENTATION_PLAN.md) defines incremental delivery: **M1 targeted existing-core corrections → M2 working UCP chat/products/cart/vouchers/handoff → M3 early Apps compatibility/session spike, then catalog/cart UI → M4 native sandbox checkout → M5 actual browser/host acceptance, followed by public release and real-provider gates**. Existing passing commerce is the foundation.
 
-Next implementation is M1: accurate application metadata/no-payment claims, qualified checkout reuse and strict consumed retailer results with meaningful fixtures. Do not require every payment or production contract before shopping UI. The early M3a spike can run during M2 after its small resource/session seam is fixed. Keep custom MCP tools; controller orchestration may reduce user steps without replacing prepare/execute/recover or requiring UCP-over-MCP.
+M1 corrections are implemented and verified locally in the uncommitted cleanup. Next feature work is the narrow presentation seam and M2 shopping journey; payment/production contracts remain later milestones. The early M3a spike can run during M2 after its small resource/session seam is fixed. Keep custom MCP tools and prepare/execute/recover; UCP-over-MCP remains unnecessary.
 
 MVP stays bounded: one mock retailer, existing variant IDs and supplied structured facts, approved fixture images/fallback, finite retailer voucher/shipping rules, labeled synthetic inventory, minimal order status, deterministic payment and a small form over protected admin APIs. No promotion engine, reservations, global buyer accounts, full portal, settlement/refund product or generic workflow builder is required.
 
 External dependencies: intended Claude host/session checks; configured current model/provider and private key; real retailer/third-party identities; persistent HTTPS setup, managed edge ingress, monitoring, deployed isolation/restore/load and remote CI. They remain unverified where setup is absent; continue unrelated synthetic modules. Authenticated polling remains the demo status channel; add callbacks only for a selected contract that requires them.
 
-[Onboarding](CONTRIBUTING.md) requires a reviewed tested baseline commit, which does not yet exist. [Ownership](docs/DEVELOPER_OWNERSHIP.md) separates pure product presentation from common contract/controller/session changes; lockfile and migration sequence have one owner. Each milestone records commit/hashes, versions, executed checks, effect counts, redacted traffic, actual host/browser observations and remaining setup. Separate local demo, external-host, public synthetic release and real merchant/provider readiness. No production activation is authorized by this plan.
+[Onboarding](CONTRIBUTING.md) uses the existing f43032a baseline; reproduce fresh installation/checks before claiming second-machine readiness. [Ownership](docs/DEVELOPER_OWNERSHIP.md) separates pure product presentation from common contract/controller/session changes; lockfile and migration sequence have one owner. Each milestone records commit/hashes, versions, executed checks, effect counts, redacted traffic, actual host/browser observations and remaining setup. Separate local demo, external-host, public synthetic release and real merchant/provider readiness. No production activation is authorized by this plan.

@@ -15,4 +15,34 @@ export const RetailerOperationSchema = z.discriminatedUnion('type', [
   base.extend({ type: z.literal('update_checkout'), checkoutId: z.string().uuid(), expectedRevision: z.number().int().positive(), items: lines, codes: codes.optional() }).strict(),
 ]);
 export type RetailerOperation = z.infer<typeof RetailerOperationSchema>;
-export const RetailerOutcomeSchema = z.object({ status: z.enum(['succeeded', 'failed_confirmed']) }).passthrough();
+const money = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const revision = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const currency = z.literal('VND');
+const timestamp = z.string().datetime({ offset: true }).refine(value => Number.isFinite(Date.parse(value)), 'invalid_timestamp');
+export const RetailerCartSchema = z.object({
+  id: z.string().uuid(), status: z.enum(['active', 'canceled', 'checked_out']), revision, currency,
+  items: z.array(z.object({ variantId: z.string().min(1).max(120), title: z.string().min(1),
+    quantity: z.number().int().min(1).max(20), unitPrice: money }).strict()).max(50),
+  vouchers: z.array(z.object({ code: z.string().min(1).max(40), status: z.enum(['accepted', 'rejected']) }).strict()).max(10),
+  subtotal: money, discount: money, total: money,
+}).strict().refine(cart => new Set(cart.items.map(line => line.variantId)).size === cart.items.length &&
+  new Set(cart.vouchers.map(voucher => voucher.code)).size === cart.vouchers.length &&
+  cart.items.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0) === cart.subtotal &&
+  cart.discount <= cart.subtotal && cart.total === cart.subtotal - cart.discount, 'inconsistent_cart');
+export const RetailerCheckoutSchema = z.object({
+  id: z.string().uuid(), cartId: z.string().uuid(), status: z.enum(['requires_buyer', 'canceled', 'completed']),
+  revision, currency, total: money, expiresAt: timestamp, cart: RetailerCartSchema.optional(),
+  continueUrl: z.string().url().optional(), orderId: z.string().uuid().optional(),
+}).strict().refine(checkout => (!checkout.cart || (checkout.cart.id === checkout.cartId &&
+  checkout.cart.status === 'checked_out' && checkout.cart.items.length > 0 &&
+  checkout.cart.currency === checkout.currency && checkout.cart.total === checkout.total)) &&
+  (checkout.status === 'completed' || !checkout.orderId), 'inconsistent_checkout');
+export const RetailerOrderSchema = z.object({
+  id: z.string().uuid(), checkoutId: z.string().uuid(), status: z.enum(['placed', 'canceled']),
+  revision, currency, total: money, created_at: timestamp,
+}).strict();
+export const RetailerOutcomeSchema = z.union([
+  z.object({ status: z.literal('failed_confirmed'), error: z.string().regex(/^[a-z][a-z0-9_]{0,119}$/) }).strict(),
+  z.object({ status: z.literal('succeeded'), cart: RetailerCartSchema }).strict(),
+  z.object({ status: z.literal('succeeded'), checkout: RetailerCheckoutSchema }).strict(),
+]);

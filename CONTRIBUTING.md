@@ -1,14 +1,10 @@
 # Contributing to ShowMeOut
 
-**Reviewed:** 2026-10-03. Read [current plan](RETAIL_COMMERCE_MIDDLEWARE_PRODUCTION_PLAN.md), [scope/readiness](docs/PLAN_DECISIONS_AND_ONBOARDING.md), [ownership](docs/DEVELOPER_OWNERSHIP.md) and [UI contracts](docs/UI_CONTRACTS.md) before implementation.
+**Reviewed:** 2026-10-03. Start with [HANDOFF](HANDOFF.md). Read [ownership](docs/DEVELOPER_OWNERSHIP.md) for parallel work and [UI contracts](docs/UI_CONTRACTS.md) for presentation; consult the architecture plan only when changing its boundaries.
 
 ## Shared baseline and safe parallel work
 
-There is currently **no baseline commit**: `master` has no HEAD, the index is empty, the entire project is untracked, and only this checkout exists. Passing local checks identify a working-tree snapshot, not something another developer can clone. Historical evidence hashes remain dated snapshots. [Follow-up evidence](docs/evidence/2026-10-03-onboarding-review.json) records this review; no commit was created.
-
-The repository owner must review existing work, exclude private files, stage intentional source/docs/lockfile/migrations/contracts and create an initial baseline commit. Record its actual SHA and rerun the commands below before sharing it. Do not stage every file blindly, commit another contributor's unfinished work, or fabricate a baseline SHA. If pending implementation appears, finish only its authorized scope or isolate it separately; do not stash/reset/clean it.
-
-After a reviewed commit exists, use separate `codex/core-corrections` and `codex/catalog-presentation` branches/worktrees from that exact SHA. These are recommendations, not existing branches. Each developer runs installation/checks in their own checkout. Commit contracts/fixtures, presentation, integration and dependency changes in scoped increments. The core owner alone edits central controller, shared contracts, lockfile and migrations; see the ownership table. Recheck status/active work before editing. `.env` and local databases/journals are never shared through Git.
+Baseline: f43032aa5fd915974386517318acc5f4df2c0753 on master. Its 138 source files match the previously tested snapshot. Use separate codex/core-corrections and codex/catalog-presentation branches/worktrees from an agreed commit; these are suggested names, not existing branches. Inspect current status and coordinate overlapping changes. Keep contracts/fixtures, presentation, integration and dependencies in scoped commits; the core owner alone edits central controller/shared contracts/lockfile/migrations. Private environment/databases/journals stay local. Fresh checkout installation and remote CI remain unverified.
 
 ## Reproduce the account-free baseline
 
@@ -28,7 +24,7 @@ pnpm demo
 
 Use the exact package-manager version in `package.json`; installation needs registry access and permission for the approved esbuild/embedded-PostgreSQL builds in `pnpm-workspace.yaml`. The existing installed dependencies worked here; **a fresh-machine install was not rerun**. Never use an unpinned upgrade to fix setup silently. CI uses Node 22 and the frozen lockfile, but no remote CI result exists yet.
 
-Fresh results: typecheck and locked contracts passed; **66 tests passed, zero failed/skipped**; public MCP ingestion/search demo passed. Tests/demo start isolated real PostgreSQL and local HTTP, seed synthetic data, use generated test credentials and stop their own services. They need no Docker, `.env`, Auth0 account, model key or public domain. Data directories remain ignored under `.cache/postgres/`; do not remove someone else's database to obtain a clean test run. The demo covers catalog → middleware → official MCP client, not the new UI or full checkout acceptance.
+Baseline results: typecheck/contracts/demo and 66 tests passed. The subsequent uncommitted cleanup passed the full suite (68 tests, zero failed/skipped); final edits passed typecheck and 20 affected tests. [Cleanup evidence](docs/evidence/2026-10-03-codebase-cleanup.json) records the exact sequence. Tests/demo start isolated real PostgreSQL and local HTTP, seed synthetic data, use generated test credentials and stop their own services. They need no Docker, `.env`, Auth0 account, model key or public domain. Data directories remain ignored under `.cache/postgres/`; do not remove someone else's database to obtain a clean test run. The demo covers catalog → middleware → official MCP client, not the new UI or full checkout acceptance.
 
 This host's restricted Windows shell previously prevented tsx from launching (`uv_os_get_passwd ENOMEM`); the same commands pass in an authorized normal shell. Do not add runtime shims to the repository for this host limitation. A failed launch is not a failed commerce assertion.
 

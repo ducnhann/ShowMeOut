@@ -14,7 +14,7 @@ type Outcome = Record<string, unknown> & { status: 'succeeded' | 'failed_confirm
 export type RetailerOperations = {
   guarantee: 'durable_idempotency';
   execute(operation: RetailerOperation): Promise<Outcome>;
-  lookup(operationId: string, ownerKey: string): Promise<Outcome | null>;
+  lookup(operationId: string, ownerKey: string, operation?: RetailerOperation): Promise<Outcome | null>;
 };
 export type RetailerCommerce = RetailerOperations & {
   getCart(id: string, ownerKey: string): Promise<Record<string, unknown>>;
@@ -28,6 +28,9 @@ const ownerKey = (scope: Scope, owner: CommerceOwner) => createHash('sha256').up
 const slot = (intent: RetailerIntent) => intent.type === 'create_cart' ? 'cart:create' :
   'cartId' in intent ? `cart:${intent.cartId}` : `checkout:${intent.checkoutId}`;
 const stateFor = (outcome: Outcome) => outcome.status === 'succeeded' ? 'succeeded' : 'failed_confirmed';
+const retailerOperation = (intent: RetailerIntent, id: string, scope: Scope, owner: CommerceOwner): RetailerOperation =>
+  ({ ...intent, operationId: id, ownerKey: ownerKey(scope, owner),
+    ...(intent.type === 'create_checkout' && !owner.subject.startsWith('guest:') ? { buyerSubject: owner.subject } : {}) });
 
 export async function setCommerceGrant(pool: Pool, scope: Scope, owner: CommerceOwner, status: 'active' | 'revoked') {
   if (!owner.subject || !owner.client || owner.subject.length > 200 || owner.client.length > 200) throw new AppError('invalid_owner');
@@ -115,8 +118,12 @@ export async function recoverOperation(pool: Pool, scope: Scope, owner: Commerce
     return { terminal: false, row };
   });
   if (operation.terminal) return { id, state: operation.row.state, outcome: operation.row.outcome };
-  const outcome = await retailer.lookup(id, ownerKey(scope, owner));
-  return outcome ? saveOutcome(pool, scope, id, outcome) : { id, state: 'unknown_outcome', outcome: null };
+  try {
+    const outcome = await retailer.lookup(id, ownerKey(scope, owner), retailerOperation(operation.row.input as RetailerIntent, id, scope, owner));
+    return outcome ? await saveOutcome(pool, scope, id, outcome) : { id, state: 'unknown_outcome', outcome: null };
+  } catch {
+    return { id, state: 'unknown_outcome', outcome: null };
+  }
 }
 
 export async function executeOperation(pool: Pool, scope: Scope, owner: CommerceOwner, id: string, retailer: RetailerOperations) {
@@ -148,8 +155,7 @@ export async function executeOperation(pool: Pool, scope: Scope, owner: Commerce
   if (claimed.terminal) return { id, state: claimed.row.state, outcome: claimed.row.outcome };
   if (!claimed.dispatch) return recoverOperation(pool, scope, owner, id, retailer);
   const intent = claimed.row.input as RetailerIntent;
-  const operation = { ...intent, operationId: id, ownerKey: ownerKey(scope, owner),
-    ...(intent.type === 'create_checkout' && !owner.subject.startsWith('guest:') ? { buyerSubject: owner.subject } : {}) } as RetailerOperation;
+  const operation = retailerOperation(intent, id, scope, owner);
   try { return await saveOutcome(pool, scope, id, await retailer.execute(operation)); }
   catch {
     await scoped(pool, scope, db => db.query("UPDATE operation_intents SET state='unknown_outcome',lease=NULL,lease_until=NULL,updated_at=now() WHERE id=$1", [id]));
@@ -196,13 +202,16 @@ export async function syncCheckout(pool: Pool, scope: Scope, owner: CommerceOwne
     await requireGuestLifetime(db, owner);
     const grant = (await db.query('SELECT status FROM commerce_grants WHERE subject=$1 AND client_id=$2', [owner.subject, owner.client])).rows[0];
     if (grant?.status !== 'active') throw new AppError('grant_inactive', 403);
-    return (await db.query(`SELECT operation_id FROM owned_resources
+    return (await db.query(`SELECT operation_id,state FROM owned_resources
       WHERE subject=$1 AND client_id=$2 AND kind='checkout' AND retailer_id=$3 AND expires_at>now()-interval '7 days'`, [owner.subject, owner.client, checkoutId])).rows[0];
   });
   if (!owned) throw new AppError('ownership_denied', 403);
   const key = ownerKey(scope, owner); const checkout = await retailer.getCheckout(checkoutId, key);
+  if (checkout.cartId !== owned.state.cartId) throw new AppError('retailer_response_rejected', 502);
   const orderId = typeof checkout.orderId === 'string' ? checkout.orderId : undefined;
   const order = orderId ? await retailer.getOrder(orderId, key) : undefined;
+  if (order && (order.checkoutId !== checkout.id || order.currency !== checkout.currency || order.total !== checkout.total))
+    throw new AppError('retailer_response_rejected', 502);
   await scoped(pool, scope, async db => {
     await db.query(`UPDATE owned_resources SET state=$1 WHERE subject=$2 AND client_id=$3 AND kind='checkout' AND retailer_id=$4`,
     [checkout, owner.subject, owner.client, checkoutId]);

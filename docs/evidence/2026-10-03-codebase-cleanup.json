@@ -1,0 +1,142 @@
+{
+  "date": "2026-10-03",
+  "scope": "Existing code cleanup and M1 corrections; no new planned features",
+  "baselineCommit": "f43032aa5fd915974386517318acc5f4df2c0753",
+  "codeChangesUncommitted": true,
+  "runtime": {
+    "node": "22.14.0",
+    "pnpm": "11.19.0",
+    "platform": "Windows PowerShell"
+  },
+  "changes": [
+    "Qualified owned/unexpired/consistent checkout reuse under a new key, preserving expiry and continuation",
+    "Same-key changed-body conflict, foreign/terminal/expired/inconsistent denial, concurrent uniqueness and original-key pending recovery",
+    "Ignore overlapping cart fields during UCP conversion while preserving retailer cart authority",
+    "Strict consumed retailer outcome/read schemas, identity/linkage, revisions/timestamps, VND integer totals and configured HTTPS handoff origin",
+    "Malformed post-commit or lookup replies remain unknown; recovery performs lookup without redispatch",
+    "Guest authentication/extension metadata and truthful unpaid order labels; upstream contract bytes unchanged",
+    "Reuse voucher calculation and continuation lookup; require explicit CLI model configuration; correct demo scope message"
+  ],
+  "verificationSequence": [
+    {
+      "command": "pnpm check",
+      "result": "passed"
+    },
+    {
+      "command": "pnpm contracts:check",
+      "result": "passed; frozen artifact hashes and fixtures verified"
+    },
+    {
+      "command": "pnpm test",
+      "result": "passed",
+      "tests": 68,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "command": "pnpm demo",
+      "result": "passed; local PostgreSQL + retailer HTTP import + public MCP client"
+    },
+    {
+      "finalEdits": [
+        "Conversion buyer/context field handling and regression fixtures",
+        "Explicit GEMINI_MODEL requirement and blank example setting",
+        "Catalog-only demo scope message"
+      ],
+      "note": "These edits followed the full suite/demo. Final checks below cover typecheck and affected UCP/model tests; the demo was not rerun after its message-only change."
+    },
+    {
+      "command": "pnpm check",
+      "result": "passed after final edits"
+    },
+    {
+      "command": "node --import tsx --test tests/ucp-commerce.test.ts tests/ucp-client.test.ts",
+      "result": "passed after final edits",
+      "tests": 20,
+      "failed": 0,
+      "skipped": 0
+    }
+  ],
+  "executionBoundary": "Restricted Windows tsx failed with uv_os_get_passwd ENOMEM; authorized normal-shell execution passed without source shims.",
+  "unverified": [
+    "Fresh install and remote CI",
+    "Current rendered browser/Claude Apps/private bridge acceptance",
+    "Live model/provider availability and payment",
+    "Public deployment and production readiness",
+    "Historical load not rerun"
+  ],
+  "sourceHashes": [
+    {
+      "path": ".env.example",
+      "sha256": "6bb77130d79de235c36fdd9a513bd3293f90811b1382dbc4678f1060887aa01e"
+    },
+    {
+      "path": "apps/api/main.ts",
+      "sha256": "53636cff2c04d1b2d49b84dc3066cfa9caf46c295b808484e2e59c40651dda70"
+    },
+    {
+      "path": "apps/api/operations.ts",
+      "sha256": "ddf7ee6dc725c2e4aa7615b9f9b063812430e5deb1fa65fcbdad60ff2b9f011c"
+    },
+    {
+      "path": "apps/api/retailer.ts",
+      "sha256": "8333f362dc0054b72b8010a43b0b287ad3677cd5ed11c5f62c1b0de3d301ade6"
+    },
+    {
+      "path": "apps/api/ucp-commerce.ts",
+      "sha256": "da0d0b9ac09ed33d916a859833636688c91e07d78c70cedde35ec9420946b371"
+    },
+    {
+      "path": "apps/demo-client/agent.ts",
+      "sha256": "a6b9852122d4dfd0473da21c3ce109b0bfffbef302933fa9f8a33a64a3eed920"
+    },
+    {
+      "path": "apps/demo-client/main.ts",
+      "sha256": "f4ffc76faff52f6df1ad30758088debb49b2caca50e1d22731031d4205de72f9"
+    },
+    {
+      "path": "apps/mock-retailer/commerce.ts",
+      "sha256": "042093941a1d7555145101ecba162b49a90ef72e45ab53ad0078f6e6fe8b10c3"
+    },
+    {
+      "path": "apps/mock-retailer/hosted.ts",
+      "sha256": "73ccc405ad199cd7807b0f10c830e13b4bfeae5961c01d97e312cf11a3bdca05"
+    },
+    {
+      "path": "packages/contracts/commerce.ts",
+      "sha256": "9878c5b7c7b3beb7f2f48aff07891d490f60be386808afd5fe4a3060bc8e4f0e"
+    },
+    {
+      "path": "packages/contracts/ucp/manifest.json",
+      "sha256": "64708748b6377c44ef07699ffc56db9b0cda0a30d90444e7bd9f27f2816b90f2"
+    },
+    {
+      "path": "scripts/check-contracts.ts",
+      "sha256": "578edf44c16c0659b355b4c2e8bd37db8765830aab27b2617221e1efe800c650"
+    },
+    {
+      "path": "scripts/demo.ts",
+      "sha256": "45a78fb3c1ea3033c1613903a54959d383db85e6e1eae7637cfad7448e62813a"
+    },
+    {
+      "path": "scripts/live-local.ts",
+      "sha256": "0f3bb5190f83bd0895c4cfc9b089b974a8b02a711ac4d82c6995d900882867e3"
+    },
+    {
+      "path": "scripts/lock-ucp.ts",
+      "sha256": "7bf5d092190acfb931f9a8a09cbb41d4cfcb520d612ea0463b021f3f3e9286f7"
+    },
+    {
+      "path": "tests/guest-shopping.test.ts",
+      "sha256": "861c03fa1f8280e9efe5410c623500d56f16da85fc155208f27a7872b3f4d9b3"
+    },
+    {
+      "path": "tests/retailer.test.ts",
+      "sha256": "1a38c1c29cb8ae924cf1b8a5b9ebcc0ca9b858625161825d4b54a285257c9f34"
+    },
+    {
+      "path": "tests/ucp-commerce.test.ts",
+      "sha256": "a59dfeb8bf82b9178c2cd40ec57dcfc19fcdde6c5e75b1156ace51c3a5dfeb04"
+    }
+  ]
+}

@@ -112,7 +112,7 @@ export function registerHostedCheckout(app: FastifyInstance, pool: Pool) {
     const id = z.string().uuid().parse((request.params as { id: string }).id); const checkout = await session(pool, request, id); const csrf = token();
     await pool.query('UPDATE checkout_sessions SET csrf_hash=$1,reviewed_revision=$3 WHERE id=$2', [hash(csrf), checkout.session_id, checkout.revision]);
     secure(reply);
-    return reply.type('text/html').send(page('Xác nhận đơn hàng', `<p>Tổng cộng: ${Number(checkout.total).toLocaleString('vi-VN')} ${escape(checkout.currency)}</p>
+    return reply.type('text/html').send(page('Xác nhận đơn hàng', `<p>Synthetic order placement only. No payment is collected or processed.</p><p>Tổng cộng: ${Number(checkout.total).toLocaleString('vi-VN')} ${escape(checkout.currency)}</p>
       <p>Trạng thái: ${escape(checkout.status)}</p><form method="post" action="/checkout/${id}/confirm"><input type="hidden" name="csrf" value="${csrf}"><button type="submit">Xác nhận đặt hàng</button></form>`));
   });
   app.post('/checkout/:id/confirm', { bodyLimit: 16384 }, async (request, reply) => {
@@ -147,7 +147,7 @@ export function registerHostedCheckout(app: FastifyInstance, pool: Pool) {
     const order = (await pool.query(`SELECT o.* FROM orders o JOIN checkouts c ON c.id=o.checkout_id
       WHERE o.id=$1 AND c.buyer_subject=$2`, [id, active.subject])).rows[0];
     if (!order) throw new AppError('order_not_found', 404);
-    secure(reply); return reply.type('text/html').send(page('Đơn hàng đã được đặt', `<p>Mã đơn: ${escape(order.id)}</p><p>Trạng thái: ${escape(order.status)}</p>`));
+    secure(reply); return reply.type('text/html').send(page('Đơn hàng đã được đặt', `<p>Synthetic order placed. No payment was collected or processed.</p><p>Mã đơn: ${escape(order.id)}</p><p>Trạng thái: ${escape(order.status)}</p>`));
   });
   for (const name of ['privacy', 'terms']) app.get(`/policies/${name}`, async (_request, reply) => {
     secure(reply); return reply.type('text/html').send(page(name === 'privacy' ? 'Synthetic demo privacy' : 'Synthetic demo terms',
