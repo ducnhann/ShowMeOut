@@ -1,0 +1,60 @@
+import { boundHttpWork } from '../../packages/contracts/admission.ts';
+import { timingSafeEqual } from 'node:crypto';
+import Fastify from 'fastify';
+import type { Pool } from 'pg';
+import { z } from 'zod';
+import { retailerItems } from '../../packages/contracts/retailer-fixture.ts';
+import { AppError } from '../../packages/contracts/errors.ts';
+import { registerRetailerCommerce } from './commerce.ts';
+import { registerHostedCheckout } from './hosted.ts';
+import { admitHosted } from './admission.ts';
+
+export async function seedRetailer(pool: Pool, items = retailerItems, revision = 1) {
+  await pool.query('INSERT INTO snapshots(revision,items) VALUES ($1,$2) ON CONFLICT(revision) DO NOTHING', [revision, JSON.stringify(items)]);
+}
+export function retailerServer(pool: Pool, token: string, options: { allowTestFaults?: boolean; hostedOrigin?: string } = {}) {
+  if (token.length < 32) throw new Error('RETAILER_TOKEN must have at least 32 characters');
+  const app = Fastify({ logger: false, bodyLimit: 65536, requestTimeout: 10000, trustProxy: false });
+  app.setErrorHandler((error, _request, reply) => {
+    const code = error instanceof AppError ? error.code : 'invalid_request';
+    if (error instanceof AppError && error.status === 429) reply.header('retry-after', '60');
+    void reply.code(error instanceof AppError ? error.status : 400).send({ error: code });
+  });
+  boundHttpWork(app, () => true, 1200);
+  app.addHook('onRequest', async (request, reply) => {
+    if (request.url.startsWith('/checkout/') || request.url.startsWith('/orders/') || request.url.startsWith('/policies/')) {
+      reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
+      if (request.headers.origin && request.headers.origin !== new URL(options.hostedOrigin ?? 'https://retailer.example').origin) throw new AppError('origin_denied', 403);
+      if (!request.url.startsWith('/policies/')) await admitHosted(pool, request.ip, request.method);
+      return;
+    }
+    const value = Buffer.from(request.headers.authorization ?? ''); const expected = Buffer.from(`Bearer ${token}`);
+    if (value.length !== expected.length || !timingSafeEqual(value, expected)) return reply.code(401).send({ error: 'unauthorized' });
+  });
+  app.get('/catalog/snapshot', async (request, reply) => {
+    const parsed = z.object({ cursor: z.string().regex(/^[0-9a-f-]{36}:\d{1,5}$/).optional() }).strict().safeParse(request.query);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_cursor' });
+    const [id, offsetText] = parsed.data.cursor?.split(':') ?? [];
+    const result = id ? await pool.query('SELECT * FROM snapshots WHERE id=$1', [id]) : await pool.query('SELECT * FROM snapshots ORDER BY revision DESC LIMIT 1');
+    const row = result.rows[0];
+    if (!row) return reply.code(404).send({ error: 'snapshot_not_found' });
+    const offset = Number(offsetText ?? 0); const items = row.items as unknown[];
+    if (offset > items.length) return reply.code(400).send({ error: 'invalid_cursor' });
+    const page = items.slice(offset, offset + 1); const next = offset + page.length;
+    return { snapshot_id: row.id, revision: Number(row.revision), items: page, total: items.length, complete: next >= items.length, next_cursor: next < items.length ? `${row.id}:${next}` : null };
+  });
+  app.get('/catalog/items/:id', async (request, reply) => {
+    const id = z.object({ id: z.string().min(1).max(120) }).parse(request.params).id;
+    const items = (await pool.query('SELECT items FROM snapshots ORDER BY revision DESC LIMIT 1')).rows[0]?.items as typeof retailerItems | undefined;
+    const item = items?.find(item => item.ma_bien_the === id);
+    return item ?? reply.code(404).send({ error: 'not_found' });
+  });
+  const hostedOrigin = options.hostedOrigin ?? 'https://retailer.example';
+  const hostedUrl = new URL(hostedOrigin);
+  if (hostedUrl.protocol !== 'https:' || hostedUrl.pathname !== '/' || hostedUrl.search || hostedUrl.hash || hostedUrl.username || hostedUrl.password) {
+    throw new Error('Retailer hosted origin must be an HTTPS origin');
+  }
+  registerRetailerCommerce(app, pool, options.allowTestFaults, hostedOrigin);
+  registerHostedCheckout(app, pool);
+  return app;
+}

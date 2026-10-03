@@ -1,0 +1,184 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import type { Pool, PoolClient } from 'pg';
+import { RetailerOperationSchema, type RetailerOperation } from '../../packages/contracts/commerce.ts';
+import type { SourceItem } from '../../packages/contracts/catalog.ts';
+import { AppError } from '../../packages/contracts/errors.ts';
+
+type Outcome = Record<string, unknown> & { status: 'succeeded' | 'failed_confirmed' };
+const failed = (error: string): Outcome => ({ status: 'failed_confirmed', error });
+const cartView = (row: Record<string, unknown>) => ({ id: row.id, status: row.status, revision: row.revision,
+  currency: row.currency, items: row.items, vouchers: row.voucher_results, subtotal: Number(row.subtotal),
+  discount: Number(row.discount), total: Number(row.total) });
+const checkoutView = (row: Record<string, unknown>) => ({ id: row.id, cartId: row.cart_id, status: row.status,
+  revision: row.revision, currency: row.currency, total: Number(row.total), expiresAt: row.continuation_expires_at,
+  ...(row.cart ? { cart: row.cart } : {}),
+  ...(row.continue_url ? { continueUrl: row.continue_url } : {}), ...(row.order_id ? { orderId: row.order_id } : {}) });
+const discounts = (codes: string[], subtotal: number) => {
+  const results = [...new Set(codes.map(code => code.toUpperCase()))].map(code => ({ code, status: code === 'SAVE10' ? 'accepted' : 'rejected' }));
+  return { results, codes: results.map(row => row.code), discount: results.some(row => row.status === 'accepted') ? Math.floor(subtotal / 10) : 0 };
+};
+
+export async function priceLines(db: PoolClient, requested: { variantId: string; quantity: number }[]): Promise<
+  { error: string } | { lines: { variantId: string; title: string; quantity: number; unitPrice: number }[]; subtotal: number }
+> {
+  if (new Set(requested.map(line => line.variantId)).size !== requested.length) return { error: 'duplicate_variant' } as const;
+  const source = (await db.query('SELECT items FROM snapshots ORDER BY revision DESC LIMIT 1')).rows[0]?.items as SourceItem[] | undefined;
+  if (!source) return { error: 'catalog_unavailable' } as const;
+  const lines = [];
+  let subtotal = 0;
+  for (const input of requested) {
+    const item = source.find(row => row.ma_bien_the === input.variantId);
+    if (!item) return { error: 'variant_not_found' } as const;
+    if (item.ton_kho !== 'con_hang') return { error: 'out_of_stock' } as const;
+    const unitPrice = Number(item.gia_ban);
+    if (!Number.isSafeInteger(unitPrice) || unitPrice < 0) return { error: 'invalid_price' } as const;
+    subtotal += unitPrice * input.quantity;
+    if (!Number.isSafeInteger(subtotal)) return { error: 'invalid_total' } as const;
+    lines.push({ variantId: item.ma_bien_the, title: item.ten, quantity: input.quantity, unitPrice });
+  }
+  return { lines, subtotal } as const;
+}
+
+async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: string): Promise<Outcome> {
+  if (input.type === 'create_cart') {
+    await db.query("UPDATE carts SET status='canceled',revision=revision+1,updated_at=now() WHERE owner_key=$1 AND status='active' AND expires_at<=now()", [input.ownerKey]);
+    const priced = await priceLines(db, input.items);
+    if ('error' in priced) return failed(priced.error);
+    const voucher = discounts(input.codes ?? [], priced.subtotal);
+    const result = await db.query(`INSERT INTO carts(owner_key,status,currency,items,subtotal,total,discount,voucher_codes,voucher_results)
+      VALUES($1,'active','VND',$2,$3,$3::bigint-$4::bigint,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING *`,
+    [input.ownerKey, JSON.stringify(priced.lines), priced.subtotal, voucher.discount, JSON.stringify(voucher.codes), JSON.stringify(voucher.results)]);
+    return result.rowCount ? { status: 'succeeded', cart: cartView(result.rows[0]) } : failed('active_cart_exists');
+  }
+  if (input.type === 'replace_cart' || input.type === 'set_vouchers' || input.type === 'cancel_cart' || input.type === 'create_checkout') {
+    const cart = (await db.query('SELECT * FROM carts WHERE id=$1 AND owner_key=$2 FOR UPDATE', [input.cartId, input.ownerKey])).rows[0];
+    if (!cart) return failed('cart_not_found');
+    if (new Date(cart.expires_at) <= new Date()) return failed('cart_expired');
+    if (cart.status !== 'active') return failed('cart_not_active');
+    if (cart.revision !== input.expectedRevision) return failed('revision_conflict');
+    if (input.type === 'replace_cart') {
+      const priced = await priceLines(db, input.items);
+      if ('error' in priced) return failed(priced.error);
+      const voucher = discounts(input.codes ?? [], priced.subtotal);
+      const row = (await db.query(`UPDATE carts SET items=$1,subtotal=$2,discount=$4,total=$2::bigint-$4::bigint,voucher_codes=$5,voucher_results=$6,
+        revision=revision+1,updated_at=now() WHERE id=$3 RETURNING *`,
+      [JSON.stringify(priced.lines), priced.subtotal, input.cartId, voucher.discount, JSON.stringify(voucher.codes), JSON.stringify(voucher.results)])).rows[0];
+      return { status: 'succeeded', cart: cartView(row) };
+    }
+    if (input.type === 'set_vouchers') {
+      const codes = [...new Set(input.codes.map(code => code.toUpperCase()))];
+      const voucherResults = codes.map(code => ({ code, status: code === 'SAVE10' ? 'accepted' : 'rejected' }));
+      const discount = codes.includes('SAVE10') ? Math.floor(Number(cart.subtotal) / 10) : 0;
+      const row = (await db.query(`UPDATE carts SET voucher_codes=$1,voucher_results=$2,discount=$3,total=subtotal-$3,
+        revision=revision+1,updated_at=now() WHERE id=$4 RETURNING *`, [JSON.stringify(codes), JSON.stringify(voucherResults), discount, input.cartId])).rows[0];
+      return { status: 'succeeded', cart: cartView(row) };
+    }
+    if (input.type === 'cancel_cart') {
+      const row = (await db.query("UPDATE carts SET status='canceled',revision=revision+1,updated_at=now() WHERE id=$1 RETURNING *", [input.cartId])).rows[0];
+      return { status: 'succeeded', cart: cartView(row) };
+    }
+    // Revalidate retailer price/stock at checkout, even if the catalog snapshot is unchanged.
+    if (!cart.items.length) return failed('empty_cart');
+    const current = await priceLines(db, cart.items);
+    if ('error' in current) return failed(current.error);
+    if (current.subtotal !== Number(cart.subtotal)) return failed('price_changed');
+    const continuation = randomBytes(32).toString('base64url');
+    const inserted = await db.query(`INSERT INTO checkouts(cart_id,owner_key,status,currency,total,buyer_subject,continuation_hash,continuation_expires_at)
+      VALUES($1,$2,'requires_buyer','VND',$3,$4,$5,now()+interval '30 minutes') ON CONFLICT(cart_id) DO NOTHING RETURNING *`,
+    [input.cartId, input.ownerKey, cart.total, input.buyerSubject ?? null, createHash('sha256').update(continuation).digest('hex')]);
+    if (!inserted.rowCount) return failed('checkout_exists');
+    await db.query("UPDATE carts SET status='checked_out',revision=revision+1,updated_at=now() WHERE id=$1", [input.cartId]);
+    return { status: 'succeeded', checkout: { ...checkoutView(inserted.rows[0]),
+      continueUrl: `${hostedOrigin}/checkout/continue?token=${encodeURIComponent(continuation)}` } };
+  }
+  const checkout = (await db.query('SELECT * FROM checkouts WHERE id=$1 AND owner_key=$2 FOR UPDATE', [input.checkoutId, input.ownerKey])).rows[0];
+  if (!checkout) return failed('checkout_not_found');
+  if (checkout.status !== 'requires_buyer') return failed('checkout_not_active');
+  if (new Date(checkout.continuation_expires_at) <= new Date()) return failed('checkout_expired');
+  if (checkout.revision !== input.expectedRevision) return failed('revision_conflict');
+  if (input.type === 'update_checkout') {
+    if (!input.items.length) return failed('empty_checkout');
+    const priced = await priceLines(db, input.items);
+    if ('error' in priced) return failed(priced.error);
+    const voucher = discounts(input.codes ?? [], priced.subtotal);
+    await db.query(`UPDATE carts SET items=$1,subtotal=$2,total=$2::bigint-$3::bigint,discount=$3,voucher_codes=$4,voucher_results=$5,
+      revision=revision+1,updated_at=now() WHERE id=$6`,
+    [JSON.stringify(priced.lines), priced.subtotal, voucher.discount, JSON.stringify(voucher.codes), JSON.stringify(voucher.results), checkout.cart_id]);
+    const row = (await db.query('UPDATE checkouts SET total=$1,revision=revision+1,updated_at=now() WHERE id=$2 RETURNING *',
+      [priced.subtotal-voucher.discount, input.checkoutId])).rows[0];
+    return { status: 'succeeded', checkout: checkoutView(row) };
+  }
+  const row = (await db.query("UPDATE checkouts SET status='canceled',revision=revision+1,updated_at=now() WHERE id=$1 RETURNING *", [input.checkoutId])).rows[0];
+  return { status: 'succeeded', checkout: checkoutView(row) };
+}
+
+export async function executeRetailerOperation(pool: Pool, raw: unknown, hostedOrigin = 'https://retailer.example') {
+  const input = RetailerOperationSchema.parse(raw);
+  const { operationId, ...intent } = input;
+  const hash = createHash('sha256').update(JSON.stringify(intent)).digest('hex');
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const inserted = await db.query(`INSERT INTO retailer_operations(operation_id,owner_key,kind,request_hash,outcome)
+      VALUES($1,$2,$3,$4,'{}') ON CONFLICT DO NOTHING RETURNING operation_id`, [operationId, input.ownerKey, input.type, hash]);
+    if (!inserted.rowCount) {
+      const existing = (await db.query('SELECT owner_key,request_hash,outcome FROM retailer_operations WHERE operation_id=$1', [operationId])).rows[0];
+      if (!existing || existing.owner_key !== input.ownerKey || existing.request_hash !== hash) throw new AppError('operation_payload_conflict', 409);
+      await db.query('COMMIT');
+      return existing.outcome as Outcome;
+    }
+    await db.query("SELECT pg_advisory_xact_lock(hashtextextended('retailer:capacity',0))");
+    if (Number((await db.query('SELECT count(*) FROM retailer_operations')).rows[0].count) > 50000) throw new AppError('retailer_capacity_reached', 503);
+    const cartCapacity = input.type === 'create_cart' && Number((await db.query('SELECT count(*) FROM carts')).rows[0].count) >= 10000;
+    const outcome = cartCapacity ? failed('retailer_capacity_reached') : await apply(db, input, hostedOrigin);
+    await db.query('UPDATE retailer_operations SET outcome=$1 WHERE operation_id=$2', [outcome, operationId]);
+    await db.query('COMMIT');
+    return outcome;
+  } catch (error) { await db.query('ROLLBACK'); throw error; }
+  finally { db.release(); }
+}
+
+export async function lookupRetailerOperation(pool: Pool, operationId: string, ownerKey: string): Promise<Outcome | null> {
+  const row = (await pool.query('SELECT outcome FROM retailer_operations WHERE operation_id=$1 AND owner_key=$2 AND expires_at>now()',
+    [operationId, ownerKey])).rows[0];
+  return row?.outcome as Outcome | undefined ?? null;
+}
+
+export function registerRetailerCommerce(app: FastifyInstance, pool: Pool, allowTestFaults = false, hostedOrigin = 'https://retailer.example') {
+  app.post('/commerce/operations', async (request, reply) => {
+    const outcome = await executeRetailerOperation(pool, request.body, hostedOrigin);
+    if (allowTestFaults && request.headers['x-test-fault'] === 'drop_after_commit') {
+      reply.hijack(); reply.raw.destroy(); return;
+    }
+    return outcome;
+  });
+  app.get('/commerce/operations/:id', async request => {
+    const { id } = request.params as { id: string }; const ownerKey = String((request.query as { ownerKey?: string }).ownerKey ?? '');
+    const outcome = await lookupRetailerOperation(pool, id, ownerKey);
+    if (!outcome) throw new AppError('operation_not_found', 404);
+    return outcome;
+  });
+  app.get('/commerce/carts/:id', async request => {
+    const { id } = request.params as { id: string }; const ownerKey = String((request.query as { ownerKey?: string }).ownerKey ?? '');
+    const row = (await pool.query('SELECT * FROM carts WHERE id=$1 AND owner_key=$2', [id, ownerKey])).rows[0];
+    if (!row) throw new AppError('cart_not_found', 404);
+    return cartView(row);
+  });
+  app.get('/commerce/checkouts/:id', async request => {
+    const { id } = request.params as { id: string }; const ownerKey = String((request.query as { ownerKey?: string }).ownerKey ?? '');
+    const row = (await pool.query(`SELECT c.*,o.id AS order_id FROM checkouts c LEFT JOIN orders o ON o.checkout_id=c.id
+      WHERE c.id=$1 AND c.owner_key=$2`, [id, ownerKey])).rows[0];
+    if (!row) throw new AppError('checkout_not_found', 404);
+    const original = (await pool.query("SELECT outcome->'checkout'->>'continueUrl' AS url FROM retailer_operations WHERE owner_key=$1 AND outcome->'checkout'->>'id'=$2 AND kind='create_checkout' LIMIT 1", [ownerKey, id])).rows[0];
+    row.continue_url = row.continuation_redeemed_at ? `${hostedOrigin}/checkout/${id}` : original?.url;
+    row.cart = cartView((await pool.query('SELECT * FROM carts WHERE id=$1 AND owner_key=$2', [row.cart_id, ownerKey])).rows[0]);
+    return checkoutView(row);
+  });
+  app.get('/commerce/orders/:id', async request => {
+    const { id } = request.params as { id: string }; const ownerKey = String((request.query as { ownerKey?: string }).ownerKey ?? '');
+    const row = (await pool.query('SELECT id,status,currency,total,revision,created_at FROM orders WHERE id=$1 AND owner_key=$2', [id, ownerKey])).rows[0];
+    if (!row) throw new AppError('order_not_found', 404);
+    return { ...row, total: Number(row.total) };
+  });
+}

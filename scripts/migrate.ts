@@ -1,0 +1,33 @@
+import { readFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { Pool } from 'pg';
+
+export async function migrate(adminUrl: string) {
+  const admin = new Pool({ connectionString: adminUrl });
+  try {
+    for (const [role, password, dbName] of [
+      ['showmeout_app', 'local-app-only', 'showmeout'], ['retailer_app', 'local-retailer-only', 'showmeout_retailer'],
+    ] as const) {
+      // These are fixed local development identifiers, never caller-controlled SQL.
+      if (!(await admin.query('SELECT 1 FROM pg_roles WHERE rolname=$1', [role])).rowCount) {
+        await admin.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`);
+      }
+      if (!(await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [dbName])).rowCount) await admin.query(`CREATE DATABASE ${dbName}`);
+    }
+  } finally { await admin.end(); }
+  for (const [dbName, files] of [['showmeout', ['001-catalog.sql','002-catalog-commerce.sql','003-ucp-requests.sql','004-commerce-controls.sql','005-guest-shopping.sql']], ['showmeout_retailer', ['001-retailer.sql','002-retailer-hosted.sql','003-retailer-guests.sql']]] as const) {
+    const url = new URL(adminUrl); url.pathname = `/${dbName}`;
+    const pool = new Pool({ connectionString: url.href });
+    try {
+      await pool.query(`REVOKE CREATE ON SCHEMA public FROM PUBLIC`);
+      for (const file of files) await pool.query(await readFile(new URL(`../migrations/${file}`, import.meta.url), 'utf8'));
+    } finally { await pool.end(); }
+  }
+}
+if (import.meta.url === pathToFileURL(process.argv[1]!).href) {
+  const url = process.env.ADMIN_DATABASE_URL;
+  if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Local ADMIN_DATABASE_URL required; production provisioning is separate');
+  await migrate(url);
+  console.log('Local middleware and retailer migrations applied');
+}
+

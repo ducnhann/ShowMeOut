@@ -1,0 +1,364 @@
+{
+  "repository": "https://github.com/Universal-Commerce-Protocol/ucp",
+  "tag": "v2026-08-25",
+  "commit": "cd78fb38e819de77d9b527d110476eccb876f1bd",
+  "protocolVersion": "2026-08-25",
+  "artifactKind": "Unmodified upstream source schemas and REST binding; not generated website artifacts",
+  "sourceVersionPolicy": "The official release build injects release versions for dev.ucp schemas. Individual third-party versions are never inferred.",
+  "authentication": "Registered OAuth client bound to approved platform profile; managed provider verification pending",
+  "capabilities": [
+    "dev.ucp.shopping.catalog.search",
+    "dev.ucp.shopping.catalog.lookup",
+    "dev.ucp.shopping.cart",
+    "dev.ucp.shopping.checkout",
+    "dev.ucp.shopping.discount"
+  ],
+  "googleCompatibility": "Not verified; Google program admission is outside capability set D",
+  "artifacts": [
+    {
+      "path": "artifacts/schemas/capability.json",
+      "upstreamPath": "source/schemas/capability.json",
+      "sha256": "dca253b450a33e73c17a1f621ee0a7563bc59fd081cf05e9ea18dab2aba8a53f"
+    },
+    {
+      "path": "artifacts/schemas/common/types/actions.json",
+      "upstreamPath": "source/schemas/common/types/actions.json",
+      "sha256": "7ba00da1a03dfe8483a7580d537239f29fa71ab2185a328cb98feb1e28320bf0"
+    },
+    {
+      "path": "artifacts/schemas/common/types/amount.json",
+      "upstreamPath": "source/schemas/common/types/amount.json",
+      "sha256": "d58852228f9f4a16f133da64d0f2c1f6585a5f00d3d9dddea9ba87a53faef10c"
+    },
+    {
+      "path": "artifacts/schemas/common/types/available_payment_instrument.json",
+      "upstreamPath": "source/schemas/common/types/available_payment_instrument.json",
+      "sha256": "b0881f5b3834cbee2da7641a416aebff58b3b1a9645172002b356946a9c1cade"
+    },
+    {
+      "path": "artifacts/schemas/common/types/constraint_expression.json",
+      "upstreamPath": "source/schemas/common/types/constraint_expression.json",
+      "sha256": "c4d9f745a479eb920a0ec56dd6d7ff2269c8c5e6274cdba9467e64d2a5777882"
+    },
+    {
+      "path": "artifacts/schemas/common/types/context.json",
+      "upstreamPath": "source/schemas/common/types/context.json",
+      "sha256": "7bf78a40897136ae478c5226d2f6af00ad56399e40414cb486b0a6130d10bd96"
+    },
+    {
+      "path": "artifacts/schemas/common/types/description.json",
+      "upstreamPath": "source/schemas/common/types/description.json",
+      "sha256": "517f4db7e41b05f9c14539e6a9eae3428250f753117623a4eebc97ac9ce401d8"
+    },
+    {
+      "path": "artifacts/schemas/common/types/error_code.json",
+      "upstreamPath": "source/schemas/common/types/error_code.json",
+      "sha256": "b139dd840b8af8a835e7d097d0d859819b4e73ee88e7dccec78f3a3ea7ce379f"
+    },
+    {
+      "path": "artifacts/schemas/common/types/error_response.json",
+      "upstreamPath": "source/schemas/common/types/error_response.json",
+      "sha256": "9e2cfcc176f181259cb03a6c607d665bf365ceeaad48b3bb8528b5a97dbddb86"
+    },
+    {
+      "path": "artifacts/schemas/common/types/info_code.json",
+      "upstreamPath": "source/schemas/common/types/info_code.json",
+      "sha256": "0569948138560334e128a72401f2a8e1e6337d9861e2626d28ea12defd8efe6a"
+    },
+    {
+      "path": "artifacts/schemas/common/types/link.json",
+      "upstreamPath": "source/schemas/common/types/link.json",
+      "sha256": "c610ad41b379b78031f4d36c7933373458d6f516b7a1cb7b550ec9f73a99ac79"
+    },
+    {
+      "path": "artifacts/schemas/common/types/locality.json",
+      "upstreamPath": "source/schemas/common/types/locality.json",
+      "sha256": "31e3bc7f7e8834a191ecdd9dc39fcc7f7b018c83a6cc470d0510499e99a2ad82"
+    },
+    {
+      "path": "artifacts/schemas/common/types/measure.json",
+      "upstreamPath": "source/schemas/common/types/measure.json",
+      "sha256": "b2dda690deef2bc75b9bec6d707f5f4b3473dad5071e15dda5a921bc751ca6ba"
+    },
+    {
+      "path": "artifacts/schemas/common/types/media.json",
+      "upstreamPath": "source/schemas/common/types/media.json",
+      "sha256": "b3707358a04ffee645da0e217228e8399d3dcd571e1bbd0a22047c9093346684"
+    },
+    {
+      "path": "artifacts/schemas/common/types/message_error.json",
+      "upstreamPath": "source/schemas/common/types/message_error.json",
+      "sha256": "bf6e8cf9cf587fb6ddd8606e4d0385520845b1ea9777c1dfb2d25eff31ab9dab"
+    },
+    {
+      "path": "artifacts/schemas/common/types/message_info.json",
+      "upstreamPath": "source/schemas/common/types/message_info.json",
+      "sha256": "d5e26fd822c6f3c3ed4b1a80d1ae670ed29d851ee81412e1c7082c7b0a31d9e6"
+    },
+    {
+      "path": "artifacts/schemas/common/types/message_warning.json",
+      "upstreamPath": "source/schemas/common/types/message_warning.json",
+      "sha256": "0281891dc23ebdcaa19d5b872bc3071738fd8159ace9e532b8cdc0d9930ca87b"
+    },
+    {
+      "path": "artifacts/schemas/common/types/message.json",
+      "upstreamPath": "source/schemas/common/types/message.json",
+      "sha256": "58d01771ff82f8e8f82d6370a4ecf86053d941fc2cc5dde4095f341c2b08856d"
+    },
+    {
+      "path": "artifacts/schemas/common/types/pagination.json",
+      "upstreamPath": "source/schemas/common/types/pagination.json",
+      "sha256": "52d3d90075953c2a3506be6777cd253b6d547fc6ed6f26da60f9886b93ab8f6c"
+    },
+    {
+      "path": "artifacts/schemas/common/types/payment_credential.json",
+      "upstreamPath": "source/schemas/common/types/payment_credential.json",
+      "sha256": "417a89426c4c766087c486294abc2ede1a5a7e806e0761e5f85d5f41639cd412"
+    },
+    {
+      "path": "artifacts/schemas/common/types/payment_instrument.json",
+      "upstreamPath": "source/schemas/common/types/payment_instrument.json",
+      "sha256": "a1d5dddb985e940dd266755032d46dfb6eddbaf02b57ffc3fdd084c0fadf9f8e"
+    },
+    {
+      "path": "artifacts/schemas/common/types/payment.json",
+      "upstreamPath": "source/schemas/common/types/payment.json",
+      "sha256": "27905607a712c2f40270c97c348baabdca550583b0f2fcf7ecf5d0d2a65650fd"
+    },
+    {
+      "path": "artifacts/schemas/common/types/policy.json",
+      "upstreamPath": "source/schemas/common/types/policy.json",
+      "sha256": "2a71c28158bd24feb1367cd89cf735b5a155f37acab343c9036087ae1e670023"
+    },
+    {
+      "path": "artifacts/schemas/common/types/postal_address.json",
+      "upstreamPath": "source/schemas/common/types/postal_address.json",
+      "sha256": "d29b45f7fe9f76777951b7a2b965dedd55fb0727cc367afa286fec6a04afdb12"
+    },
+    {
+      "path": "artifacts/schemas/common/types/price_filter.json",
+      "upstreamPath": "source/schemas/common/types/price_filter.json",
+      "sha256": "633a1887177129057b3931c1450ab2e4b69bffb15e683176792c7720f54a16de"
+    },
+    {
+      "path": "artifacts/schemas/common/types/price_range.json",
+      "upstreamPath": "source/schemas/common/types/price_range.json",
+      "sha256": "a048f4a67b98da9ccb9ccc2f69b9d0b9a5270af4667d93a80c3669b186d2aa7e"
+    },
+    {
+      "path": "artifacts/schemas/common/types/price.json",
+      "upstreamPath": "source/schemas/common/types/price.json",
+      "sha256": "d25e48fffd0fabfc8785b4faf1b468526fb6c1c3473c4d3af019b2f56962dc13"
+    },
+    {
+      "path": "artifacts/schemas/common/types/quantity_unit.json",
+      "upstreamPath": "source/schemas/common/types/quantity_unit.json",
+      "sha256": "0a270261298d4a55c7669293f7f390831bff7b82127c5e4ad0cfc7cff35b0b71"
+    },
+    {
+      "path": "artifacts/schemas/common/types/request_constraints.json",
+      "upstreamPath": "source/schemas/common/types/request_constraints.json",
+      "sha256": "4a65cc8d892c15d6a4db1e2305d95591e4258c342ac8a5b40c99b974e9cf3a61"
+    },
+    {
+      "path": "artifacts/schemas/common/types/reverse_domain_name.json",
+      "upstreamPath": "source/schemas/common/types/reverse_domain_name.json",
+      "sha256": "a3dbfebb9293c0a4aacf473b93c9220a85c0d33ee4fdc7097a97916aa2fd793d"
+    },
+    {
+      "path": "artifacts/schemas/common/types/signals.json",
+      "upstreamPath": "source/schemas/common/types/signals.json",
+      "sha256": "8fa0e1ee25360c3ab0d8ed585d23c0ff78d626c9830ca8723191411965ed99f7"
+    },
+    {
+      "path": "artifacts/schemas/common/types/signed_amount.json",
+      "upstreamPath": "source/schemas/common/types/signed_amount.json",
+      "sha256": "e9c4c09d101ec83b5f9314712185b57e869988096de0f9a35bdc2269fdd5f19e"
+    },
+    {
+      "path": "artifacts/schemas/common/types/total.json",
+      "upstreamPath": "source/schemas/common/types/total.json",
+      "sha256": "00dcd33c1145ba10bb70bd069a6ed5f516af1fca4392ec9367be76bd908908d0"
+    },
+    {
+      "path": "artifacts/schemas/common/types/totals.json",
+      "upstreamPath": "source/schemas/common/types/totals.json",
+      "sha256": "f83f2c29103cd01ff1a6e6b30a59eb1737ae13bb5c29aeb7e557a6604c21bf4b"
+    },
+    {
+      "path": "artifacts/schemas/common/types/unit.json",
+      "upstreamPath": "source/schemas/common/types/unit.json",
+      "sha256": "67b2e78ee0021dfbc66e0cd3353f863421a4fad5b8f11fe039351c9948e1b03e"
+    },
+    {
+      "path": "artifacts/schemas/common/types/warning_code.json",
+      "upstreamPath": "source/schemas/common/types/warning_code.json",
+      "sha256": "6e1c442484c4674dc448b8d2ec242a516654bf13fbc6d7c540010eae1c7a5535"
+    },
+    {
+      "path": "artifacts/schemas/payment_handler.json",
+      "upstreamPath": "source/schemas/payment_handler.json",
+      "sha256": "103178619d728370700cdd3d3dc578b959f0e8f739fe0f0d6916f896ddcffa6b"
+    },
+    {
+      "path": "artifacts/schemas/service.json",
+      "upstreamPath": "source/schemas/service.json",
+      "sha256": "b2e8e85fcf369007a0b3c398f3bb14e28303a44dd936bc485fd6cd6bbe321b89"
+    },
+    {
+      "path": "artifacts/schemas/shopping/cart.json",
+      "upstreamPath": "source/schemas/shopping/cart.json",
+      "sha256": "9ae8ea1b7861804eb35f01da14cac46b9d48dfefdff289849d75a9b59fb1dd3c"
+    },
+    {
+      "path": "artifacts/schemas/shopping/catalog_lookup.json",
+      "upstreamPath": "source/schemas/shopping/catalog_lookup.json",
+      "sha256": "5c91367adb3be467792edebd927c537e74dfb8bda207c0b184b3b33021747bd0"
+    },
+    {
+      "path": "artifacts/schemas/shopping/catalog_search.json",
+      "upstreamPath": "source/schemas/shopping/catalog_search.json",
+      "sha256": "f56ec2d742b8cf70baedfcacfebcb3955422fa3948f218f08f8dd0dd21fbb38a"
+    },
+    {
+      "path": "artifacts/schemas/shopping/checkout.json",
+      "upstreamPath": "source/schemas/shopping/checkout.json",
+      "sha256": "828908a995182b192cba7cd1796ff2535d80947b5f5052fcbaa5db29b9239e5a"
+    },
+    {
+      "path": "artifacts/schemas/shopping/discount.json",
+      "upstreamPath": "source/schemas/shopping/discount.json",
+      "sha256": "560eecf8b240db7d45180ccab7bb8fbc851b0b12cde1e716154acdb818759082"
+    },
+    {
+      "path": "artifacts/schemas/shopping/order.json",
+      "upstreamPath": "source/schemas/shopping/order.json",
+      "sha256": "05ea5f07591d8422afe3fe23ad48a6b3d6c373970a98f8b2ebc551f9a133494d"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/adjustment.json",
+      "upstreamPath": "source/schemas/shopping/types/adjustment.json",
+      "sha256": "6a4031d5a58c5f0fdeefcf6f9febbb0d77ce33b6c065c042b7bb143e351c5dea"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/attribution.json",
+      "upstreamPath": "source/schemas/shopping/types/attribution.json",
+      "sha256": "2b81a68cde895489ed65be4f9e8e77c6744bc8cafcc7a45c3609677eec105c01"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/availability.json",
+      "upstreamPath": "source/schemas/shopping/types/availability.json",
+      "sha256": "c82dc5baf43148d0def43ae20c3a70bfafab5271bcd2891df791c8e24f7f6a39"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/buyer.json",
+      "upstreamPath": "source/schemas/shopping/types/buyer.json",
+      "sha256": "52336edce7fa32c13685a49dbc68f3e4cbde92e6678b4047810db688195bbb30"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/category.json",
+      "upstreamPath": "source/schemas/shopping/types/category.json",
+      "sha256": "a88eb0ffac83db4d56f97a0a02700ccf6a51546801dd2ec434ff53a32904c509"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/detail_option_value.json",
+      "upstreamPath": "source/schemas/shopping/types/detail_option_value.json",
+      "sha256": "6429f1d14709dcdcec3ca99f75379dc872f527c3a72bf82056006636315451d0"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/expectation.json",
+      "upstreamPath": "source/schemas/shopping/types/expectation.json",
+      "sha256": "13d8d2b0a933bb744e1c3dff0e2fc054f9f1f265dbfca821ae0263470bf24405"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/fulfillment_event.json",
+      "upstreamPath": "source/schemas/shopping/types/fulfillment_event.json",
+      "sha256": "575194798ec297bc3e5ad6a66feaa0655096da823552fae60b3ef9c40fe91d54"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/input_correlation.json",
+      "upstreamPath": "source/schemas/shopping/types/input_correlation.json",
+      "sha256": "113a12ac38d90fd919d9c5aa8aead3ccee9cc99b369fe6ab8329752727a4f0a9"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/item.json",
+      "upstreamPath": "source/schemas/shopping/types/item.json",
+      "sha256": "f3434003ed01f3bc9892460b3acc68fd4a2311ed8272245449d32a26ea248fc9"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/line_item.json",
+      "upstreamPath": "source/schemas/shopping/types/line_item.json",
+      "sha256": "74d664f67134555a10110a0ad2769b1f45b5627fa36ed246fd269062dba84278"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/option_value.json",
+      "upstreamPath": "source/schemas/shopping/types/option_value.json",
+      "sha256": "10a05e9ba5ca63efabccd4e4cd484587f3fcf4ae70279c2053833a2d1b21a242"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/order_confirmation.json",
+      "upstreamPath": "source/schemas/shopping/types/order_confirmation.json",
+      "sha256": "74686fced8d623f4bd05065cdbf112c2c15ba83e0189f40e1c90486896ab5345"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/order_line_item.json",
+      "upstreamPath": "source/schemas/shopping/types/order_line_item.json",
+      "sha256": "5e95019ac66cf9f86cb6f0766e17f739c4e49034271760a8ea1c285d7cfa3166"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/product_option.json",
+      "upstreamPath": "source/schemas/shopping/types/product_option.json",
+      "sha256": "cf98b3a8e91e7d899482cb7f0c9a6d7e4f214f77d8929f3d3099edae4602149d"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/product.json",
+      "upstreamPath": "source/schemas/shopping/types/product.json",
+      "sha256": "791ca8dc31dc5862e026455c0e18311f220096d44f297e84389b4ee0d41f378a"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/rating.json",
+      "upstreamPath": "source/schemas/shopping/types/rating.json",
+      "sha256": "62502604ecb28607eb638963d4746079abac695ca8dcc8fa14ab431c784c60fe"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/search_filters.json",
+      "upstreamPath": "source/schemas/shopping/types/search_filters.json",
+      "sha256": "7632c64c5a1ff168178e7f0d894c8c0177c46742efe71cc68b2bb6d740763637"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/selected_option.json",
+      "upstreamPath": "source/schemas/shopping/types/selected_option.json",
+      "sha256": "7502a1eaa0a5f2d21b5103d05d25e51ae15d05e4f7e7ccdd87064a25a23cabd6"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/unit_price.json",
+      "upstreamPath": "source/schemas/shopping/types/unit_price.json",
+      "sha256": "e6ced82ea13b74f91592d658258d1aecaca1b107055e973cb3e975a564ae2daf"
+    },
+    {
+      "path": "artifacts/schemas/shopping/types/variant.json",
+      "upstreamPath": "source/schemas/shopping/types/variant.json",
+      "sha256": "277fbf2cc72ea6a831c6df76a516c201c8ef6981ae5c39bd2a396855a8a23bcd"
+    },
+    {
+      "path": "artifacts/schemas/transports/embedded_config.json",
+      "upstreamPath": "source/schemas/transports/embedded_config.json",
+      "sha256": "d7c6121e17fbd682738a336b54113a2a0c90cc2656fe40a42f029acfe5340c81"
+    },
+    {
+      "path": "artifacts/schemas/ucp.json",
+      "upstreamPath": "source/schemas/ucp.json",
+      "sha256": "e76ca741a35c637c1c333bbdb740419bc92545493b68740ed108d5feb1b4befa"
+    },
+    {
+      "path": "artifacts/services/shopping/rest.openapi.json",
+      "upstreamPath": "source/services/shopping/rest.openapi.json",
+      "sha256": "a7822118e5ef00a17c222354978949e87d0d16faee7dbecf215e28cd525bbd45"
+    },
+    {
+      "path": "LICENSE",
+      "upstreamPath": "LICENSE",
+      "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5"
+    }
+  ]
+}

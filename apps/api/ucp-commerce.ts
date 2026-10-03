@@ -1,0 +1,181 @@
+import { guestOwner, admitShopping, ucpGuestClient, shoppingLock } from './guest-shopping.ts';
+import { createHash } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import type { Pool } from 'pg';
+import { z } from 'zod';
+import type { Scope } from '../../packages/contracts/catalog.ts';
+import { AppError } from '../../packages/contracts/errors.ts';
+import { commerceResponseValidator, requestSchema } from '../../packages/contracts/ucp/commerce.ts';
+import { ucpValidator } from '../../packages/contracts/ucp/validate.ts';
+import { getCatalogItem, listCatalogItems } from './catalog.ts';
+import { scoped } from './db.ts';
+import { executeOperation, getOperation, prepareOperation, provisionCommerceGrant, readCart, syncCheckout,
+  type RetailerCommerce, type RetailerIntent } from './operations.ts';
+import type { Principal } from './auth.ts';
+import type { UcpConfig } from './ucp.ts';
+
+const version = '2026-08-25';
+const uuid = z.string().uuid();
+const operationId = (value: string) => {
+  const bytes = createHash('sha256').update(value).digest(); bytes[6] = (bytes[6]! & 15) | 80; bytes[8] = (bytes[8]! & 63) | 128;
+  const hex = bytes.subarray(0, 16).toString('hex'); return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+};
+type Config = { retailer: RetailerCommerce; buyerSubject?: string; clients?: string[] };
+type Row = Record<string, any>;
+
+export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Scope, origin: string, ucp: UcpConfig,
+  config: Config, authenticate: (authorization: string | undefined, scope: string) => Promise<Principal>, guest = false) {
+  const validators = ucpValidator();
+  const validated = new Map<string, ReturnType<Awaited<typeof validators>['compile']>>();
+  for (const kind of ['cart', 'checkout'] as const) {
+    const base = kind === 'cart' ? '/ucp/carts' : '/ucp/checkout-sessions';
+    for (const [method, suffix, action] of [
+      ['POST', '', 'create'], ['GET', '/:id', 'read'], ['PUT', '/:id', 'update'], ['POST', '/:id/cancel', 'cancel'],
+      ...(kind === 'checkout' ? [['POST', '/:id/complete', 'complete']] : []),
+    ] as const) {
+      app.route({ method: method as 'GET' | 'POST' | 'PUT', url: base + suffix, handler: async (request, reply) => {
+        const owner = guest ? await guestOwner(pool, scope, ucpGuestClient(ucp.platformProfileUrl), request.headers['x-shopping-session']) : await authenticate(request.headers.authorization, 'commerce:write');
+        if (!guest && (owner.subject !== config.buyerSubject || !config.clients?.includes(owner.client))) throw new AppError('commerce_client_denied', 403);
+        if (!guest) await provisionCommerceGrant(pool, scope, owner);
+        if (guest) await admitShopping(pool, scope, request.ip, owner.client, method === 'GET' ? 'request' : 'write', owner);
+        await scoped(pool, scope, async db => {
+          if ((await db.query('SELECT status FROM commerce_grants WHERE subject=$1 AND client_id=$2', [owner.subject, owner.client])).rows[0]?.status !== 'active')
+            throw new AppError('grant_inactive', 403);
+        });
+        const platform = ucp.platformProfile as { ucp?: { version?: string; capabilities?: Record<string, { version: string }[]>; services?: Record<string, { version: string; transport: string }[]> } };
+        const negotiated = (name: string) => platform.ucp?.capabilities?.[name]?.some(entry => entry.version === version);
+        if (request.headers['ucp-agent'] !== `profile="${ucp.platformProfileUrl}"` || platform.ucp?.version !== version ||
+          !platform.ucp.services?.['dev.ucp.shopping']?.some(entry => entry.version === version && entry.transport === 'rest') ||
+          !negotiated(`dev.ucp.shopping.${kind}`)) throw new AppError('unsupported_platform');
+        uuid.parse(request.headers['request-id']);
+        const id = suffix ? uuid.parse((request.params as { id: string }).id) : undefined;
+        const discount = Boolean(negotiated('dev.ucp.shopping.discount'));
+        const ajv = await validators;
+        if (!ajv.getSchema('https://ucp.dev/schemas/ucp.json#/$defs/platform_schema')!(platform.ucp)) throw new AppError('unsupported_platform');
+        const body = request.body ?? {};
+        if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AppError('invalid_request');
+        if (action === 'cancel' && Object.keys(body as object).length) throw new AppError('invalid_request');
+        if (['create','update','complete'].includes(action)) {
+          const schemaKey = `${kind}:${action}:${discount}`;
+          if (!validated.has(schemaKey)) validated.set(schemaKey, ajv.compile(requestSchema(ajv, kind, action as 'create' | 'update' | 'complete', discount)));
+          if (!validated.get(schemaKey)!(body)) throw new AppError('invalid_request');
+        }
+        const input = body as Row;
+        if (['buyer','context','signals','attribution'].some(field => input[field] !== undefined) ||
+          (input.payment && Object.keys(input.payment).length)) throw new AppError('unsupported_field');
+        const load = async () => kind === 'cart' ? await readCart(pool, scope, owner, id!, config.retailer) :
+          (await syncCheckout(pool, scope, owner, id!, config.retailer)).checkout;
+        const render = async (resource: Row, messages: Row[] = []) => {
+          const cart = kind === 'cart' ? resource : resource.cart ?? await readCart(pool, scope, owner, resource.cartId, config.retailer);
+          const catalog = await listCatalogItems(pool, scope);
+          const lines = (cart.items as Row[]).map((line, index) => ({ id: String(index + 1),
+            item: { id: catalog.find(item => item.retailerVariantId === line.variantId)?.id ?? line.variantId, title: line.title, price: line.unitPrice },
+            quantity: line.quantity, totals: [{ type: 'subtotal', amount: line.unitPrice * line.quantity }, { type: 'total', amount: line.unitPrice * line.quantity }] }));
+          const capabilities = [`dev.ucp.shopping.${kind}`, ...(discount ? ['dev.ucp.shopping.discount'] : []),
+            ...(kind === 'checkout' && negotiated('dev.ucp.shopping.cart') ? ['dev.ucp.shopping.cart'] : [])];
+          const feedback = (cart.vouchers as Row[]).filter(entry => entry.status === 'rejected').map(entry => ({ type: 'warning',
+            code: 'discount_code_not_applied', content: `Discount code ${entry.code} was rejected by the retailer.` }));
+          const status = resource.status === 'completed' ? 'completed' : resource.status === 'canceled' ? 'canceled' :
+            resource.expiresAt && new Date(resource.expiresAt) <= new Date() ? 'incomplete' : 'requires_escalation';
+          const retailerOrigin = resource.continueUrl ? new URL(resource.continueUrl).origin : origin;
+          const response: Row = { ucp: { version, status: 'success', capabilities: Object.fromEntries(capabilities.map(name => [name, [{ version }]])),
+            ...(kind === 'checkout' ? { payment_handlers: {} } : {}) }, id: resource.id, line_items: lines, currency: cart.currency,
+            totals: [{ type: 'subtotal', amount: cart.subtotal }, ...(Number(cart.discount) > 0 ? [{ type: 'discount', amount: -Number(cart.discount) }] : []), { type: 'total', amount: cart.total }],
+            messages: [...messages, ...feedback, ...(kind === 'cart' && resource.status !== 'active' ? [{ type: 'info',
+              code: `cart_${resource.status}`, content: `This cart is ${resource.status}. Create a new cart to shop again.` }] : [])],
+            ...(discount ? { discounts: { codes: (cart.vouchers as Row[]).map(entry => entry.code), applied: (cart.vouchers as Row[])
+              .filter(entry => entry.status === 'accepted').map(entry => ({ code: entry.code, title: 'SAVE10', amount: cart.discount })) } } : {}) };
+          if (kind === 'checkout') {
+            Object.assign(response, { status, links: [{ type: 'privacy_policy', url: `${retailerOrigin}/policies/privacy` },
+              { type: 'terms_of_service', url: `${retailerOrigin}/policies/terms` }], expires_at: new Date(resource.expiresAt).toISOString() });
+            if (status === 'requires_escalation') {
+              response.continue_url = resource.continueUrl;
+              response.messages.push({ type: 'error', code: 'buyer_review_required', content: 'Confirm this purchase on the retailer page.', severity: 'requires_buyer_review' });
+              if (!response.continue_url) throw new AppError('checkout_handoff_unavailable', 503);
+            }
+            if (status === 'incomplete') response.messages.push({ type: 'error', code: 'checkout_expired',
+              content: 'This checkout has expired. Start a new cart.', severity: 'unrecoverable' });
+            if (resource.orderId) response.order = { id: resource.orderId, permalink_url: `${retailerOrigin}/orders/${resource.orderId}` };
+          }
+          const validate = commerceResponseValidator(ajv, kind, discount);
+          if (!validate(response)) throw new Error(`Invalid locked commerce response: ${JSON.stringify(validate.errors)}`);
+          return response;
+        };
+        if (action === 'read') return render(await load());
+        const key = uuid.parse(request.headers['idempotency-key']);
+        const path = request.url;
+        const opId = operationId(`${scope.tenant}\0${scope.environment}\0${owner.subject}\0${owner.client}\0${key}`);
+        const cached = await scoped(pool, scope, async db => {
+          await shoppingLock(db, scope);
+          if (!(await db.query('SELECT 1 FROM ucp_requests WHERE subject=$1 AND client_id=$2 AND key=$3', [owner.subject, owner.client, key])).rowCount && Number((await db.query('SELECT count(*) FROM ucp_requests')).rows[0].count) >= 50000) throw new AppError('shopping_capacity_reached', 503);
+          await db.query(`INSERT INTO ucp_requests(tenant_id,environment,subject,client_id,key,operation_id,method,path,input)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING`, [scope.tenant, scope.environment, owner.subject, owner.client, key, opId, method, path, body]);
+          const row = (await db.query(`SELECT *,input=$4::jsonb AS same_input FROM ucp_requests WHERE subject=$1 AND client_id=$2 AND key=$3`,
+            [owner.subject, owner.client, key, body])).rows[0];
+          if (!row.same_input || row.method !== method || row.path !== path) throw new AppError('idempotency_conflict', 409);
+          if (Date.now() - new Date(row.created_at).getTime() > 7 * 86400000) throw new AppError('idempotency_expired', 409);
+          return row;
+        });
+        if (cached.response) return reply.code(cached.http_status).send(cached.response);
+        const mappedLines = async () => {
+          const raw = input.line_items as Row[];
+          if (raw.length > 50) throw new AppError('invalid_line_items');
+          const result = [];
+          for (const line of raw) {
+            if (line.quantity > 20 || line.parent_id || (line.item.quantity_unit &&
+              (line.item.quantity_unit.unit !== 'C62' || (line.item.quantity_unit.scale ?? 0) !== 0))) throw new AppError('unsupported_quantity');
+            const variant = await getCatalogItem(pool, scope, uuid.parse(line.item.id));
+            result.push({ variantId: variant.retailerVariantId, quantity: line.quantity });
+          }
+          return result;
+        };
+        const codes = (current?: Row) => z.array(z.string().trim().min(1).max(40)).max(10)
+          .parse(input.discounts?.codes ?? current?.vouchers?.map((entry: Row) => entry.code) ?? []);
+        const run = async (operation: string, intent: () => Promise<RetailerIntent>) => {
+          try { await getOperation(pool, scope, owner, operation); }
+          catch (error) {
+            if (!(error instanceof AppError && error.code === 'operation_not_found')) throw error;
+            await prepareOperation(pool, scope, owner, await intent(), operation);
+          }
+          const result = await executeOperation(pool, scope, owner, operation, config.retailer);
+          if (result.state === 'unknown_outcome') throw new AppError('outcome_pending_retry_same_key', 503);
+          if (result.state === 'expired') throw new AppError('request_expired', 409);
+          return result.outcome as Row;
+        };
+        let resource: Row; let messages: Row[] = []; let httpStatus = action === 'create' ? 201 : 200;
+        if (action === 'complete') resource = await load(); // Buyer confirmation is exclusively retailer-hosted.
+        else {
+          let createdCart: Row | undefined;
+          if (kind === 'checkout' && action === 'create' && !input.cart_id) {
+            if (!input.line_items.length) throw new AppError('empty_checkout', 409);
+            const cart = await run(operationId(`${opId}:cart`), async () => ({ type: 'create_cart', items: await mappedLines(), codes: codes() }));
+            if (cart.status !== 'succeeded') throw new AppError(String(cart.error), 409);
+            createdCart = cart.cart;
+          }
+          const outcome = await run(opId, async () => {
+            if (kind === 'cart' && action === 'create') return { type: 'create_cart', items: await mappedLines(), codes: codes() };
+            if (kind === 'checkout' && action === 'create') {
+              const cart = createdCart ?? await readCart(pool, scope, owner, uuid.parse(input.cart_id), config.retailer);
+              return { type: 'create_checkout', cartId: cart.id as string, expectedRevision: cart.revision as number };
+            }
+            const current: Row = await load();
+            if (kind === 'cart') return action === 'cancel' ? { type: 'cancel_cart', cartId: id!, expectedRevision: current.revision as number } :
+              { type: 'replace_cart', cartId: id!, expectedRevision: current.revision as number, items: await mappedLines(), codes: codes(current) };
+            return action === 'cancel' ? { type: 'cancel_checkout', checkoutId: id!, expectedRevision: current.revision as number } :
+              { type: 'update_checkout', checkoutId: id!, expectedRevision: current.revision as number, items: await mappedLines(), codes: codes(current.cart) };
+          });
+          if (outcome.status === 'succeeded') resource = kind === 'cart' ? outcome.cart :
+            (await syncCheckout(pool, scope, owner, outcome.checkout.id, config.retailer)).checkout;
+          else if (id) {
+            resource = await load(); messages = [{ type: 'error', code: outcome.error, content: outcome.error, severity: 'recoverable' }];
+          } else throw new AppError(String(outcome.error), 409);
+        }
+        const response = await render(resource!, messages);
+        // First completed wire response wins under concurrent identical retries.
+        const saved = await scoped(pool, scope, async db => (await db.query(`UPDATE ucp_requests SET response=COALESCE(response,$4),http_status=COALESCE(http_status,$5)
+          WHERE subject=$1 AND client_id=$2 AND key=$3 RETURNING response,http_status`, [owner.subject, owner.client, key, response, httpStatus])).rows[0]);
+        return reply.code(saved.http_status).send(saved.response);
+      } });
+    }
+  }
+}

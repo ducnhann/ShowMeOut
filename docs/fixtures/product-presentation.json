@@ -1,0 +1,43 @@
+{
+  "purpose": "Documentation-only independent presentation example; no live IDs or owner credentials",
+  "retailerLabel": "ShowMeOut mock retailer",
+  "provenanceLabel": "Synthetic catalog snapshot",
+  "product": {
+    "id": "product-blue-shirt",
+    "title": "Áo thun xanh",
+    "description": {
+      "plain": "Áo thun xanh"
+    },
+    "price_range": {
+      "min": {
+        "amount": 150000,
+        "currency": "VND"
+      },
+      "max": {
+        "amount": 150000,
+        "currency": "VND"
+      }
+    },
+    "variants": [
+      {
+        "id": "variant-blue-shirt-m",
+        "sku": "shirt-01-M",
+        "title": "Áo thun xanh M",
+        "description": {
+          "plain": "Áo thun xanh M"
+        },
+        "price": {
+          "amount": 150000,
+          "currency": "VND"
+        },
+        "availability": {
+          "available": true,
+          "status": "in_stock"
+        }
+      }
+    ]
+  },
+  "selectedVariantId": "variant-blue-shirt-m",
+  "selected": false,
+  "imagePolicy": "approved_fixture_or_fallback"
+}

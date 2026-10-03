@@ -1,0 +1,41 @@
+{
+  "recordedAt": "2026-10-03T07:42:38.365Z",
+  "declaration": {
+    "seconds": 60,
+    "shoppers": 10,
+    "cycleSeconds": 60,
+    "fixture": "30 products / 60 variants",
+    "topology": "one API, one worker, one retailer; loopback HTTP; PostgreSQL runtime roles",
+    "requestLimitPerIpPerMinute": 120,
+    "catalogRefreshSeconds": 300,
+    "auth": "anonymous guest capabilities; no buyer login",
+    "hostedConfirmation": "real retailer handler via injection; not browser/TLS timing",
+    "hardware": {
+      "platform": "win32",
+      "arch": "x64",
+      "cpu": "Intel(R) Core(TM) i5-14600K",
+      "logicalCpus": 20,
+      "memoryBytes": 16938364928,
+      "node": "v22.14.0"
+    }
+  },
+  "elapsedSeconds": 60.0083683,
+  "requests": 80,
+  "journeys": 10,
+  "orderCount": 10,
+  "refreshes": 1,
+  "errors": {},
+  "catalog": {
+    "samples": 20,
+    "p95Ms": 9.069800000000214,
+    "targetMs": 500
+  },
+  "synchronization": {
+    "mechanism": "guest-owned polling; no callback inbox advertised",
+    "samples": 10,
+    "p95Ms": 68.66019999999844,
+    "targetMs": 60000
+  },
+  "ucpLockManifestSha256": "49ec35eb6ecbd8c8dd5b23b2bdbf371f2489f816e902dfbb92b38d386991895e",
+  "passed": true
+}

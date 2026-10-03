@@ -1,0 +1,151 @@
+import { createHash } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
+import { MappingSchema, mapItem, normalizeSearch, type Scope, type CatalogItem } from '../../packages/contracts/catalog.ts';
+import { AppError } from '../../packages/contracts/errors.ts';
+import { scoped } from './db.ts';
+
+export async function approveMapping(pool: Pool, scope: Scope, input: unknown, approver: string) {
+  const mapping = MappingSchema.parse(input);
+  if (!approver.trim() || approver.length > 200) throw new AppError('invalid_approver');
+  return scoped(pool, scope, async db => {
+    await db.query('INSERT INTO tenants VALUES ($1,$2) ON CONFLICT DO NOTHING', [scope.tenant, scope.environment]);
+    await db.query('INSERT INTO catalogs(tenant_id,environment) VALUES ($1,$2) ON CONFLICT DO NOTHING', [scope.tenant, scope.environment]);
+    const result = await db.query('INSERT INTO mappings(tenant_id,environment,definition,approved_by) VALUES ($1,$2,$3,$4) RETURNING id', [scope.tenant, scope.environment, mapping, approver]);
+    return result.rows[0].id as string;
+  });
+}
+
+export async function currentGeneration(pool: Pool, scope: Scope) {
+  return scoped(pool, scope, async db => (await db.query('SELECT generation FROM catalogs')).rows[0]?.generation as number | undefined);
+}
+
+export function preview(items: unknown[]) {
+  return items.map(input => {
+    try { return { item: mapItem(input), issue: null }; }
+    catch { return { item: null, issue: 'invalid_source_item' }; }
+  });
+}
+
+async function identity(db: PoolClient, scope: Scope, kind: string, sourceId: string): Promise<string> {
+  const result = await db.query(`INSERT INTO identities(tenant_id,environment,kind,source_id) VALUES ($1,$2,$3,$4)
+    ON CONFLICT(tenant_id,environment,kind,source_id) DO UPDATE SET source_id=excluded.source_id RETURNING canonical_id`,
+  [scope.tenant, scope.environment, kind, sourceId]);
+  return result.rows[0].canonical_id;
+}
+
+export type CompleteSnapshot = {
+  source?: 'retailer-rest-v1'; mode?: 'full_snapshot'; revision: number; items: unknown[]; complete: true; total: number;
+} | {
+  source?: 'retailer-rest-v1'; mode: 'delta'; revision: number; items: unknown[]; tombstones: string[]; complete: true; total: number;
+};
+export async function activate(pool: Pool, scope: Scope, mappingId: string, expectedGeneration: number,
+  snapshot: CompleteSnapshot, lease?: { jobId: string; token: string }) {
+  if (snapshot.source !== undefined && snapshot.source !== 'retailer-rest-v1') throw new AppError('non_authoritative_source', 409);
+  if (snapshot.complete !== true || snapshot.items.length !== snapshot.total || snapshot.total > 10000 || !Number.isSafeInteger(snapshot.revision) || snapshot.revision < 0) throw new AppError('incomplete_snapshot');
+  const mode = snapshot.mode ?? 'full_snapshot';
+  const tombstones = snapshot.mode === 'delta' ? snapshot.tombstones.map(id => id.trim()) : [];
+  if (tombstones.some(id => !id || id.length > 120) || new Set(tombstones).size !== tombstones.length) throw new AppError('invalid_tombstone');
+  const seen = new Set<string>(tombstones);
+  const rows = snapshot.items.map(input => {
+    const id = input && typeof input === 'object' && 'ma_bien_the' in input ? input.ma_bien_the : null;
+    if (typeof id !== 'string' || !id.trim() || id.length > 120) throw new AppError('unidentifiable_record');
+    const sourceId = id.trim();
+    if (seen.has(sourceId)) throw new AppError('duplicate_variant');
+    seen.add(sourceId);
+    let item: CatalogItem | null;
+    try { item = mapItem(input); } catch { item = null; }
+    if (item && item.sourceRevision > snapshot.revision) throw new AppError('inconsistent_revision');
+    return { sourceId, item };
+  });
+  const hash = createHash('sha256').update(JSON.stringify({ mode, rows: [...rows].sort((a,b) => a.sourceId.localeCompare(b.sourceId)), tombstones: [...tombstones].sort() })).digest('hex');
+  return scoped(pool, scope, async db => {
+    const mapping = (await db.query('SELECT definition FROM mappings WHERE id=$1', [mappingId])).rows[0];
+    if (!mapping) throw new AppError('mapping_not_approved', 409);
+    MappingSchema.parse(mapping.definition);
+    if (lease) {
+      const owned = await db.query("SELECT id FROM jobs WHERE id=$1 AND lease=$2 AND state='running' AND lease_until>now() FOR UPDATE", [lease.jobId, lease.token]);
+      if (!owned.rowCount) throw new AppError('job_lease_lost', 409);
+    }
+    const catalog = (await db.query('SELECT * FROM catalogs FOR UPDATE')).rows[0];
+    if (!catalog || catalog.generation !== expectedGeneration) throw new AppError('activation_conflict', 409);
+    if (BigInt(snapshot.revision) < BigInt(catalog.source_revision)) throw new AppError('older_snapshot', 409);
+    if (String(snapshot.revision) === catalog.source_revision && catalog.source_hash !== hash) throw new AppError('same_revision_conflict', 409);
+    const generation = expectedGeneration + 1;
+    const accepted = rows.filter(row => row.item).length;
+    const job = await db.query(`INSERT INTO imports(tenant_id,environment,mapping_id,generation,source_revision,received,accepted,quarantined)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, [scope.tenant, scope.environment, mappingId, generation, snapshot.revision, rows.length, accepted, rows.length-accepted]);
+    const importId: string = job.rows[0].id;
+    for (const row of rows) {
+      if (!row.item) {
+        await db.query('INSERT INTO quarantine VALUES ($1,$2,$3,$4,$5)', [scope.tenant, scope.environment, importId, row.sourceId, 'invalid_source_item']);
+        continue;
+      }
+      const item = row.item;
+      const previous = (await db.query('SELECT item, tombstone_revision FROM variants WHERE source_id=$1', [row.sourceId])).rows[0];
+      if (previous?.tombstone_revision !== null && previous?.tombstone_revision !== undefined) throw new AppError('tombstoned_identifier', 409);
+      if (previous && item.sourceRevision < previous.item.sourceRevision) throw new AppError('older_item_revision', 409);
+      if (previous && item.productId !== previous.item.productId) throw new AppError('variant_parent_changed', 409);
+      if (previous && item.sourceRevision === previous.item.sourceRevision) {
+        const same = await db.query('SELECT item=$2::jsonb AS same FROM variants WHERE source_id=$1', [row.sourceId, item]);
+        if (!same.rows[0].same) throw new AppError('same_item_revision_conflict', 409);
+      }
+      const productId = await identity(db, scope, 'product', item.productId);
+      const variantId = await identity(db, scope, 'variant', item.variantId);
+      await db.query(`INSERT INTO variants(tenant_id,environment,source_id,canonical_id,product_id,mapping_id,item,search_text,observed_at,commercial_expires_at,descriptive_expires_at,generation)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),now()+interval '15 minutes',now()+interval '24 hours',$9)
+        ON CONFLICT(tenant_id,environment,source_id) DO UPDATE SET item=excluded.item,search_text=excluded.search_text,mapping_id=excluded.mapping_id,
+          observed_at=excluded.observed_at,commercial_expires_at=excluded.commercial_expires_at,descriptive_expires_at=excluded.descriptive_expires_at,generation=excluded.generation`,
+      [scope.tenant, scope.environment, row.sourceId, variantId, productId, mappingId, item, normalizeSearch(`${item.title} ${item.variantId}`), generation]);
+    }
+    for (const sourceId of tombstones) {
+      const previous = (await db.query('SELECT item,tombstone_revision FROM variants WHERE source_id=$1 FOR UPDATE', [sourceId])).rows[0];
+      if (previous?.tombstone_revision === null && BigInt(snapshot.revision) <= BigInt(previous.item.sourceRevision)) throw new AppError('older_tombstone', 409);
+      if (previous) await db.query('UPDATE variants SET tombstone_revision=$1,generation=$2 WHERE source_id=$3 AND tombstone_revision IS NULL', [snapshot.revision, generation, sourceId]);
+    }
+    if (mode === 'full_snapshot') {
+      await db.query('UPDATE variants SET tombstone_revision=$1,generation=$2 WHERE NOT(source_id=ANY($3::text[])) AND tombstone_revision IS NULL', [snapshot.revision, generation, [...seen]]);
+    }
+    await db.query('UPDATE catalogs SET generation=$1,source_revision=$2,source_hash=$3,activated_at=now()', [generation, snapshot.revision, hash]);
+    if (lease) await db.query("UPDATE jobs SET state='succeeded',lease_until=NULL WHERE id=$1 AND lease=$2", [lease.jobId, lease.token]);
+    return { importId, generation, accepted, quarantined: rows.length-accepted };
+  });
+}
+
+export async function searchCatalog(pool: Pool, scope: Scope, query: string, limit = 10) {
+  if (query.length > 200 || !Number.isInteger(limit) || limit < 1 || limit > 50) throw new AppError('invalid_search');
+  const terms = normalizeSearch(query).split(/\s+/).filter(Boolean).map(term => `%${term.replace(/[\\%_]/g, '\\$&')}%`);
+  return scoped(pool, scope, async db => {
+    const result = await db.query(`SELECT canonical_id AS id, product_id, item, mapping_id, generation, observed_at,
+      commercial_expires_at, commercial_expires_at>now() AS fresh
+      FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND search_text LIKE ALL($1::text[])
+      ORDER BY source_id LIMIT $2`, [terms, limit]);
+    return result.rows.map(publicItem);
+  });
+}
+function publicItem(row: { item: CatalogItem; id: string; product_id: string; fresh: boolean; observed_at: Date; commercial_expires_at: Date; mapping_id: string; generation: number }) {
+  const item = row.item as CatalogItem;
+  return { id: row.id, productId: row.product_id, title: item.title, retailerVariantId: item.variantId,
+    priceMinor: row.fresh ? item.priceMinor : null, currency: item.currency, availability: row.fresh ? item.availability : 'unknown',
+    snapshotFresh: row.fresh, observedAt: row.observed_at, commercialExpiresAt: row.commercial_expires_at,
+    mappingId: row.mapping_id, generation: row.generation, retailerUrl: item.url, imageUrl: item.imageUrl };
+}
+export async function getCatalogItem(pool: Pool, scope: Scope, id: string) {
+  return scoped(pool, scope, async db => {
+    const result = await db.query(`SELECT canonical_id AS id,product_id,item,mapping_id,generation,observed_at,commercial_expires_at,
+      commercial_expires_at>now() AS fresh FROM variants WHERE canonical_id=$1 AND tombstone_revision IS NULL AND descriptive_expires_at>now()`, [id]);
+    if (!result.rowCount) throw new AppError('not_found', 404);
+    return publicItem(result.rows[0]);
+  });
+}
+
+export async function listCatalogItems(pool: Pool, scope: Scope) {
+  return scoped(pool, scope, async db => {
+    // ponytail: bounded full scan serves the 60-variant demo; use product-key pagination when the catalog grows.
+    const result = await db.query(`SELECT canonical_id AS id, product_id, item, mapping_id, generation, observed_at,
+      commercial_expires_at, commercial_expires_at>now() AS fresh
+      FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now()
+      ORDER BY product_id, source_id LIMIT 10001`);
+    if (result.rows.length > 10000) throw new AppError('catalog_too_large', 503);
+    return result.rows.map(publicItem);
+  });
+}

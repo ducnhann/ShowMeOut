@@ -1,0 +1,214 @@
+{
+  "purpose": "Documentation-only existing wire examples; historical expiry, no payment",
+  "cart": {
+    "ucp": {
+      "version": "2026-08-25",
+      "status": "success",
+      "capabilities": {
+        "dev.ucp.shopping.cart": [
+          {
+            "version": "2026-08-25"
+          }
+        ],
+        "dev.ucp.shopping.discount": [
+          {
+            "version": "2026-08-25"
+          }
+        ]
+      }
+    },
+    "id": "cart-independent-1",
+    "currency": "VND",
+    "line_items": [
+      {
+        "id": "line-1",
+        "item": {
+          "id": "variant-independent-m",
+          "title": "Áo thun xanh M",
+          "price": 150000
+        },
+        "quantity": 1,
+        "totals": [
+          {
+            "type": "subtotal",
+            "amount": 150000
+          },
+          {
+            "type": "total",
+            "amount": 150000
+          }
+        ]
+      }
+    ],
+    "totals": [
+      {
+        "type": "subtotal",
+        "amount": 150000
+      },
+      {
+        "type": "discount",
+        "amount": -15000
+      },
+      {
+        "type": "total",
+        "amount": 135000
+      }
+    ],
+    "discounts": {
+      "codes": [
+        "SAVE10",
+        "SALE10"
+      ],
+      "applied": [
+        {
+          "code": "SAVE10",
+          "title": "SAVE10",
+          "amount": 15000
+        }
+      ]
+    },
+    "messages": [
+      {
+        "type": "warning",
+        "code": "discount_code_not_applied",
+        "content": "SALE10 was rejected."
+      }
+    ]
+  },
+  "handoff": {
+    "ucp": {
+      "version": "2026-08-25",
+      "status": "success",
+      "payment_handlers": {},
+      "capabilities": {
+        "dev.ucp.shopping.checkout": [
+          {
+            "version": "2026-08-25"
+          }
+        ]
+      }
+    },
+    "id": "checkout-synthetic-1",
+    "status": "requires_escalation",
+    "currency": "VND",
+    "line_items": [
+      {
+        "id": "line-1",
+        "item": {
+          "id": "sku-shirt-m",
+          "title": "Áo thun xanh",
+          "price": 150000
+        },
+        "quantity": 1,
+        "totals": [
+          {
+            "type": "subtotal",
+            "amount": 150000
+          },
+          {
+            "type": "total",
+            "amount": 150000
+          }
+        ]
+      }
+    ],
+    "totals": [
+      {
+        "type": "subtotal",
+        "amount": 150000
+      },
+      {
+        "type": "total",
+        "amount": 150000
+      }
+    ],
+    "links": [
+      {
+        "type": "privacy_policy",
+        "url": "https://retailer.example/privacy"
+      },
+      {
+        "type": "terms_of_service",
+        "url": "https://retailer.example/terms"
+      }
+    ],
+    "continue_url": "https://retailer.example/checkout/continue",
+    "expires_at": "2026-09-18T12:30:00Z",
+    "messages": [
+      {
+        "type": "error",
+        "code": "buyer_review_required",
+        "content": "Vui lòng xác nhận tại cửa hàng.",
+        "severity": "requires_buyer_review"
+      }
+    ]
+  },
+  "placedOrder": {
+    "checkout": {
+      "ucp": {
+        "version": "2026-08-25",
+        "status": "success",
+        "payment_handlers": {},
+        "capabilities": {
+          "dev.ucp.shopping.checkout": [
+            {
+              "version": "2026-08-25"
+            }
+          ]
+        }
+      },
+      "id": "checkout-synthetic-1",
+      "status": "completed",
+      "currency": "VND",
+      "line_items": [
+        {
+          "id": "line-1",
+          "item": {
+            "id": "sku-shirt-m",
+            "title": "Áo thun xanh",
+            "price": 150000
+          },
+          "quantity": 1,
+          "totals": [
+            {
+              "type": "subtotal",
+              "amount": 150000
+            },
+            {
+              "type": "total",
+              "amount": 150000
+            }
+          ]
+        }
+      ],
+      "totals": [
+        {
+          "type": "subtotal",
+          "amount": 150000
+        },
+        {
+          "type": "total",
+          "amount": 150000
+        }
+      ],
+      "links": [
+        {
+          "type": "privacy_policy",
+          "url": "https://retailer.example/privacy"
+        },
+        {
+          "type": "terms_of_service",
+          "url": "https://retailer.example/terms"
+        }
+      ],
+      "continue_url": "https://retailer.example/checkout/continue",
+      "expires_at": "2026-09-18T12:30:00Z",
+      "messages": [],
+      "order": {
+        "id": "order-synthetic-1",
+        "permalink_url": "https://retailer.example/orders/order-synthetic-1"
+      }
+    },
+    "paymentLabel": "No payment collected"
+  }
+}

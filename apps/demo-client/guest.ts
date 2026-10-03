@@ -1,0 +1,36 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { CommerceJournal } from './journal.ts';
+import type { ClientSession } from './auth.ts';
+import { boundHttpWork } from '../../packages/contracts/admission.ts';
+
+const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+const random = () => randomBytes(32).toString('base64url');
+const rawCookie = (request: FastifyRequest) => request.headers.cookie?.split(';').map(part => part.trim().split('='))
+  .find(([key]) => key === '__Host-smo_guest')?.[1];
+export function guestClientSession(journal: CommerceJournal, request: FastifyRequest): ClientSession | undefined {
+  const raw = rawCookie(request);
+  if (!raw || !/^[A-Za-z0-9_-]{43}$/.test(raw)) return;
+  const row = journal.db.prepare('SELECT * FROM guests WHERE id=? AND expires>?').get(hash(raw), Date.now());
+  if (!row) return;
+  return { id: String(row.id), owner: String(row.id), accessToken: `Guest ${raw}`, csrf: String(row.csrf), account: 'Guest shopper' };
+}
+export function requireGuestClientSession(journal: CommerceJournal, request: FastifyRequest, csrf?: string) {
+  const session = guestClientSession(journal, request);
+  if (!session) throw new Error('shopping_session_required');
+  if (request.method === 'POST' && (request.headers.origin !== `https://${request.headers.host}` || csrf !== session.csrf)) throw new Error('csrf_denied');
+  return session;
+}
+export function registerGuestClient(app: FastifyInstance, journal: CommerceJournal) {
+  boundHttpWork(app, url => !url.startsWith('/.well-known/') && !url.startsWith('/assets/'));
+  app.addHook('onRequest', async (request, reply) => {
+    if (request.method !== 'GET' || request.url.startsWith('/.well-known/') || request.url.startsWith('/assets/') || guestClientSession(journal, request)) return;
+    journal.db.prepare('DELETE FROM guests WHERE expires<?').run(Date.now());
+    if (Number(journal.db.prepare('SELECT count(*) AS n FROM guests').get()!.n) >= 1000) return reply.code(503).send('shopping_capacity_reached');
+    const raw = random(); const id = hash(raw);
+    journal.db.prepare('INSERT INTO guests(id,csrf,expires) VALUES(?,?,?)').run(id, random(), Date.now() + 86400000);
+    // The secret lives only in the HttpOnly browser cookie; SQLite retains a hash and CSRF metadata.
+    request.headers.cookie = `${request.headers.cookie ?? ''}; __Host-smo_guest=${raw}`;
+    reply.header('set-cookie', `__Host-smo_guest=${raw}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=86400`);
+  });
+}

@@ -1,0 +1,31 @@
+import { database } from './db.ts';
+import { authenticator } from './auth.ts';
+import { apiServer } from './server.ts';
+import { ScopeSchema } from '../../packages/contracts/catalog.ts';
+import { fetchUcpProfile } from '../../packages/contracts/ucp/remote.ts';
+import { retailerOperations } from './retailer.ts';
+
+const { DATABASE_URL, PUBLIC_ORIGIN, AUTH_ISSUER, AUTH_AUDIENCE, AUTH_CLIENT_IDS } = process.env;
+if (!DATABASE_URL || !PUBLIC_ORIGIN || !AUTH_ISSUER || !AUTH_AUDIENCE || !AUTH_CLIENT_IDS) throw new Error('Managed auth/database configuration is required; no public demo-auth fallback');
+if (new URL(PUBLIC_ORIGIN).protocol !== 'https:' || AUTH_AUDIENCE !== `${new URL(PUBLIC_ORIGIN).origin}/mcp`) throw new Error('HTTPS origin and exact MCP audience required');
+const scope = ScopeSchema.parse({ tenant: process.env.TENANT_ID, environment: process.env.APP_ENVIRONMENT });
+if (scope.environment === 'production') throw new Error('This synthetic catalog slice has not passed live activation gates');
+const commerceEnabled = process.env.MCP_COMMERCE_DEMO === 'enabled';
+const ucpCommerceEnabled = process.env.UCP_COMMERCE_DEMO === 'enabled';
+if ((commerceEnabled || ucpCommerceEnabled) && (!process.env.RETAILER_ORIGIN || !process.env.RETAILER_TOKEN)) {
+  throw new Error('Commerce demo requires RETAILER_ORIGIN and RETAILER_TOKEN');
+}
+const pool = database(DATABASE_URL);
+const platformProfileUrl = process.env.UCP_PLATFORM_PROFILE_URL?.trim();
+const ucp = platformProfileUrl ? {
+  platformProfileUrl,
+  platformProfile: await fetchUcpProfile(platformProfileUrl) } : undefined;
+if (ucpCommerceEnabled && !ucp) throw new Error('UCP_COMMERCE_DEMO requires a platform profile');
+const app = apiServer(pool, { scope, origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, guestShopping: commerceEnabled || ucpCommerceEnabled,
+  authenticate: authenticator({ issuer: AUTH_ISSUER, audience: AUTH_AUDIENCE, clients: AUTH_CLIENT_IDS.split(',').map(value => value.trim()).filter(Boolean) }), ucp,
+  commerce: commerceEnabled ? { retailer: retailerOperations(process.env.RETAILER_ORIGIN!, process.env.RETAILER_TOKEN!, true) } : undefined,
+  ucpCommerce: ucpCommerceEnabled ? { retailer: retailerOperations(process.env.RETAILER_ORIGIN!, process.env.RETAILER_TOKEN!, true),
+    clients: [] } : undefined });
+await app.listen({ host: '127.0.0.1', port: 3100 });
+console.log('ShowMeOut API listening on loopback:3100; put the configured HTTPS proxy in front');
+for (const signal of ['SIGINT','SIGTERM'] as const) process.on(signal, () => { void app.close().then(() => pool.end()); });

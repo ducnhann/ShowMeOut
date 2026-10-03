@@ -1,0 +1,61 @@
+import { randomUUID } from 'node:crypto';
+import { ucpValidator } from '../../packages/contracts/ucp/validate.ts';
+import { fetchUcpProfile, requestUcpJson } from '../../packages/contracts/ucp/remote.ts';
+import { commerceCapabilities } from '../../packages/contracts/ucp/commerce.ts';
+
+export type ClientTransport = { transport?: typeof requestUcpJson; loadProfile?: typeof fetchUcpProfile };
+const version = '2026-08-25';
+const shopping = 'dev.ucp.shopping';
+const search = 'dev.ucp.shopping.catalog.search';
+const lookup = 'dev.ucp.shopping.catalog.lookup';
+const schemaRoot = 'https://ucp.dev/2026-08-25/schemas/shopping/';
+type Business = { ucp: { version: string; services: Record<string, { version: string; transport: string; endpoint?: string }[]>;
+  capabilities?: Record<string, { version: string }[]> } };
+
+export function platformProfile(commerce = false) {
+  return { ucp: { version, services: { [shopping]: [{ version, transport: 'rest',
+    spec: 'https://ucp.dev/2026-08-25/specification/overview',
+    schema: 'https://ucp.dev/2026-08-25/services/shopping/rest.openapi.json' }] },
+    capabilities: {
+      [search]: [{ version, spec: 'https://ucp.dev/2026-08-25/specification/shopping/catalog/search', schema: `${schemaRoot}catalog_search.json` }],
+      [lookup]: [{ version, spec: 'https://ucp.dev/2026-08-25/specification/shopping/catalog/lookup', schema: `${schemaRoot}catalog_lookup.json` }],
+      ...(commerce ? Object.fromEntries(commerceCapabilities.map(name => [name, [{ version,
+        spec: `https://ucp.dev/2026-08-25/specification/shopping/${name.split('.').at(-1)}`,
+        schema: `${schemaRoot}${name.split('.').at(-1)}.json`, ...(name.endsWith('.discount') ? { extends: ['dev.ucp.shopping.cart','dev.ucp.shopping.checkout'] } : {}) }]])) : {}),
+    }, payment_handlers: {} } };
+}
+export function negotiate(profile: Business, profileUrl: string) {
+  const profileOrigin = new URL(profileUrl).origin;
+  const endpoint = profile.ucp.services[shopping]?.find(entry => entry.version === version && entry.transport === 'rest')?.endpoint;
+  if (profile.ucp.version !== version || !endpoint || new URL(endpoint).origin !== profileOrigin ||
+    new URL(endpoint).pathname !== '/ucp' || new URL(endpoint).search || new URL(endpoint).hash ||
+    ![search, lookup].every(name => profile.ucp.capabilities?.[name]?.some(entry => entry.version === version))) {
+    throw new Error('ucp_negotiation_failed');
+  }
+  return endpoint;
+}
+export async function validateCatalogResponse(path: 'search' | 'lookup' | 'product', payload: unknown) {
+  const schema = path === 'search' ? 'catalog_search.json#/$defs/search_response' :
+    `catalog_lookup.json#/$defs/${path === 'lookup' ? 'lookup_response' : 'get_product_response'}`;
+  const validate = (await ucpValidator()).getSchema(`https://ucp.dev/schemas/shopping/${schema}`)!;
+  if (!validate(payload)) throw new Error('ucp_invalid_response');
+  return payload as Record<string, unknown>;
+}
+export async function catalogCall(config: { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport,
+  path: 'search' | 'lookup' | 'product', body: unknown) {
+  const profile = await (config.loadProfile ?? fetchUcpProfile)(config.businessProfileUrl, 'business') as Business;
+  const endpoint = negotiate(profile, config.businessProfileUrl);
+  const capability = path === 'search' ? search : lookup;
+  const requestId = randomUUID();
+  const url = `${endpoint}/catalog/${path}`;
+  const response = await (config.transport ?? requestUcpJson)(url, 'POST', { 'ucp-agent': `profile="${config.platformProfileUrl}"`, 'request-id': requestId }, body, 262144);
+  const payload = response.body;
+  if (response.status !== 200 || !payload || typeof payload !== 'object' ||
+    !('ucp' in payload) || !payload.ucp || typeof payload.ucp !== 'object' ||
+    !('status' in payload.ucp) || payload.ucp.status !== 'success') {
+    throw new Error(`ucp_request_failed:${response.status}:${JSON.stringify(payload).slice(0, 500)}`);
+  }
+  return { profile, negotiated: [search, lookup], result: await validateCatalogResponse(path, payload),
+    trace: { requestId, method: 'POST', path: `/catalog/${path}`, headers: { 'UCP-Agent': `profile="${config.platformProfileUrl}"`, 'Request-Id': requestId },
+      request: body, status: response.status, response: payload, capability } };
+}

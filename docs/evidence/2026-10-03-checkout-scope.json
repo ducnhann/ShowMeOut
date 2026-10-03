@@ -1,0 +1,55 @@
+{
+  "date": "2026-10-03",
+  "revision": "4.2",
+  "scope": "Documentation checkout-scope clarification",
+  "checkoutModes": {
+    "mcpAndApps": [
+      "retailer-hosted checkout/handoff"
+    ],
+    "ucp": [
+      "retailer-hosted checkout/handoff",
+      "native sandbox checkout"
+    ]
+  },
+  "removedScope": [
+    "Google-reference Cart Transfer",
+    "separate platform-local basket requirement",
+    "Google-specific wire translator"
+  ],
+  "milestones": [
+    "M1 targeted corrections",
+    "M2 UCP shopping/hosted handoff",
+    "M3 Apps spike/UI/hosted handoff",
+    "M4 UCP native sandbox checkout",
+    "M5 acceptance/release gates"
+  ],
+  "validation": {
+    "currentDocuments": 36,
+    "relativeLinks": 184,
+    "brokenLinks": [],
+    "auditRows": 36,
+    "sourceFiles": 138,
+    "sourceMismatches": [],
+    "runtimeTestsRepeated": false,
+    "priorTestEvidence": "docs/evidence/2026-10-03-onboarding-review.json"
+  },
+  "documentationHashes": {
+    "RETAIL_COMMERCE_MIDDLEWARE_PRODUCTION_PLAN.md": "38600f530e5a939e9eb159c4213445c01cf589149adfe198a2c3613563faaa9f",
+    "SHOWMEOUT_PHASED_IMPLEMENTATION_PLAN.md": "73f39851d4dca67bd4602c34f5fc588c11df07c1521b0c5ac84b2a346b02c908",
+    "README.md": "a07a9f3e9b6a5d593a31c6856af2aa1f17a5b1764c330f68ebc5c6ad32c6846e",
+    "CONTRIBUTING.md": "f653e86870ff86613ac3f12de8c9f201e00e36725c983062292fe8de4d6c4fe1",
+    "CONTEXT.md": "0addf70a9cb165bb0c9df15eb743f1d65348d384bba07e8ba68fb3db4031e44b",
+    "HANDOFF.md": "7b40ccee73b8d81e4aade83531feb2960ef73c0f9e355a5ae6cbef1bd1903565",
+    "docs/UI_CONTRACTS.md": "cc6b5e67cdc2e771fa2bb886ade0e11d2fb56ff087e49b0a6e720570c4f90f77",
+    "docs/DEVELOPER_OWNERSHIP.md": "54ebce45a5eb088220615d4b4b2689d5adc85e11119627668b0e31b7e6476766",
+    "docs/PLAN_DECISIONS_AND_ONBOARDING.md": "f999e90c0b4c4f117f981875081a61f2f28e18b486f3d7651470bea3be1205b0",
+    "docs/RETAILER_CONTRACT.md": "48cb968d104fbab24334dfb94b88316b010e374795a755738779b0229f972090",
+    "docs/UCP_CLIENT_SETUP.md": "fb48074be533baf9e45bb67fc279f7be3a3dae528fc3177954249f0ee6585ccf",
+    "docs/SHOPPING_AGENT_RESPONSE_GUIDELINES.md": "df6837b20aa3a189c5c51f694620761536a8dfb5c11b24ebc4f3d343189226e8",
+    "docs/IMPLEMENTATION_AUDIT_2026-10-03.md": "831f5710f33313a71989f900d02a5087a2c5b442c88a1561197e010b4a5f3084",
+    "docs/IMPLEMENTATION_STATUS.md": "aea671093242e89a360d2495ff060cadef23e9e4d6699cbc4615a200a7aeacfa",
+    "docs/RELEASE_RUNBOOK.md": "7e868293ac9e8da4bfdecdac99448f3838f88928307574d8c0f5d9f88d9baa10",
+    "docs/adr/0009-platform-native-sandbox-checkout.md": "257a783866009d729805194ad7330429b7c248f1218b9c2a357f72234adb36e6",
+    "docs/PROTOCOL_RESEARCH_2026-10-03.md": "7d9e1aae6b70115a7d0477c2747337a79a7992af649bf605ef64e6bf0d1e668b"
+  }
+}
