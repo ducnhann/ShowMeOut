@@ -32,14 +32,26 @@ test('separate retailer requires a hosted origin when only UCP commerce is enabl
 });
 
 test('release controls, two-instance limits and isolated cold restore with dispatch disabled', { timeout: 120000 }, async t => {
-  const source = await localPostgres();
+  const disposers: (() => void | Promise<unknown>)[] = [];
+  const own = <T>(resource: T, dispose: (resource: T) => void | Promise<unknown>) => {
+    disposers.push(() => dispose(resource)); return resource;
+  };
+  const closeResources = async () => {
+    const errors: unknown[] = [];
+    while (disposers.length) {
+      try { await disposers.pop()!(); } catch (error) { errors.push(error); }
+    }
+    if (errors.length) throw new AggregateError(errors, 'Release resource cleanup failed');
+  };
+  const source = own(await localPostgres(), value => value.postgres.stop());
   let restored: Awaited<ReturnType<typeof localPostgres>> | undefined;
-  let pool = database(source.databaseUrl), secondPool = database(source.databaseUrl), retailerDb = database(source.retailerUrl);
+  let pool = own(database(source.databaseUrl), value => value.end()), secondPool = own(database(source.databaseUrl), value => value.end()),
+    retailerDb = own(database(source.retailerUrl), value => value.end());
   const scope: Scope = { tenant: randomUUID(), environment: 'test' };
   const foreign: Scope = { tenant: randomUUID(), environment: 'test' };
   const owner = { subject: 'release-buyer', client: 'ucp' };
   const token = randomUUID(), platformUrl = 'https://platform.example/.well-known/ucp';
-  let retailer = retailerServer(retailerDb, token);
+  let retailer = own(retailerServer(retailerDb, token), value => value.close());
   let retailerOrigin = '';
   let loss = false, dispatches = 0;
   const adapter = () => {
@@ -51,18 +63,18 @@ test('release controls, two-instance limits and isolated cold restore with dispa
       return result;
     } };
   };
-  const makeApi = (connection: typeof pool, guestShopping = false) => apiServer(connection, { origin: 'https://business.example', issuer: 'https://identity.example/', scope, guestShopping,
+  const makeApi = (connection: typeof pool, guestShopping = false) => own(apiServer(connection, { origin: 'https://business.example', issuer: 'https://identity.example/', scope, guestShopping,
     authenticate: async (authorization, required) => {
       if (required === 'catalog:write' && authorization !== 'Bearer operator') throw new AppError('insufficient_scope', 403);
       return { ...owner, scopes: [required] };
     }, ucp: { platformProfileUrl: platformUrl, platformProfile: platformProfile(true) },
-    ucpCommerce: { retailer: adapter(), buyerSubject: owner.subject, clients: [owner.client] } });
+    ucpCommerce: { retailer: adapter(), buyerSubject: owner.subject, clients: [owner.client] } }), value => value.close());
   let api: ReturnType<typeof apiServer> | undefined, secondApi: ReturnType<typeof apiServer> | undefined, guestApi: ReturnType<typeof apiServer> | undefined;
   const headers = (key: string = randomUUID()) => ({ host: 'business.example', authorization: 'Bearer buyer',
     'ucp-agent': `profile="${platformUrl}"`, 'request-id': randomUUID(), 'idempotency-key': key });
   const directory = path.resolve('.cache/release', randomUUID());
   await mkdir(directory, { recursive: true });
-  let journal = new CommerceJournal(path.join(directory, 'client.sqlite'));
+  let journal = own(new CommerceJournal(path.join(directory, 'client.sqlite')), value => value.close());
   try {
     await seedRetailer(retailerDb);
     retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: 0 });
@@ -135,6 +147,7 @@ test('release controls, two-instance limits and isolated cold restore with dispa
     let pendingKey = '', preparedId = '', restoredCartId = '';
     const guestProof = guestToken(), guestKey = randomUUID();
     const guestJournalOwner = createHash('sha256').update(guestProof).digest('hex');
+    let restoreReady = false;
     await t.test('cold backup includes both databases, uncertain UCP request, job lease and request-only client journal', async () => {
       await assert.rejects(localPostgres({ directory: source.directory, password: new URL(source.adminUrl).password }), /Snapshot is still running/);
       guestApi = makeApi(pool, true);
@@ -160,18 +173,17 @@ test('release controls, two-instance limits and isolated cold restore with dispa
       const journalBackup = path.join(directory, 'journal-backup.sqlite');
       journal.backupRequests(journalBackup);
       assert.throws(() => journal.backupRequests(journalBackup), /EEXIST/);
-      journal.close();
-      await api!.close(); await secondApi!.close(); await guestApi.close(); await retailer.close();
-      await pool.end(); await secondPool.end(); await retailerDb.end(); await source.postgres.stop();
+      await closeResources();
       const snapshot = path.join(directory, 'cold-postgres');
       await cp(source.directory, snapshot, { recursive: true, errorOnExist: true, force: false });
-      restored = await localPostgres({ directory: snapshot, password: new URL(source.adminUrl).password });
+      restored = own(await localPostgres({ directory: snapshot, password: new URL(source.adminUrl).password }), value => value.postgres.stop());
       assert.notEqual(restored.directory, source.directory);
-      pool = database(restored.databaseUrl); secondPool = database(restored.databaseUrl); retailerDb = database(restored.retailerUrl);
-      retailer = retailerServer(retailerDb, token); retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: 0 });
+      pool = own(database(restored.databaseUrl), value => value.end()); secondPool = own(database(restored.databaseUrl), value => value.end());
+      retailerDb = own(database(restored.retailerUrl), value => value.end());
+      retailer = own(retailerServer(retailerDb, token), value => value.close()); retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: 0 });
       api = makeApi(pool); secondApi = makeApi(secondPool); guestApi = makeApi(pool, true);
       await cp(journalBackup, path.join(directory, 'restored-client.sqlite'), { errorOnExist: true, force: false });
-      journal = new CommerceJournal(path.join(directory, 'restored-client.sqlite'));
+      journal = own(new CommerceJournal(path.join(directory, 'restored-client.sqlite')), value => value.close());
       assert.equal(journal.db.prepare('SELECT count(*) AS n FROM sessions').get()!.n, 0);
       assert.equal(journal.db.prepare('SELECT count(*) AS n FROM logins').get()!.n, 0);
       assert(journal.get('release-buyer:ucp', pendingKey));
@@ -179,7 +191,9 @@ test('release controls, two-instance limits and isolated cold restore with dispa
       assert.equal(journal.db.prepare('SELECT count(*) AS n FROM guests').get()!.n, 1);
       assert((await commerceControls(pool, scope)).every(control => !control.writesEnabled));
       assert.equal((await searchCatalog(pool, scope, 'ao thun'))[0]!.id, variant.id);
+      restoreReady = true;
     });
+    if (!restoreReady) return;
     await t.test('restored journal reconciles retailer truth without dispatch; prepared writes stay blocked', async () => {
       const before = dispatches;
       const entry = journal.get('release-buyer:ucp', pendingKey)!;
@@ -225,8 +239,6 @@ test('release controls, two-instance limits and isolated cold restore with dispa
       assert(results.filter(result => result.statusCode === 429).every(result => result.headers['retry-after'] === '60'));
     });
   } finally {
-    journal.close(); await api?.close(); await secondApi?.close(); await guestApi?.close(); await retailer.close();
-    await pool.end(); await secondPool.end(); await retailerDb.end();
-    await restored?.postgres.stop(); await source.postgres.stop();
+    await closeResources();
   }
 });

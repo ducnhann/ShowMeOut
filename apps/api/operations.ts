@@ -48,6 +48,8 @@ export async function provisionCommerceGrant(pool: Pool, scope: Scope, owner: Co
 export async function prepareOperation(pool: Pool, scope: Scope, owner: CommerceOwner, intent: RetailerIntent, requestedId?: string) {
   const serialized = canonical(intent); const hash = createHash('sha256').update(serialized).digest('hex'); const operationSlot = slot(intent);
   return scoped(pool, scope, async db => {
+    // Take the scope lock before row locks in both preparation and execution.
+    await shoppingLock(db, scope);
     await requireGuestLifetime(db, owner);
     const grant = (await db.query('SELECT status FROM commerce_grants WHERE subject=$1 AND client_id=$2 FOR UPDATE', [owner.subject, owner.client])).rows[0];
     if (grant?.status !== 'active') throw new AppError('grant_inactive', 403);
@@ -59,7 +61,6 @@ export async function prepareOperation(pool: Pool, scope: Scope, owner: Commerce
         return { id: existing.id as string, state: existing.state as string };
       }
     }
-    await shoppingLock(db, scope);
     if (Number((await db.query('SELECT count(*) FROM operation_intents')).rows[0].count) >= 50000) throw new AppError('shopping_capacity_reached', 503);
     await requireCommerceWrites(db, scope, intent.type.includes('checkout') ? 'checkout' : 'cart');
     const resourceId = 'cartId' in intent ? intent.cartId : 'checkoutId' in intent ? intent.checkoutId : undefined;
@@ -129,6 +130,7 @@ export async function recoverOperation(pool: Pool, scope: Scope, owner: Commerce
 export async function executeOperation(pool: Pool, scope: Scope, owner: CommerceOwner, id: string, retailer: RetailerOperations) {
   if (retailer.guarantee !== 'durable_idempotency') throw new AppError('unsafe_retailer_guarantee', 503);
   const claimed = await scoped(pool, scope, async db => {
+    await shoppingLock(db, scope);
     const row = (await db.query('SELECT * FROM operation_intents WHERE id=$1 AND subject=$2 AND client_id=$3 FOR UPDATE', [id, owner.subject, owner.client])).rows[0];
     if (!row) throw new AppError('operation_not_found', 404);
     await requireGuestLifetime(db, owner);
@@ -146,7 +148,6 @@ export async function executeOperation(pool: Pool, scope: Scope, owner: Commerce
       return { dispatch: false, terminal: true, row: { ...row, state: 'expired' } };
     }
     await requireCommerceWrites(db, scope, row.kind.includes('checkout') ? 'checkout' : 'cart');
-    await shoppingLock(db, scope);
     if (Number((await db.query("SELECT count(*) FROM operation_intents WHERE state='executing' AND lease_until>now()")).rows[0].count) >= 12) throw new AppError('retailer_busy', 429);
     const lease = randomUUID();
     await db.query("UPDATE operation_intents SET state='executing',lease=$1,lease_until=now()+interval '1 minute',updated_at=now() WHERE id=$2", [lease, id]);

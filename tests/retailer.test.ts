@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { setTimeout } from 'node:timers/promises';
 import { retailerOperations } from '../apps/api/retailer.ts';
 import { AppError } from '../packages/contracts/errors.ts';
 import { localPostgres } from '../scripts/local-postgres.ts';
@@ -12,6 +13,7 @@ import { executeRetailerOperation, lookupRetailerOperation } from '../apps/mock-
 import { seedRetailer } from '../apps/mock-retailer/server.ts';
 import { retailerItems } from '../packages/contracts/retailer-fixture.ts';
 import { executeOperation, prepareOperation, recoverOperation, setCommerceGrant } from '../apps/api/operations.ts';
+import { shoppingLock } from '../apps/api/guest-shopping.ts';
 import type { RetailerOperation } from '../packages/contracts/commerce.ts';
 
 test('retailer HTTP boundary rejects malformed resources, wrong linkage and unsafe handoffs', async () => {
@@ -72,7 +74,7 @@ test('retailer HTTP boundary rejects malformed resources, wrong linkage and unsa
   } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
 });
 
-test('malformed post-commit HTTP replies stay unknown and recover the original effect without redispatch', { timeout: 120000 }, async () => {
+test('malformed post-commit HTTP replies stay unknown and recover the original effect without redispatch', { timeout: 120000 }, async t => {
   const pg = await localPostgres(); const pool = database(pg.databaseUrl); const retailerDb = database(pg.retailerUrl);
   const scope = { tenant: randomUUID(), environment: 'test' as const }; const owner = { subject: 'boundary-buyer', client: 'test' };
   let malformed = true; let dispatches = 0;
@@ -107,6 +109,32 @@ test('malformed post-commit HTTP replies stay unknown and recover the original e
     assert.equal(dispatches, 1);
     assert.equal((await retailerDb.query('SELECT count(*)::int AS n FROM carts')).rows[0].n, 1);
     assert.equal((await scoped(pool, scope, db => db.query('SELECT count(*)::int AS n FROM owned_resources'))).rows[0].n, 1);
+    await t.test('preparation and execution avoid an inverted shopping/operation lock order', async () => {
+      const cart = (await retailerDb.query('SELECT id,revision FROM carts')).rows[0];
+      const cancel = { type: 'cancel_cart' as const, cartId: cart.id as string, expectedRevision: cart.revision as number };
+      const pending = await prepareOperation(pool, scope, owner, cancel);
+      const barrier = await pool.connect();
+      const waitForWaiters = async (count: number) => {
+        const deadline = Date.now() + 5000;
+        while (Number((await barrier.query(`SELECT count(*) AS n FROM pg_locks WHERE locktype='advisory' AND NOT granted
+          AND database=(SELECT oid FROM pg_database WHERE datname=current_database())`)).rows[0].n) < count) {
+          assert(Date.now() < deadline, 'Timed out arranging the lock-order overlap');
+          await setTimeout(5);
+        }
+      };
+      try {
+        await barrier.query('BEGIN'); await shoppingLock(barrier, scope);
+        const preparing = Promise.allSettled([prepareOperation(pool, scope, owner, cancel)]);
+        await waitForWaiters(1);
+        const executing = Promise.allSettled([executeOperation(pool, scope, owner, pending.id, adapter)]);
+        await waitForWaiters(2);
+        await barrier.query('COMMIT');
+        const [preparation] = await preparing; const [execution] = await executing;
+        assert.equal(preparation!.status, 'fulfilled', preparation!.status === 'rejected' ? String(preparation!.reason) : '');
+        assert.equal(execution!.status, 'fulfilled', execution!.status === 'rejected' ? String(execution!.reason) : '');
+        if (execution!.status === 'fulfilled') assert.equal(execution!.value.state, 'succeeded');
+      } finally { await barrier.query('ROLLBACK'); barrier.release(); }
+    });
   } finally {
     if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()));
     await pool.end(); await retailerDb.end(); await pg.postgres.stop();

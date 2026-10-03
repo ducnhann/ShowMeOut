@@ -21,7 +21,7 @@ export async function availablePort() {
 export async function localPostgres(snapshot?: { directory: string; password: string }) {
   const port = await availablePort();
   const directory = path.resolve('.cache', 'postgres', randomUUID());
-  await mkdir(directory, { recursive: true });
+  await mkdir(path.dirname(directory), { recursive: true });
   const password = snapshot?.password ?? randomUUID();
   if (snapshot) {
     await access(path.join(snapshot.directory, 'PG_VERSION'));

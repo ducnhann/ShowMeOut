@@ -6,6 +6,7 @@ export type JournalRequest = { key: string; owner: string; endpoint: string; met
 export type JournalEntry = JournalRequest & { response?: { status: number; body: any }; created: number };
 export class CommerceJournal {
   readonly db: DatabaseSync;
+  private closed = false;
   constructor(path: string) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(path);
@@ -63,5 +64,8 @@ export class CommerceJournal {
       copy.db.exec('COMMIT; PRAGMA wal_checkpoint(TRUNCATE)');
     } finally { copy.close(); }
   }
-  close() { this.db.close(); }
+  close() {
+    if (this.closed) return;
+    this.db.close(); this.closed = true;
+  }
 }

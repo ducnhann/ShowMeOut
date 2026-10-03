@@ -60,7 +60,7 @@ test('independent commerce journal survives restart and rejects changed keys, fo
   try {
     const input = { owner: 'user-a:client-a', key: randomUUID(), method: 'POST' as const, path: '/carts', endpoint: 'https://business.example/ucp', body: { line_items: [] } };
     const first = journal.prepare(input);
-    journal.close(); journal = new CommerceJournal(file);
+    journal.close(); assert.doesNotThrow(() => journal.close()); journal = new CommerceJournal(file);
     assert.deepEqual(journal.get(input.owner, input.key), first);
     assert.equal(journal.get('user-a:client-b', input.key), undefined);
     assert.throws(() => journal.prepare({ ...input, body: { changed: true } }), /journal_key_conflict/);
