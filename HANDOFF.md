@@ -18,7 +18,7 @@ Both protocols use the common operations/ownership core and independent retailer
 
 ## Next implementation
 
-1. **M1 completed locally:** qualified checkout reuse, strict retailer HTTP result validation, accurate guest metadata/extensions and no-payment labels. Duplicate voucher logic and the CLI model default were removed. [Current audit](docs/IMPLEMENTATION_AUDIT_2026-10-03.md) records behavior and checks; changes remain uncommitted.
+1. **M1 completed locally:** qualified checkout reuse, strict retailer HTTP result validation, accurate guest metadata/extensions and no-payment labels. Duplicate voucher logic and the CLI model default were removed. [Current audit](docs/IMPLEMENTATION_AUDIT_2026-10-03.md) records behavior and checks; cleanup is now committed as daf4819.
 2. **M2:** integrated UCP chat/products/known variants/retailer cart/vouchers/hosted handoff on current commerce.
 3. **M3:** early pinned Apps resource/private-session spike, then catalog/cart assistance and hosted handoff. Claude purchases are outside this path.
 4. **M4:** UCP native sandbox fulfillment/totals, explicit review, deterministic server-verified payment and order; preserve duplicate/lost-reply/pending reconciliation.
@@ -28,7 +28,9 @@ Existing developer owns core/session/controller/shared contracts, main.ts, depen
 
 ## Baseline and verification
 
-Current Git baseline: `f43032aa5fd915974386517318acc5f4df2c0753` on master. The prior claim that Git has no commit is obsolete. Its 138 runtime/contract/test/config files match the tested snapshot.
+Current committed cleanup: `daf4819ac01ddd66774482be54118b01a5692142`. Original baseline `f43032aa5fd915974386517318acc5f4df2c0753` retains the earlier 138-file snapshot. The subsequent UCP byte-preservation fix is uncommitted.
+
+Reported Linux CI failed because Git stored LF artifacts while the manifest locked CRLF bytes. `.gitattributes` now preserves the locked files verbatim, and all 69 artifact files are restored for the next commit without changing their manifest hashes. Commit the attributes and restored files together. Local typecheck, `pnpm contracts:check`, Git staging/LF/CRLF round-trip regression and the full suite (**69 passed; zero failed/skipped**) passed. Remote CI rerun remains pending; see [checkout requirements](CONTRIBUTING.md).
 
 The committed baseline passed 66 tests; [baseline evidence](docs/evidence/2026-10-03-onboarding-review.json) retains that snapshot. The uncommitted code cleanup passed `pnpm check`, `pnpm contracts:check`, `pnpm test` (**68 passed; zero failed/skipped**) and `pnpm demo`. After final conversion-field/model/message edits, typecheck and 20 affected tests passed again. [Code cleanup evidence](docs/evidence/2026-10-03-codebase-cleanup.json) records the exact verification sequence and final source hashes. Tests use local PostgreSQL/HTTP and injected browser/model seams; actual browser/Claude/provider acceptance remains unverified. Node 22.14.0/pnpm 11.19.0 were used; Windows tsx checks required the authorized normal shell because the restricted shell failed with `uv_os_get_passwd ENOMEM`.
 
@@ -54,4 +56,4 @@ Public traffic needs managed edge/ingress protection, monitoring, tuned quotas a
 
 Recorded the subsequent code cleanup in current status, plans, retailer contract and model setup. The earlier documentation-only cleanup and archives remain in [documentation cleanup evidence](docs/evidence/2026-10-03-documentation-cleanup.json); that record predates the runtime changes.
 
-Next action when new feature work is requested: review the uncommitted cleanup, publish the small presentation adapter/fixtures for collaboration, then proceed with M2. M3/M4 remain planned. Keep future handoff updates in these current sections; place long chronological evidence in history.
+Next action: commit the byte-preservation fix and rerun remote CI. When feature work is requested, publish the small presentation adapter/fixtures before M2. M3/M4 remain planned. Keep future handoff updates in these current sections; place long chronological evidence in history.

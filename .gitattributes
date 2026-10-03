@@ -1,0 +1,3 @@
+# Preserve the exact bytes checked against the UCP manifest, including line endings.
+packages/contracts/ucp/artifacts/** -text whitespace=cr-at-eol
+packages/contracts/ucp/LICENSE -text whitespace=cr-at-eol

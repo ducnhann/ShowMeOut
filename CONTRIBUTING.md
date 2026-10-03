@@ -22,11 +22,13 @@ pnpm test
 pnpm demo
 ```
 
-Use the exact package-manager version in `package.json`; installation needs registry access and permission for the approved esbuild/embedded-PostgreSQL builds in `pnpm-workspace.yaml`. The existing installed dependencies worked here; **a fresh-machine install was not rerun**. Never use an unpinned upgrade to fix setup silently. CI uses Node 22 and the frozen lockfile, but no remote CI result exists yet.
+Use the exact package-manager version in `package.json`; installation needs registry access and permission for the approved esbuild/embedded-PostgreSQL builds in `pnpm-workspace.yaml`. The existing installed dependencies worked here; **a fresh-machine install was not rerun**. Never use an unpinned upgrade to fix setup silently. CI uses Node 22 and the frozen lockfile. The reported Linux CI checksum failure is addressed by the byte-preservation fix below; a remote rerun is pending.
 
 Baseline results: typecheck/contracts/demo and 66 tests passed. The subsequent uncommitted cleanup passed the full suite (68 tests, zero failed/skipped); final edits passed typecheck and 20 affected tests. [Cleanup evidence](docs/evidence/2026-10-03-codebase-cleanup.json) records the exact sequence. Tests/demo start isolated real PostgreSQL and local HTTP, seed synthetic data, use generated test credentials and stop their own services. They need no Docker, `.env`, Auth0 account, model key or public domain. Data directories remain ignored under `.cache/postgres/`; do not remove someone else's database to obtain a clean test run. The demo covers catalog → middleware → official MCP client, not the new UI or full checkout acceptance.
 
 This host's restricted Windows shell previously prevented tsx from launching (`uv_os_get_passwd ENOMEM`); the same commands pass in an authorized normal shell. Do not add runtime shims to the repository for this host limitation. A failed launch is not a failed commerce assertion.
+
+Pinned UCP files are byte-locked, including their original locked CRLF endings. `.gitattributes` disables Git text conversion for `packages/contracts/ucp/artifacts/**` and `packages/contracts/ucp/LICENSE`. Commit the attributes and all 69 restored artifact files together; attributes alone cannot repair already-normalized Git blobs. Keep the manifest hashes unchanged. `tests/ucp-lock.test.ts` stages a disposable repository and verifies both LF/CRLF checkout modes. Typecheck, contract check and the full 69-test suite passed locally after this fix; remote CI remains to be rerun.
 
 ## Persistent local services
 
