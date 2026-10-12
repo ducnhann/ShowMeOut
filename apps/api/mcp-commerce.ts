@@ -5,6 +5,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Scope } from '../../packages/contracts/catalog.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { getCatalogItem } from './catalog.ts';
+import { appToolMeta, cartView, checkoutView, operationView } from './mcp-app.ts';
 import { executeOperation, getOperation, listRecentOperations, prepareOperation, readCart, recoverOperation, syncCheckout,
   type RetailerCommerce, type RetailerIntent } from './operations.ts';
 
@@ -28,8 +29,9 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
     await admitShopping(pool, scope, guestIp, 'mcp', write ? 'write' : 'request', owner);
     return owner;
   };
-  const result = async (run: () => Promise<unknown>) => {
-    try { return { content: [{ type: 'text' as const, text: JSON.stringify(await run()) }] }; }
+  // The JSON text is unchanged for every host; hosts that support MCP Apps also receive a display-only structuredContent copy.
+  const result = async <T>(run: () => Promise<T>, view?: (value: T) => Record<string, unknown>) => {
+    try { const value = await run(); return { content: [{ type: 'text' as const, text: JSON.stringify(value) }], ...(view ? { structuredContent: view(value) } : {}) }; }
     catch (error) { return { isError: true, content: [{ type: 'text' as const, text: error instanceof AppError ? error.code : 'commerce_unavailable' }] }; }
   };
   const intentFor = async (raw: z.infer<typeof input>): Promise<RetailerIntent> => {
@@ -72,18 +74,18 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
   }));
   server.registerTool('execute_mutation', {
     description: 'Execute a prepared synthetic operation once. If the result is unknown_outcome, use recover_mutation or recent_operations; never prepare a new operation to work around uncertainty. Creating a checkout returns a retailer-hosted continueUrl for buyer confirmation.',
-    inputSchema: ownedSchema,
-  }, args => result(async () => executeOperation(pool, scope, await ownerFor(args, true), args.id, retailer)));
+    inputSchema: ownedSchema, _meta: appToolMeta,
+  }, args => result(async () => executeOperation(pool, scope, await ownerFor(args, true), args.id, retailer), operationView));
   server.registerTool('recover_mutation', {
     description: 'Look up the retailer outcome of an uncertain operation without sending another mutation.', inputSchema: ownedSchema,
-    annotations: { readOnlyHint: true },
-  }, args => result(async () => { const owner = await ownerFor(args); await getOperation(pool, scope, owner, args.id); return recoverOperation(pool, scope, owner, args.id, retailer); }));
+    annotations: { readOnlyHint: true }, _meta: appToolMeta,
+  }, args => result(async () => { const owner = await ownerFor(args); await getOperation(pool, scope, owner, args.id); return recoverOperation(pool, scope, owner, args.id, retailer); }, operationView));
   server.registerTool('get_operation', { description: 'Read an owned operation and its last known outcome.', inputSchema: ownedSchema,
     annotations: { readOnlyHint: true } }, args => result(async () => getOperation(pool, scope, await ownerFor(args), args.id)));
   server.registerTool('recent_operations', { description: 'List recent owned operations after a lost result or reconnect.', inputSchema: recentSchema,
     annotations: { readOnlyHint: true } }, args => result(async () => listRecentOperations(pool, scope, await ownerFor(args))));
   server.registerTool('get_cart', { description: 'Read an owned cart from the retailer, including its current revision, authoritative total and voucher feedback.', inputSchema: ownedSchema,
-    annotations: { readOnlyHint: true } }, args => result(async () => readCart(pool, scope, await ownerFor(args), args.id, retailer)));
+    annotations: { readOnlyHint: true }, _meta: appToolMeta }, args => result(async () => readCart(pool, scope, await ownerFor(args), args.id, retailer), cartView));
   server.registerTool('get_checkout', { description: 'Poll an owned checkout and its retailer-confirmed order, if the buyer has completed the hosted flow. A prepared checkout is not an order.', inputSchema: ownedSchema,
-    annotations: { readOnlyHint: true } }, args => result(async () => syncCheckout(pool, scope, await ownerFor(args), args.id, retailer)));
+    annotations: { readOnlyHint: true }, _meta: appToolMeta }, args => result(async () => syncCheckout(pool, scope, await ownerFor(args), args.id, retailer), checkoutView));
 }

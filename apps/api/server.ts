@@ -14,6 +14,7 @@ import { enqueueImport } from '../worker/jobs.ts';
 import type { Principal } from './auth.ts';
 import { registerUcp, type UcpConfig } from './ucp.ts';
 import { registerMcpCommerce } from './mcp-commerce.ts';
+import { appToolMeta, productsView, productView, registerMcpApp } from './mcp-app.ts';
 import type { RetailerCommerce } from './operations.ts';
 import { registerUcpCommerce } from './ucp-commerce.ts';
 import { commerceCapabilities } from '../../packages/contracts/ucp/commerce.ts';
@@ -116,19 +117,21 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   });
   app.route({ method: ['GET','POST','DELETE'], url: '/mcp', handler: async (request, reply) => {
     const server = new McpServer({ name: 'showmeout', version: '0.1.0' });
-    const result = async (run: () => Promise<unknown>) => {
-      try { return { content: [{ type: 'text' as const, text: JSON.stringify(await run()) }] }; }
+    // Text stays the fallback for hosts without MCP Apps; structuredContent is the display-only copy for the view.
+    const result = async <T>(run: () => Promise<T>, view?: (value: T) => Record<string, unknown>) => {
+      try { const value = await run(); return { content: [{ type: 'text' as const, text: JSON.stringify(value) }], ...(view ? { structuredContent: view(value) } : {}) }; }
       catch (error) { return { isError: true, content: [{ type: 'text' as const, text: error instanceof AppError ? error.code : 'catalog_unavailable' }] }; }
     };
+    registerMcpApp(server);
     server.registerTool('search_products', {
-      description: 'Search synthetic Vietnamese catalog snapshots. Freshness is shown; guest shopping tools are available when the synthetic commerce demo is enabled.',
+      description: 'Search synthetic Vietnamese catalog snapshots. Freshness is shown; guest shopping tools are available when the synthetic commerce demo is enabled. Hosts that support MCP Apps also show selectable product cards.',
       inputSchema: z.object({ query: z.string().max(200), limit: z.number().int().min(1).max(50).default(10) }).strict(),
-      annotations: { readOnlyHint: true, openWorldHint: false },
-    }, ({ query, limit }) => result(() => searchCatalog(pool, config.scope, query, limit)));
+      annotations: { readOnlyHint: true, openWorldHint: false }, _meta: appToolMeta,
+    }, ({ query, limit }) => result(() => searchCatalog(pool, config.scope, query, limit), productsView));
     server.registerTool('get_product', {
       description: 'Retrieve a canonical sellable variant by the ID returned by search_products. Stale commercial values are suppressed.',
-      inputSchema: z.object({ id: z.string().uuid() }).strict(), annotations: { readOnlyHint: true, openWorldHint: false },
-    }, ({ id }) => result(() => getCatalogItem(pool, config.scope, id)));
+      inputSchema: z.object({ id: z.string().uuid() }).strict(), annotations: { readOnlyHint: true, openWorldHint: false }, _meta: appToolMeta,
+    }, ({ id }) => result(() => getCatalogItem(pool, config.scope, id), productView));
     if (config.commerce) registerMcpCommerce(server, pool, config.scope, config.commerce.retailer, request.ip);
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
     await server.connect(transport);

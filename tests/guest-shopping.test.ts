@@ -158,24 +158,38 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
       const agent = new Client({ name: 'guest-acceptance', version: '1' });
       try {
         await agent.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`)));
-        const tools = (await agent.listTools()).tools.map(tool => tool.name);
+        const listed = (await agent.listTools()).tools; const tools = listed.map(tool => tool.name);
         assert(tools.includes('start_shopping_session')); assert(tools.includes('prepare_mutation'));
+        // MCP Apps: the display tools point at one ui:// view; session and preparation tools stay view-less.
+        const withView = ['search_products', 'get_product', 'execute_mutation', 'recover_mutation', 'get_cart', 'get_checkout'];
+        for (const name of withView) assert.equal((listed.find(tool => tool.name === name)?._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri, 'ui://showmeout/shop.html', name);
+        for (const name of ['start_shopping_session', 'prepare_mutation', 'get_operation', 'recent_operations']) assert(!listed.find(tool => tool.name === name)?._meta?.ui, name);
+        const view = (await agent.readResource({ uri: 'ui://showmeout/shop.html' })).contents[0]!;
+        const viewHtml = 'text' in view ? view.text : '';
+        assert.equal(view.mimeType, 'text/html;profile=mcp-app'); assert(viewHtml.includes('ui/initialize'));
+        assert(!viewHtml.includes('http://') && !viewHtml.includes('https://'));
         const run = async (name: string, args: Record<string, unknown> = {}) => {
           const result = await agent.callTool({ name, arguments: args });
           const content = result.content as { type: string; text: string }[];
-          return { error: Boolean(result.isError), text: content[0]!.text, value: result.isError ? undefined : JSON.parse(content[0]!.text) };
+          return { error: Boolean(result.isError), text: content[0]!.text, value: result.isError ? undefined : JSON.parse(content[0]!.text),
+            structured: result.structuredContent as Record<string, any> | undefined };
         };
-        assert((await run('search_products', { query: 'ao thun' })).value.length);
+        const found = await run('search_products', { query: 'ao thun' }); assert(found.value.length);
+        assert.equal(found.structured?.kind, 'products'); assert.equal(found.structured?.items.length, found.value.length);
+        assert(!JSON.stringify(found.structured).includes('imageUrl'));
         const issued = (await run('start_shopping_session')).value; const shoppingSession = issued.shoppingSession;
         assert.equal(shoppingSession.length, 43);
+        assert.equal((await run('start_shopping_session')).structured, undefined);
         const operationId = randomUUID(); const mutation = { shoppingSession, operationId, type: 'create_cart', items: [{ variantId: variant.id, quantity: 2 }] };
         const prepared = (await run('prepare_mutation', mutation)).value; assert.equal(prepared.id, operationId);
         assert.equal((await run('prepare_mutation', { ...mutation, items: [{ variantId: variant.id, quantity: 1 }] })).text, 'operation_payload_conflict');
         const missingProof = await run('execute_mutation', { id: operationId });
         assert(missingProof.error); assert(missingProof.text.includes('shoppingSession'));
         lose = true; const lost = (await run('execute_mutation', { shoppingSession, id: operationId })).value; assert.equal(lost.state, 'unknown_outcome');
-        const recovered = (await run('recover_mutation', { shoppingSession, id: operationId })).value;
+        const recoveredCall = await run('recover_mutation', { shoppingSession, id: operationId }); const recovered = recoveredCall.value;
         assert.equal(recovered.state, 'succeeded'); const cart = recovered.outcome.cart;
+        assert.equal(recoveredCall.structured?.kind, 'cart'); assert.equal(recoveredCall.structured?.cart.id, cart.id);
+        assert.equal(recoveredCall.structured?.cart.total, cart.total);
         assert.equal((await run('prepare_mutation', mutation)).value.id, operationId);
         assert.equal((await run('execute_mutation', { shoppingSession, id: operationId })).value.outcome.cart.id, cart.id);
         const foreign = (await run('start_shopping_session')).value.shoppingSession;
@@ -193,9 +207,15 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
         const review = await retailer.inject({ url: `/checkout/${checkout.id}`, headers: buyerHeaders });
         const placed = await retailer.inject({ method: 'POST', url: `/checkout/${checkout.id}/confirm`, headers: buyerHeaders, payload: { csrf: field(review.body, 'csrf') } });
         assert.equal(placed.statusCode, 303);
-        const outcome = (await run('get_checkout', { shoppingSession, id: checkout.id })).value;
+        const finished = await run('get_checkout', { shoppingSession, id: checkout.id }); const outcome = finished.value;
         assert.equal(outcome.checkout.status, 'completed'); assert.equal(outcome.order.total, 300000);
         assert(!JSON.stringify(outcome).includes('separate-retailer-account'));
+        assert.equal(finished.structured?.kind, 'checkout'); assert.equal(finished.structured?.checkout.status, 'completed');
+        assert.equal(finished.structured?.order.id, outcome.order.id);
+        // The display copy never carries the guest proof or the retailer-side buyer credentials.
+        for (const structured of [found.structured, recoveredCall.structured, finished.structured]) {
+          const text = JSON.stringify(structured); assert(!text.includes(shoppingSession)); assert(!text.includes('separate-retailer-account')); assert(!text.includes(secret));
+        }
         assert((await run('recent_operations', { shoppingSession })).value.length >= 2);
       } finally { await agent.close(); }
     });

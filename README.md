@@ -17,6 +17,7 @@ Read [HANDOFF.md](HANDOFF.md) for current status/next work. Load other documents
 | Architecture/product boundaries | [production plan](RETAIL_COMMERCE_MIDDLEWARE_PRODUCTION_PLAN.md) |
 | Parallel contribution | [ownership](docs/DEVELOPER_OWNERSHIP.md), [UI contracts](docs/UI_CONTRACTS.md) |
 | Live guest browser/Claude setup | [guest acceptance](docs/GUEST_SHOPPING_TEST.md) |
+| MCP Apps view in real Claude (`pnpm dev:claude`) | [Claude acceptance](docs/CLAUDE_APPS_ACCEPTANCE.md) |
 | Commerce adapter | [retailer contract](docs/RETAILER_CONTRACT.md) |
 | Release/restore/shutdown | [runbook](docs/RELEASE_RUNBOOK.md) |
 
