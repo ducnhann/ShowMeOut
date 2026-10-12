@@ -47,3 +47,19 @@ Ghi kết quả từng bước theo mẫu: **Có / Không / Một phần** kèm 
 - Bất kỳ thông báo lỗi nào trong terminal chạy `pnpm dev:claude`.
 
 Từ kết quả này mình sẽ sửa phần giao diện (ví dụ bỏ hoặc đổi nút nếu host không hỗ trợ `ui/message` hay `ui/open-link`) và cập nhật trạng thái trong tài liệu kiến trúc.
+
+## Kết quả lượt 1 — 2026-10-12
+
+Host: Claude web (claude.ai trên trình duyệt), custom connector không OAuth, qua 2 Quick Tunnel của `pnpm dev:claude`. Dữ liệu giả lập, không thu tiền. A và C chạy trên `df6a662`; B, D, E chạy lại sau khi sửa, trên code của `5377c14`.
+
+| # | Kết quả | Ghi chú |
+|---|---|---|
+| A | Có | Claude gọi `search_products`, thẻ sản phẩm hiện trong chat. Lời nhắn chung chung ("Tìm giúp tôi áo thun") có lúc khiến Claude hỏi lại thay vì gọi tool; nhắc tên connector thì gọi đúng. |
+| B | Có | Lần đầu hiện 2 giỏ hàng: lời nhắn của nút yêu cầu "xem giỏ hàng" nên Claude gọi thêm `get_cart` sau `execute_mutation`. Đã sửa; lần chạy lại chỉ hiện 1 giỏ. |
+| C | Có | Mã SAVE10 được chấp nhận; thẻ checkout có nút mở trang retailer. |
+| D | Có | Lần đầu các nút trên trang retailer trả `{"error":"origin_denied"}`: `Referrer-Policy: no-referrer` khiến trình duyệt gửi `Origin: null` khi submit form cùng origin. Đổi sang `same-origin`; lần chạy lại xác nhận đơn và trạng thái hoàn tất trong chat. |
+| E | Có | Sáng/tối và cửa sổ hẹp đọc được, không tràn ngang. |
+
+Sửa thêm trong lượt này (`5377c14`): `GET`/`DELETE /mcp` trả 405 ngay (transport stateless không có SSE/session; GET treo làm kết nối qua Quick Tunnel lúc được lúc không, DELETE có header JSON rỗng trả 400); `dev:claude` tự tìm `cloudflared` ở thư mục cài mặc định và dừng sớm nếu cổng 3100/3101 đang bận. Sau khi sửa: `pnpm check` đạt, `pnpm test` 70/70.
+
+Giới hạn của bằng chứng: kết quả do người thử quan sát trong Claude và báo lại; ảnh chụp không lưu trong repo. API chưa ghi log request (`logger: false`), nên phía server chỉ có bộ đếm mã phản hồi của cloudflared, không có danh sách tool call. Chưa đối chiếu số đơn trong database retailer; stack `dev:claude` là tạm thời và dữ liệu mất khi dừng. Chưa thử Claude desktop/mobile, hai guest song song hay recovery trên Claude thật. Tunnel retailer vẫn mở toàn bộ cổng 3101 (route nội bộ chỉ được bảo vệ bằng bearer token).

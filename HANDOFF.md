@@ -1,12 +1,12 @@
 # ShowMeOut — current handoff
 
-Updated 2026-10-03. Read this file first, then load only the reference needed for the task. [Archived log](docs/history/HANDOFF_THROUGH_REVISION_4_2.md) contains earlier progress; it is not current instructions.
+Updated 2026-10-12. Read this file first, then load only the reference needed for the task. [Archived log](docs/history/HANDOFF_THROUGH_REVISION_4_2.md) contains earlier progress; it is not current instructions.
 
 ## Current scope
 
 - **MCP and MCP Apps:** public catalog, privately owned guest cart/vouchers, retailer-hosted checkout/handoff and confirmed status.
 - **UCP:** the same shopping core, with retailer-hosted checkout/handoff **or native sandbox checkout**.
-- One mock retailer. Native sandbox checkout, integrated shopping chat and MCP Apps are planned, not implemented. Google-reference transfer/local basket and Google wire integration are outside scope.
+- One mock retailer. The MCP Apps view (product cards, cart, retailer checkout handoff) is implemented and passed a first live Claude web run on 2026-10-12 ([Claude acceptance](docs/CLAUDE_APPS_ACCEPTANCE.md)). Native sandbox checkout and integrated shopping chat are planned, not implemented. Google-reference transfer/local basket and Google wire integration are outside scope.
 
 The current plans are revision 4.2. [Phased plan](SHOWMEOUT_PHASED_IMPLEMENTATION_PLAN.md) defines delivery/acceptance; [architecture plan](RETAIL_COMMERCE_MIDDLEWARE_PRODUCTION_PLAN.md) defines product boundaries.
 
@@ -20,7 +20,7 @@ Both protocols use the common operations/ownership core and independent retailer
 
 1. **M1 completed locally:** qualified checkout reuse, strict retailer HTTP result validation, accurate guest metadata/extensions and no-payment labels. Duplicate voucher logic and the CLI model default were removed. [Current audit](docs/IMPLEMENTATION_AUDIT_2026-10-03.md) records behavior and checks; cleanup is now committed as daf4819.
 2. **M2:** integrated UCP chat/products/known variants/retailer cart/vouchers/hosted handoff on current commerce.
-3. **M3:** early pinned Apps resource/private-session spike, then catalog/cart assistance and hosted handoff. Claude purchases are outside this path.
+3. **M3:** Apps view for catalog/cart assistance and hosted handoff is done (`df6a662`, `5377c14`); the view never holds the shopping session, changes go through Claude's tool calls. Remaining: stable hosting per the [deployment plan](docs/CLAUDE_MCP_DEPLOYMENT_PLAN_2026-10-10.md), request logging, a route-filtered retailer tunnel/gateway. Claude purchases are outside this path.
 4. **M4:** UCP native sandbox fulfillment/totals, explicit review, deterministic server-verified payment and order; preserve duplicate/lost-reply/pending reconciliation.
 5. **M5:** actual browser/host acceptance, then separate public-release and real-provider gates.
 
@@ -38,7 +38,7 @@ The committed baseline passed 66 tests; [baseline evidence](docs/evidence/2026-1
 
 ## Setup and human checks still needed
 
-Fresh-checkout installation/remote CI, persistent Docker/HTTPS setup, current guest browser/Claude acceptance, live configured model and Apps private-session/rendering remain unverified. Follow [guest acceptance](docs/GUEST_SHOPPING_TEST.md). UCP browser starts before API/live stack so its profile is reachable; ports are API 3100, retailer 3101, browser 3200. `dev:live` replaces disposable databases; persistent restart acceptance uses retained services.
+Fresh-checkout installation/remote CI, persistent Docker/HTTPS setup, current guest browser acceptance and live configured model remain unverified. Claude web catalog/cart/voucher/checkout/status and Apps rendering passed once over temporary tunnels (`pnpm dev:claude`); stable hosting, two-guest isolation and recovery on real Claude are not yet verified. Follow [guest acceptance](docs/GUEST_SHOPPING_TEST.md). UCP browser starts before API/live stack so its profile is reachable; ports are API 3100, retailer 3101, browser 3200. `dev:live` replaces disposable databases; persistent restart acceptance uses retained services.
 
 Public traffic needs managed edge/ingress protection, monitoring, tuned quotas and retention/recovery. Application rate limits do not establish DDoS readiness. Real retailer identities/payment/admission need actual contracts and setup. Record blocked setup precisely and continue independent authorized work; preserve pending approvals and user services/configuration.
 
@@ -58,4 +58,4 @@ Public traffic needs managed edge/ingress protection, monitoring, tuned quotas a
 
 Recorded the subsequent code cleanup in current status, plans, retailer contract and model setup. The earlier documentation-only cleanup and archives remain in [documentation cleanup evidence](docs/evidence/2026-10-03-documentation-cleanup.json); that record predates the runtime changes.
 
-Next action: commit the byte-preservation fix and rerun remote CI. When feature work is requested, publish the small presentation adapter/fixtures before M2. M3/M4 remain planned. Keep future handoff updates in these current sections; place long chronological evidence in history.
+Next action: decide on stable hosting for the Claude connector (deployment plan step 4); before public use add request logging and restrict the public retailer tunnel to checkout/order/policy routes. Rerun remote CI. When feature work is requested, publish the small presentation adapter/fixtures before M2. M3/M4 remain planned. Keep future handoff updates in these current sections; place long chronological evidence in history.
