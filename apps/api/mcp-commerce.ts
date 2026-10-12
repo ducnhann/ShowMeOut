@@ -4,8 +4,8 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Scope } from '../../packages/contracts/catalog.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
-import { getCatalogItem } from './catalog.ts';
-import { appToolMeta, cartView, checkoutView, operationView } from './mcp-app.ts';
+import { catalogIdsByRetailerVariant, getCatalogItem } from './catalog.ts';
+import { checkoutView, enrichedViews, toolResult, viewTool } from './mcp-app.ts';
 import { executeOperation, getOperation, listRecentOperations, prepareOperation, readCart, recoverOperation, syncCheckout,
   type RetailerCommerce, type RetailerIntent } from './operations.ts';
 
@@ -18,7 +18,8 @@ const input = z.object({
 }).strict();
 const id = z.object({ id: z.string().uuid() }).strict();
 
-export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope, retailer: RetailerCommerce, guestIp: string) {
+export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope, retailer: RetailerCommerce, guestIp: string,
+  onError?: (code: string) => void) {
   const sessionProof = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
   const sessionFields = { shoppingSession: sessionProof };
   const mutationSchema = input.extend({ ...sessionFields, operationId: z.string().uuid().optional() });
@@ -29,11 +30,10 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
     await admitShopping(pool, scope, guestIp, 'mcp', write ? 'write' : 'request', owner);
     return owner;
   };
-  // The JSON text is unchanged for every host; hosts that support MCP Apps also receive a display-only structuredContent copy.
-  const result = async <T>(run: () => Promise<T>, view?: (value: T) => Record<string, unknown>) => {
-    try { const value = await run(); return { content: [{ type: 'text' as const, text: JSON.stringify(value) }], ...(view ? { structuredContent: view(value) } : {}) }; }
-    catch (error) { return { isError: true, content: [{ type: 'text' as const, text: error instanceof AppError ? error.code : 'commerce_unavailable' }] }; }
-  };
+  const result = toolResult('commerce_unavailable', onError);
+  const { cartView, operationView } = enrichedViews(ids => catalogIdsByRetailerVariant(pool, scope, ids));
+  // Annotations describe the synthetic retailer as a closed domain. Only execute_mutation changes retailer state, and it can cancel.
+  const read = { readOnlyHint: true, openWorldHint: false };
   const intentFor = async (raw: z.infer<typeof input>): Promise<RetailerIntent> => {
     const allowed = raw.type === 'create_cart' ? ['type','items'] : raw.type === 'cancel_checkout' ?
       ['type','checkoutId','expectedRevision'] : raw.type === 'replace_cart' ?
@@ -61,10 +61,12 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
     return { type: raw.type, cartId: raw.cartId, expectedRevision: raw.expectedRevision };
   };
   server.registerTool('start_shopping_session', {
+    title: 'Start guest shopping', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     description: 'Start anonymous shopping without a buyer login. Keep the returned shoppingSession private and pass it to every commerce tool. Valid for 24 hours; buyer information is collected only on the retailer page. A cart ID alone grants no access.',
     inputSchema: z.object({}).strict(),
   }, () => result(() => issueGuestSession(pool, scope, 'mcp', guestIp)));
   server.registerTool('prepare_mutation', {
+    title: 'Prepare cart or checkout change', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     description: 'For guest shopping, pass the private shoppingSession returned by start_shopping_session to every commerce tool. Supply a stable operationId UUID to replay preparation after a lost response. Prepare one synthetic cart, voucher or checkout change. Use canonical variant UUIDs from search_products; no charge or order is placed here. Then call execute_mutation with the returned operation ID. A pending slot is reused for the same request and conflicts for a changed one.',
     inputSchema: mutationSchema,
   }, args => result(async () => {
@@ -74,18 +76,19 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
   }));
   server.registerTool('execute_mutation', {
     description: 'Execute a prepared synthetic operation once. If the result is unknown_outcome, use recover_mutation or recent_operations; never prepare a new operation to work around uncertainty. Creating a checkout returns a retailer-hosted continueUrl for buyer confirmation. A succeeded result already contains (and on supporting hosts displays) the updated cart or checkout, so do not call get_cart or get_checkout just to show it again.',
-    inputSchema: ownedSchema, _meta: appToolMeta,
+    title: 'Apply prepared change', annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    inputSchema: ownedSchema, ...viewTool,
   }, args => result(async () => executeOperation(pool, scope, await ownerFor(args, true), args.id, retailer), operationView));
   server.registerTool('recover_mutation', {
     description: 'Look up the retailer outcome of an uncertain operation without sending another mutation.', inputSchema: ownedSchema,
-    annotations: { readOnlyHint: true }, _meta: appToolMeta,
+    title: 'Recover uncertain change', annotations: read, ...viewTool,
   }, args => result(async () => { const owner = await ownerFor(args); await getOperation(pool, scope, owner, args.id); return recoverOperation(pool, scope, owner, args.id, retailer); }, operationView));
   server.registerTool('get_operation', { description: 'Read an owned operation and its last known outcome.', inputSchema: ownedSchema,
-    annotations: { readOnlyHint: true } }, args => result(async () => getOperation(pool, scope, await ownerFor(args), args.id)));
+    title: 'Read operation', annotations: read }, args => result(async () => getOperation(pool, scope, await ownerFor(args), args.id)));
   server.registerTool('recent_operations', { description: 'List recent owned operations after a lost result or reconnect.', inputSchema: recentSchema,
-    annotations: { readOnlyHint: true } }, args => result(async () => listRecentOperations(pool, scope, await ownerFor(args))));
+    title: 'Recent operations', annotations: read }, args => result(async () => listRecentOperations(pool, scope, await ownerFor(args))));
   server.registerTool('get_cart', { description: 'Read an owned cart from the retailer, including its current revision, authoritative total and voucher feedback.', inputSchema: ownedSchema,
-    annotations: { readOnlyHint: true }, _meta: appToolMeta }, args => result(async () => readCart(pool, scope, await ownerFor(args), args.id, retailer), cartView));
+    title: 'Show cart', annotations: read, ...viewTool }, args => result(async () => readCart(pool, scope, await ownerFor(args), args.id, retailer), cartView));
   server.registerTool('get_checkout', { description: 'Poll an owned checkout and its retailer-confirmed order, if the buyer has completed the hosted flow. A prepared checkout is not an order.', inputSchema: ownedSchema,
-    annotations: { readOnlyHint: true }, _meta: appToolMeta }, args => result(async () => syncCheckout(pool, scope, await ownerFor(args), args.id, retailer), checkoutView));
+    title: 'Checkout status', annotations: read, ...viewTool }, args => result(async () => syncCheckout(pool, scope, await ownerFor(args), args.id, retailer), checkoutView));
 }

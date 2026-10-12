@@ -1,7 +1,7 @@
 import { boundHttpWork } from '../../packages/contracts/admission.ts';
 import { admitShopping, issueGuestSession, ucpGuestClient } from './guest-shopping.ts';
-import { createHash } from 'node:crypto';
-import Fastify from 'fastify';
+import { createHash, randomUUID } from 'node:crypto';
+import Fastify, { type FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z, ZodError } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -14,11 +14,24 @@ import { enqueueImport } from '../worker/jobs.ts';
 import type { Principal } from './auth.ts';
 import { registerUcp, type UcpConfig } from './ucp.ts';
 import { registerMcpCommerce } from './mcp-commerce.ts';
-import { appToolMeta, productsView, productView, registerMcpApp } from './mcp-app.ts';
+import { productsView, productView, registerMcpApp, toolResult, viewTool } from './mcp-app.ts';
 import type { RetailerCommerce } from './operations.ts';
 import { registerUcpCommerce } from './ucp-commerce.ts';
 import { commerceCapabilities } from '../../packages/contracts/ucp/commerce.ts';
 import { commerceControls, setCommerceControl } from './commerce-controls.ts';
+
+// One line per HTTP request, safe to keep: the route pattern (never the query or IDs), status, timing, error code and, for /mcp,
+// the JSON-RPC method and tool name. Arguments, shoppingSession, continuation URLs, Authorization, cookies and buyer data are
+// never read into it.
+export type RequestLogEntry = { at: string; id: string; method: string; route: string; status: number; ms: number;
+  error?: string; rpc?: { method: string; tool?: string }[]; toolErrors?: string[] };
+const rpcCalls = (body: unknown) => (Array.isArray(body) ? body : [body]).slice(0, 10).flatMap(message => {
+  const { method, params } = (message ?? {}) as { method?: unknown; params?: { name?: unknown } };
+  if (typeof method !== 'string') return [];
+  const safe = /^[a-z][\w/-]{0,63}$/i.test(method) ? method : 'invalid';
+  const tool = safe === 'tools/call' ? (typeof params?.name === 'string' && /^[a-z_]{1,64}$/.test(params.name) ? params.name : 'invalid') : undefined;
+  return [{ method: safe, ...(tool ? { tool } : {}) }];
+});
 
 export type ApiConfig = {
   guestShopping?: boolean;
@@ -27,14 +40,23 @@ export type ApiConfig = {
   ucp?: UcpConfig;
   commerce?: { retailer: RetailerCommerce; buyerSubject?: string };
   ucpCommerce?: { retailer: RetailerCommerce; buyerSubject?: string; clients?: string[] };
+  requestLog?: (entry: RequestLogEntry) => void;
 };
 export function apiServer(pool: Pool, config: ApiConfig) {
   ScopeSchema.parse(config.scope);
   const origin = new URL(config.origin);
   const guestRoute = (url: string) => url.split('?')[0] === '/mcp' || Boolean(config.guestShopping && config.ucpCommerce && url.startsWith('/ucp/'));
-  const app = Fastify({ logger: false, bodyLimit: 65536, requestTimeout: 10000, trustProxy: false });
+  const app = Fastify({ logger: false, bodyLimit: 65536, requestTimeout: 10000, trustProxy: false, genReqId: () => randomUUID() });
+  const errorCodes = new WeakMap<FastifyRequest, string>(); const loggedInHandler = new WeakSet<FastifyRequest>();
+  const startedAt = new WeakMap<FastifyRequest, number>();
+  const log = (request: FastifyRequest, status: number, extra: Partial<RequestLogEntry> = {}) => {
+    const error = errorCodes.get(request);
+    config.requestLog?.({ at: new Date().toISOString(), id: request.id, method: request.method, route: request.routeOptions.url ?? '(unmatched)',
+      status, ms: Math.round(performance.now() - startedAt.get(request)!), ...(error ? { error } : {}), ...extra });
+  };
   app.setErrorHandler((error, request, reply) => {
     const code = error instanceof AppError ? error.code : error instanceof ZodError ? 'invalid_input' : 'internal_error';
+    errorCodes.set(request, code);
     const status = error instanceof AppError ? error.status : error instanceof ZodError ? 400 : (error as { statusCode?: number }).statusCode === 413 ? 413 : (error as { statusCode?: number }).statusCode === 400 ? 400 : 500;
     const ucp = request.url.startsWith('/ucp/');
     if (status === 429) reply.header('retry-after', '60');
@@ -47,8 +69,14 @@ export function apiServer(pool: Pool, config: ApiConfig) {
         messages: [{ type: 'error', code, content: code, severity: status >= 500 ? 'recoverable' : 'unrecoverable' }] });
     } else void reply.code(status).send({ error: code });
   });
+  // Registered first so the timer also covers requests the admission hooks reject.
+  if (config.requestLog) {
+    app.addHook('onRequest', async request => { startedAt.set(request, performance.now()); });
+    app.addHook('onResponse', async (request, reply) => { if (!loggedInHandler.has(request)) log(request, reply.statusCode); });
+  }
   boundHttpWork(app, url => url.split('?')[0] === '/mcp' || Boolean(config.guestShopping && url.startsWith('/ucp/')));
   app.addHook('onRequest', async (request, reply) => {
+    reply.header('x-request-id', request.id);
     if (request.headers.host !== origin.host || (request.headers.origin && request.headers.origin !== origin.origin)) throw new AppError('origin_denied', 403);
     reply.header('x-content-type-options', 'nosniff').header('cache-control', 'no-store');
     if (origin.protocol === 'https:') reply.header('strict-transport-security', 'max-age=31536000');
@@ -120,29 +148,31 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   });
   app.route({ method: ['GET','POST','DELETE'], url: '/mcp', handler: async (request, reply) => {
     const server = new McpServer({ name: 'showmeout', version: '0.1.0' });
-    // Text stays the fallback for hosts without MCP Apps; structuredContent is the display-only copy for the view.
-    const result = async <T>(run: () => Promise<T>, view?: (value: T) => Record<string, unknown>) => {
-      try { const value = await run(); return { content: [{ type: 'text' as const, text: JSON.stringify(value) }], ...(view ? { structuredContent: view(value) } : {}) }; }
-      catch (error) { return { isError: true, content: [{ type: 'text' as const, text: error instanceof AppError ? error.code : 'catalog_unavailable' }] }; }
-    };
+    const toolErrors: string[] = []; const onError = (code: string) => { toolErrors.push(code); };
+    const result = toolResult('catalog_unavailable', onError);
     registerMcpApp(server);
     server.registerTool('search_products', {
-      description: 'Search synthetic Vietnamese catalog snapshots. Freshness is shown; guest shopping tools are available when the synthetic commerce demo is enabled. Hosts that support MCP Apps also show selectable product cards.',
+      title: 'Search products', description: 'Search synthetic Vietnamese catalog snapshots. Freshness is shown; guest shopping tools are available when the synthetic commerce demo is enabled. Hosts that support MCP Apps also show selectable product cards.',
       inputSchema: z.object({ query: z.string().max(200), limit: z.number().int().min(1).max(50).default(10) }).strict(),
-      annotations: { readOnlyHint: true, openWorldHint: false }, _meta: appToolMeta,
+      annotations: { readOnlyHint: true, openWorldHint: false }, ...viewTool,
     }, ({ query, limit }) => result(() => searchCatalog(pool, config.scope, query, limit), productsView));
     server.registerTool('get_product', {
-      description: 'Retrieve a canonical sellable variant by the ID returned by search_products. Stale commercial values are suppressed.',
-      inputSchema: z.object({ id: z.string().uuid() }).strict(), annotations: { readOnlyHint: true, openWorldHint: false }, _meta: appToolMeta,
+      title: 'Product details', description: 'Retrieve a canonical sellable variant by the ID returned by search_products. Stale commercial values are suppressed.',
+      inputSchema: z.object({ id: z.string().uuid() }).strict(), annotations: { readOnlyHint: true, openWorldHint: false }, ...viewTool,
     }, ({ id }) => result(() => getCatalogItem(pool, config.scope, id), productView));
-    if (config.commerce) registerMcpCommerce(server, pool, config.scope, config.commerce.retailer, request.ip);
+    if (config.commerce) registerMcpCommerce(server, pool, config.scope, config.commerce.retailer, request.ip, onError);
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
     await server.connect(transport);
     reply.hijack();
     reply.raw.setHeader('cache-control', 'no-store');
     reply.raw.setHeader('x-content-type-options', 'nosniff');
+    reply.raw.setHeader('x-request-id', request.id);
     try { await transport.handleRequest(request.raw, reply.raw, request.body); }
-    finally { await server.close(); }
+    finally {
+      await server.close();
+      // The reply is hijacked, so Fastify's onResponse hook does not cover it; log here once the transport has answered.
+      if (config.requestLog) { loggedInHandler.add(request); log(request, reply.raw.statusCode, { rpc: rpcCalls(request.body), ...(toolErrors.length ? { toolErrors } : {}) }); }
+    }
   } });
   if (config.ucp) registerUcp(app, pool, config.scope, origin.origin, config.ucp, Boolean(config.ucpCommerce));
   if (config.ucpCommerce) {

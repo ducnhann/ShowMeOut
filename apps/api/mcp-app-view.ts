@@ -1,7 +1,13 @@
 // MCP Apps view for ShowMeOut: one self-contained page served as the ui:// resource.
 // It makes no network request and loads no external script. Every value from a tool result is rendered with
-// textContent, so retailer text can never become markup. It holds no shopping proof: actions go to Claude
-// through ui/message, and the retailer checkout opens through ui/open-link.
+// textContent, so retailer text can never become markup.
+// Actions run directly: the view asks the host to proxy tools/call to the same MCP tools Claude uses (start_shopping_session,
+// prepare_mutation, execute_mutation, recover_mutation, get_cart, get_checkout), so "add to cart", quantity, remove, voucher and
+// "create checkout" change the retailer cart and redraw it without a chat message. The shopping session lives only in this
+// page's memory (never stored; the CSP allows no network). It is adopted from the host's tool-input when Claude made the call, or
+// started by the view and then shared with Claude through ui/update-model-context so both act on one cart.
+// Hosts that cannot proxy tool calls fall back to ui/message (a request typed on the shopper's behalf), then to copyable text.
+// The retailer checkout opens through ui/open-link; the buyer confirms on the retailer page, never here.
 // Keep this string free of backticks and dollar-brace sequences (it is a raw template literal).
 export const mcpAppHtml = String.raw`<!doctype html>
 <html lang="vi">
@@ -29,14 +35,22 @@ p{margin:0 0 10px}
 .pick{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;font-size:13px}
 .pick label{display:flex;align-items:center;gap:6px}
 input[type=number]{width:58px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);font:inherit}
+input[type=text]{flex:1;min-width:0;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);font:inherit}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.form{display:flex;gap:8px;margin-top:10px}
 button{font:inherit;padding:7px 14px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);cursor:pointer}
+button.ghost{background:transparent;color:var(--fg);border-color:var(--line)}
+button.mini{padding:2px 9px;line-height:1.3}
 button:disabled{opacity:.5;cursor:not-allowed}
+.busy{pointer-events:none;opacity:.7}
 .rows{border:1px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden}
-.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 12px;border-top:1px solid var(--line)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 12px;border-top:1px solid var(--line)}
 .row:first-child{border-top:0}
 .row .name{min-width:0;word-break:break-word}
 .row .amt{white-space:nowrap;font-variant-numeric:tabular-nums}
+.ctl{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.qty{min-width:22px;text-align:center;font-variant-numeric:tabular-nums}
 .tot{font-weight:600}
 .note{margin-top:10px}
 textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);font:inherit}
@@ -51,9 +65,38 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
   var seq = 1;
   var waiting = {};
   var frame = 0;
+  var answered = false;
+  var SESSION_RE = /^[A-Za-z0-9_-]{43}$/;
+  // host.tools: 'yes' = the host advertised serverTools, 'unknown' = try it once, 'no' = it failed, use ui/message instead.
+  var host = { tools: 'unknown', context: false };
+  // The shopping session lives only here. own = this view started it (so Claude must be told); otherwise Claude's call supplied it.
+  var S = { session: null, own: false, cart: null, products: null, op: null, busy: false };
+  var noticeEl = null;
   var CART_STATUS = { active: 'Đang mở', canceled: 'Đã hủy', checked_out: 'Đã chuyển sang bước thanh toán' };
   var CHECKOUT_STATUS = { requires_buyer: 'Chờ bạn xác nhận trên trang của retailer', completed: 'Đã đặt đơn giả lập, không thu tiền', canceled: 'Đã hủy' };
   var AVAILABILITY = { in_stock: ['Còn hàng', 'ok'], out_of_stock: ['Hết hàng', 'bad'] };
+  // Error codes the tools return (the text of an isError result), in words a shopper can act on.
+  var ERRORS = {
+    shopping_session_required: 'Thiếu phiên mua sắm. Hãy nhắn Claude dùng lại phiên mua sắm hiện tại.',
+    shopping_session_expired: 'Phiên mua sắm đã hết hạn (24 giờ). Hãy nhờ Claude bắt đầu phiên mới.',
+    ownership_denied: 'Giỏ hàng hoặc thao tác này không thuộc phiên mua sắm hiện tại. Hãy nhắn Claude dùng lại phiên mua sắm hiện tại.',
+    grant_inactive: 'Quyền mua sắm của phiên này đang bị tạm dừng.',
+    variant_unavailable: 'Sản phẩm đã hết hàng hoặc giá chưa được cập nhật. Hãy tìm lại sản phẩm.',
+    not_found: 'Không tìm thấy sản phẩm hoặc giỏ hàng này.',
+    operation_not_found: 'Không tìm thấy thao tác này.',
+    operation_payload_conflict: 'Đang có một thao tác khác chờ xử lý. Claude cần hoàn tất hoặc tra lại thao tác đó trước.',
+    operation_slot_conflict: 'Đang có một thao tác khác chờ xử lý. Claude cần hoàn tất hoặc tra lại thao tác đó trước.',
+    same_revision_conflict: 'Giỏ hàng vừa thay đổi. Hãy tải lại giỏ trước khi sửa.',
+    inconsistent_revision: 'Giỏ hàng vừa thay đổi. Hãy tải lại giỏ trước khi sửa.',
+    rate_limited: 'Có quá nhiều yêu cầu. Hãy thử lại sau một phút.',
+    shopping_rate_limited: 'Có quá nhiều yêu cầu. Hãy thử lại sau một phút.',
+    shopping_capacity_reached: 'Hệ thống đang quá tải. Hãy thử lại sau.',
+    retailer_busy: 'Retailer đang bận. Hãy thử lại sau ít phút.',
+    retailer_response_rejected: 'Retailer trả về dữ liệu không hợp lệ nên thao tác bị dừng. Hãy thử lại sau.',
+    commerce_unavailable: 'Retailer tạm thời không phản hồi. Hãy thử lại sau.',
+    catalog_unavailable: 'Catalog tạm thời không phản hồi. Hãy thử lại sau.',
+    no_view_data: 'Thao tác đã gửi nhưng giao diện chưa nhận được kết quả. Hãy nhờ Claude xem lại giỏ hàng.'
+  };
 
   function el(tag, cls, text) {
     var node = document.createElement(tag);
@@ -82,15 +125,34 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
     add(r, el('span', 'name', name), el('span', 'amt', amount));
     return r;
   }
+  function button(text, cls, onClick, label) {
+    var b = el('button', cls || '', text);
+    if (label) b.setAttribute('aria-label', label);
+    b.addEventListener('click', onClick);
+    return b;
+  }
   function message(text) { clear(app); add(app, el('p', 'muted', text)); schedule(); }
+  function describeError(code) {
+    if (typeof code !== 'string' || !/^[a-z_]{1,64}$/.test(code)) return 'Yêu cầu không hợp lệ.';
+    return Object.prototype.hasOwnProperty.call(ERRORS, code) ? ERRORS[code] : 'Không thực hiện được (mã lỗi: ' + code + ').';
+  }
+  // Idempotency key for one prepare/execute pair; it is not a secret, so a weaker fallback generator is acceptable.
+  function uuid() {
+    var c = window.crypto; var b = new Uint8Array(16);
+    if (c && c.randomUUID) return c.randomUUID();
+    if (c && c.getRandomValues) c.getRandomValues(b); else for (var i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+    b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+    var h = []; for (var j = 0; j < 16; j++) h.push((b[j] + 256).toString(16).slice(1));
+    return h.slice(0, 4).join('') + '-' + h.slice(4, 6).join('') + '-' + h.slice(6, 8).join('') + '-' + h.slice(8, 10).join('') + '-' + h.slice(10).join('');
+  }
 
   // --- JSON-RPC over postMessage with the host ---
   function post(msg) { window.parent.postMessage(msg, '*'); }
   function notify(method, params) { post({ jsonrpc: '2.0', method: method, params: params || {} }); }
-  function request(method, params) {
+  function request(method, params, ms) {
     return new Promise(function (resolve, reject) {
       var id = seq++;
-      var timer = setTimeout(function () { delete waiting[id]; reject(new Error('timeout')); }, 8000);
+      var timer = setTimeout(function () { delete waiting[id]; reject(new Error('timeout')); }, ms || 8000);
       waiting[id] = { resolve: resolve, reject: reject, timer: timer };
       post({ jsonrpc: '2.0', id: id, method: method, params: params || {} });
     });
@@ -112,7 +174,9 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
       else post({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found' } });
       return;
     }
-    if (m.method === 'ui/notifications/tool-result') show(m.params);
+    if (m.method === 'ui/notifications/tool-result') { answered = true; show(m.params); }
+    else if (m.method === 'ui/notifications/tool-input') { var args = m.params && m.params.arguments; adopt(args); if (!answered) loading(args); }
+    else if (m.method === 'ui/notifications/tool-cancelled') { answered = true; message('Thao tác đã bị hủy trước khi có kết quả.'); }
     else if (m.method === 'ui/notifications/host-context-changed') applyContext(m.params);
   });
   function applyContext(ctx) {
@@ -126,20 +190,183 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
     });
   }
 
-  function show(result) {
-    var data = result && result.structuredContent;
-    if (!data || data.v !== 1) { message('Kết quả này chưa có giao diện. Xem nội dung văn bản ở trên.'); return; }
+  // --- tool calls proxied by the host ---
+  function callTool(name, args) {
+    return request('tools/call', { name: name, arguments: args || {} }, host.tools === 'yes' ? 30000 : 10000);
+  }
+  function firstText(result) {
+    var c = result && Array.isArray(result.content) ? result.content[0] : null;
+    return c && c.type === 'text' && typeof c.text === 'string' ? c.text : '';
+  }
+  function toolFailure(result) {
+    var code = firstText(result); var e = new Error(code || 'tool_error'); e.tool = true; e.code = code; return e;
+  }
+  // A tool-level error (isError) is a real answer from the retailer side; anything else is a host or transport failure.
+  function checked(result) {
+    if (!result || typeof result !== 'object') throw new Error('bad_host_result');
+    if (result.isError) throw toolFailure(result);
+    return result;
+  }
+  function viewData(result) {
+    var d = result.structuredContent;
+    if (!d || d.v !== 1) { var e = new Error('no_view_data'); e.tool = true; e.code = 'no_view_data'; throw e; }
+    return d;
+  }
+  function adopt(args) {
+    if (args && typeof args.shoppingSession === 'string' && SESSION_RE.test(args.shoppingSession) && args.shoppingSession !== S.session) {
+      S.session = args.shoppingSession; S.own = false;
+    }
+  }
+  function ensureSession() {
+    if (S.session) return Promise.resolve(S.session);
+    return callTool('start_shopping_session', {}).then(checked).then(function (r) {
+      var d; try { d = JSON.parse(firstText(r)); } catch (e) { d = null; }
+      if (!d || typeof d.shoppingSession !== 'string' || !SESSION_RE.test(d.shoppingSession)) throw new Error('bad_session');
+      S.session = d.shoppingSession; S.own = true;
+      return S.session;
+    });
+  }
+  // One shopper action = one prepared operation with its own id, executed once; recover_mutation resolves an uncertain one.
+  function mutate(intent) {
+    return ensureSession().then(function (session) {
+      var op = { id: uuid(), stage: 'preparing' }; S.op = op;
+      var args = { shoppingSession: session, operationId: op.id };
+      Object.keys(intent).forEach(function (key) { args[key] = intent[key]; });
+      return callTool('prepare_mutation', args).then(checked).then(function () {
+        op.stage = 'executing';
+        return callTool('execute_mutation', { shoppingSession: session, id: op.id });
+      }).then(checked).then(viewData);
+    });
+  }
+  function read(name, id) {
+    return function () { return callTool(name, { shoppingSession: S.session, id: id }).then(checked).then(viewData); };
+  }
+
+  function setNotice(text, kind) {
+    if (!noticeEl) return;
+    noticeEl.className = 'note ' + (kind || 'muted');
+    noticeEl.textContent = text;
+  }
+  function done() { S.busy = false; app.classList.remove('busy'); }
+  // Runs one action. fn is null when it cannot run directly; fallbackText is the request typed on the shopper's behalf.
+  function act(label, fn, fallbackText, mutating) {
+    if (S.busy) return;
+    if (!fn || host.tools === 'no') { ask(fallbackText); return; }
+    S.busy = true; app.classList.add('busy'); setNotice(label + '...', 'muted'); schedule();
+    fn().then(function (data) {
+      done(); host.tools = 'yes'; applyState(data); render(data); shareContext(data);
+    }).catch(function (e) {
+      done();
+      if (e && e.tool) { toolError(e); return; }
+      // The prepared operation may have reached the retailer: never send a second one, check the first instead.
+      if (mutating && S.op && S.op.stage === 'executing') { render({ v: 1, kind: 'status', state: 'unknown_outcome' }); return; }
+      host.tools = 'no'; ask(fallbackText);
+    });
+  }
+  function toolError(e) {
+    var conflict = e.code === 'same_revision_conflict' || e.code === 'inconsistent_revision';
+    if (conflict && S.session && S.cart) {
+      var id = S.cart.id; S.busy = true; app.classList.add('busy');
+      read('get_cart', id)().then(function (d) {
+        done(); applyState(d); render(d, { text: 'Giỏ hàng vừa thay đổi nên mình đã tải lại. Hãy thử lại thao tác.', kind: 'muted' });
+      }).catch(function () { done(); setNotice(describeError(e.code), 'bad'); schedule(); });
+      return;
+    }
+    setNotice(describeError(e.code), 'bad'); schedule();
+  }
+  // Last resort for hosts that cannot proxy tool calls: a message typed for the shopper, else text to copy.
+  function ask(text) {
+    setNotice('Đang gửi yêu cầu cho Claude...', 'muted');
+    request('ui/message', { role: 'user', content: [{ type: 'text', text: text }] }).then(function () {
+      setNotice('Host này chưa cho giao diện thao tác trực tiếp nên mình đã nhờ Claude làm giúp. Kết quả sẽ hiện trong khung chat.', 'muted');
+      schedule();
+    }).catch(function () {
+      setNotice('Giao diện này chưa gửi được yêu cầu cho Claude. Hãy sao chép đoạn dưới đây và gửi trong khung chat.', 'muted');
+      var area = el('textarea'); area.readOnly = true; area.rows = 3; area.value = text;
+      area.addEventListener('focus', function () { area.select(); });
+      if (noticeEl) add(noticeEl, area);
+      schedule();
+    });
+  }
+  function applyState(data) {
+    if (data.kind === 'cart' && data.cart) { S.cart = data.cart.status === 'active' ? data.cart : null; S.op = null; }
+    else if (data.kind === 'checkout' && data.checkout) { S.op = null; }
+    else if (data.kind === 'status' && data.state !== 'unknown_outcome') S.op = null;
+  }
+  // Tell Claude what the view just did, so a later chat request works on the same session and cart (best effort).
+  function shareContext(data) {
+    if (!host.context) return;
+    var parts = ['Giao diện ShowMeOut vừa thao tác trực tiếp với retailer, không qua tin nhắn.'];
+    if (S.own && S.session) parts.push('shoppingSession (phiên mua sắm, giữ bí mật, dùng cho mọi tool mua sắm): ' + S.session + '.');
+    if (data.kind === 'cart' && data.cart) {
+      var c = data.cart;
+      parts.push('Giỏ ' + c.id + ' (' + (CART_STATUS[c.status] || c.status) + ', phiên bản ' + c.revision + '), tổng ' + vnd(c.total) + ': ' +
+        (c.items.length ? c.items.map(function (l) { return l.quantity + ' × ' + l.title; }).join('; ') : 'trống') + '.');
+    } else if (data.kind === 'checkout' && data.checkout) {
+      parts.push('Checkout ' + data.checkout.id + ' (' + (CHECKOUT_STATUS[data.checkout.status] || data.checkout.status) + ').');
+    } else return;
+    request('ui/update-model-context', { content: [{ type: 'text', text: parts.join(' ') }] }).catch(function () {});
+  }
+
+  function loading(args) {
+    var query = args && typeof args.query === 'string' ? args.query.trim().slice(0, 200) : '';
+    message(query ? 'Đang tìm "' + query + '"...' : 'Đang tải kết quả...');
+  }
+  function failure(result) {
     clear(app);
-    if (data.kind === 'products') products(Array.isArray(data.items) ? data.items : [], false);
-    else if (data.kind === 'product') products(data.item ? [data.item] : [], true);
-    else if (data.kind === 'cart' && data.cart) cart(data.cart);
-    else if (data.kind === 'checkout' && data.checkout) checkout(data);
-    else if (data.kind === 'status') status(data);
-    else message('Kết quả này chưa có giao diện. Xem nội dung văn bản ở trên.');
+    add(app, el('h1', '', 'Không thực hiện được'));
+    add(app, el('p', 'bad', describeError(firstText(result))));
+    add(app, el('p', 'muted', 'Claude nhận được cùng mã lỗi này và có thể giải thích bước tiếp theo.'));
     schedule();
   }
 
-  // --- products: local selection only; adding to the cart is an explicit message to Claude ---
+  function show(result) {
+    if (result && result.isError) { failure(result); return; }
+    var data = result && result.structuredContent;
+    if (!data || data.v !== 1) { message('Kết quả này chưa có giao diện. Xem nội dung văn bản ở trên.'); return; }
+    applyState(data);
+    render(data);
+  }
+  function render(data, note) {
+    clear(app);
+    noticeEl = el('div', 'note muted');
+    if (data.kind === 'products') { S.products = Array.isArray(data.items) ? data.items : []; products(S.products, false); }
+    else if (data.kind === 'product') { S.products = data.item ? [data.item] : []; products(S.products, true); }
+    else if (data.kind === 'cart' && data.cart) cart(data.cart);
+    else if (data.kind === 'checkout' && data.checkout) checkout(data);
+    else if (data.kind === 'status') status(data);
+    else add(app, el('p', 'muted', 'Kết quả này chưa có giao diện. Xem nội dung văn bản ở trên.'));
+    add(app, noticeEl);
+    if (note) setNotice(note.text, note.kind);
+    schedule();
+  }
+
+  // --- products: pick items, then add them to the retailer cart right here ---
+  function addToCart(chosen) {
+    var fallback = 'Hãy thêm vào giỏ hàng của tôi: ' + chosen.map(function (c) { return c.qty + ' × ' + c.title + ' (variantId: ' + c.id + ')'; }).join('; ') +
+      '. Dùng phiên mua sắm hiện tại.';
+    var intent;
+    if (S.cart) {
+      var merged = mergeLines(S.cart.items, chosen);
+      intent = merged ? { type: 'replace_cart', cartId: S.cart.id, expectedRevision: S.cart.revision, items: merged } : null;
+    } else {
+      intent = { type: 'create_cart', items: chosen.map(function (c) { return { variantId: c.id, quantity: c.qty }; }) };
+    }
+    act('Đang thêm vào giỏ', intent ? function () { return mutate(intent); } : null, fallback, true);
+  }
+  // Existing lines keep their quantity; chosen ones add to it (max 20 per line). Null when a line has no catalog id to resend.
+  function mergeLines(items, chosen) {
+    var list = []; var index = {};
+    for (var i = 0; i < items.length; i++) {
+      if (typeof items[i].catalogId !== 'string') return null;
+      index[items[i].catalogId] = list.length; list.push({ variantId: items[i].catalogId, quantity: items[i].quantity });
+    }
+    chosen.forEach(function (c) {
+      if (Object.prototype.hasOwnProperty.call(index, c.id)) list[index[c.id]].quantity = Math.min(20, list[index[c.id]].quantity + c.qty);
+      else { index[c.id] = list.length; list.push({ variantId: c.id, quantity: c.qty }); }
+    });
+    return list;
+  }
   function products(items, single) {
     add(app, el('h1', '', single ? 'Chi tiết sản phẩm' : 'Kết quả tìm kiếm (' + items.length + ')'));
     add(app, el('p', 'muted', 'Giá và tồn kho là ảnh chụp có hạn dùng. Retailer kiểm tra lại khi bạn thêm vào giỏ và khi xác nhận.'));
@@ -148,7 +375,6 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
     var grid = el('div', 'grid');
     var count = el('span', '', '');
     var send = el('button', '', 'Thêm vào giỏ');
-    var note = el('div', 'note muted');
     function refresh() {
       var n = Object.keys(picked).length;
       count.textContent = n ? 'Đã chọn ' + n + ' sản phẩm' : 'Chưa chọn sản phẩm nào';
@@ -180,38 +406,47 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
       add(grid, card);
     });
     add(app, grid);
-    add(app, add(el('div', 'bar'), count, send), note);
+    add(app, add(el('div', 'bar'), count, send));
     send.addEventListener('click', function () {
-      var lines = Object.keys(picked).map(function (key) {
-        var p = picked[key];
-        return clampQty(p.qty.value) + ' × ' + p.item.title + ' (variantId: ' + p.item.id + ')';
-      });
-      var text = 'Hãy thêm vào giỏ hàng của tôi: ' + lines.join('; ') + '. Dùng phiên mua sắm hiện tại.';
-      send.disabled = true;
-      note.textContent = 'Đang gửi yêu cầu cho Claude...';
-      request('ui/message', { role: 'user', content: [{ type: 'text', text: text }] }).then(function () {
-        note.textContent = 'Đã gửi yêu cầu. Claude sẽ thêm vào giỏ và hiển thị lại giỏ hàng.';
-      }).catch(function () {
-        note.textContent = 'Giao diện này chưa gửi được yêu cầu cho Claude. Hãy sao chép đoạn dưới đây và gửi trong khung chat.';
-        var area = el('textarea'); area.readOnly = true; area.rows = 3; area.value = text;
-        area.addEventListener('focus', function () { area.select(); });
-        add(note, area);
-        send.disabled = false;
-        schedule();
-      });
+      addToCart(Object.keys(picked).map(function (key) {
+        return { id: picked[key].item.id, title: picked[key].item.title, qty: clampQty(picked[key].qty.value) };
+      }));
     });
     refresh();
   }
 
-  // --- cart: read-only; Claude changes it through the existing prepare/execute tools ---
+  // --- cart: edited in place through prepare/execute; totals always come from the retailer ---
   function cart(c) {
     var items = Array.isArray(c.items) ? c.items : [];
     var vouchers = Array.isArray(c.vouchers) ? c.vouchers : [];
+    var direct = c.status === 'active' && !!S.session && host.tools !== 'no';
+    var editable = direct && items.every(function (l) { return typeof l.catalogId === 'string'; });
+    var where = 'giỏ ' + c.id + ' (phiên bản ' + c.revision + ')';
+    function change(label, next, fallback) {
+      var list = next.map(function (l) { return { variantId: l.catalogId, quantity: l.quantity }; });
+      var intent = list.length ? { type: 'replace_cart', cartId: c.id, expectedRevision: c.revision, items: list } :
+        { type: 'cancel_cart', cartId: c.id, expectedRevision: c.revision };
+      act(label, function () { return mutate(intent); }, fallback, true);
+    }
+    function withQty(line, qty) {
+      return items.map(function (l) { return l === line ? { catalogId: l.catalogId, title: l.title, quantity: qty } : l; });
+    }
     add(app, el('h1', '', 'Giỏ hàng'));
     add(app, el('p', 'muted', (CART_STATUS[c.status] || String(c.status || '')) + (c.revision ? ' · phiên bản ' + c.revision : '')));
     var rows = el('div', 'rows');
     if (!items.length) add(rows, row('Giỏ hàng trống', ''));
-    items.forEach(function (l) { add(rows, row(l.quantity + ' × ' + l.title, vnd(l.quantity * l.unitPrice))); });
+    items.forEach(function (l) {
+      if (!editable) { add(rows, row(l.quantity + ' × ' + l.title, vnd(l.quantity * l.unitPrice))); return; }
+      var r = el('div', 'row');
+      var ctl = el('span', 'ctl');
+      var less = button('−', 'ghost mini', function () { change('Đang cập nhật', withQty(l, l.quantity - 1), 'Hãy giảm số lượng "' + l.title + '" còn ' + (l.quantity - 1) + ' trong ' + where + '. Dùng phiên mua sắm hiện tại.'); }, 'Giảm số lượng ' + l.title);
+      var more = button('+', 'ghost mini', function () { change('Đang cập nhật', withQty(l, l.quantity + 1), 'Hãy tăng số lượng "' + l.title + '" lên ' + (l.quantity + 1) + ' trong ' + where + '. Dùng phiên mua sắm hiện tại.'); }, 'Tăng số lượng ' + l.title);
+      var drop = button('Xóa', 'ghost mini', function () { change('Đang xóa', items.filter(function (x) { return x !== l; }), 'Hãy xóa "' + l.title + '" khỏi ' + where + '. Dùng phiên mua sắm hiện tại.'); }, 'Xóa ' + l.title);
+      less.disabled = l.quantity <= 1; more.disabled = l.quantity >= 20;
+      add(ctl, less, el('span', 'qty', l.quantity), more, el('span', 'amt', vnd(l.quantity * l.unitPrice)), drop);
+      add(r, el('span', 'name', l.title), ctl);
+      add(rows, r);
+    });
     add(app, rows);
     if (vouchers.length) {
       var vr = el('div', 'rows note');
@@ -223,7 +458,30 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
     if (c.discount > 0) add(totals, row('Giảm giá', '-' + vnd(c.discount)));
     add(totals, row('Tổng cộng', vnd(c.total), 'tot'));
     add(app, totals);
-    add(app, el('p', 'note muted', 'Tổng tiền do retailer tính. Muốn đổi số lượng hoặc áp mã, hãy nhắn cho Claude.'));
+    if (editable) {
+      var code = el('input'); code.type = 'text'; code.maxLength = 40; code.setAttribute('aria-label', 'Mã giảm giá'); code.placeholder = 'Mã giảm giá';
+      var apply = button('Áp mã', 'ghost', function () {
+        var typed = String(code.value || '').trim().slice(0, 40);
+        if (!typed) return;
+        var codes = vouchers.filter(function (v) { return v.status === 'accepted'; }).map(function (v) { return v.code; });
+        if (codes.indexOf(typed) < 0) codes.push(typed);
+        act('Đang áp mã', function () { return mutate({ type: 'set_vouchers', cartId: c.id, expectedRevision: c.revision, codes: codes.slice(0, 10) }); },
+          'Hãy áp mã giảm giá ' + typed + ' cho ' + where + '. Dùng phiên mua sắm hiện tại.', true);
+      });
+      add(app, add(el('div', 'form'), code, apply));
+    }
+    var acts = el('div', 'acts');
+    if (S.products && S.products.length) add(acts, button('Chọn thêm sản phẩm', 'ghost', function () { render({ v: 1, kind: 'products', items: S.products }); }));
+    if (direct) add(acts, button('Làm mới giỏ', 'ghost', function () { act('Đang tải giỏ', read('get_cart', c.id), 'Hãy cho tôi xem ' + where + '. Dùng phiên mua sắm hiện tại.'); }));
+    if (editable && items.length) {
+      add(acts, button('Tạo thanh toán', '', function () {
+        act('Đang tạo thanh toán', function () { return mutate({ type: 'create_checkout', cartId: c.id, expectedRevision: c.revision }); },
+          'Hãy tạo checkout cho ' + where + '. Dùng phiên mua sắm hiện tại.', true);
+      }));
+    }
+    if (acts.firstChild) add(app, add(el('div', 'bar'), el('span', '', ''), acts));
+    add(app, el('p', 'note muted', editable ? 'Tổng tiền do retailer tính; giá và tồn kho được kiểm tra lại mỗi lần bạn thay đổi.' :
+      'Tổng tiền do retailer tính. Muốn đổi số lượng hoặc áp mã, hãy nhắn cho Claude.'));
   }
 
   // --- checkout: the buyer confirms on the retailer page, never here ---
@@ -236,35 +494,49 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
     if (c.status === 'requires_buyer' && c.expiresAt) add(rows, row('Link hết hạn lúc', when(c.expiresAt)));
     if (d.order) add(rows, row('Mã đơn', String(d.order.id)));
     add(app, rows);
+    var acts = el('div', 'acts note');
     if (c.status === 'requires_buyer' && typeof c.continueUrl === 'string' && /^https:\/\//.test(c.continueUrl)) {
-      var open = el('button', '', 'Mở trang xác nhận của retailer');
-      var note = el('div', 'note muted');
-      open.addEventListener('click', function () {
+      add(acts, button('Mở trang xác nhận của retailer', '', function () {
         request('ui/open-link', { url: c.continueUrl }).catch(function () {
-          note.textContent = 'Claude chưa mở được liên kết. Hãy sao chép địa chỉ dưới đây vào trình duyệt.';
+          setNotice('Claude chưa mở được liên kết. Hãy sao chép địa chỉ dưới đây vào trình duyệt.', 'muted');
           var input = el('input'); input.readOnly = true; input.value = c.continueUrl;
           input.addEventListener('focus', function () { input.select(); });
-          add(note, input);
+          if (noticeEl) add(noticeEl, input);
           schedule();
         });
-      });
-      add(app, add(el('div', 'note'), open), note);
+      }));
     }
-    add(app, el('p', 'note muted', 'Bạn xác nhận cuối cùng trên trang của retailer. Hoàn tất nghĩa là đặt đơn giả lập, không thu tiền. Sau đó hãy nhờ Claude kiểm tra lại trạng thái.'));
+    if (c.status === 'requires_buyer' && S.session && host.tools !== 'no') {
+      add(acts, button('Kiểm tra trạng thái đơn', 'ghost', function () {
+        act('Đang kiểm tra', read('get_checkout', c.id), 'Hãy kiểm tra trạng thái checkout ' + c.id + '. Dùng phiên mua sắm hiện tại.');
+      }));
+    }
+    if (acts.firstChild) add(app, acts);
+    add(app, el('p', 'note muted', 'Bạn xác nhận cuối cùng trên trang của retailer. Hoàn tất nghĩa là đặt đơn giả lập, không thu tiền. Sau khi xác nhận, bấm "Kiểm tra trạng thái đơn" hoặc nhờ Claude kiểm tra.'));
   }
 
   function status(d) {
     add(app, el('h1', '', 'Kết quả thao tác'));
-    var text = d.state === 'unknown_outcome' ? 'Chưa rõ kết quả. Claude sẽ tra lại thay vì gửi yêu cầu mới.' :
-      d.error ? 'Không thực hiện được: ' + d.error : 'Trạng thái: ' + (d.state || 'không rõ');
+    var text = d.state === 'unknown_outcome' ? 'Chưa rõ kết quả. Giao diện sẽ tra lại thao tác cũ thay vì gửi yêu cầu mới.' :
+      d.error ? 'Không thực hiện được: ' + describeError(d.error) : 'Trạng thái: ' + (d.state || 'không rõ');
     add(app, el('p', d.error ? 'bad' : '', text));
+    if (d.state === 'unknown_outcome' && S.session && S.op && host.tools !== 'no') {
+      var id = S.op.id;
+      add(app, button('Kiểm tra lại', '', function () {
+        act('Đang kiểm tra lại', function () { return callTool('recover_mutation', { shoppingSession: S.session, id: id }).then(checked).then(viewData); },
+          'Hãy tra lại thao tác ' + id + ' bằng recover_mutation. Dùng phiên mua sắm hiện tại.');
+      }));
+    }
   }
 
   applyContext({});
   if (window.parent === window) { message('Hãy mở giao diện này trong Claude.'); return; }
   if (window.ResizeObserver) new ResizeObserver(schedule).observe(document.body);
-  request('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'showmeout-shop', version: '0.1.0' }, appCapabilities: {} })
+  request('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'showmeout-shop', version: '0.2.0' }, appCapabilities: {} })
     .then(function (res) {
+      var caps = res && res.hostCapabilities;
+      if (caps && caps.serverTools) host.tools = 'yes';
+      if (caps && caps.updateModelContext) host.context = true;
       if (res && res.hostContext) applyContext(res.hostContext);
       notify('ui/notifications/initialized', {});
       schedule();

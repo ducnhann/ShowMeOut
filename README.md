@@ -2,9 +2,9 @@
 
 ShowMeOut connects one independent retailer HTTP API to MCP and UCP using an approved catalog mapping, PostgreSQL import and shared commerce core.
 
-**Current:** public catalog; opt-in privately owned guest cart/vouchers; retailer-hosted guest/account checkout, explicit confirmation and status polling. Checkout completion means synthetic order placement with no payment collected. Auth0 protects operators, not shoppers.
+**Current:** public catalog; opt-in privately owned guest cart/vouchers; retailer-hosted guest/account checkout, explicit confirmation and status polling; an MCP Apps view (product cards, cart, retailer checkout handoff) for hosts that render `ui://` resources. Checkout completion means synthetic order placement with no payment collected. Auth0 protects operators, not shoppers.
 
-**Planned:** MCP Apps shopping assistance with retailer-hosted handoff; integrated UCP shopping UI with hosted handoff or native sandbox checkout. Native payment and Apps resources are not implemented. Google-reference basket transfer is outside scope.
+**Planned:** stable hosting for the Claude connector; integrated UCP shopping UI with hosted handoff or native sandbox checkout. Native payment is not implemented. Google-reference basket transfer is outside scope.
 
 ## Start here
 

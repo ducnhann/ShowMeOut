@@ -138,6 +138,17 @@ export async function getCatalogItem(pool: Pool, scope: Scope, id: string) {
   });
 }
 
+// Maps retailer variant ids (as they appear on cart lines) to canonical catalog ids, which is what replace_cart accepts.
+export async function catalogIdsByRetailerVariant(pool: Pool, scope: Scope, retailerIds: string[]) {
+  const ids = [...new Set(retailerIds)].slice(0, 200);
+  if (!ids.length) return new Map<string, string>();
+  return scoped(pool, scope, async db => {
+    const result = await db.query(`SELECT canonical_id AS id, item->>'variantId' AS rid FROM variants
+      WHERE item->>'variantId' = ANY($1::text[]) AND tombstone_revision IS NULL`, [ids]);
+    return new Map<string, string>(result.rows.map(row => [row.rid as string, row.id as string]));
+  });
+}
+
 export async function listCatalogItems(pool: Pool, scope: Scope) {
   return scoped(pool, scope, async db => {
     // ponytail: bounded full scan serves the 60-variant demo; use product-key pagination when the catalog grows.

@@ -27,7 +27,9 @@ const app = apiServer(pool, { scope, origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER,
   authenticate: authenticator({ issuer: AUTH_ISSUER, audience: AUTH_AUDIENCE, clients: AUTH_CLIENT_IDS.split(',').map(value => value.trim()).filter(Boolean) }), ucp,
   commerce: commerceEnabled ? { retailer: retailer! } : undefined,
   ucpCommerce: ucpCommerceEnabled ? { retailer: retailer!,
-    clients: [] } : undefined });
+    clients: [] } : undefined,
+  // Secret-filtered: route pattern, status, timing, error code and MCP method/tool name only (see RequestLogEntry).
+  requestLog: entry => console.log(JSON.stringify(entry)) });
 await app.listen({ host: '127.0.0.1', port: 3100 });
 console.log('ShowMeOut API listening on loopback:3100; put the configured HTTPS proxy in front');
 for (const signal of ['SIGINT','SIGTERM'] as const) process.on(signal, () => { void app.close().then(() => pool.end()); });

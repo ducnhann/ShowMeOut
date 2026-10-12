@@ -62,7 +62,8 @@ try {
   const commerceRetailer = anyCommerce ? retailerOperations(retailerOrigin, retailerToken, true, hostedOrigin!) : undefined;
   api = apiServer(pool, { origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, scope, authenticate, ucp, guestShopping: anyCommerce,
     commerce: commerceEnabled ? { retailer: commerceRetailer! } : undefined,
-    ucpCommerce: ucpCommerceEnabled ? { retailer: commerceRetailer!, clients: [] } : undefined });
+    ucpCommerce: ucpCommerceEnabled ? { retailer: commerceRetailer!, clients: [] } : undefined,
+    requestLog: entry => console.log(JSON.stringify(entry)) });
   await api.listen({ host: '127.0.0.1', port: 3100 });
   refresh = setInterval(async () => {
     if (refreshing) return;

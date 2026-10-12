@@ -1,4 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+import { AppError } from '../../packages/contracts/errors.ts';
 import { mcpAppHtml } from './mcp-app-view.ts';
 
 // MCP Apps layer: one ui:// view shared by catalog, cart and checkout results. The existing tools keep their JSON text
@@ -19,6 +21,36 @@ export function registerMcpApp(server: McpServer) {
 }
 
 type View = Record<string, unknown>;
+
+// Every tool returns its full result as JSON text: that is what the model reads and what hosts without Apps show.
+// structuredContent is the display-only copy for the view (MCP Apps keeps it out of model context). Failures carry
+// only an error code; onError lets the request log record it without the arguments.
+export const toolResult = (fallback: string, onError?: (code: string) => void) =>
+  async <T>(run: () => Promise<T>, view?: (value: T) => View | Promise<View>) => {
+    try { const value = await run(); return { content: [{ type: 'text' as const, text: JSON.stringify(value) }], ...(view ? { structuredContent: await view(value) } : {}) }; }
+    catch (error) {
+      const code = error instanceof AppError ? error.code : fallback; onError?.(code);
+      return { isError: true, content: [{ type: 'text' as const, text: code }] };
+    }
+  };
+
+// Declared outputSchema of every tool linked to the view: the union of the view kinds below. The SDK checks each
+// successful structuredContent against it, so a builder drifting from this contract fails loudly instead of rendering wrong.
+const itemOutput = z.object({ id: z.string(), title: z.string(), priceMinor: z.number().nullable(), currency: z.string(),
+  availability: z.string(), snapshotFresh: z.boolean() });
+const cartOutput = z.object({ id: z.string(), status: z.string(), revision: z.number(), currency: z.string(),
+  subtotal: z.number(), discount: z.number(), total: z.number(),
+  // catalogId is the canonical catalog id the view needs to send replace_cart; absent when it could not be resolved.
+  items: z.array(z.object({ variantId: z.string(), catalogId: z.string().optional(), title: z.string(), quantity: z.number(), unitPrice: z.number() })),
+  vouchers: z.array(z.object({ code: z.string(), status: z.string() })) });
+export const viewOutputSchema = z.object({
+  v: z.literal(1), kind: z.enum(['products', 'product', 'cart', 'checkout', 'status']),
+  items: z.array(itemOutput).optional(), item: itemOutput.optional(), cart: cartOutput.optional(),
+  checkout: z.object({ id: z.string(), status: z.string(), total: z.number(), currency: z.string(), expiresAt: z.string(),
+    continueUrl: z.string().optional() }).optional(),
+  order: z.object({ id: z.string() }).optional(), state: z.string().optional(), error: z.string().optional(),
+});
+export const viewTool = { outputSchema: viewOutputSchema, _meta: appToolMeta };
 type ItemLike = { id: string; title: string; priceMinor: number | null; currency: string; availability: string; snapshotFresh: boolean };
 type CartLike = { id: string; status: string; revision: number; currency: string; subtotal: number; discount: number; total: number;
   items: { variantId: string; title: string; quantity: number; unitPrice: number }[]; vouchers: { code: string; status: string }[] };
@@ -26,15 +58,16 @@ type CheckoutLike = { id: string; status: string; total: number; currency: strin
 
 const item = (value: ItemLike) => ({ id: value.id, title: value.title, priceMinor: value.priceMinor, currency: value.currency,
   availability: value.availability, snapshotFresh: value.snapshotFresh });
-const cart = (value: CartLike) => ({ id: value.id, status: value.status, revision: value.revision, currency: value.currency,
+const cart = (value: CartLike, catalogIds?: ReadonlyMap<string, string>) => ({ id: value.id, status: value.status, revision: value.revision, currency: value.currency,
   subtotal: value.subtotal, discount: value.discount, total: value.total,
-  items: value.items.map(line => ({ variantId: line.variantId, title: line.title, quantity: line.quantity, unitPrice: line.unitPrice })),
+  items: value.items.map(line => ({ variantId: line.variantId, ...(catalogIds?.has(line.variantId) ? { catalogId: catalogIds.get(line.variantId)! } : {}),
+    title: line.title, quantity: line.quantity, unitPrice: line.unitPrice })),
   vouchers: value.vouchers.map(voucher => ({ code: voucher.code, status: voucher.status })) });
 
 export const productsView = (items: readonly ItemLike[]): View => ({ v: 1, kind: 'products', items: items.map(item) });
 export const productView = (value: ItemLike): View => ({ v: 1, kind: 'product', item: item(value) });
 // The core returns validated retailer records typed as plain objects; these builders narrow them (and copy only the shown fields).
-export const cartView = (raw: unknown): View => ({ v: 1, kind: 'cart', cart: cart(raw as CartLike) });
+export const cartView = (raw: unknown, catalogIds?: ReadonlyMap<string, string>): View => ({ v: 1, kind: 'cart', cart: cart(raw as CartLike, catalogIds) });
 export const checkoutView = (raw: unknown): View => {
   const value = raw as { checkout: CheckoutLike; order?: { id: string } };
   return { v: 1, kind: 'checkout',
@@ -43,9 +76,25 @@ export const checkoutView = (raw: unknown): View => {
     ...(value.order ? { order: { id: String(value.order.id) } } : {}) };
 };
 // Mutation and recovery results: show the cart or checkout when the retailer confirmed one, otherwise a short state line.
-export const operationView = (value: { state?: string; outcome?: unknown }): View => {
+export const operationView = (value: { state?: string; outcome?: unknown }, catalogIds?: ReadonlyMap<string, string>): View => {
   const outcome = value.outcome as { status?: string; error?: string; cart?: CartLike; checkout?: CheckoutLike & { cart?: CartLike } } | null | undefined;
-  if (outcome?.status === 'succeeded' && outcome.cart) return cartView(outcome.cart);
+  if (outcome?.status === 'succeeded' && outcome.cart) return cartView(outcome.cart, catalogIds);
   if (outcome?.status === 'succeeded' && outcome.checkout) return checkoutView({ checkout: outcome.checkout });
   return { v: 1, kind: 'status', state: value.state ?? 'unknown', ...(outcome?.error ? { error: outcome.error } : {}) };
+};
+
+// Cart lines carry the retailer's variant id, while replace_cart takes canonical catalog ids. These builders resolve the
+// mapping so the view can edit quantities directly. A failed lookup only drops catalogId: the cart still renders and the
+// view falls back to asking the model for edits.
+export type CatalogIdLookup = (retailerIds: string[]) => Promise<ReadonlyMap<string, string>>;
+export const enrichedViews = (lookup: CatalogIdLookup) => {
+  const idsFor = async (value: CartLike | undefined) => {
+    if (!value?.items?.length) return undefined;
+    try { return await lookup(value.items.map(line => line.variantId)); } catch { return undefined; }
+  };
+  return {
+    cartView: async (raw: unknown): Promise<View> => cartView(raw, await idsFor(raw as CartLike)),
+    operationView: async (value: { state?: string; outcome?: unknown }): Promise<View> =>
+      operationView(value, await idsFor((value.outcome as { cart?: CartLike } | null | undefined)?.cart)),
+  };
 };

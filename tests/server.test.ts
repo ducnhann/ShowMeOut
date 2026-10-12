@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Pool } from 'pg';
 import { apiServer } from '../apps/api/server.ts';
+import { AppError } from '../packages/contracts/errors.ts';
 
 test('admin retains its OAuth challenge even when the database is unavailable', async () => {
   const pool = { connect: async () => { throw new Error('database unavailable'); } } as unknown as Pool;
@@ -38,5 +39,34 @@ test('public MCP never advertises OAuth or challenges callers, including catalog
       assert.equal(response.headers['www-authenticate'], undefined); assert.equal(response.headers.location, undefined);
     }
     assert.equal((await app.inject({ url: '/health', headers })).json().mcpAuth, 'none');
+  } finally { await app.close(); }
+});
+
+test('request log records route patterns, status and error codes but never query strings or credentials', async () => {
+  const pool = { connect: async () => { throw new Error('database unavailable'); } } as unknown as Pool;
+  const entries: Record<string, unknown>[] = [];
+  const app = apiServer(pool, {
+    origin: 'https://showmeout.example', issuer: 'https://identity.example/',
+    scope: { tenant: '00000000-0000-4000-8000-000000000001', environment: 'test' },
+    authenticate: async () => { throw new AppError('unauthorized', 401); }, requestLog: entry => { entries.push(entry); },
+  });
+  try {
+    const headers = { host: 'showmeout.example' };
+    const get = await app.inject({ url: '/mcp?continuation=secret-token', headers });
+    assert.equal(get.statusCode, 405);
+    await app.inject({ method: 'POST', url: '/mcp?continuation=secret-token', headers, payload: { jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'get_cart', arguments: { shoppingSession: 'P'.repeat(43) } } } });
+    await app.inject({ url: '/admin/imports', headers: { ...headers, authorization: 'Bearer operator-secret', cookie: 'a=b' } });
+    await app.inject({ url: '/not-a-route/secret-path', headers });
+    const denied = await app.inject({ url: '/health', headers: { ...headers, origin: 'https://evil.example' } });
+    assert.equal(denied.statusCode, 403); assert.match(String(denied.headers['x-request-id']), /^[0-9a-f-]{36}$/);
+    assert.deepEqual(entries.map(entry => [entry.method, entry.route, entry.status, entry.error]), [
+      ['GET', '/mcp', 405, undefined], ['POST', '/mcp', 500, 'internal_error'],
+      ['GET', '/admin/imports', 500, 'internal_error'], // A bearer request reaches rate limiting, which needs the database.
+      ['GET', '(unmatched)', 401, 'unauthorized'], ['GET', '/health', 403, 'origin_denied']]);
+    assert.equal(new Set(entries.map(entry => entry.id)).size, entries.length);
+    for (const entry of entries) assert(typeof entry.ms === 'number' && Number.isFinite(entry.ms));
+    const text = JSON.stringify(entries);
+    for (const secret of ['secret-token', 'PPPP', 'operator-secret', 'a=b', 'secret-path', 'evil.example']) assert(!text.includes(secret), secret);
   } finally { await app.close(); }
 });

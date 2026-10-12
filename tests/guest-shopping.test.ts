@@ -8,7 +8,7 @@ import { localPostgres, availablePort } from '../scripts/local-postgres.ts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { database, scoped } from '../apps/api/db.ts';
-import { apiServer } from '../apps/api/server.ts';
+import { apiServer, type RequestLogEntry } from '../apps/api/server.ts';
 import { approveMapping, searchCatalog } from '../apps/api/catalog.ts';
 import { defaultMapping, type Scope } from '../packages/contracts/catalog.ts';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
@@ -155,8 +155,9 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
     });
     await t.test('official MCP client shops without login, isolates ownership, recovers and binds a retailer account late', async () => {
       const port = await availablePort(); const origin = `http://127.0.0.1:${port}`;
+      const logged: RequestLogEntry[] = [];
       const mcp = apiServer(pool, { origin, issuer: 'https://identity.example/', scope, guestShopping: true,
-        authenticate: async () => { throw new AppError('unauthorized', 401); }, commerce: { retailer: commerce } });
+        authenticate: async () => { throw new AppError('unauthorized', 401); }, commerce: { retailer: commerce }, requestLog: entry => { logged.push(entry); } });
       apps.push(mcp); await mcp.listen({ host: '127.0.0.1', port });
       const agent = new Client({ name: 'guest-acceptance', version: '1' });
       try {
@@ -167,6 +168,12 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
         const withView = ['search_products', 'get_product', 'execute_mutation', 'recover_mutation', 'get_cart', 'get_checkout'];
         for (const name of withView) assert.equal((listed.find(tool => tool.name === name)?._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri, 'ui://showmeout/shop.html', name);
         for (const name of ['start_shopping_session', 'prepare_mutation', 'get_operation', 'recent_operations']) assert(!listed.find(tool => tool.name === name)?._meta?.ui, name);
+        // View tools declare their display output, so the client validates every structuredContent below against it.
+        for (const name of withView) assert.equal(listed.find(tool => tool.name === name)?.outputSchema?.type, 'object', name);
+        for (const tool of listed) assert(tool.title && tool.annotations, tool.name);
+        const writes = listed.filter(tool => !tool.annotations?.readOnlyHint).map(tool => tool.name).sort();
+        assert.deepEqual(writes, ['execute_mutation', 'prepare_mutation', 'start_shopping_session']);
+        assert.equal(listed.find(tool => tool.name === 'execute_mutation')?.annotations?.destructiveHint, true);
         const view = (await agent.readResource({ uri: 'ui://showmeout/shop.html' })).contents[0]!;
         const viewHtml = 'text' in view ? view.text : '';
         assert.equal(view.mimeType, 'text/html;profile=mcp-app'); assert(viewHtml.includes('ui/initialize'));
@@ -193,6 +200,8 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
         assert.equal(recovered.state, 'succeeded'); const cart = recovered.outcome.cart;
         assert.equal(recoveredCall.structured?.kind, 'cart'); assert.equal(recoveredCall.structured?.cart.id, cart.id);
         assert.equal(recoveredCall.structured?.cart.total, cart.total);
+        // Cart lines carry the canonical catalog id so the view can send replace_cart without a model round trip.
+        assert.equal(recoveredCall.structured?.cart.items[0].catalogId, variant.id);
         assert.equal((await run('prepare_mutation', mutation)).value.id, operationId);
         assert.equal((await run('execute_mutation', { shoppingSession, id: operationId })).value.outcome.cart.id, cart.id);
         const foreign = (await run('start_shopping_session')).value.shoppingSession;
@@ -220,6 +229,14 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
           const text = JSON.stringify(structured); assert(!text.includes(shoppingSession)); assert(!text.includes('separate-retailer-account')); assert(!text.includes(secret));
         }
         assert((await run('recent_operations', { shoppingSession })).value.length >= 2);
+        // The log names each tool call and its error code, never arguments, proofs, continuation URLs or buyer data.
+        const calls = logged.flatMap(entry => (entry.rpc ?? []).map(rpc => rpc.tool)).filter(Boolean);
+        for (const name of ['search_products', 'start_shopping_session', 'prepare_mutation', 'execute_mutation', 'recover_mutation', 'get_cart', 'get_checkout']) assert(calls.includes(name), name);
+        assert(logged.some(entry => entry.rpc?.[0]?.tool === 'get_cart' && entry.toolErrors?.includes('ownership_denied')));
+        assert(logged.some(entry => entry.toolErrors?.includes('operation_payload_conflict')));
+        assert(logged.every(entry => entry.route === '/mcp' && entry.status < 500));
+        const logText = JSON.stringify(logged);
+        for (const hidden of [shoppingSession, foreign, checkout.continueUrl, new URL(checkout.continueUrl).search, 'separate-retailer-account', secret, variant.id]) assert(!logText.includes(hidden));
       } finally { await agent.close(); }
     });
     await t.test('guest shutdown switches and revocation apply even to cached responses', async () => {
