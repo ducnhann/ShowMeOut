@@ -23,7 +23,7 @@ export function retailerServer(pool: Pool, token: string, options: { allowTestFa
   boundHttpWork(app, () => true, 1200);
   app.addHook('onRequest', async (request, reply) => {
     if (request.url.startsWith('/checkout/') || request.url.startsWith('/orders/') || request.url.startsWith('/policies/')) {
-      reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
+      reply.header('cache-control', 'no-store').header('referrer-policy', 'same-origin');
       if (request.headers.origin && request.headers.origin !== new URL(options.hostedOrigin ?? 'https://retailer.example').origin) throw new AppError('origin_denied', 403);
       if (!request.url.startsWith('/policies/')) await admitHosted(pool, request.ip, request.method);
       return;

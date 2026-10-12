@@ -52,6 +52,9 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     if (request.headers.host !== origin.host || (request.headers.origin && request.headers.origin !== origin.origin)) throw new AppError('origin_denied', 403);
     reply.header('x-content-type-options', 'nosniff').header('cache-control', 'no-store');
     if (origin.protocol === 'https:') reply.header('strict-transport-security', 'max-age=31536000');
+    // Stateless JSON transport: no standalone SSE stream or session to delete. Answer before body parsing, so an empty JSON DELETE
+    // gets 405 rather than a parse error and a GET does not hold a stream open that tunnels without SSE support would break.
+    if (request.url.split('?')[0] === '/mcp' && request.method !== 'POST') return reply.code(405).header('allow', 'POST').send({ error: 'method_not_allowed' });
     if (request.url.startsWith('/.well-known/') || request.url === '/health' || request.url === '/ready') return;
     const publicCatalog = Boolean(config.ucp && request.url.startsWith('/ucp/catalog/'));
     if (guestRoute(request.url)) { await admitShopping(pool, config.scope, request.ip, request.url.split('?')[0] === '/mcp' ? 'mcp' : ucpGuestClient(config.ucp!.platformProfileUrl), 'request'); return; }

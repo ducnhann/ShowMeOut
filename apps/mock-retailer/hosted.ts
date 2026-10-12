@@ -16,7 +16,7 @@ const cookie = (request: FastifyRequest, name: string) => request.headers.cookie
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const page = (title: string, body: string) => `<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)} · ShowMeOut retailer</title><style>body{font:16px system-ui;max-width:40rem;margin:3rem auto;padding:0 1rem;line-height:1.5}label,input,button{font:inherit}input,button{display:block;margin:.4rem 0 1rem;padding:.5rem;width:100%;box-sizing:border-box}</style><h1>${escape(title)}</h1>${body}</html>`;
 const secure = (reply: { header(name: string, value: string): unknown }) => {
-  reply.header('cache-control', 'no-store'); reply.header('referrer-policy', 'no-referrer');
+  reply.header('cache-control', 'no-store'); reply.header('referrer-policy', 'same-origin');
   reply.header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 };
 

@@ -379,6 +379,11 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
       await api.listen({ host: '127.0.0.1', port });
       const denied = await fetch(`${origin}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', connection: 'close' }, body: '{}' });
       assert.equal(denied.status, 400); assert.equal(denied.headers.get('www-authenticate'), null);
+      // Stateless transport: GET (no SSE stream) and DELETE (no session), even with an empty JSON body, answer 405 immediately.
+      for (const [method, headers] of [['GET', { accept: 'text/event-stream' }], ['DELETE', { 'content-type': 'application/json' }]] as const) {
+        const response = await fetch(`${origin}/mcp`, { method, headers: { ...headers, connection: 'close' }, signal: AbortSignal.timeout(5000) });
+        assert.equal(response.status, 405); assert.equal(response.headers.get('allow'), 'POST'); await response.body?.cancel();
+      }
       const client = new Client({ name: 'showmeout-integration-check', version: '0.1.0' });
       try {
         await client.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`)));

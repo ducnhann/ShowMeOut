@@ -1,11 +1,14 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { createConnection } from 'node:net';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 // One-command setup for trying the MCP Apps view in real Claude: opens two public HTTPS tunnels (API 3100 and retailer 3101),
 // starts the disposable live stack with guest MCP commerce enabled, then checks the public /mcp endpoint like a host would.
-// Needs `cloudflared` on PATH (winget install --id Cloudflare.cloudflared) unless TUNNEL_API_URL and TUNNEL_RETAILER_URL are set.
+// Needs `cloudflared` (winget install --id Cloudflare.cloudflared; found on PATH, at its default install location or via CLOUDFLARED_PATH)
+// unless TUNNEL_API_URL and TUNNEL_RETAILER_URL are set.
 // Synthetic data only. The tunnels are public while this runs; Ctrl+C stops everything.
 const VIEW_URI = 'ui://showmeout/shop.html';
 const VIEW_MIME = 'text/html;profile=mcp-app';
@@ -13,10 +16,20 @@ const viewTools = ['search_products', 'get_product', 'execute_mutation', 'recove
 const tunnels: ChildProcess[] = [];
 const stopTunnels = () => { for (const child of tunnels) if (!child.killed) child.kill(); };
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+// A terminal opened before the winget install keeps the old PATH, so also try the installer's default locations.
+const cloudflared = process.env.CLOUDFLARED_PATH || [
+  `${process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)'}\\cloudflared\\cloudflared.exe`,
+  `${process.env.ProgramFiles ?? 'C:\\Program Files'}\\cloudflared\\cloudflared.exe`,
+].find(path => process.platform === 'win32' && existsSync(path)) || 'cloudflared';
+const portInUse = (port: number) => new Promise<boolean>(resolve => {
+  const socket = createConnection({ host: '127.0.0.1', port });
+  socket.once('connect', () => { socket.destroy(); resolve(true); });
+  socket.once('error', () => resolve(false));
+});
 
 function openTunnel(port: number): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(cloudflared, ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`], { stdio: ['ignore', 'pipe', 'pipe'] });
     tunnels.push(child);
     let settled = false;
     const finish = (error?: Error, url?: string) => {
@@ -72,6 +85,10 @@ async function preflightWithRetry(api: string): Promise<Check[]> {
 
 const presetApi = process.env.TUNNEL_API_URL?.replace(/\/$/, ''); const presetRetailer = process.env.TUNNEL_RETAILER_URL?.replace(/\/$/, '');
 if (Boolean(presetApi) !== Boolean(presetRetailer)) throw new Error('Set both TUNNEL_API_URL and TUNNEL_RETAILER_URL, or neither.');
+if (await portInUse(3100) || await portInUse(3101)) {
+  console.error('Port 3100 or 3101 is already in use: another `pnpm dev:claude` (or the live stack) is probably still running in another terminal. Use that one, or stop it with Ctrl+C there first.');
+  process.exit(1);
+}
 let api: string; let retailer: string;
 try {
   if (presetApi && presetRetailer) { api = presetApi; retailer = presetRetailer; }

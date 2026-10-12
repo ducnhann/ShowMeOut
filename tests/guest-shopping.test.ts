@@ -103,11 +103,14 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
     await t.test('link previews do not redeem; invalid guest information/CSRF rejected, exactly one late-bound order', async () => {
       const preview = await retailer.inject({ url: `/checkout/continue${continuation}` });
       assert.equal(preview.statusCode, 200); assert(preview.body.includes('action="/checkout/guest"'));
+      // Browsers send `Origin: null` on same-origin form posts under no-referrer, which the origin check would reject.
+      assert.equal(preview.headers['referrer-policy'], 'same-origin');
       assert.equal((await retailerDb.query('SELECT continuation_redeemed_at FROM checkouts WHERE id=$1', [checkoutId])).rows[0].continuation_redeemed_at, null);
       const form = { token: field(preview.body, 'token'), csrf: field(preview.body, 'csrf'), name: 'Synthetic Buyer', phone: '0901234567', address: 'Synthetic test address' };
       const hostHeaders = { cookie: cookie(preview.headers['set-cookie']), origin: 'https://retailer.example' };
       assert.equal((await retailer.inject({ method: 'POST', url: '/checkout/guest', headers: hostHeaders, payload: { ...form, phone: 'wrong' } })).statusCode, 400);
       assert.equal((await retailer.inject({ method: 'POST', url: '/checkout/guest', payload: form })).statusCode, 403);
+      assert.equal((await retailer.inject({ method: 'POST', url: '/checkout/guest', headers: { ...hostHeaders, origin: 'null' }, payload: form })).statusCode, 403);
       const bound = await retailer.inject({ method: 'POST', url: '/checkout/guest', headers: hostHeaders, payload: form });
       assert.equal(bound.statusCode, 303, bound.body);
       assert.equal((await retailer.inject({ method: 'POST', url: '/checkout/guest', headers: hostHeaders, payload: form })).statusCode, 403);

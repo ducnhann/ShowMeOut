@@ -186,7 +186,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
         var p = picked[key];
         return clampQty(p.qty.value) + ' × ' + p.item.title + ' (variantId: ' + p.item.id + ')';
       });
-      var text = 'Hãy thêm vào giỏ hàng của tôi: ' + lines.join('; ') + '. Dùng phiên mua sắm hiện tại, sau đó cho tôi xem giỏ hàng.';
+      var text = 'Hãy thêm vào giỏ hàng của tôi: ' + lines.join('; ') + '. Dùng phiên mua sắm hiện tại.';
       send.disabled = true;
       note.textContent = 'Đang gửi yêu cầu cho Claude...';
       request('ui/message', { role: 'user', content: [{ type: 'text', text: text }] }).then(function () {

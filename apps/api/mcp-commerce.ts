@@ -73,7 +73,7 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
     return prepareOperation(pool, scope, owner, await intentFor(mutation), operationId);
   }));
   server.registerTool('execute_mutation', {
-    description: 'Execute a prepared synthetic operation once. If the result is unknown_outcome, use recover_mutation or recent_operations; never prepare a new operation to work around uncertainty. Creating a checkout returns a retailer-hosted continueUrl for buyer confirmation.',
+    description: 'Execute a prepared synthetic operation once. If the result is unknown_outcome, use recover_mutation or recent_operations; never prepare a new operation to work around uncertainty. Creating a checkout returns a retailer-hosted continueUrl for buyer confirmation. A succeeded result already contains (and on supporting hosts displays) the updated cart or checkout, so do not call get_cart or get_checkout just to show it again.',
     inputSchema: ownedSchema, _meta: appToolMeta,
   }, args => result(async () => executeOperation(pool, scope, await ownerFor(args, true), args.id, retailer), operationView));
   server.registerTool('recover_mutation', {
