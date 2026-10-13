@@ -43,18 +43,28 @@ button.cta.split{justify-content:space-between}
 button.back{width:100%;margin-top:12px}
 button:disabled{opacity:.45;cursor:not-allowed}
 .busy{pointer-events:none;opacity:.7}
-.rail{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -14px;padding:2px 14px 10px;scroll-padding:0 14px;-webkit-overflow-scrolling:touch}
-.pcard{flex:0 0 156px;scroll-snap-align:start;background:none;border:0;padding:0;cursor:pointer;display:flex;flex-direction:column;gap:2px;border-radius:10px}
-.pic{position:relative;overflow:hidden;border-radius:10px;background:var(--pic);aspect-ratio:4/5;width:100%}
+.rail{display:flex;align-items:stretch;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -14px;padding:2px 14px 12px;scroll-padding:0 14px;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.rail::-webkit-scrollbar{height:6px}.rail::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}.rail::-webkit-scrollbar-track{background:transparent}
+.pcard{flex:0 0 164px;scroll-snap-align:start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px;cursor:pointer;display:flex;flex-direction:column;transition:border-color .15s}
+.pcard:hover{border-color:var(--muted)}
+.pcard .meta{display:flex;flex-direction:column;gap:3px;padding:9px 3px 3px;flex:1}
+.pic{position:relative;overflow:hidden;border-radius:10px;background:var(--pic);aspect-ratio:1/1;width:100%}
+.pic::after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(127,127,127,.22);pointer-events:none}
 .pic svg,.pic img{position:absolute;inset:0;width:100%;height:100%}
 .pic img{object-fit:cover}
 .pic svg rect{fill:var(--pic)}
 .pic svg path{stroke:var(--outline)}
-.pic.sm{width:60px;height:75px;flex:none;border-radius:8px}
-.pic.thumb{width:44px;height:55px;border-radius:6px;flex:none}
+.pic.sm{width:64px;height:64px;flex:none;border-radius:8px}
+.pic.thumb{width:48px;height:48px;border-radius:6px;flex:none}
 .pic.hero{aspect-ratio:1/1;max-height:340px}
-.pcard .name{font-weight:700;margin-top:7px;word-break:break-word;line-height:1.25}
-.pcard .sub{color:var(--muted);font-size:12.5px}
+.pcard .name{font-weight:700;word-break:break-word;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pcard .sub{color:var(--muted);font-size:12.5px;line-height:1.35}
+.pcard .colors{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:12.5px}
+.dot{width:11px;height:11px;flex:none}
+.pcard .price{font-size:15.5px;letter-spacing:-.01em;margin-top:1px}
+.pcard .price .from{font-weight:600;font-size:12px;color:var(--muted);margin-right:3px}
+.pcard .who{margin-top:auto;padding-top:6px;border-top:1px solid var(--line)}
+.badge{align-self:flex-start;padding:1px 8px;border-radius:6px;background:var(--soft);font-size:12px;font-weight:700}
 .pcard .price,.big-price{font-weight:800;font-variant-numeric:tabular-nums}
 .thumbs{display:flex;gap:8px;margin:10px 0 4px}
 .thumbbtn{padding:0;border-radius:8px;border:2px solid transparent;background:none;line-height:0}
@@ -503,12 +513,18 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     Object.keys(attrs).forEach(function (k) { n.setAttribute(k, attrs[k]); });
     return n;
   }
+  // A small filled dot in the product's colour, drawn like the pictures (no style attribute, no network).
+  function swatch(color) {
+    var svg = svgNode('svg', { viewBox: '0 0 10 10', 'aria-hidden': 'true', focusable: 'false' }); svg.setAttribute('class', 'dot');
+    add(svg, svgNode('circle', { cx: '5', cy: '5', r: '4.4', fill: PALETTE[String(color).toLowerCase()] || '#9aa4af', stroke: 'currentColor', 'stroke-opacity': '.35', 'stroke-width': '1' }));
+    return svg;
+  }
   function art(it, cls) {
     var wrap = el('div', 'pic ' + (cls || ''));
     var color = opt(it, 'color');
     var fill = (color && PALETTE[color.toLowerCase()]) || '#9aa4af';
     var shape = Object.prototype.hasOwnProperty.call(SHAPES, it.category) ? SHAPES[it.category] : SHAPES.phu_kien;
-    var svg = svgNode('svg', { viewBox: '30 24 180 225', 'aria-hidden': 'true', focusable: 'false' });
+    var svg = svgNode('svg', { viewBox: '24 24 192 192', 'aria-hidden': 'true', focusable: 'false' });
     add(svg, svgNode('rect', { x: '0', y: '0', width: '240', height: '260' }),
       svgNode('path', { d: shape, fill: fill, stroke: '#4b5563', 'stroke-width': '3', 'stroke-linejoin': 'round' }));
     add(wrap, svg);
@@ -658,13 +674,23 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     var low = prices.length ? Math.min.apply(null, prices) : null;
     var node = el('div', 'pcard');
     node.setAttribute('role', 'button'); node.setAttribute('tabindex', '0'); node.setAttribute('aria-label', 'Xem ' + name);
-    add(node, art(first, ''), el('div', 'name', name));
+    var meta = el('div', 'meta');
+    add(node, art(first, ''), meta);
+    add(meta, el('div', 'name', name));
     var colors = distinct(rows, 'color');
-    if (colors.length) add(node, el('div', 'sub', colors.join(' · ')));
-    add(node, el('div', 'price', sellable.length ? (prices.some(function (p) { return p !== low; }) ? 'Từ ' : '') + vnd(low) : 'Chưa có giá'));
+    if (colors.length) {
+      var dots = el('div', 'colors');
+      colors.slice(0, 4).forEach(function (c) { add(dots, swatch(c)); });
+      add(dots, el('span', '', colors.join(', ')));
+      add(meta, dots);
+    }
+    var price = el('div', 'price');
+    if (sellable.length && prices.some(function (p) { return p !== low; })) add(price, el('span', 'from', 'Từ'));
+    add(price, el('span', '', sellable.length ? vnd(low) : 'Chưa có giá'));
+    add(meta, price);
+    if (!sellable.length) add(meta, el('span', 'badge warn', 'Chưa xác nhận'));
     var seller = sellerLine(rows);
-    if (seller) add(node, el('div', 'sub', seller));
-    if (!sellable.length) add(node, el('span', 'badge warn', 'Chưa xác nhận'));
+    if (seller) add(meta, el('div', 'sub who', seller));
     function open() { screen(function () { detail(group, true); }); }
     node.addEventListener('click', open);
     node.addEventListener('keydown', function (e) { if (e && (e.key === 'Enter' || e.key === ' ')) open(); });

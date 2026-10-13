@@ -396,7 +396,9 @@ test('MCP App view: pictures are drawn locally, and a retailer picture is used o
   const withImage = { ...offer(OFFER(1), 'M', 'a', 219000), imageUrl: 'https://retailer.example/assets/polo.svg', productId: 'p1' };
   const plain = { ...offer(OFFER(2), 'M', 'a', 219000), imageUrl: 'http://retailer.example/assets/polo.svg', productId: 'p2', productTitle: 'Áo khác' };
   view.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'products', items: [withImage, plain] } });
-  assert.equal(all(view, node => node.tag === 'svg').length, 2);
+  // One drawn picture per product; the colour dots are separate, tiny svgs.
+  assert.equal(all(view, node => node.tag === 'svg' && node.attributes.class !== 'dot').length, 2);
+  assert(all(view, node => node.tag === 'svg' && node.attributes.class === 'dot').length >= 2);
   const images = all(view, node => node.tag === 'img');
   assert.equal(images.length, 1); assert.equal(images[0]!.src, 'https://retailer.example/assets/polo.svg');
 });

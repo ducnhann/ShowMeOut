@@ -46,6 +46,7 @@ Giao diện gọn, ít trang trí; màu vàng chỉ dùng cho điểm nhấn nh�
 
 - Giỏ trình bày như hóa đơn: mỗi nhà bán một khối kẻ đậm, dòng hàng kẻ mảnh, tổng kẻ chấm.
 - Size là các nút chữ thường; size đang chọn có viền đậm.
+- Thẻ sản phẩm trong hàng vuốt ngang có viền và nền riêng: ảnh vuông có viền mảnh, tên tối đa 2 dòng, chấm màu cùng tên màu, giá (có chữ "Từ" nhỏ khi các nhà bán khác giá), nhà bán ở dưới đường kẻ mảnh; các thẻ cao bằng nhau và thanh cuộn ngang mảnh hợp nền tối.
 - Nút chính màu mực. Mọi màn (chi tiết, giỏ, giỏ trống, thanh toán, hoàn tất, kết quả thao tác, lỗi) đều có nút **Quay lại cửa hàng**: về danh sách sản phẩm vừa xem, hoặc về trang Cửa hàng nếu chưa có danh sách.
 - Màu: mực chàm `#18213b`, giấy trắng ngà xanh `#f4f6f5`, vàng `#f6c945`, đỏ `#c23b22` (lỗi), xanh `#17794f` (thành công); bản tối đảo mực và giấy.
 - Chữ: font hệ thống (view không được tải font ngoài vì CSP không cho mạng), đặt nét bằng độ đậm 800, giãn chữ âm nhẹ cho tiêu đề và số liệu dạng bảng (`tabular-nums`) cho giá.
