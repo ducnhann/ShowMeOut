@@ -286,7 +286,9 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
     });
     await t.test('hosted origin rejects floods before checkout work and still keeps secrets out of responses', async () => {
       let last;
-      for (let i = 0; i < 121; i++) last = await retailer.inject({ url: `/checkout/continue?token=${guestToken()}` });
+      // The limiter counts per clock minute: a flood that straddles a minute boundary starts over, so it gets one more try.
+      for (let attempt = 0; attempt < 2 && last?.statusCode !== 429; attempt++)
+        for (let i = 0; i < 121; i++) last = await retailer.inject({ url: `/checkout/continue?token=${guestToken()}` });
       assert.equal(last!.statusCode, 429); assert.equal(last!.headers['retry-after'], '60');
       assert(!last!.body.includes('token='));
       await assert.rejects(admitHosted(retailerDb, '127.0.0.1', 'GET'), /shopping_rate_limited/);

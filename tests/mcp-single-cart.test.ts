@@ -68,6 +68,10 @@ test('one MCP shopping session keeps one cart: grouped search, active cart, refu
     assert.equal(found.structured?.items.length, new Set(groups.flatMap(group => group.items.map(item => item.id))).size);
     const shirt = groups[0]!.items[0]!; const jeans = groups[1]!.items[0]!;
     assert.match(shirt.title, /Áo thun/); assert.match(jeans.title, /Quần jean/);
+    // Nothing matches: the part of the result hosts pass to the model says to report it and stop, so it does not retry.
+    const nothing = await run('search_products', { query: 'kinh mat', shoppingSession: session });
+    assert.deepEqual(nothing.structured?.items, []); assert.match(String(nothing.structured?.notice), /does not sell it/);
+    assert.equal(found.structured?.notice, undefined);
     assert.equal((await run('search_products', { query: 'ao', queries: ['ao'] })).text, 'invalid_search');
     assert.equal((await run('search_products', {})).text, 'invalid_search');
     assert((await run('search_products', { queries: ['a', 'b', 'c', 'd', 'e', 'f'] })).error);

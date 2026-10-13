@@ -14,7 +14,7 @@ import { enqueueImport } from '../worker/jobs.ts';
 import type { Principal } from './auth.ts';
 import { registerUcp, type UcpConfig } from './ucp.ts';
 import { registerMcpCommerce } from './mcp-commerce.ts';
-import { productsView, productView, registerMcpApp, toolResult, viewTool } from './mcp-app.ts';
+import { NO_MATCH_NOTICE, productsView, productView, registerMcpApp, toolResult, viewTool } from './mcp-app.ts';
 import type { RetailerCommerce } from './operations.ts';
 import { registerUcpCommerce } from './ucp-commerce.ts';
 import { commerceCapabilities } from '../../packages/contracts/ucp/commerce.ts';
@@ -32,9 +32,6 @@ const rpcCalls = (body: unknown) => (Array.isArray(body) ? body : [body]).slice(
   const tool = safe === 'tools/call' ? (typeof params?.name === 'string' && /^[a-z_]{1,64}$/.test(params.name) ? params.name : 'invalid') : undefined;
   return [{ method: safe, ...(tool ? { tool } : {}) }];
 });
-
-// Added after an empty search so the model reports it instead of retrying (every retry would add another card to the chat).
-const NO_MATCH_HINT = 'No product matched. This shop does not sell it. Tell the shopper that and stop; do not search again with other words or synonyms. The shopping card has its own search box.';
 
 // Server instructions: hosts give them to the model with the tool list. The commerce part keeps one session and one cart per
 // conversation, which the tool descriptions repeat for hosts that ignore instructions.
@@ -172,7 +169,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     const sessionArg = config.commerce ? { shoppingSession: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional() } : {};
     const checkSession = async (session: unknown) => { if (session !== undefined) await guestOwner(pool, config.scope, 'mcp', session); };
     server.registerTool('search_products', {
-      title: 'Search products', description: 'Search synthetic Vietnamese catalog snapshots. Freshness is shown; guest shopping tools are available when the synthetic commerce demo is enabled. Hosts that support MCP Apps also show selectable product cards. Pass either query, or queries (up to 5) when the shopper asks for several kinds of products in one message (for example shirts and trousers): one call returns one result grouped by query, so everything picked goes into the same cart.' +
+      title: 'Search products', description: 'Search synthetic Vietnamese catalog snapshots. Freshness is shown; guest shopping tools are available when the synthetic commerce demo is enabled. Hosts that support MCP Apps also show selectable product cards. Pass either query, or queries (up to 5) when the shopper asks for several kinds of products in one message (for example shirts and trousers): one call returns one result grouped by query, so everything picked goes into the same cart. If it finds nothing, this shop does not sell the item: tell the shopper and stop, do not retry with other words.' +
         (config.commerce ? ' Pass the shoppingSession from start_shopping_session when you have one.' : ''),
       inputSchema: z.object({ query: z.string().max(200).optional(), queries: z.array(z.string().trim().min(1).max(200)).min(1).max(5).optional(),
         limit: z.number().int().min(1).max(50).default(10).describe('Maximum products per query; every size, colour and seller offer of each product is returned'), ...sessionArg }).strict(),
@@ -185,7 +182,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       const groups = [];
       for (const each of queries!) groups.push({ query: each, items: await searchCatalog(pool, config.scope, each, limit) });
       return { groups };
-    }, productsView, value => ('groups' in value ? value.groups.every(group => group.items.length === 0) : value.length === 0) ? NO_MATCH_HINT : undefined));
+    }, productsView, value => ('groups' in value ? value.groups.every(group => group.items.length === 0) : value.length === 0) ? NO_MATCH_NOTICE : undefined));
     server.registerTool('get_product', {
       title: 'Product details', description: 'Retrieve a canonical sellable variant by the ID returned by search_products. Stale commercial values are suppressed.' +
         (config.commerce ? ' Pass the shoppingSession from start_shopping_session when you have one.' : ''),

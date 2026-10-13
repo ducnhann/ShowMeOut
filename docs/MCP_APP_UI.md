@@ -14,7 +14,7 @@ Tài liệu này mô tả lớp giao diện (view) chạy trong khung chat của
 
 ## Một khung duy nhất: tìm kiếm ngay trong view
 
-Mỗi lần Claude gọi `search_products`, host dựng thêm một khung mới trong chat. Để người dùng chỉ làm việc trong một khung, view có ô **Tìm sản phẩm** (ở trang Cửa hàng và đầu danh sách kết quả) và các lối tắt Áo, Quần, Váy, Vớ, Mũ, Túi. Tìm trong view là một `tool_call` tới chính `search_products` (nhiều loại cách nhau bằng dấu phẩy, ví dụ "áo, quần", đi vào `queries`), kết quả thay màn hiện tại thay vì thêm khung. Khi không có kết quả, view nói "Không có sản phẩm phù hợp với ..." và dừng; không tự thử từ khác. Phía server cũng dặn Claude (instructions của server và một dòng ghi chú trong kết quả rỗng) rằng nếu tìm không thấy thì báo lại rồi dừng, và không gọi lại `search_products` chỉ để làm mới kết quả. Các lối tắt là danh sách cố định cho catalog demo.
+Mỗi lần Claude gọi `search_products`, host dựng thêm một khung mới trong chat. Để người dùng chỉ làm việc trong một khung, view có ô **Tìm sản phẩm** (ở trang Cửa hàng và đầu danh sách kết quả) và các lối tắt Áo, Quần, Váy, Vớ, Mũ, Túi. Tìm trong view là một `tool_call` tới chính `search_products` (nhiều loại cách nhau bằng dấu phẩy, ví dụ "áo, quần", đi vào `queries`), kết quả thay màn hiện tại thay vì thêm khung. Khi không có kết quả, view nói "Không có sản phẩm phù hợp với ..." và dừng; không tự thử từ khác. Phía server cũng dặn Claude (instructions của server, mô tả tool, và trường `notice` trong chính dữ liệu kết quả rỗng, vì host có thể chỉ chuyển dữ liệu có cấu trúc cho model) rằng nếu tìm không thấy thì báo lại rồi dừng, và không gọi lại `search_products` chỉ để làm mới kết quả. Các lối tắt là danh sách cố định cho catalog demo.
 
 ## Cách khớp khi tìm kiếm
 

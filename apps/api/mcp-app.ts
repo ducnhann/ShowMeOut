@@ -75,6 +75,8 @@ export const viewOutputSchema = z.object({
   checkout: z.object({ id: z.string(), status: z.string(), total: z.number(), currency: z.string(), expiresAt: z.string(),
     continueUrl: z.string().optional() }).optional(),
   order: z.object({ id: z.string() }).optional(), state: z.string().optional(), error: z.string().optional(),
+  // Said to the model after an empty search, in the part of the result hosts do pass on (the view ignores it).
+  notice: z.string().optional(),
 });
 export const viewTool = { outputSchema: viewOutputSchema, _meta: appToolMeta };
 type Look = { productTitle?: string; category?: string; imageUrl?: string; options?: { size?: string; color?: string };
@@ -104,12 +106,14 @@ const cart = (value: CartLike, lines?: ReadonlyMap<string, LineInfo>) => ({ id: 
   vouchers: value.vouchers.map(voucher => ({ code: voucher.code, status: voucher.status })),
   ...(value.promotions?.length ? { promotions: value.promotions.map(promotion => ({ code: promotion.code, title: promotion.title, amount: promotion.amount })) } : {}) });
 
+// After a search that finds nothing the model must report it, not retry: every retry would add another card to the chat.
+export const NO_MATCH_NOTICE = 'No product matched. This shop does not sell it. Tell the shopper that and stop: do not search again with other words or synonyms and do not suggest other products unless the shopper asks. The shopping card has its own search box.';
 export const productsView = (value: readonly ItemLike[] | { groups: { query: string; items: ItemLike[] }[] }): View => {
-  if (!('groups' in value)) return { v: 1, kind: 'products', items: value.map(item) };
+  if (!('groups' in value)) return { v: 1, kind: 'products', items: value.map(item), ...(value.length ? {} : { notice: NO_MATCH_NOTICE }) };
   const unique = new Map<string, ItemLike>();
   const groups = value.groups.map(group => ({ query: group.query,
     itemIds: group.items.map(entry => { if (!unique.has(entry.id)) unique.set(entry.id, entry); return entry.id; }) }));
-  return { v: 1, kind: 'products', items: [...unique.values()].map(item), groups };
+  return { v: 1, kind: 'products', items: [...unique.values()].map(item), groups, ...(unique.size ? {} : { notice: NO_MATCH_NOTICE }) };
 };
 export const productView = (value: ItemLike): View => ({ v: 1, kind: 'product', item: item(value) });
 // The core returns validated retailer records typed as plain objects; these builders narrow them (and copy only the shown fields).

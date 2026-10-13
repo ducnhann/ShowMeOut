@@ -38,7 +38,8 @@ button.icon{width:34px;height:34px;padding:0;border-radius:8px;background:transp
 button.bag{display:flex;align-items:center;gap:8px;padding:6px 10px;background:transparent;color:var(--ink);border-color:var(--line);font-size:13px;white-space:nowrap}
 .count{background:var(--tape);color:var(--tape-ink);border-radius:4px;padding:0 6px;font-weight:800;font-variant-numeric:tabular-nums}
 button.mini{padding:2px 10px;line-height:1.35;min-width:32px;border-radius:7px}
-button.cta{width:100%;display:flex;justify-content:space-between;align-items:center;padding:14px 18px;font-weight:800;font-size:15px;margin-top:14px;font-variant-numeric:tabular-nums}
+button.cta{width:100%;display:flex;justify-content:center;align-items:center;padding:14px 18px;font-weight:800;font-size:15px;margin-top:14px;font-variant-numeric:tabular-nums}
+button.cta.split{justify-content:space-between}
 button.back{width:100%;margin-top:12px}
 button:disabled{opacity:.45;cursor:not-allowed}
 .busy{pointer-events:none;opacity:.7}
@@ -859,7 +860,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     if (direct) add(acts, button('Làm mới giỏ', 'ghost', function () { act('Đang tải giỏ', read('get_cart', c.id), 'Hãy cho tôi xem ' + where + '. Dùng phiên mua sắm hiện tại.'); }));
     if (acts.firstChild) add(app, acts);
     if (editable && items.length) {
-      var pay = el('button', 'cta'); pay.setAttribute('aria-label', 'Tạo thanh toán');
+      var pay = el('button', 'cta split'); pay.setAttribute('aria-label', 'Tạo thanh toán');
       add(pay, el('span', '', 'Thanh toán'), el('span', '', vnd(c.total)));
       pay.addEventListener('click', function () {
         act('Đang tạo thanh toán', function () { return mutate({ type: 'create_checkout', cartId: c.id, expectedRevision: c.revision }); },
