@@ -1,5 +1,5 @@
 import { boundHttpWork } from '../../packages/contracts/admission.ts';
-import { admitShopping, issueGuestSession, ucpGuestClient } from './guest-shopping.ts';
+import { admitShopping, guestOwner, issueGuestSession, ucpGuestClient } from './guest-shopping.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import Fastify, { type FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
@@ -32,6 +32,16 @@ const rpcCalls = (body: unknown) => (Array.isArray(body) ? body : [body]).slice(
   const tool = safe === 'tools/call' ? (typeof params?.name === 'string' && /^[a-z_]{1,64}$/.test(params.name) ? params.name : 'invalid') : undefined;
   return [{ method: safe, ...(tool ? { tool } : {}) }];
 });
+
+// Server instructions: hosts give them to the model with the tool list. The commerce part keeps one session and one cart per
+// conversation, which the tool descriptions repeat for hosts that ignore instructions.
+const mcpInstructions = (commerce: boolean) => 'ShowMeOut searches the catalog of one synthetic retailer; prices and stock are snapshots the retailer rechecks.' +
+  ' When the shopper asks for several kinds of products in one message, call search_products once with queries instead of one call per kind.' +
+  (commerce ? ' Guest shopping: call start_shopping_session once per conversation, before the first search, and pass that same private' +
+    ' shoppingSession to every later tool call, including search_products and get_product. Never start a second session while one is valid.' +
+    ' A session has exactly one open cart: before adding items call get_active_cart; if it returns a cart, use replace_cart with all of its' +
+    ' lines plus the new ones, otherwise create_cart. Never create a second cart. On revision_conflict read get_active_cart again and retry.' +
+    ' The buyer confirms the order on the retailer page; you never place it.' : '');
 
 export type ApiConfig = {
   guestShopping?: boolean;
@@ -147,19 +157,37 @@ export function apiServer(pool: Pool, config: ApiConfig) {
         ORDER BY i.created_at DESC LIMIT 100`)).rows }));
   });
   app.route({ method: ['GET','POST','DELETE'], url: '/mcp', handler: async (request, reply) => {
-    const server = new McpServer({ name: 'showmeout', version: '0.1.0' });
+    const server = new McpServer({ name: 'showmeout', version: '0.1.0' }, { instructions: mcpInstructions(Boolean(config.commerce)) });
     const toolErrors: string[] = []; const onError = (code: string) => { toolErrors.push(code); };
     const result = toolResult('catalog_unavailable', onError);
     registerMcpApp(server);
+    // With guest commerce on, catalog tools also take the shopping session, so the view rendering their results acts on the
+    // same session (and cart) as Claude. It is only checked, never echoed: catalog results are identical with or without it.
+    const sessionArg = config.commerce ? { shoppingSession: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional() } : {};
+    const checkSession = async (session: unknown) => { if (session !== undefined) await guestOwner(pool, config.scope, 'mcp', session); };
     server.registerTool('search_products', {
-      title: 'Search products', description: 'Search synthetic Vietnamese catalog snapshots. Freshness is shown; guest shopping tools are available when the synthetic commerce demo is enabled. Hosts that support MCP Apps also show selectable product cards.',
-      inputSchema: z.object({ query: z.string().max(200), limit: z.number().int().min(1).max(50).default(10) }).strict(),
+      title: 'Search products', description: 'Search synthetic Vietnamese catalog snapshots. Freshness is shown; guest shopping tools are available when the synthetic commerce demo is enabled. Hosts that support MCP Apps also show selectable product cards. Pass either query, or queries (up to 5) when the shopper asks for several kinds of products in one message (for example shirts and trousers): one call returns one result grouped by query, so everything picked goes into the same cart.' +
+        (config.commerce ? ' Pass the shoppingSession from start_shopping_session when you have one.' : ''),
+      inputSchema: z.object({ query: z.string().max(200).optional(), queries: z.array(z.string().trim().min(1).max(200)).min(1).max(5).optional(),
+        limit: z.number().int().min(1).max(50).default(10).describe('Maximum results per query'), ...sessionArg }).strict(),
       annotations: { readOnlyHint: true, openWorldHint: false }, ...viewTool,
-    }, ({ query, limit }) => result(() => searchCatalog(pool, config.scope, query, limit), productsView));
+    }, args => result(async () => {
+      await checkSession((args as { shoppingSession?: string }).shoppingSession);
+      const { query, queries, limit } = args;
+      if ((query === undefined) === (queries === undefined)) throw new AppError('invalid_search');
+      if (query !== undefined) return searchCatalog(pool, config.scope, query, limit);
+      const groups = [];
+      for (const each of queries!) groups.push({ query: each, items: await searchCatalog(pool, config.scope, each, limit) });
+      return { groups };
+    }, productsView));
     server.registerTool('get_product', {
-      title: 'Product details', description: 'Retrieve a canonical sellable variant by the ID returned by search_products. Stale commercial values are suppressed.',
-      inputSchema: z.object({ id: z.string().uuid() }).strict(), annotations: { readOnlyHint: true, openWorldHint: false }, ...viewTool,
-    }, ({ id }) => result(() => getCatalogItem(pool, config.scope, id), productView));
+      title: 'Product details', description: 'Retrieve a canonical sellable variant by the ID returned by search_products. Stale commercial values are suppressed.' +
+        (config.commerce ? ' Pass the shoppingSession from start_shopping_session when you have one.' : ''),
+      inputSchema: z.object({ id: z.string().uuid(), ...sessionArg }).strict(), annotations: { readOnlyHint: true, openWorldHint: false }, ...viewTool,
+    }, args => result(async () => {
+      await checkSession((args as { shoppingSession?: string }).shoppingSession);
+      return getCatalogItem(pool, config.scope, args.id);
+    }, productView));
     if (config.commerce) registerMcpCommerce(server, pool, config.scope, config.commerce.retailer, request.ip, onError);
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
     await server.connect(transport);

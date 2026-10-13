@@ -45,7 +45,20 @@ export async function provisionCommerceGrant(pool: Pool, scope: Scope, owner: Co
     VALUES($1,$2,$3,$4,'active') ON CONFLICT DO NOTHING`, [scope.tenant, scope.environment, owner.subject, owner.client]));
 }
 
-export async function prepareOperation(pool: Pool, scope: Scope, owner: CommerceOwner, intent: RetailerIntent, requestedId?: string) {
+// The owner's open cart as last recorded: active, unexpired and not yet turned into a checkout (a checkout outcome does not
+// carry its cart, so an owned checkout naming the cart marks it checked out). The retailer stays authoritative; readActiveCart
+// confirms with it.
+async function activeCartId(db: PoolClient, owner: CommerceOwner) {
+  return (await db.query(`SELECT c.retailer_id FROM owned_resources c WHERE c.subject=$1 AND c.client_id=$2 AND c.kind='cart'
+    AND c.expires_at>now() AND c.state->>'status'='active' AND NOT EXISTS (SELECT 1 FROM owned_resources k
+      WHERE k.subject=c.subject AND k.client_id=c.client_id AND k.kind='checkout' AND k.state->>'cartId'=c.retailer_id::text)
+    ORDER BY c.expires_at DESC LIMIT 1`, [owner.subject, owner.client])).rows[0]?.retailer_id as string | undefined;
+}
+
+// singleCart: reject create_cart while the owner has an open cart (MCP keeps one cart per shopping session). A replay of an
+// already prepared operation is still answered, so a lost reply stays recoverable.
+export async function prepareOperation(pool: Pool, scope: Scope, owner: CommerceOwner, intent: RetailerIntent, requestedId?: string,
+  options: { singleCart?: boolean } = {}) {
   const serialized = canonical(intent); const hash = createHash('sha256').update(serialized).digest('hex'); const operationSlot = slot(intent);
   return scoped(pool, scope, async db => {
     // Take the scope lock before row locks in both preparation and execution.
@@ -62,6 +75,7 @@ export async function prepareOperation(pool: Pool, scope: Scope, owner: Commerce
       }
     }
     if (Number((await db.query('SELECT count(*) FROM operation_intents')).rows[0].count) >= 50000) throw new AppError('shopping_capacity_reached', 503);
+    if (options.singleCart && intent.type === 'create_cart' && await activeCartId(db, owner)) throw new AppError('active_cart_exists', 409);
     await requireCommerceWrites(db, scope, intent.type.includes('checkout') ? 'checkout' : 'cart');
     const resourceId = 'cartId' in intent ? intent.cartId : 'checkoutId' in intent ? intent.checkoutId : undefined;
     if (resourceId) {
@@ -196,6 +210,25 @@ export async function readCart(pool: Pool, scope: Scope, owner: CommerceOwner, c
     if (!owned.rowCount) throw new AppError('ownership_denied', 403);
   });
   return retailer.getCart(cartId, ownerKey(scope, owner));
+}
+
+// The owner's open cart read from the retailer, or null. A cart the retailer no longer reports as active has its recorded state
+// refreshed, so it stops counting as open; the next candidate (normally none) is then tried.
+export async function readActiveCart(pool: Pool, scope: Scope, owner: CommerceOwner, retailer: RetailerCommerce) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const id = await scoped(pool, scope, async db => {
+      await requireGuestLifetime(db, owner);
+      const grant = (await db.query('SELECT status FROM commerce_grants WHERE subject=$1 AND client_id=$2', [owner.subject, owner.client])).rows[0];
+      if (grant?.status !== 'active') throw new AppError('grant_inactive', 403);
+      return activeCartId(db, owner);
+    });
+    if (!id) return null;
+    const cart = await retailer.getCart(id, ownerKey(scope, owner));
+    if (cart.status === 'active') return cart;
+    await scoped(pool, scope, db => db.query(`UPDATE owned_resources SET state=$1 WHERE subject=$2 AND client_id=$3 AND kind='cart' AND retailer_id=$4`,
+      [cart, owner.subject, owner.client, id]));
+  }
+  return null;
 }
 
 export async function syncCheckout(pool: Pool, scope: Scope, owner: CommerceOwner, checkoutId: string, retailer: RetailerCommerce) {

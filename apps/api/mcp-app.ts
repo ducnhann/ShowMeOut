@@ -45,7 +45,12 @@ const cartOutput = z.object({ id: z.string(), status: z.string(), revision: z.nu
   vouchers: z.array(z.object({ code: z.string(), status: z.string() })) });
 export const viewOutputSchema = z.object({
   v: z.literal(1), kind: z.enum(['products', 'product', 'cart', 'checkout', 'status']),
-  items: z.array(itemOutput).optional(), item: itemOutput.optional(), cart: cartOutput.optional(),
+  items: z.array(itemOutput).optional(),
+  // A multi-query search: items holds each product once, groups list them per query in result order.
+  groups: z.array(z.object({ query: z.string(), itemIds: z.array(z.string()) })).optional(),
+  item: itemOutput.optional(),
+  // kind 'cart' without cart: the session has no open cart (get_active_cart).
+  cart: cartOutput.optional(),
   checkout: z.object({ id: z.string(), status: z.string(), total: z.number(), currency: z.string(), expiresAt: z.string(),
     continueUrl: z.string().optional() }).optional(),
   order: z.object({ id: z.string() }).optional(), state: z.string().optional(), error: z.string().optional(),
@@ -64,7 +69,13 @@ const cart = (value: CartLike, catalogIds?: ReadonlyMap<string, string>) => ({ i
     title: line.title, quantity: line.quantity, unitPrice: line.unitPrice })),
   vouchers: value.vouchers.map(voucher => ({ code: voucher.code, status: voucher.status })) });
 
-export const productsView = (items: readonly ItemLike[]): View => ({ v: 1, kind: 'products', items: items.map(item) });
+export const productsView = (value: readonly ItemLike[] | { groups: { query: string; items: ItemLike[] }[] }): View => {
+  if (!('groups' in value)) return { v: 1, kind: 'products', items: value.map(item) };
+  const unique = new Map<string, ItemLike>();
+  const groups = value.groups.map(group => ({ query: group.query,
+    itemIds: group.items.map(entry => { if (!unique.has(entry.id)) unique.set(entry.id, entry); return entry.id; }) }));
+  return { v: 1, kind: 'products', items: [...unique.values()].map(item), groups };
+};
 export const productView = (value: ItemLike): View => ({ v: 1, kind: 'product', item: item(value) });
 // The core returns validated retailer records typed as plain objects; these builders narrow them (and copy only the shown fields).
 export const cartView = (raw: unknown, catalogIds?: ReadonlyMap<string, string>): View => ({ v: 1, kind: 'cart', cart: cart(raw as CartLike, catalogIds) });

@@ -165,7 +165,7 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
         const listed = (await agent.listTools()).tools; const tools = listed.map(tool => tool.name);
         assert(tools.includes('start_shopping_session')); assert(tools.includes('prepare_mutation'));
         // MCP Apps: the display tools point at one ui:// view; session and preparation tools stay view-less.
-        const withView = ['search_products', 'get_product', 'execute_mutation', 'recover_mutation', 'get_cart', 'get_checkout'];
+        const withView = ['search_products', 'get_product', 'execute_mutation', 'recover_mutation', 'get_active_cart', 'get_cart', 'get_checkout'];
         for (const name of withView) assert.equal((listed.find(tool => tool.name === name)?._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri, 'ui://showmeout/shop.html', name);
         for (const name of ['start_shopping_session', 'prepare_mutation', 'get_operation', 'recent_operations']) assert(!listed.find(tool => tool.name === name)?._meta?.ui, name);
         // View tools declare their display output, so the client validates every structuredContent below against it.

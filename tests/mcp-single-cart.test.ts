@@ -1,0 +1,123 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { rm } from 'node:fs/promises';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { localPostgres, availablePort } from '../scripts/local-postgres.ts';
+import { database } from '../apps/api/db.ts';
+import { apiServer, type RequestLogEntry } from '../apps/api/server.ts';
+import { approveMapping } from '../apps/api/catalog.ts';
+import { defaultMapping, type Scope } from '../packages/contracts/catalog.ts';
+import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
+import { retailerOperations } from '../apps/api/retailer.ts';
+import { expandedRetailerItems } from '../packages/contracts/retailer-fixture.ts';
+import { enqueueImport, runImportJob } from '../apps/worker/jobs.ts';
+import { guestToken } from '../apps/api/guest-shopping.ts';
+import { AppError } from '../packages/contracts/errors.ts';
+
+type Item = { id: string; title: string; priceMinor: number };
+type Cart = { id: string; revision: number; total: number; items: { variantId: string; quantity: number }[] };
+
+test('one MCP shopping session keeps one cart: grouped search, active cart, refused second cart', { timeout: 120000 }, async () => {
+  const pg = await localPostgres(); const pool = database(pg.databaseUrl); const retailerDb = database(pg.retailerUrl);
+  const scope: Scope = { tenant: randomUUID(), environment: 'test' }; const retailerToken = randomUUID();
+  const retailer = retailerServer(retailerDb, retailerToken, { hostedOrigin: 'https://retailer.example' });
+  const logged: RequestLogEntry[] = [];
+  let mcp: ReturnType<typeof apiServer> | undefined; let agent: Client | undefined;
+  try {
+    await seedRetailer(retailerDb, expandedRetailerItems, 2);
+    const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: 0 });
+    const mapping = await approveMapping(pool, scope, defaultMapping, 'single-cart-test');
+    await enqueueImport(pool, scope, mapping); await runImportJob(pool, scope, retailerOrigin, retailerToken, true);
+    const port = await availablePort(); const origin = `http://127.0.0.1:${port}`;
+    mcp = apiServer(pool, { origin, issuer: 'https://identity.example/', scope, guestShopping: true,
+      authenticate: async () => { throw new AppError('unauthorized', 401); },
+      commerce: { retailer: retailerOperations(retailerOrigin, retailerToken, true) }, requestLog: entry => { logged.push(entry); } });
+    await mcp.listen({ host: '127.0.0.1', port });
+    agent = new Client({ name: 'single-cart', version: '1' });
+    await agent.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`)));
+    const client = agent;
+    const run = async (name: string, args: Record<string, unknown> = {}) => {
+      const result = await client.callTool({ name, arguments: args });
+      const text = (result.content as { text: string }[])[0]!.text;
+      return { error: Boolean(result.isError), text, value: result.isError ? undefined : JSON.parse(text),
+        structured: result.structuredContent as Record<string, any> | undefined };
+    };
+    const carts = async () => (await retailerDb.query('SELECT count(*)::int AS n FROM carts')).rows[0].n as number;
+
+    // The server tells the model to keep one session and one cart; the tools repeat it for hosts that ignore instructions.
+    assert.match(client.getInstructions() ?? '', /start_shopping_session once/); assert.match(client.getInstructions() ?? '', /get_active_cart/);
+    const listed = (await client.listTools()).tools;
+    const activeTool = listed.find(tool => tool.name === 'get_active_cart')!;
+    assert.equal(activeTool.annotations?.readOnlyHint, true);
+    assert.equal((activeTool._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri, 'ui://showmeout/shop.html');
+    for (const name of ['search_products', 'get_product']) assert(listed.find(tool => tool.name === name)?.inputSchema.properties?.shoppingSession, name);
+    assert.deepEqual(listed.find(tool => tool.name === 'search_products')?.inputSchema.properties?.queries, {
+      type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, minItems: 1, maxItems: 5 });
+
+    const session = (await run('start_shopping_session')).value.shoppingSession as string;
+    // "Áo và quần" in one message: one call, one result grouped by query.
+    const found = await run('search_products', { queries: ['áo thun', 'quần jean'], limit: 3, shoppingSession: session });
+    const groups = found.value.groups as { query: string; items: Item[] }[];
+    assert.deepEqual(groups.map(group => group.query), ['áo thun', 'quần jean']);
+    assert(groups.every(group => group.items.length > 0 && group.items.length <= 3));
+    assert.equal(found.structured?.kind, 'products');
+    assert.deepEqual(found.structured?.groups, groups.map(group => ({ query: group.query, itemIds: group.items.map(item => item.id) })));
+    assert.equal(found.structured?.items.length, new Set(groups.flatMap(group => group.items.map(item => item.id))).size);
+    const shirt = groups[0]!.items[0]!; const jeans = groups[1]!.items[0]!;
+    assert.match(shirt.title, /Áo thun/); assert.match(jeans.title, /Quần jean/);
+    assert.equal((await run('search_products', { query: 'ao', queries: ['ao'] })).text, 'invalid_search');
+    assert.equal((await run('search_products', {})).text, 'invalid_search');
+    assert((await run('search_products', { queries: ['a', 'b', 'c', 'd', 'e', 'f'] })).error);
+    assert.equal((await run('search_products', { query: 'ao', shoppingSession: guestToken() })).text, 'shopping_session_required');
+    assert.equal((await run('get_product', { id: shirt.id, shoppingSession: session })).value.id, shirt.id);
+    assert.equal((await run('get_product', { id: shirt.id })).value.id, shirt.id); // The session stays optional.
+
+    const none = await run('get_active_cart', { shoppingSession: session });
+    assert.deepEqual(none.value, { cart: null }); assert.deepEqual(none.structured, { v: 1, kind: 'cart' });
+    const createId = randomUUID(); const create = { shoppingSession: session, operationId: createId, type: 'create_cart', items: [{ variantId: shirt.id, quantity: 1 }] };
+    await run('prepare_mutation', create);
+    const first = (await run('execute_mutation', { shoppingSession: session, id: createId })).value.outcome.cart as Cart;
+
+    // A second cart is refused before anything reaches the retailer; replaying the first preparation is still answered.
+    const before = await carts();
+    assert.equal((await run('prepare_mutation', { shoppingSession: session, type: 'create_cart', items: [{ variantId: jeans.id, quantity: 1 }] })).text, 'active_cart_exists');
+    assert.equal((await run('prepare_mutation', create)).value.id, createId);
+    assert.equal(await carts(), before);
+
+    const active = await run('get_active_cart', { shoppingSession: session });
+    assert.equal(active.value.cart.id, first.id); assert.equal(active.structured?.cart.items[0].catalogId, shirt.id);
+    const merge = (await run('prepare_mutation', { shoppingSession: session, type: 'replace_cart', cartId: first.id,
+      expectedRevision: active.value.cart.revision, items: [{ variantId: shirt.id, quantity: 1 }, { variantId: jeans.id, quantity: 1 }] })).value;
+    const merged = (await run('execute_mutation', { shoppingSession: session, id: merge.id })).value.outcome.cart as Cart;
+    assert.equal(merged.id, first.id); assert.equal(merged.items.length, 2);
+    assert.equal(merged.total, shirt.priceMinor + jeans.priceMinor); // Retailer-computed total.
+    assert.equal(await carts(), before);
+
+    // An edit against the old revision is confirmed as a conflict by the retailer, and the cart is unchanged.
+    const stale = (await run('prepare_mutation', { shoppingSession: session, type: 'replace_cart', cartId: first.id,
+      expectedRevision: active.value.cart.revision, items: [{ variantId: jeans.id, quantity: 2 }] })).value;
+    assert.deepEqual((await run('execute_mutation', { shoppingSession: session, id: stale.id })).value.outcome, { status: 'failed_confirmed', error: 'revision_conflict' });
+    assert.equal((await run('get_active_cart', { shoppingSession: session })).value.cart.revision, merged.revision);
+
+    // Another session sees no cart of its own and cannot read this one.
+    const other = (await run('start_shopping_session')).value.shoppingSession as string;
+    assert.deepEqual((await run('get_active_cart', { shoppingSession: other })).value, { cart: null });
+    assert.equal((await run('get_cart', { shoppingSession: other, id: first.id })).text, 'ownership_denied');
+
+    // Once checked out, the cart is no longer open and the session may start a new one.
+    const checkout = (await run('prepare_mutation', { shoppingSession: session, type: 'create_checkout', cartId: first.id, expectedRevision: merged.revision })).value;
+    assert.equal((await run('execute_mutation', { shoppingSession: session, id: checkout.id })).value.state, 'succeeded');
+    assert.deepEqual((await run('get_active_cart', { shoppingSession: session })).value, { cart: null });
+    assert.equal((await run('prepare_mutation', { shoppingSession: session, type: 'create_cart', items: [{ variantId: jeans.id, quantity: 1 }] })).error, false);
+
+    // Neither the session nor the queries reach the request log.
+    const logText = JSON.stringify(logged);
+    for (const hidden of [session, other, 'quần jean', shirt.id]) assert(!logText.includes(hidden), hidden);
+    assert(logged.some(entry => entry.rpc?.[0]?.tool === 'prepare_mutation' && entry.toolErrors?.includes('active_cart_exists')));
+  } finally {
+    await agent?.close(); await mcp?.close(); await retailer.close();
+    await pool.end(); await retailerDb.end(); await pg.postgres.stop(); await rm(pg.directory, { recursive: true, force: true });
+  }
+});

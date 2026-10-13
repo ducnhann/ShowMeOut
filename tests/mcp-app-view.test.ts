@@ -123,9 +123,11 @@ test('MCP App view: "Thêm vào giỏ" adds to the cart directly, then edits it 
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-result', { structuredContent: products });
   pickFirst(view, '3');
-  // No session yet: the view starts one, then prepares and executes one operation.
+  // No session yet: the view starts one, reads its open cart (none), then prepares and executes one operation.
   assert.deepEqual(await nextCall(view, 'start_shopping_session'), {});
   ok(view, undefined, JSON.stringify({ shoppingSession: SESSION }));
+  assert.deepEqual(await nextCall(view, 'get_active_cart'), { shoppingSession: SESSION });
+  ok(view, { v: 1, kind: 'cart' }, JSON.stringify({ cart: null }));
   const prepare = await nextCall(view, 'prepare_mutation');
   assert.equal(prepare.shoppingSession, SESSION); assert.match(prepare.operationId, /^[0-9a-f-]{36}$/);
   assert.deepEqual({ type: prepare.type, items: prepare.items }, { type: 'create_cart', items: [{ variantId: ITEM, quantity: 3 }] });
@@ -164,8 +166,11 @@ test('MCP App view: a session from Claude is reused, and picked products merge i
   view.notify('ui/notifications/tool-result', { structuredContent: cartOf([{ quantity: 2, catalogId: ITEM }]) });
   button(view, 'Chọn thêm sản phẩm').fire('click');
   pickFirst(view, '2');
-  const prepare = await nextCall(view, 'prepare_mutation'); // No start_shopping_session: Claude's session is adopted.
-  assert.equal(prepare.shoppingSession, SESSION);
+  // No start_shopping_session: Claude's session is adopted. The open cart is read from the retailer, not taken from memory.
+  assert.deepEqual(await nextCall(view, 'get_active_cart'), { shoppingSession: SESSION });
+  ok(view, cartOf([{ quantity: 2, catalogId: ITEM }]));
+  const prepare = await nextCall(view, 'prepare_mutation');
+  assert.equal(prepare.shoppingSession, SESSION); assert.equal(prepare.type, 'replace_cart');
   assert.deepEqual(prepare.items, [{ variantId: ITEM, quantity: 4 }]);
   ok(view); await nextCall(view, 'execute_mutation');
   ok(view, cartOf([{ quantity: 4, catalogId: ITEM }])); await tick();
@@ -219,11 +224,13 @@ test('MCP App view: tool errors are shown in words, and a conflict reloads the c
   view.reply('tools/call', { isError: true, content: [{ type: 'text', text: 'variant_unavailable' }] }); await tick();
   assert.match(view.text(), /hết hàng hoặc giá chưa được cập nhật/);
   button(view, 'Tăng số lượng Áo thun').fire('click');
-  await nextCall(view, 'prepare_mutation');
-  view.reply('tools/call', { isError: true, content: [{ type: 'text', text: 'same_revision_conflict' }] });
-  assert.deepEqual(await nextCall(view, 'get_cart'), { shoppingSession: SESSION, id: CART });
+  await nextCall(view, 'prepare_mutation'); ok(view);
+  await nextCall(view, 'execute_mutation');
+  // The retailer refused the edit made against an old revision: the view shows the current cart instead of retrying the edit.
+  ok(view, { v: 1, kind: 'status', state: 'failed_confirmed', error: 'revision_conflict' });
+  assert.deepEqual(await nextCall(view, 'get_active_cart'), { shoppingSession: SESSION });
   ok(view, cartOf([{ quantity: 5, catalogId: ITEM }])); await tick();
-  assert.match(view.text(), /đã tải lại/);
+  assert.match(view.text(), /đã tải lại/); assert.match(view.text(), /750[.\s ]?000/);
 });
 
 test('MCP App view: without catalog ids or tool proxying it falls back to a message, then to copyable text', async () => {
@@ -247,4 +254,68 @@ test('MCP App view: without catalog ids or tool proxying it falls back to a mess
   assert.equal(view.posted.filter(message => message.method === 'tools/call').length, calls);
   view.reply('ui/message', undefined, { code: -32601, message: 'unsupported' }); await tick();
   assert.match(view.text(), /sao chép đoạn dưới đây/);
+});
+
+const PANTS = '44444444-4444-4444-8444-444444444444';
+const grouped = { v: 1, kind: 'products', items: [products.items[0], { ...products.items[0], id: PANTS, title: 'Quần jean' }],
+  groups: [{ query: 'áo', itemIds: [ITEM] }, { query: 'quần', itemIds: [PANTS, ITEM] }] };
+const boxes = (view: View) => { const found: FakeNode[] = []; view.app.find(node => { if (node.type === 'checkbox') found.push(node); return false; }); return found; };
+const addButton = (view: View) => view.app.find(node => node.tag === 'button' && node.textContent === 'Thêm vào giỏ')!;
+const revised = (lines: { quantity: number; catalogId?: string }[], revision: number) => ({ ...cartOf(lines), cart: { ...cartOf(lines).cart, revision } });
+
+test('MCP App view: a multi-query search is one grouped result, and both picks go into one new cart', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-input', { arguments: { queries: ['áo', 'quần'], shoppingSession: SESSION } });
+  assert.match(view.text(), /Đang tìm "áo", "quần"/);
+  view.notify('ui/notifications/tool-result', { structuredContent: grouped });
+  assert.match(view.text(), /Kết quả cho "áo" \(1\)/); assert.match(view.text(), /Kết quả cho "quần" \(1\)/); // ITEM is shown once.
+  const picks = boxes(view); assert.equal(picks.length, 2);
+  for (const box of picks) { box.checked = true; box.fire('change'); }
+  assert.equal(addButton(view).disabled, false);
+  addButton(view).fire('click');
+  await nextCall(view, 'get_active_cart'); ok(view, { v: 1, kind: 'cart' });
+  const prepare = await nextCall(view, 'prepare_mutation');
+  assert.deepEqual({ type: prepare.type, items: prepare.items },
+    { type: 'create_cart', items: [{ variantId: ITEM, quantity: 1 }, { variantId: PANTS, quantity: 1 }] });
+});
+
+test('MCP App view: an add that races another change reads the open cart again and merges into it', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-input', { arguments: { query: 'quan', shoppingSession: SESSION } });
+  view.notify('ui/notifications/tool-result', { structuredContent: grouped });
+  const pick = boxes(view)[1]!; pick.checked = true; pick.fire('change');
+  addButton(view).fire('click');
+  // Another view created the cart meanwhile: the server refuses a second cart for this session.
+  await nextCall(view, 'get_active_cart'); ok(view, { v: 1, kind: 'cart' });
+  assert.equal((await nextCall(view, 'prepare_mutation')).type, 'create_cart');
+  view.reply('tools/call', { isError: true, content: [{ type: 'text', text: 'active_cart_exists' }] });
+  await nextCall(view, 'get_active_cart'); ok(view, cartOf([{ quantity: 1, catalogId: ITEM }]));
+  const merge = await nextCall(view, 'prepare_mutation');
+  assert.deepEqual({ type: merge.type, cartId: merge.cartId, expectedRevision: merge.expectedRevision, items: merge.items },
+    { type: 'replace_cart', cartId: CART, expectedRevision: 1, items: [{ variantId: ITEM, quantity: 1 }, { variantId: PANTS, quantity: 1 }] });
+  ok(view); await nextCall(view, 'execute_mutation');
+  // The cart changed again before execution: the retailer confirms the conflict, the view rereads and retries once more.
+  ok(view, { v: 1, kind: 'status', state: 'failed_confirmed', error: 'revision_conflict' });
+  await nextCall(view, 'get_active_cart'); ok(view, revised([{ quantity: 2, catalogId: ITEM }], 2));
+  const again = await nextCall(view, 'prepare_mutation');
+  assert.equal(again.expectedRevision, 2); assert.deepEqual(again.items, [{ variantId: ITEM, quantity: 2 }, { variantId: PANTS, quantity: 1 }]);
+  assert.notEqual(again.operationId, merge.operationId);
+  ok(view); await nextCall(view, 'execute_mutation');
+  ok(view, revised([{ quantity: 2, catalogId: ITEM }, { quantity: 1, catalogId: PANTS }], 3));
+  await tick(); assert.match(view.text(), /phiên bản 3/);
+  assert.equal(view.posted.filter(message => message.method === 'tools/call' && message.params!.name === 'prepare_mutation').length, 3);
+});
+
+test('MCP App view: no open cart, and an open cart without catalog ids is merged by Claude instead', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-input', { arguments: { shoppingSession: SESSION } });
+  view.notify('ui/notifications/tool-result', { structuredContent: products });
+  view.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'cart' } });
+  assert.match(view.text(), /chưa có giỏ hàng nào đang mở/);
+  button(view, 'Chọn sản phẩm').fire('click');
+  pickFirst(view, '1');
+  await nextCall(view, 'get_active_cart'); ok(view, cartOf([{ quantity: 1 }]));
+  await tick();
+  assert.match(last(view.posted, 'ui/message').params!.content[0].text, /không tạo giỏ mới/);
+  assert(!view.posted.some(message => message.method === 'tools/call' && message.params!.name === 'prepare_mutation'));
 });

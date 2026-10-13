@@ -72,3 +72,27 @@ Giới hạn của bằng chứng: kết quả do người thử quan sát trong
 Thay đổi: bấm trong thẻ không còn gửi tin nhắn nhờ Claude. Giao diện yêu cầu host chuyển `tools/call` tới đúng các tool MCP hiện có (`prepare_mutation` rồi `execute_mutation`, mỗi thao tác một `operationId`; `recover_mutation` khi chưa rõ kết quả), nên tính idempotent và quyền sở hữu phiên giữ nguyên. Dòng giỏ hàng nay có thêm `catalogId` (mã catalog chuẩn) để gửi `replace_cart`.
 
 Đã kiểm tra: 7 test của giao diện (host giả trong Node) và một lượt chạy Chromium thật với host giả lập có retailer trong bộ nhớ (thêm vào giỏ, +, gộp sản phẩm, mã giảm giá, tạo thanh toán, và nhánh host không hỗ trợ `tools/call`). Chưa kiểm tra: Claude web có chuyển `tools/call` từ giao diện hay không. Nếu không, giao diện tự lùi về `ui/message` rồi ô văn bản như trước. Điền lại bảng A–F ở trên cho lượt này.
+
+## Lượt 3 — một phiên, một giỏ (chưa thử trên Claude thật)
+
+Vấn đề: mỗi kết quả tool là một khung giao diện riêng; khung nào chưa biết phiên của Claude thì tự mở phiên mới, khung nào chưa thấy giỏ thì `create_cart`, nên một cuộc mua sắm có thể ra nhiều giỏ.
+
+Thay đổi:
+
+- `search_products` và `get_product` nhận `shoppingSession` tùy chọn (chỉ khi bật guest commerce). Server chỉ kiểm tra phiên còn hiệu lực, không trả lại nó; kết quả catalog như nhau dù có hay không. Giao diện lấy phiên từ tool-input nên dùng chung phiên với Claude.
+- Instructions của server và mô tả tool yêu cầu Claude gọi `start_shopping_session` một lần, dùng lại phiên đó cho mọi tool, đọc `get_active_cart` trước khi thêm.
+- Tool chỉ đọc `get_active_cart`: giỏ đang mở của phiên, đọc từ retailer (hoặc `cart: null`). Giỏ đã sang checkout hay bị hủy không còn tính là mở.
+- `prepare_mutation` từ chối `create_cart` với mã `active_cart_exists` (409) khi phiên đã có giỏ mở; gửi lại đúng `operationId` cũ vẫn được trả lời như trước. Quy tắc này chỉ áp dụng cho MCP; UCP không đổi (retailer vẫn chỉ cho một giỏ mở mỗi chủ sở hữu như trước).
+- "Thêm vào giỏ" luôn gọi `get_active_cart` trước: có giỏ thì `replace_cart` gộp dòng cũ với dòng mới, chưa có thì `create_cart`. Gặp `revision_conflict` hoặc `active_cart_exists` thì đọc lại và thử lại tối đa 2 lần, mỗi lần một `operationId` mới (lần trước đã được retailer xác nhận thất bại nên không gửi trùng). Sửa số lượng/xóa mà gặp `revision_conflict` thì tải lại giỏ và báo người dùng thử lại.
+- `search_products` nhận `queries` (1–5) thay cho `query`: một lần gọi, một kết quả gộp theo nhóm; thẻ hiện từng nhóm nhưng chung một lựa chọn và một nút "Thêm vào giỏ".
+
+Đã kiểm tra bằng test: 10 test giao diện (host giả trong Node) và `tests/mcp-single-cart.test.ts` (PostgreSQL + retailer HTTP + MCP client chính thức): tìm "áo thun" và "quần jean" trong một lần gọi, thêm cả hai vào đúng một giỏ 2 dòng, `create_cart` thứ hai bị từ chối mà retailer không tạo giỏ mới, phiên khác không thấy giỏ này, sau checkout thì không còn giỏ mở. Chưa kiểm tra: Claude thật có gọi `start_shopping_session` trước khi tìm và truyền phiên vào `search_products` theo instructions hay không; nếu Claude tìm mà không truyền phiên, khung giao diện đó vẫn tự mở phiên riêng (khi đó Claude và khung đó có hai giỏ khác nhau).
+
+Bảng thử bổ sung cho lượt này:
+
+| # | Bạn nhắn cho Claude | Kỳ vọng |
+|---|---|---|
+| G | "Tìm áo thun và quần jean" | Một lần gọi `search_products` với `queries`, một thẻ có 2 nhóm |
+| H | Chọn 1 áo và 1 quần trong thẻ, bấm **Thêm vào giỏ** | Một giỏ có 2 dòng; log có `get_active_cart` rồi `prepare_mutation` |
+| I | Nhắn "tìm thêm vớ", chọn trong thẻ mới, bấm **Thêm vào giỏ** | Vẫn giỏ cũ, thành 3 dòng (không có giỏ thứ hai) |
+| J | Nhắn Claude "tạo giỏ mới với 1 áo polo" khi đã có giỏ | Claude nhận `active_cart_exists` và gộp vào giỏ hiện có |

@@ -6,7 +6,7 @@ import type { Scope } from '../../packages/contracts/catalog.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { catalogIdsByRetailerVariant, getCatalogItem } from './catalog.ts';
 import { checkoutView, enrichedViews, toolResult, viewTool } from './mcp-app.ts';
-import { executeOperation, getOperation, listRecentOperations, prepareOperation, readCart, recoverOperation, syncCheckout,
+import { executeOperation, getOperation, listRecentOperations, prepareOperation, readActiveCart, readCart, recoverOperation, syncCheckout,
   type RetailerCommerce, type RetailerIntent } from './operations.ts';
 
 const line = z.object({ variantId: z.string().uuid(), quantity: z.number().int().min(1).max(20) }).strict();
@@ -62,17 +62,17 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
   };
   server.registerTool('start_shopping_session', {
     title: 'Start guest shopping', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    description: 'Start anonymous shopping without a buyer login. Keep the returned shoppingSession private and pass it to every commerce tool. Valid for 24 hours; buyer information is collected only on the retailer page. A cart ID alone grants no access.',
+    description: 'Start anonymous shopping without a buyer login. Call this once per conversation, before the first search, and reuse the returned shoppingSession: keep it private and pass it to every later tool call, including search_products and get_product, so the shopping view and you work on one cart. Do not start another session while this one is valid (24 hours). Buyer information is collected only on the retailer page. A cart ID alone grants no access.',
     inputSchema: z.object({}).strict(),
   }, () => result(() => issueGuestSession(pool, scope, 'mcp', guestIp)));
   server.registerTool('prepare_mutation', {
     title: 'Prepare cart or checkout change', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    description: 'For guest shopping, pass the private shoppingSession returned by start_shopping_session to every commerce tool. Supply a stable operationId UUID to replay preparation after a lost response. Prepare one synthetic cart, voucher or checkout change. Use canonical variant UUIDs from search_products; no charge or order is placed here. Then call execute_mutation with the returned operation ID. A pending slot is reused for the same request and conflicts for a changed one.',
+    description: 'For guest shopping, pass the private shoppingSession returned by start_shopping_session to every commerce tool. Supply a stable operationId UUID to replay preparation after a lost response. Prepare one synthetic cart, voucher or checkout change. Use canonical variant UUIDs from search_products; no charge or order is placed here. Then call execute_mutation with the returned operation ID. A pending slot is reused for the same request and conflicts for a changed one. One session has at most one open cart: call get_active_cart first; when it returns a cart, add items with replace_cart (all existing lines plus the new ones, its revision as expectedRevision), otherwise create_cart. create_cart fails with active_cart_exists while a cart is open. A revision_conflict outcome means the cart changed: read get_active_cart again and retry.',
     inputSchema: mutationSchema,
   }, args => result(async () => {
     const owner = await ownerFor(args, true);
     const { shoppingSession: _session, operationId, ...mutation } = args;
-    return prepareOperation(pool, scope, owner, await intentFor(mutation), operationId);
+    return prepareOperation(pool, scope, owner, await intentFor(mutation), operationId, { singleCart: true });
   }));
   server.registerTool('execute_mutation', {
     description: 'Execute a prepared synthetic operation once. If the result is unknown_outcome, use recover_mutation or recent_operations; never prepare a new operation to work around uncertainty. Creating a checkout returns a retailer-hosted continueUrl for buyer confirmation. A succeeded result already contains (and on supporting hosts displays) the updated cart or checkout, so do not call get_cart or get_checkout just to show it again.',
@@ -87,6 +87,10 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
     title: 'Read operation', annotations: read }, args => result(async () => getOperation(pool, scope, await ownerFor(args), args.id)));
   server.registerTool('recent_operations', { description: 'List recent owned operations after a lost result or reconnect.', inputSchema: recentSchema,
     title: 'Recent operations', annotations: read }, args => result(async () => listRecentOperations(pool, scope, await ownerFor(args))));
+  server.registerTool('get_active_cart', { description: 'Read the one open cart of this shopping session from the retailer (current revision, lines, authoritative total and vouchers), or cart: null when the session has none. Call it before adding items to decide between replace_cart and create_cart.',
+    inputSchema: recentSchema, title: 'Show open cart', annotations: read, ...viewTool },
+  args => result(async () => ({ cart: await readActiveCart(pool, scope, await ownerFor(args), retailer) }),
+    async value => value.cart ? cartView(value.cart) : { v: 1, kind: 'cart' }));
   server.registerTool('get_cart', { description: 'Read an owned cart from the retailer, including its current revision, authoritative total and voucher feedback.', inputSchema: ownedSchema,
     title: 'Show cart', annotations: read, ...viewTool }, args => result(async () => readCart(pool, scope, await ownerFor(args), args.id, retailer), cartView));
   server.registerTool('get_checkout', { description: 'Poll an owned checkout and its retailer-confirmed order, if the buyer has completed the hosted flow. A prepared checkout is not an order.', inputSchema: ownedSchema,

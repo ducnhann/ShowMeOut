@@ -2,10 +2,11 @@
 // It makes no network request and loads no external script. Every value from a tool result is rendered with
 // textContent, so retailer text can never become markup.
 // Actions run directly: the view asks the host to proxy tools/call to the same MCP tools Claude uses (start_shopping_session,
-// prepare_mutation, execute_mutation, recover_mutation, get_cart, get_checkout), so "add to cart", quantity, remove, voucher and
+// get_active_cart, prepare_mutation, execute_mutation, recover_mutation, get_cart, get_checkout), so "add to cart", quantity, remove, voucher and
 // "create checkout" change the retailer cart and redraw it without a chat message. The shopping session lives only in this
 // page's memory (never stored; the CSP allows no network). It is adopted from the host's tool-input when Claude made the call, or
-// started by the view and then shared with Claude through ui/update-model-context so both act on one cart.
+// started by the view and then shared with Claude through ui/update-model-context so both act on one cart. Each tool result is a
+// separate view instance, so "add to cart" always reads the session's open cart (get_active_cart) first and merges into it.
 // Hosts that cannot proxy tool calls fall back to ui/message (a request typed on the shopper's behalf), then to copyable text.
 // The retailer checkout opens through ui/open-link; the buyer confirms on the retailer page, never here.
 // Keep this string free of backticks and dollar-brace sequences (it is a raw template literal).
@@ -22,6 +23,7 @@ export const mcpAppHtml = String.raw`<!doctype html>
 *{box-sizing:border-box}
 body{margin:0;padding:12px;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg);background:transparent}
 h1{font-size:15px;margin:0 0 4px}
+h2{font-size:13.5px;margin:12px 0 6px;word-break:break-word}
 p{margin:0 0 10px}
 .muted{color:var(--muted);font-size:12.5px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:10px}
@@ -70,7 +72,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
   // host.tools: 'yes' = the host advertised serverTools, 'unknown' = try it once, 'no' = it failed, use ui/message instead.
   var host = { tools: 'unknown', context: false };
   // The shopping session lives only here. own = this view started it (so Claude must be told); otherwise Claude's call supplied it.
-  var S = { session: null, own: false, cart: null, products: null, op: null, busy: false };
+  var S = { session: null, own: false, cart: null, products: null, groups: null, op: null, busy: false };
   var noticeEl = null;
   var CART_STATUS = { active: 'Đang mở', canceled: 'Đã hủy', checked_out: 'Đã chuyển sang bước thanh toán' };
   var CHECKOUT_STATUS = { requires_buyer: 'Chờ bạn xác nhận trên trang của retailer', completed: 'Đã đặt đơn giả lập, không thu tiền', canceled: 'Đã hủy' };
@@ -86,8 +88,13 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
     operation_not_found: 'Không tìm thấy thao tác này.',
     operation_payload_conflict: 'Đang có một thao tác khác chờ xử lý. Claude cần hoàn tất hoặc tra lại thao tác đó trước.',
     operation_slot_conflict: 'Đang có một thao tác khác chờ xử lý. Claude cần hoàn tất hoặc tra lại thao tác đó trước.',
-    same_revision_conflict: 'Giỏ hàng vừa thay đổi. Hãy tải lại giỏ trước khi sửa.',
-    inconsistent_revision: 'Giỏ hàng vừa thay đổi. Hãy tải lại giỏ trước khi sửa.',
+    revision_conflict: 'Giỏ hàng vừa thay đổi. Hãy tải lại giỏ trước khi sửa.',
+    active_cart_exists: 'Phiên này đã có một giỏ hàng đang mở; sản phẩm được thêm vào giỏ đó.',
+    cart_not_active: 'Giỏ hàng này không còn mở (đã hủy hoặc đã sang bước thanh toán).',
+    cart_expired: 'Giỏ hàng đã hết hạn. Hãy thêm sản phẩm vào giỏ mới.',
+    out_of_stock: 'Có sản phẩm vừa hết hàng ở retailer.',
+    price_changed: 'Giá ở retailer vừa thay đổi. Hãy tải lại giỏ để xem giá mới.',
+    invalid_search: 'Yêu cầu tìm kiếm không hợp lệ.',
     rate_limited: 'Có quá nhiều yêu cầu. Hãy thử lại sau một phút.',
     shopping_rate_limited: 'Có quá nhiều yêu cầu. Hãy thử lại sau một phút.',
     shopping_capacity_reached: 'Hệ thống đang quá tải. Hãy thử lại sau.',
@@ -254,25 +261,28 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
     if (!fn || host.tools === 'no') { ask(fallbackText); return; }
     S.busy = true; app.classList.add('busy'); setNotice(label + '...', 'muted'); schedule();
     fn().then(function (data) {
-      done(); host.tools = 'yes'; applyState(data); render(data); shareContext(data);
+      done(); host.tools = 'yes';
+      if (mutating && data.kind === 'status' && data.error === 'revision_conflict' && S.session) { reload(); return; }
+      applyState(data); render(data); shareContext(data);
     }).catch(function (e) {
       done();
+      if (e && e.chat) { ask(fallbackText); return; }
       if (e && e.tool) { toolError(e); return; }
       // The prepared operation may have reached the retailer: never send a second one, check the first instead.
       if (mutating && S.op && S.op.stage === 'executing') { render({ v: 1, kind: 'status', state: 'unknown_outcome' }); return; }
       host.tools = 'no'; ask(fallbackText);
     });
   }
-  function toolError(e) {
-    var conflict = e.code === 'same_revision_conflict' || e.code === 'inconsistent_revision';
-    if (conflict && S.session && S.cart) {
-      var id = S.cart.id; S.busy = true; app.classList.add('busy');
-      read('get_cart', id)().then(function (d) {
-        done(); applyState(d); render(d, { text: 'Giỏ hàng vừa thay đổi nên mình đã tải lại. Hãy thử lại thao tác.', kind: 'muted' });
-      }).catch(function () { done(); setNotice(describeError(e.code), 'bad'); schedule(); });
-      return;
-    }
-    setNotice(describeError(e.code), 'bad'); schedule();
+  function toolError(e) { setNotice(describeError(e.code), 'bad'); schedule(); }
+  function activeCart() {
+    return callTool('get_active_cart', { shoppingSession: S.session }).then(checked).then(viewData);
+  }
+  // The retailer refused a change made against an older revision: show the cart as it is now and let the shopper redo it.
+  function reload() {
+    S.busy = true; app.classList.add('busy');
+    activeCart().then(function (d) {
+      done(); applyState(d); render(d, { text: 'Giỏ hàng vừa thay đổi nên mình đã tải lại. Hãy thử lại thao tác.', kind: 'muted' }); shareContext(d);
+    }).catch(function () { done(); render({ v: 1, kind: 'status', state: 'failed_confirmed', error: 'revision_conflict' }); });
   }
   // Last resort for hosts that cannot proxy tool calls: a message typed for the shopper, else text to copy.
   function ask(text) {
@@ -289,7 +299,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
     });
   }
   function applyState(data) {
-    if (data.kind === 'cart' && data.cart) { S.cart = data.cart.status === 'active' ? data.cart : null; S.op = null; }
+    if (data.kind === 'cart') { S.cart = data.cart && data.cart.status === 'active' ? data.cart : null; S.op = null; }
     else if (data.kind === 'checkout' && data.checkout) { S.op = null; }
     else if (data.kind === 'status' && data.state !== 'unknown_outcome') S.op = null;
   }
@@ -309,7 +319,9 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
   }
 
   function loading(args) {
-    var query = args && typeof args.query === 'string' ? args.query.trim().slice(0, 200) : '';
+    var list = args && Array.isArray(args.queries) ? args.queries : [args && args.query];
+    var query = list.filter(function (q) { return typeof q === 'string' && q.trim(); }).slice(0, 5)
+      .map(function (q) { return q.trim(); }).join('", "').slice(0, 200);
     message(query ? 'Đang tìm "' + query + '"...' : 'Đang tải kết quả...');
   }
   function failure(result) {
@@ -330,9 +342,13 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
   function render(data, note) {
     clear(app);
     noticeEl = el('div', 'note muted');
-    if (data.kind === 'products') { S.products = Array.isArray(data.items) ? data.items : []; products(S.products, false); }
-    else if (data.kind === 'product') { S.products = data.item ? [data.item] : []; products(S.products, true); }
+    if (data.kind === 'products') {
+      S.products = Array.isArray(data.items) ? data.items : []; S.groups = Array.isArray(data.groups) ? data.groups : null;
+      products(S.products, false, S.groups);
+    }
+    else if (data.kind === 'product') { S.products = data.item ? [data.item] : []; S.groups = null; products(S.products, true, null); }
     else if (data.kind === 'cart' && data.cart) cart(data.cart);
+    else if (data.kind === 'cart') noCart();
     else if (data.kind === 'checkout' && data.checkout) checkout(data);
     else if (data.kind === 'status') status(data);
     else add(app, el('p', 'muted', 'Kết quả này chưa có giao diện. Xem nội dung văn bản ở trên.'));
@@ -343,16 +359,32 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
 
   // --- products: pick items, then add them to the retailer cart right here ---
   function addToCart(chosen) {
-    var fallback = 'Hãy thêm vào giỏ hàng của tôi: ' + chosen.map(function (c) { return c.qty + ' × ' + c.title + ' (variantId: ' + c.id + ')'; }).join('; ') +
-      '. Dùng phiên mua sắm hiện tại.';
-    var intent;
-    if (S.cart) {
-      var merged = mergeLines(S.cart.items, chosen);
-      intent = merged ? { type: 'replace_cart', cartId: S.cart.id, expectedRevision: S.cart.revision, items: merged } : null;
-    } else {
-      intent = { type: 'create_cart', items: chosen.map(function (c) { return { variantId: c.id, quantity: c.qty }; }) };
-    }
-    act('Đang thêm vào giỏ', intent ? function () { return mutate(intent); } : null, fallback, true);
+    var fallback = 'Hãy thêm vào giỏ hàng hiện có của tôi (không tạo giỏ mới nếu đã có): ' +
+      chosen.map(function (c) { return c.qty + ' × ' + c.title + ' (variantId: ' + c.id + ')'; }).join('; ') + '. Dùng phiên mua sắm hiện tại.';
+    act('Đang thêm vào giỏ', function () { return addLines(chosen, 2); }, fallback, true);
+  }
+  // Retailer answers that mean the open cart changed between reading it and adding: read it again and add once more.
+  var RETRY = { revision_conflict: true, active_cart_exists: true };
+  // One session, one cart: read the open cart first, merge into it with replace_cart, or create_cart when there is none.
+  // A retried add is a new operation, but only after the retailer confirmed the previous one failed, so nothing is sent twice.
+  function addLines(chosen, retries) {
+    return ensureSession().then(activeCart).then(function (d) {
+      var open = d.kind === 'cart' && d.cart && d.cart.status === 'active' ? d.cart : null;
+      var intent;
+      if (open) {
+        var merged = mergeLines(open.items, chosen);
+        if (!merged) { var e = new Error('needs_chat'); e.chat = true; throw e; }
+        intent = { type: 'replace_cart', cartId: open.id, expectedRevision: open.revision, items: merged };
+      } else {
+        intent = { type: 'create_cart', items: chosen.map(function (c) { return { variantId: c.id, quantity: c.qty }; }) };
+      }
+      return mutate(intent).then(function (data) {
+        return retries > 0 && data.kind === 'status' && RETRY[data.error] === true ? addLines(chosen, retries - 1) : data;
+      }, function (e) {
+        if (retries > 0 && e && e.tool && RETRY[e.code] === true) return addLines(chosen, retries - 1);
+        throw e;
+      });
+    });
   }
   // Existing lines keep their quantity; chosen ones add to it (max 20 per line). Null when a line has no catalog id to resend.
   function mergeLines(items, chosen) {
@@ -367,12 +399,23 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
     });
     return list;
   }
-  function products(items, single) {
+  function products(items, single, groups) {
     add(app, el('h1', '', single ? 'Chi tiết sản phẩm' : 'Kết quả tìm kiếm (' + items.length + ')'));
     add(app, el('p', 'muted', 'Giá và tồn kho là ảnh chụp có hạn dùng. Retailer kiểm tra lại khi bạn thêm vào giỏ và khi xác nhận.'));
     if (!items.length) { add(app, el('p', '', 'Không có sản phẩm phù hợp.')); return; }
+    // A multi-query search shows one section per query, but one selection and one button: everything goes into the same cart.
+    var sections = [{ title: null, items: items }];
+    if (groups && groups.length) {
+      var byId = {}; var shown = {};
+      items.forEach(function (it) { if (it && typeof it.id === 'string') byId[it.id] = it; });
+      sections = groups.map(function (g) {
+        var ids = Array.isArray(g.itemIds) ? g.itemIds : [];
+        return { title: typeof g.query === 'string' ? g.query : '', items: ids.filter(function (id) {
+          if (!Object.prototype.hasOwnProperty.call(byId, id) || shown[id]) return false; shown[id] = true; return true;
+        }).map(function (id) { return byId[id]; }) };
+      });
+    }
     var picked = {};
-    var grid = el('div', 'grid');
     var count = el('span', '', '');
     var send = el('button', '', 'Thêm vào giỏ');
     function refresh() {
@@ -381,31 +424,37 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
       send.disabled = !n;
       schedule();
     }
-    items.forEach(function (it) {
+    function card(it) {
       var title = typeof it.title === 'string' ? it.title : '';
       var sellable = it.availability === 'in_stock' && it.snapshotFresh === true && typeof it.priceMinor === 'number';
-      var card = el('div', 'card');
-      add(card, el('div', 'thumb', title.trim().charAt(0).toUpperCase() || '?'));
-      add(card, el('div', 'title', title));
-      add(card, el('div', 'price', vnd(it.priceMinor)));
+      var node = el('div', 'card');
+      add(node, el('div', 'thumb', title.trim().charAt(0).toUpperCase() || '?'));
+      add(node, el('div', 'title', title));
+      add(node, el('div', 'price', vnd(it.priceMinor)));
       var tag = it.snapshotFresh === true ? (AVAILABILITY[it.availability] || ['Chưa xác nhận', 'warn']) : ['Chưa xác nhận', 'warn'];
-      add(card, el('span', 'badge ' + tag[1], tag[0]));
+      add(node, el('span', 'badge ' + tag[1], tag[0]));
       if (sellable) {
         var qty = el('input'); qty.type = 'number'; qty.min = '1'; qty.max = '20'; qty.value = '1';
         qty.setAttribute('aria-label', 'Số lượng ' + title);
         var box = el('input'); box.type = 'checkbox'; box.setAttribute('aria-label', 'Chọn ' + title);
         var label = el('label'); add(label, box, el('span', '', 'Chọn'));
-        add(card, add(el('div', 'pick'), label, qty));
+        add(node, add(el('div', 'pick'), label, qty));
         box.addEventListener('change', function () {
-          if (box.checked) { picked[it.id] = { item: it, qty: qty }; card.classList.add('on'); }
-          else { delete picked[it.id]; card.classList.remove('on'); }
+          if (box.checked) { picked[it.id] = { item: it, qty: qty }; node.classList.add('on'); }
+          else { delete picked[it.id]; node.classList.remove('on'); }
           refresh();
         });
         qty.addEventListener('change', function () { qty.value = String(clampQty(qty.value)); });
       }
-      add(grid, card);
+      return node;
+    }
+    sections.forEach(function (section) {
+      if (section.title !== null) add(app, el('h2', '', 'Kết quả cho "' + section.title + '" (' + section.items.length + ')'));
+      if (!section.items.length) { add(app, el('p', 'muted', 'Không có sản phẩm phù hợp.')); return; }
+      var grid = el('div', 'grid');
+      section.items.forEach(function (it) { add(grid, card(it)); });
+      add(app, grid);
     });
-    add(app, grid);
     add(app, add(el('div', 'bar'), count, send));
     send.addEventListener('click', function () {
       addToCart(Object.keys(picked).map(function (key) {
@@ -414,6 +463,12 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
     });
     refresh();
   }
+  function noCart() {
+    add(app, el('h1', '', 'Giỏ hàng'));
+    add(app, el('p', '', 'Phiên mua sắm này chưa có giỏ hàng nào đang mở.'));
+    if (S.products && S.products.length) add(app, add(el('div', 'acts note'), button('Chọn sản phẩm', 'ghost', backToProducts)));
+  }
+  function backToProducts() { render({ v: 1, kind: 'products', items: S.products, groups: S.groups }); }
 
   // --- cart: edited in place through prepare/execute; totals always come from the retailer ---
   function cart(c) {
@@ -471,7 +526,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:6px 8px;border:1px so
       add(app, add(el('div', 'form'), code, apply));
     }
     var acts = el('div', 'acts');
-    if (S.products && S.products.length) add(acts, button('Chọn thêm sản phẩm', 'ghost', function () { render({ v: 1, kind: 'products', items: S.products }); }));
+    if (S.products && S.products.length) add(acts, button('Chọn thêm sản phẩm', 'ghost', backToProducts));
     if (direct) add(acts, button('Làm mới giỏ', 'ghost', function () { act('Đang tải giỏ', read('get_cart', c.id), 'Hãy cho tôi xem ' + where + '. Dùng phiên mua sắm hiện tại.'); }));
     if (editable && items.length) {
       add(acts, button('Tạo thanh toán', '', function () {
