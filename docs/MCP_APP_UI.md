@@ -12,6 +12,14 @@ Tài liệu này mô tả lớp giao diện (view) chạy trong khung chat của
 | `scripts/view-playground.ts` | Host thử nghiệm cục bộ (`pnpm dev:view`): render view trong iframe sandbox, trả lời JSON-RPC, ghi nhật ký sự kiện. |
 | `tests/mcp-app-view.test.ts` | Chạy script thật của view trên DOM giả và host giả. |
 
+## Một khung duy nhất: tìm kiếm ngay trong view
+
+Mỗi lần Claude gọi `search_products`, host dựng thêm một khung mới trong chat. Để người dùng chỉ làm việc trong một khung, view có ô **Tìm sản phẩm** (ở trang Cửa hàng và đầu danh sách kết quả) và các lối tắt Áo, Quần, Váy, Vớ, Mũ, Túi. Tìm trong view là một `tool_call` tới chính `search_products` (nhiều loại cách nhau bằng dấu phẩy, ví dụ "áo, quần", đi vào `queries`), kết quả thay màn hiện tại thay vì thêm khung. Khi không có kết quả, view nói "Không có sản phẩm phù hợp với ..." và dừng; không tự thử từ khác. Phía server cũng dặn Claude (instructions của server và một dòng ghi chú trong kết quả rỗng) rằng nếu tìm không thấy thì báo lại rồi dừng, và không gọi lại `search_products` chỉ để làm mới kết quả. Các lối tắt là danh sách cố định cho catalog demo.
+
+## Cách khớp khi tìm kiếm
+
+Một từ khóa chỉ khớp đầu một từ của tên sản phẩm, màu hoặc size (đã bỏ dấu, không phân biệt hoa thường), nên "ao" khớp "Áo thun" nhưng không khớp "tiem-ao-pho", "cao" hay "giao". Trước đây catalog khớp chuỗi con trên cả mã biến thể của retailer, mà mã đó có đuôi mã nhà bán (`~tiem-ao-pho`), nên tìm "áo" trả về cả quần của Tiệm Áo Phố. Quy tắc nằm ở `packages/contracts/search.ts`, dùng chung cho `searchCatalog` (MCP) và `/ucp/catalog/search`. Dữ liệu đã nạp không cần nạp lại vì quy tắc nằm ở truy vấn.
+
 ## Ba loại sự kiện giữa view và host
 
 View không gọi retailer hay API nào khác. Mọi thứ ra khỏi iframe đi qua `postMessage` theo JSON-RPC của MCP Apps (phiên bản 2026-01-26), gom thành ba loại:
@@ -38,7 +46,7 @@ Giao diện gọn, ít trang trí; màu vàng chỉ dùng cho điểm nhấn nh�
 
 - Giỏ trình bày như hóa đơn: mỗi nhà bán một khối kẻ đậm, dòng hàng kẻ mảnh, tổng kẻ chấm.
 - Size là các nút chữ thường; size đang chọn có viền đậm.
-- Nút chính màu mực. Từ màn hoàn tất có nút **Quay lại cửa hàng** để về danh sách sản phẩm vừa xem (nếu thẻ chỉ mở từ đơn hàng và chưa có danh sách, nút nhờ Claude gợi ý thêm sản phẩm).
+- Nút chính màu mực. Mọi màn (chi tiết, giỏ, giỏ trống, thanh toán, hoàn tất, kết quả thao tác, lỗi) đều có nút **Quay lại cửa hàng**: về danh sách sản phẩm vừa xem, hoặc về trang Cửa hàng nếu chưa có danh sách.
 - Màu: mực chàm `#18213b`, giấy trắng ngà xanh `#f4f6f5`, vàng `#f6c945`, đỏ `#c23b22` (lỗi), xanh `#17794f` (thành công); bản tối đảo mực và giấy.
 - Chữ: font hệ thống (view không được tải font ngoài vì CSP không cho mạng), đặt nét bằng độ đậm 800, giãn chữ âm nhẹ cho tiêu đề và số liệu dạng bảng (`tabular-nums`) cho giá.
 - Co giãn từ 320 px; focus bàn phím hiện rõ.
@@ -46,7 +54,7 @@ Giao diện gọn, ít trang trí; màu vàng chỉ dùng cho điểm nhấn nh�
 ## Chạy thử
 
 ```
-node --experimental-transform-types --test tests/mcp-app-view.test.ts   # 18 test view, không cần DB
+node --experimental-transform-types --test tests/mcp-app-view.test.ts tests/search-match.test.ts   # 19 test view, không cần DB
 pnpm dev:view                                                           # mở http://127.0.0.1:4179/
 ```
 

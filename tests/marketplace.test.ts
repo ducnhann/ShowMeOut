@@ -61,6 +61,11 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     assert.equal((await searchCatalog(pool, scope, 'polo basic navy', 5)).every(row => row.options?.color === 'xanh navy'), true);
     // The seller's name is not search text: "trắng" does not match every offer of "Kho Thời Trang 24h".
     assert((await searchCatalog(pool, scope, 'thun trang', 10)).every(row => row.options?.color === 'trắng'));
+    // A kind of product finds that kind, never every offer of a shop whose name contains the word ("Tiệm Áo Phố" does not sell "áo").
+    const tops = await searchCatalog(pool, scope, 'ao', 50);
+    assert(tops.length > 0 && tops.every(row => row.category === 'ao'));
+    assert((await searchCatalog(pool, scope, 'quan', 50)).every(row => row.category === 'quan'));
+    assert.equal((await searchCatalog(pool, scope, 'tiem pho', 50)).length, 0);
     assert.equal((await searchCatalog(pool, scope, 'hoodie den', 1)).find(row => row.seller?.id === 'tiem-ao-pho' && row.options?.size === 'L')?.availability, 'out_of_stock');
 
     // The retailer prices each offer from its own snapshot and applies the bundle before SAVE10.

@@ -51,7 +51,7 @@ pre{white-space:pre-wrap;word-break:break-word;margin:0;font-size:12px}
   var theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   var SESSION = 'P'.repeat(43);
   // The host decides which tools a view may run. These are the ones the view uses; anything else is refused.
-  var ALLOWED = ['start_shopping_session', 'get_active_cart', 'get_cart', 'prepare_mutation', 'execute_mutation', 'recover_mutation', 'get_checkout'];
+  var ALLOWED = ['start_shopping_session', 'search_products', 'get_active_cart', 'get_cart', 'prepare_mutation', 'execute_mutation', 'recover_mutation', 'get_checkout'];
 
   // ---- fixture retailer ----
   var CAT = {
@@ -60,9 +60,11 @@ pre{white-space:pre-wrap;word-break:break-word;margin:0;font-size:12px}
     a3: { t: 'Áo polo basic L', pt: 'Áo polo basic', c: 'ao', s: 'L', col: 'đen', sel: ['vesna', 'VESNA'], p: 219000, d: [0, 3, 7], rid: 'polo-L-a' },
     a4: { t: 'Áo polo basic L', pt: 'Áo polo basic', c: 'ao', s: 'L', col: 'đen', sel: ['maison', 'Maison Vandal'], p: 205000, d: [10950, 6, 12], rid: 'polo-L-c' },
     q1: { t: 'Quần jean L', pt: 'Quần jean slim', c: 'quan', s: 'L', col: 'xanh denim', sel: ['vesna', 'VESNA'], p: 480000, d: [0, 3, 7], rid: 'jean-L-a' },
+    q2: { t: 'Quần jogger đen M', pt: 'Quần jogger', c: 'quan', s: 'M', col: 'đen', sel: ['tiem', 'Tiệm Áo Phố'], p: 259000, d: [25000, 3, 6], rid: 'jogger-M-t' },
+    v1: { t: 'Váy liền hoa M', pt: 'Váy liền hoa', c: 'vay', s: 'M', col: 'hoa', sel: ['vesna', 'VESNA'], p: 350000, d: [0, 3, 7], rid: 'dress-M-a' },
     k1: { t: 'Áo khoác denim S', pt: 'Áo khoác denim', c: 'ao', s: 'S', col: 'xanh', sel: ['archive', 'Archive 31'], p: 690000, d: [5000, 5, 9], rid: 'jacket-S-b' }
   };
-  var PRODUCT = { a1: 'p-polo', a2: 'p-polo', a3: 'p-polo', a4: 'p-polo', q1: 'p-jean', k1: 'p-jacket' };
+  var PRODUCT = { a1: 'p-polo', a2: 'p-polo', a3: 'p-polo', a4: 'p-polo', q1: 'p-jean', q2: 'p-jogger', v1: 'p-dress', k1: 'p-jacket' };
   function offer(id) {
     var o = CAT[id];
     return { id: id, title: o.t, productTitle: o.pt, category: o.c, productId: PRODUCT[id], priceMinor: o.p, currency: 'VND', availability: 'in_stock', snapshotFresh: true,
@@ -81,7 +83,22 @@ pre{white-space:pre-wrap;word-break:break-word;margin:0;font-size:12px}
   }
   function result(structured, text) { var r = { content: [{ type: 'text', text: text || '{}' }] }; if (structured) r.structuredContent = structured; return r; }
   function fail(code) { return { isError: true, content: [{ type: 'text', text: code }] }; }
+  // Same rule as the catalog: a term must start a word of the product name, colour or size; the seller is never searched.
+  function plain(text) { return String(text).normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLowerCase(); }
+  function findOffers(query) {
+    var terms = plain(query).split(/\s+/).filter(Boolean);
+    return Object.keys(CAT).filter(function (id) {
+      var words = plain(CAT[id].t + ' ' + CAT[id].pt + ' ' + CAT[id].col).split(/\s+/);
+      return terms.every(function (term) { return words.some(function (w) { return w.indexOf(term) === 0; }); });
+    });
+  }
   function runTool(name, a) {
+    if (name === 'search_products' && a.shoppingSession === SESSION) {
+      var qs = a.queries || [a.query]; var seen = {}; var all = [];
+      var groups = qs.map(function (q) { var ids = findOffers(q); ids.forEach(function (id) { if (!seen[id]) { seen[id] = 1; all.push(id); } }); return { query: q, itemIds: ids }; });
+      var view = { v: 1, kind: 'products', items: all.map(offer) }; if (a.queries) view.groups = groups;
+      return result(view, JSON.stringify(all));
+    }
     if (name === 'start_shopping_session') return result(null, JSON.stringify({ shoppingSession: SESSION }));
     if (a.shoppingSession !== SESSION) return fail('shopping_session_required');
     if (name === 'get_active_cart') return cart && cart.status === 'active' ? result(cartView()) : result({ v: 1, kind: 'cart' }, JSON.stringify({ cart: null }));

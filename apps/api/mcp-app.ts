@@ -31,9 +31,14 @@ type View = Record<string, unknown>;
 // Every tool returns its full result as JSON text: that is what the model reads and what hosts without Apps show.
 // structuredContent is the display-only copy for the view (MCP Apps keeps it out of model context). Failures carry
 // only an error code; onError lets the request log record it without the arguments.
+// hint: an optional second text block for the model (never shown by the view), used to say what to do next, e.g. after an empty search.
 export const toolResult = (fallback: string, onError?: (code: string) => void) =>
-  async <T>(run: () => Promise<T>, view?: (value: T) => View | Promise<View>) => {
-    try { const value = await run(); return { content: [{ type: 'text' as const, text: JSON.stringify(value) }], ...(view ? { structuredContent: await view(value) } : {}) }; }
+  async <T>(run: () => Promise<T>, view?: (value: T) => View | Promise<View>, hint?: (value: T) => string | undefined) => {
+    try {
+      const value = await run(); const note = hint?.(value);
+      return { content: [{ type: 'text' as const, text: JSON.stringify(value) }, ...(note ? [{ type: 'text' as const, text: note }] : [])],
+        ...(view ? { structuredContent: await view(value) } : {}) };
+    }
     catch (error) {
       const code = error instanceof AppError ? error.code : fallback; onError?.(code);
       return { isError: true, content: [{ type: 'text' as const, text: code }] };

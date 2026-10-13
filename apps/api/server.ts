@@ -33,10 +33,16 @@ const rpcCalls = (body: unknown) => (Array.isArray(body) ? body : [body]).slice(
   return [{ method: safe, ...(tool ? { tool } : {}) }];
 });
 
+// Added after an empty search so the model reports it instead of retrying (every retry would add another card to the chat).
+const NO_MATCH_HINT = 'No product matched. This shop does not sell it. Tell the shopper that and stop; do not search again with other words or synonyms. The shopping card has its own search box.';
+
 // Server instructions: hosts give them to the model with the tool list. The commerce part keeps one session and one cart per
 // conversation, which the tool descriptions repeat for hosts that ignore instructions.
 const mcpInstructions = (commerce: boolean) => 'ShowMeOut searches the catalog of one synthetic retailer; prices and stock are snapshots the retailer rechecks.' +
   ' When the shopper asks for several kinds of products in one message, call search_products once with queries instead of one call per kind.' +
+  ' If a search finds nothing, tell the shopper this shop does not have it and stop: do not search again with other words or synonyms and do not' +
+  ' offer unrelated products unless the shopper asks. The shopping card has its own search box, cart and back-to-shop button, so do not call' +
+  ' search_products again just to refine or reopen results; each call adds another card to the chat.' +
   (commerce ? ' Guest shopping: call start_shopping_session once per conversation, before the first search, and pass that same private' +
     ' shoppingSession to every later tool call, including search_products and get_product. Never start a second session while one is valid.' +
     ' A session has exactly one open cart: before adding items call get_active_cart; if it returns a cart, use replace_cart with all of its' +
@@ -179,7 +185,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       const groups = [];
       for (const each of queries!) groups.push({ query: each, items: await searchCatalog(pool, config.scope, each, limit) });
       return { groups };
-    }, productsView));
+    }, productsView, value => ('groups' in value ? value.groups.every(group => group.items.length === 0) : value.length === 0) ? NO_MATCH_HINT : undefined));
     server.registerTool('get_product', {
       title: 'Product details', description: 'Retrieve a canonical sellable variant by the ID returned by search_products. Stale commercial values are suppressed.' +
         (config.commerce ? ' Pass the shoppingSession from start_shopping_session when you have one.' : ''),

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { MappingSchema, mapItem, normalizeSearch, type Scope, type CatalogItem } from '../../packages/contracts/catalog.ts';
+import { searchTerms, wordStartPattern } from '../../packages/contracts/search.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { scoped } from './db.ts';
 
@@ -116,11 +117,11 @@ export async function activate(pool: Pool, scope: Scope, mappingId: string, expe
 // product card can offer all of its variants and sellers. Rows of one product stay together, in source order.
 export async function searchCatalog(pool: Pool, scope: Scope, query: string, limit = 10) {
   if (query.length > 200 || !Number.isInteger(limit) || limit < 1 || limit > 50) throw new AppError('invalid_search');
-  const terms = normalizeSearch(query).split(/\s+/).filter(Boolean).map(term => `%${term.replace(/[\\%_]/g, '\\$&')}%`);
+  const terms = searchTerms(normalizeSearch(query)).map(wordStartPattern);
   return scoped(pool, scope, async db => {
     const result = await db.query(`WITH matched AS (SELECT canonical_id AS id, product_id, source_id, item, mapping_id, generation, observed_at,
         commercial_expires_at, commercial_expires_at>now() AS fresh
-        FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND search_text LIKE ALL($1::text[])),
+        FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND (' ' || search_text) LIKE ALL($1::text[])),
       products AS (SELECT product_id, min(source_id) AS first FROM matched GROUP BY product_id ORDER BY first LIMIT $2)
       SELECT matched.* FROM matched JOIN products USING (product_id) ORDER BY products.first, matched.source_id LIMIT 600`, [terms, limit]);
     return result.rows.map(publicItem);

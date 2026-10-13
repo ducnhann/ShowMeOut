@@ -164,10 +164,10 @@ test('MCP App view: a session from Claude is reused, and added products merge in
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-input', { arguments: { query: 'ao', shoppingSession: SESSION } });
   view.notify('ui/notifications/tool-result', { structuredContent: cartOf([{ quantity: 2, catalogId: ITEM }]) });
-  assert.equal(button(view, 'Chọn thêm sản phẩm'), undefined);
+  assert(button(view, 'Quay lại cửa hàng')); // Every screen can go back to the shop, even with no results to return to.
   view.notify('ui/notifications/tool-result', { structuredContent: products });
   view.notify('ui/notifications/tool-result', { structuredContent: cartOf([{ quantity: 2, catalogId: ITEM }]) });
-  button(view, 'Chọn thêm sản phẩm').fire('click');
+  button(view, 'Quay lại cửa hàng').fire('click');
   addCard(view, 2);
   // No start_shopping_session: Claude's session is adopted. The open cart is read from the retailer, not taken from memory.
   assert.deepEqual(await nextCall(view, 'get_active_cart'), { shoppingSession: SESSION });
@@ -277,7 +277,7 @@ test('MCP App view: a multi-query search is one grouped result, and adding from 
   ok(view); await nextCall(view, 'execute_mutation');
   ok(view, cartOf([{ quantity: 1, catalogId: ITEM }])); await tick();
   // Back to the same result, the second row's product goes into the cart that now exists.
-  button(view, 'Chọn thêm sản phẩm').fire('click');
+  button(view, 'Quay lại cửa hàng').fire('click');
   addCard(view, 1, 1);
   await nextCall(view, 'get_active_cart'); ok(view, cartOf([{ quantity: 1, catalogId: ITEM }]));
   const merge = await nextCall(view, 'prepare_mutation');
@@ -454,19 +454,54 @@ test('MCP App view: picking size, seller and quantity is a notification (local o
   assert(plain.posted.some(message => message.method === 'ui/message'));
 });
 
-test('MCP App view: "Quay lại cửa hàng" returns to the last products, or asks Claude for more when there are none', async () => {
+test('MCP App view: "Quay lại cửa hàng" returns to the last products, or to the shop page; it is on every screen', async () => {
   const done = { structuredContent: { v: 1, kind: 'checkout', checkout: { id: ITEM, status: 'completed', total: 150000, currency: 'VND' }, order: { id: 'order-7' } } };
   const shop = mountView(); await connected(shop);
   shop.notify('ui/notifications/tool-result', { structuredContent: polo() });
-  shop.notify('ui/notifications/tool-result', cartOf([{ quantity: 2, catalogId: ITEM }]));
+  shop.notify('ui/notifications/tool-result', { structuredContent: cartOf([{ quantity: 2, catalogId: ITEM }]) });
+  assert(button(shop, 'Quay lại cửa hàng')); // cart
+  shop.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'checkout', checkout: { id: ITEM, status: 'requires_buyer', total: 1, currency: 'VND', expiresAt: '2026-10-20T12:00:00Z' } } });
+  assert(button(shop, 'Quay lại cửa hàng')); // checkout
+  shop.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'status', state: 'failed', error: 'variant_unavailable' } });
+  assert(button(shop, 'Quay lại cửa hàng')); // status
+  shop.notify('ui/notifications/tool-result', { isError: true, content: [{ type: 'text', text: 'ownership_denied' }] });
+  assert(button(shop, 'Quay lại cửa hàng')); // tool error
+  shop.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'cart' } });
+  assert(button(shop, 'Quay lại cửa hàng')); // no open cart
+  shop.notify('ui/notifications/tool-result', { structuredContent: cartOf([{ quantity: 2, catalogId: ITEM }]) });
   shop.notify('ui/notifications/tool-result', done);
   assert.match(shop.text(), /Đơn giả lập đã được đặt/);
   button(shop, 'Quay lại cửa hàng').fire('click');
   assert.match(shop.text(), /Kết quả tìm kiếm \(1\)/); assert.equal(cards(shop).length, 1);
   assert.equal(all(shop, node => node.className === 'count').length, 0); // The finished cart no longer counts in the bag.
+  openCard(shop); assert(button(shop, 'Quay lại cửa hàng')); // detail
 
+  // With nothing to return to, the button opens the shop page, which searches without asking Claude.
   const bare = mountView(); await connected(bare);
   bare.notify('ui/notifications/tool-result', done);
-  button(bare, 'Quay lại cửa hàng').fire('click'); await tick();
-  assert.match(String(last(bare.posted, 'ui/message').params!.content[0].text), /tiếp tục mua sắm/);
+  button(bare, 'Quay lại cửa hàng').fire('click');
+  assert.match(bare.text(), /Cửa hàng/); assert(button(bare, 'Tìm Áo'));
+  assert(!bare.posted.some(message => message.method === 'ui/message'));
+});
+
+test('MCP App view: a search made in the view is one tool_call and replaces the screen; an empty result ends there', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'products', items: [] } });
+  assert.match(view.text(), /Không có sản phẩm phù hợp/);
+  const input = view.app.find(node => node.attributes['aria-label'] === 'Tìm sản phẩm')!;
+  input.value = 'váy, mũ';
+  button(view, 'Tìm').fire('click');
+  assert.deepEqual(await nextCall(view, 'start_shopping_session'), {});
+  view.reply('tools/call', { content: [{ type: 'text', text: JSON.stringify({ shoppingSession: SESSION }) }] });
+  const sent = await nextCall(view, 'search_products');
+  assert.deepEqual(sent, { queries: ['váy', 'mũ'], shoppingSession: SESSION });
+  ok(view, { v: 1, kind: 'products', items: [], groups: [{ query: 'váy', itemIds: [] }, { query: 'mũ', itemIds: [] }] }); await tick();
+  assert.match(view.text(), /Không có sản phẩm phù hợp với "váy, mũ"/); assert.match(view.text(), /Cửa hàng không có mặt hàng này/);
+  // No automatic retry and nothing sent to the chat.
+  await tick(); assert.equal(view.posted.filter(message => message.method === 'tools/call').length, 2);
+  assert(!view.posted.some(message => message.method === 'ui/message'));
+  // A shortcut searches again, and found products replace the empty screen.
+  button(view, 'Tìm Áo').fire('click'); assert.deepEqual(await nextCall(view, 'search_products'), { query: 'Áo', shoppingSession: SESSION });
+  ok(view, polo()); await tick();
+  assert.equal(cards(view).length, 1);
 });

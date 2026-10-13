@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { normalizeSearch, type Scope } from '../../packages/contracts/catalog.ts';
+import { matchesSearch, searchTerms } from '../../packages/contracts/search.ts';
 import { ucpValidator } from '../../packages/contracts/ucp/validate.ts';
 import { currentGeneration, listCatalogItems } from './catalog.ts';
 import { commerceCapabilities } from '../../packages/contracts/ucp/commerce.ts';
@@ -119,8 +120,8 @@ export function registerUcp(app: FastifyInstance, pool: Pool, scope: Scope, orig
           const denied = error(capability, 'invalid_request', 'Page limit must be between 1 and 50');
           return reply.code(denied.status).send(denied.body);
         }
-        const terms = normalizeSearch(query).split(/\s+/).filter(Boolean);
-        const matching = all.filter(group => group.some(item => terms.every(term => normalizeSearch(`${item.title} ${item.retailerVariantId}`).includes(term)) &&
+        const terms = searchTerms(normalizeSearch(query));
+        const matching = all.filter(group => group.some(item => matchesSearch(normalizeSearch(`${item.title} ${item.retailerVariantId}`), terms) &&
           matchesPrice(item)));
         const generation = await currentGeneration(pool, scope) ?? 0;
         const fingerprint = createHash('sha256').update(JSON.stringify({ query, filters })).digest('hex').slice(0, 16);

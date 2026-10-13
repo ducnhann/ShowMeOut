@@ -39,6 +39,7 @@ button.bag{display:flex;align-items:center;gap:8px;padding:6px 10px;background:t
 .count{background:var(--tape);color:var(--tape-ink);border-radius:4px;padding:0 6px;font-weight:800;font-variant-numeric:tabular-nums}
 button.mini{padding:2px 10px;line-height:1.35;min-width:32px;border-radius:7px}
 button.cta{width:100%;display:flex;justify-content:space-between;align-items:center;padding:14px 18px;font-weight:800;font-size:15px;margin-top:14px;font-variant-numeric:tabular-nums}
+button.back{width:100%;margin-top:12px}
 button:disabled{opacity:.45;cursor:not-allowed}
 .busy{pointer-events:none;opacity:.7}
 .rail{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -14px;padding:2px 14px 10px;scroll-padding:0 14px;-webkit-overflow-scrolling:touch}
@@ -112,7 +113,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
   // host.tools: 'yes' = the host advertised serverTools, 'unknown' = try it once, 'no' = it failed, use ui/message instead.
   var host = { tools: 'unknown', context: false };
   // The shopping session lives only here. own = this view started it (so Claude must be told); otherwise Claude's call supplied it.
-  var S = { session: null, own: false, cart: null, lastCart: null, products: null, groups: null, op: null, busy: false };
+  var S = { session: null, own: false, cart: null, lastCart: null, products: null, groups: null, query: '', op: null, busy: false };
   var noticeEl = null;
   var CART_STATUS = { active: 'Đang mở', canceled: 'Đã hủy', checked_out: 'Đã chuyển sang bước thanh toán' };
   var CHECKOUT_STATUS = { requires_buyer: 'Chờ bạn xác nhận trên trang của retailer', completed: 'Đã đặt đơn giả lập, không thu tiền', canceled: 'Đã hủy' };
@@ -376,6 +377,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     var list = args && Array.isArray(args.queries) ? args.queries : [args && args.query];
     var query = list.filter(function (q) { return typeof q === 'string' && q.trim(); }).slice(0, 5)
       .map(function (q) { return q.trim(); }).join('", "').slice(0, 200);
+    S.query = query.split('", "').join(', ');
     message(query ? 'Đang tìm "' + query + '"...' : 'Đang tải kết quả...');
   }
   function failure(result) {
@@ -383,6 +385,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     add(app, el('h1', '', 'Không thực hiện được'));
     add(app, el('p', 'bad', describeError(firstText(result))));
     add(app, el('p', 'muted', 'Claude nhận được cùng mã lỗi này và có thể giải thích bước tiếp theo.'));
+    add(app, shopLink(false));
     schedule();
   }
 
@@ -436,6 +439,51 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     if (S.cart) render({ v: 1, kind: 'cart', cart: S.cart }); else screen(noCart);
   }
   function backToProducts() { render({ v: 1, kind: 'products', items: S.products, groups: S.groups }); }
+
+  // --- the shop: one search box and a few shortcuts, all inside this one view ---
+  // The view searches through the same search_products tool Claude uses (a tool_call), so a new search replaces what this view
+  // shows instead of adding another card to the chat. "Quay lại cửa hàng" on every screen leads here or to the last results.
+  var SHORTCUTS = ['Áo', 'Quần', 'Váy', 'Vớ', 'Mũ', 'Túi'];
+  function runSearch(text) {
+    var parts = String(text || '').split(',').map(function (t) { return t.trim().slice(0, 120); }).filter(Boolean).slice(0, 5);
+    if (!parts.length) { setNotice('Hãy nhập loại sản phẩm cần tìm, ví dụ "áo thun".', 'muted'); schedule(); return; }
+    S.query = parts.join(', ');
+    act('Đang tìm', function () {
+      return ensureSession().then(function (session) {
+        var args = parts.length > 1 ? { queries: parts } : { query: parts[0] };
+        args.shoppingSession = session;
+        return callTool('search_products', args).then(checked).then(viewData);
+      });
+    }, 'Hãy tìm ' + parts.join(' và ') + ' trong cửa hàng. Dùng phiên mua sắm hiện tại.');
+  }
+  function searchBox(value) {
+    var form = el('div', 'form');
+    var input = el('input'); input.type = 'text'; input.maxLength = 200; input.placeholder = 'Tìm sản phẩm, ví dụ áo thun';
+    input.setAttribute('aria-label', 'Tìm sản phẩm');
+    if (value) input.value = value;
+    input.addEventListener('keydown', function (e) { if (e && e.key === 'Enter') runSearch(input.value); });
+    add(form, input, button('Tìm', '', function () { runSearch(input.value); }));
+    return form;
+  }
+  function shortcuts() {
+    var row = el('div', 'sizes');
+    SHORTCUTS.forEach(function (name) { add(row, button(name, 'chip', function () { runSearch(name); }, 'Tìm ' + name)); });
+    return row;
+  }
+  function shopHome() {
+    screen(function () {
+      header('Cửa hàng');
+      add(app, searchBox(''));
+      add(app, el('p', 'muted note', 'Tìm theo loại sản phẩm. Tìm nhiều loại cùng lúc bằng dấu phẩy, ví dụ "áo, quần".'));
+      add(app, shortcuts());
+    });
+  }
+  // Back to the products this view last showed, else to the shop page; never a request to Claude.
+  function backToShop() {
+    if (S.products && S.products.length) { backToProducts(); return; }
+    shopHome();
+  }
+  function shopLink(primary) { return button('Quay lại cửa hàng', primary ? 'cta' : 'ghost back', backToShop); }
 
   // --- pictures: an illustration drawn from category and colour, with the retailer's picture on top when the host loads it ---
   var PALETTE = { 'xanh': '#2f6fd6', 'xanh navy': '#1f2f5c', 'xanh rêu': '#55703a', 'xanh denim': '#3d5a80', 'trắng': '#f4f4f2', 'đen': '#26272b',
@@ -585,9 +633,15 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     var total = 0;
     sections.forEach(function (section) { section.cards = byProduct(section.rows); total += section.cards.length; });
     if (single && total === 1) { detail(sections[0].cards[0], false); return; }
-    header(single ? 'Chi tiết sản phẩm' : 'Kết quả tìm kiếm (' + total + ')');
-    add(app, el('p', 'muted', 'Giá, tồn kho và giao hàng là ảnh chụp có hạn dùng; nhà bán và phí giao là dữ liệu giả lập. Retailer kiểm tra lại khi bạn thêm vào giỏ và khi xác nhận.'));
-    if (!items.length) { add(app, el('p', '', 'Không có sản phẩm phù hợp.')); return; }
+    header(single ? 'Chi tiết sản phẩm' : total ? 'Kết quả tìm kiếm (' + total + ')' : 'Cửa hàng');
+    add(app, searchBox(S.query));
+    if (!items.length) {
+      add(app, el('p', 'note', 'Không có sản phẩm phù hợp' + (S.query ? ' với "' + S.query + '"' : '') + '.'));
+      add(app, el('p', 'muted', 'Cửa hàng không có mặt hàng này. Thử một loại khác bên dưới.'));
+      add(app, shortcuts());
+      return;
+    }
+    add(app, el('p', 'muted note', 'Giá, tồn kho và giao hàng là ảnh chụp có hạn dùng; nhà bán và phí giao là dữ liệu giả lập. Retailer kiểm tra lại khi bạn thêm vào giỏ và khi xác nhận.'));
     sections.forEach(function (section) {
       if (section.title !== null) add(app, el('h2', '', 'Kết quả cho "' + section.title + '" (' + section.cards.length + ')'));
       if (!section.cards.length) { add(app, el('p', 'muted', 'Không có sản phẩm phù hợp.')); return; }
@@ -700,6 +754,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
       var buy = button('Mua ngay', 'cta', function () { if (ready) buyNow(chosen()); });
       buy.disabled = !ready; add(body, buy);
       add(body, el('p', 'muted note', 'Mua ngay thanh toán cả giỏ hàng của phiên này, gồm cả sản phẩm đã thêm trước đó.'));
+      add(body, shopLink(false));
       schedule();
     }
     draw();
@@ -707,6 +762,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
   function noCart() {
     header('Giỏ hàng', { nobag: true, back: S.products && S.products.length ? backToProducts : null });
     add(app, el('p', '', 'Phiên mua sắm này chưa có giỏ hàng nào đang mở.'));
+    add(app, shopLink(false));
   }
 
   // --- cart: lines grouped by seller, edited in place through prepare/execute; totals always come from the retailer ---
@@ -800,7 +856,6 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
       add(app, add(el('div', 'form'), code, apply));
     }
     var acts = el('div', 'acts');
-    if (S.products && S.products.length) add(acts, button('Chọn thêm sản phẩm', 'ghost', backToProducts));
     if (direct) add(acts, button('Làm mới giỏ', 'ghost', function () { act('Đang tải giỏ', read('get_cart', c.id), 'Hãy cho tôi xem ' + where + '. Dùng phiên mua sắm hiện tại.'); }));
     if (acts.firstChild) add(app, acts);
     if (editable && items.length) {
@@ -812,6 +867,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
       });
       add(app, pay);
     }
+    add(app, shopLink(false));
     add(app, el('p', 'note muted', (editable ? 'Tổng tiền do retailer tính; giá và tồn kho được kiểm tra lại mỗi lần bạn thay đổi.' :
       'Tổng tiền do retailer tính. Muốn đổi số lượng hoặc áp mã, hãy nhắn cho Claude.') + ' Tổng chưa gồm phí giao của nhà bán (giả lập).'));
   }
@@ -870,6 +926,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
       }));
     }
     if (acts.firstChild) add(app, acts);
+    add(app, shopLink(false));
     add(app, el('p', 'note muted', 'Bạn xác nhận cuối cùng trên trang của retailer. Hoàn tất nghĩa là đặt đơn giả lập, không thu tiền. Sau khi xác nhận, bấm "Kiểm tra trạng thái đơn" hoặc nhờ Claude kiểm tra.'));
   }
   function complete(d, snap) {
@@ -884,12 +941,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     if (d.order) add(rows, row('Mã đơn', String(d.order.id)));
     add(app, rows);
     add(app, el('p', 'note muted', 'Không thu tiền: đây là đơn giả lập của retailer thử nghiệm.'));
-    add(app, button('Quay lại cửa hàng', 'cta', backToShop));
-  }
-  // Back to the products this view last showed; a view opened only from an order has none, so Claude is asked to show more.
-  function backToShop() {
-    if (S.products && S.products.length) { backToProducts(); return; }
-    ask('Tôi muốn tiếp tục mua sắm, hãy gợi ý thêm sản phẩm. Dùng phiên mua sắm hiện tại.');
+    add(app, shopLink(true));
   }
 
   function status(d) {
@@ -904,6 +956,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
           'Hãy tra lại thao tác ' + id + ' bằng recover_mutation. Dùng phiên mua sắm hiện tại.');
       }));
     }
+    add(app, shopLink(false));
   }
 
   applyContext({});
