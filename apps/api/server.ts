@@ -8,7 +8,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { ScopeSchema, type Scope } from '../../packages/contracts/catalog.ts';
-import { approveMapping, getCatalogItem, preview, searchCatalog } from './catalog.ts';
+import { approveMapping, catalogImageOrigins, getCatalogItem, preview, searchCatalog } from './catalog.ts';
 import { scoped } from './db.ts';
 import { enqueueImport } from '../worker/jobs.ts';
 import type { Principal } from './auth.ts';
@@ -160,7 +160,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     const server = new McpServer({ name: 'showmeout', version: '0.1.0' }, { instructions: mcpInstructions(Boolean(config.commerce)) });
     const toolErrors: string[] = []; const onError = (code: string) => { toolErrors.push(code); };
     const result = toolResult('catalog_unavailable', onError);
-    registerMcpApp(server);
+    registerMcpApp(server, () => catalogImageOrigins(pool, config.scope));
     // With guest commerce on, catalog tools also take the shopping session, so the view rendering their results acts on the
     // same session (and cart) as Claude. It is only checked, never echoed: catalog results are identical with or without it.
     const sessionArg = config.commerce ? { shoppingSession: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional() } : {};

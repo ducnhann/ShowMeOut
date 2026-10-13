@@ -36,7 +36,8 @@ function mountView() {
   const parent = { postMessage: (message: Posted) => { posted.push(message); } };
   const window: Record<string, unknown> = {
     parent, addEventListener: (type: string, listener: (event: unknown) => void) => { if (type === 'message') listeners.push(listener); } };
-  const document = { getElementById: () => app, createElement: (tag: string) => new FakeNode(tag), documentElement: root };
+  const document = { getElementById: () => app, createElement: (tag: string) => new FakeNode(tag),
+    createElementNS: (_namespace: string, tag: string) => new FakeNode(tag), documentElement: root };
   Object.assign(window, { window, document, requestAnimationFrame: () => 0, Intl, Date, Promise, Math, Uint8Array, JSON,
     setTimeout: (run: () => void, ms: number) => { const timer = setTimeout(run, ms); timer.unref(); return timer; }, clearTimeout });
   const script = /<script>([\s\S]*)<\/script>/.exec(mcpAppHtml)![1]!;
@@ -80,8 +81,8 @@ const CART = '33333333-3333-4333-8333-333333333333';
 const products = { v: 1, kind: 'products', items: [
   { id: ITEM, title: 'Áo thun', priceMinor: 150000, currency: 'VND', availability: 'in_stock', snapshotFresh: true },
   { id: '22222222-2222-4222-8222-222222222222', title: 'Cũ', priceMinor: null, currency: 'VND', availability: 'unknown', snapshotFresh: false }] };
-const cartOf = (lines: { quantity: number; catalogId?: string }[], extra: Record<string, unknown> = {}) => {
-  const items = lines.map(line => ({ variantId: 'shirt-01-M', title: 'Áo thun', unitPrice: 150000, ...line }));
+const cartOf = (lines: Record<string, unknown>[], extra: Record<string, unknown> = {}) => {
+  const items = lines.map(line => ({ variantId: 'shirt-01-M', title: 'Áo thun', unitPrice: 150000, ...line })) as unknown as { quantity: number; unitPrice: number }[];
   const subtotal = items.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
   return { v: 1, kind: 'cart', cart: { id: CART, status: 'active', revision: 1, currency: 'VND', subtotal, discount: 0, total: subtotal, items, vouchers: [], ...extra } };
 };
@@ -94,17 +95,18 @@ const nextCall = async (view: View, name: string) => {
   // The view runs in its own realm; a JSON round trip makes its objects comparable with deepStrictEqual.
   return JSON.parse(JSON.stringify(call.params!.arguments)) as Record<string, any>;
 };
-const pickFirst = (view: View, qty = '1') => {
-  const boxes: FakeNode[] = []; view.app.find(node => { if (node.type === 'checkbox') boxes.push(node); return false; });
-  boxes[0]!.checked = true; boxes[0]!.fire('change'); view.app.find(node => node.type === 'number')!.value = qty;
-  view.app.find(node => node.tag === 'button')!.fire('click');
-};
 const button = (view: View, label: string) => view.app.find(node => node.tag === 'button' && (node.attributes['aria-label'] === label || node.textContent === label))!;
+const all = (view: View, match: (node: FakeNode) => boolean) => { const found: FakeNode[] = []; view.app.find(node => { if (match(node)) found.push(node); return false; }); return found; };
+const cards = (view: View) => all(view, node => node.className === 'pcard');
+// Opens a product card (its detail screen), picks a quantity and adds it to the cart.
+const openCard = (view: View, index = 0) => cards(view)[index]!.fire('click');
+const addTo = (view: View, qty = 1) => { for (let n = 1; n < qty; n++) button(view, 'Thêm 1 sản phẩm').fire('click'); button(view, 'Thêm vào giỏ').fire('click'); };
+const addCard = (view: View, qty = 1, index = 0) => { openCard(view, index); addTo(view, qty); };
 const connected = async (view: View) => {
   view.reply('ui/initialize', { hostCapabilities: { serverTools: {}, updateModelContext: {} }, hostContext: {} }); await tick();
 };
 
-test('MCP App view: cancelled, empty and product list', async () => {
+test('MCP App view: cancelled, empty and product list; a stale snapshot cannot be added', async () => {
   const view = mountView();
   view.reply('ui/initialize', {}); await tick();
   view.notify('ui/notifications/tool-cancelled', { reason: 'user' });
@@ -113,16 +115,17 @@ test('MCP App view: cancelled, empty and product list', async () => {
   assert.match(view.text(), /Không có sản phẩm phù hợp/);
   view.notify('ui/notifications/tool-result', { structuredContent: products });
   assert.match(view.text(), /Kết quả tìm kiếm \(2\)/); assert.match(view.text(), /Chưa xác nhận/);
-  const boxes: FakeNode[] = []; view.app.find(node => { if (node.type === 'checkbox') boxes.push(node); return false; });
-  assert.equal(boxes.length, 1); // Stale snapshots cannot be selected.
-  const send = view.app.find(node => node.tag === 'button')!; assert.equal(send.disabled, true);
-  boxes[0]!.checked = true; boxes[0]!.fire('change'); assert.equal(send.disabled, false);
+  assert.equal(cards(view).length, 2);
+  openCard(view, 1); // The stale card opens, but nothing can be added from it.
+  assert.equal(button(view, 'Thêm vào giỏ').disabled, true); assert.equal(button(view, 'Mua ngay').disabled, true);
+  button(view, 'Quay lại').fire('click'); openCard(view, 0);
+  assert.equal(button(view, 'Thêm vào giỏ').disabled, false);
 });
 
 test('MCP App view: "Thêm vào giỏ" adds to the cart directly, then edits it in place without chat messages', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-result', { structuredContent: products });
-  pickFirst(view, '3');
+  addCard(view, 3);
   // No session yet: the view starts one, reads its open cart (none), then prepares and executes one operation.
   assert.deepEqual(await nextCall(view, 'start_shopping_session'), {});
   ok(view, undefined, JSON.stringify({ shoppingSession: SESSION }));
@@ -157,7 +160,7 @@ test('MCP App view: "Thêm vào giỏ" adds to the cart directly, then edits it 
   assert(!('items' in cancel));
 });
 
-test('MCP App view: a session from Claude is reused, and picked products merge into the open cart', async () => {
+test('MCP App view: a session from Claude is reused, and added products merge into the open cart', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-input', { arguments: { query: 'ao', shoppingSession: SESSION } });
   view.notify('ui/notifications/tool-result', { structuredContent: cartOf([{ quantity: 2, catalogId: ITEM }]) });
@@ -165,7 +168,7 @@ test('MCP App view: a session from Claude is reused, and picked products merge i
   view.notify('ui/notifications/tool-result', { structuredContent: products });
   view.notify('ui/notifications/tool-result', { structuredContent: cartOf([{ quantity: 2, catalogId: ITEM }]) });
   button(view, 'Chọn thêm sản phẩm').fire('click');
-  pickFirst(view, '2');
+  addCard(view, 2);
   // No start_shopping_session: Claude's session is adopted. The open cart is read from the retailer, not taken from memory.
   assert.deepEqual(await nextCall(view, 'get_active_cart'), { shoppingSession: SESSION });
   ok(view, cartOf([{ quantity: 2, catalogId: ITEM }]));
@@ -242,7 +245,7 @@ test('MCP App view: without catalog ids or tool proxying it falls back to a mess
 
   const view = mountView(); view.reply('ui/initialize', {}); await tick(); // Host did not advertise serverTools.
   view.notify('ui/notifications/tool-result', { structuredContent: products });
-  pickFirst(view, '3');
+  addCard(view, 3);
   await nextCall(view, 'start_shopping_session');
   view.reply('tools/call', undefined, { code: -32601, message: 'Method not found' }); await tick();
   const sent = last(view.posted, 'ui/message');
@@ -250,7 +253,7 @@ test('MCP App view: without catalog ids or tool proxying it falls back to a mess
   view.reply('ui/message', {}); await tick();
   assert.match(view.text(), /nhờ Claude làm giúp/);
   const calls = view.posted.filter(message => message.method === 'tools/call').length;
-  pickFirst(view, '1'); // The host is now known not to proxy tools: no further tools/call attempts.
+  addTo(view, 1); // The host is now known not to proxy tools: no further tools/call attempts.
   assert.equal(view.posted.filter(message => message.method === 'tools/call').length, calls);
   view.reply('ui/message', undefined, { code: -32601, message: 'unsupported' }); await tick();
   assert.match(view.text(), /sao chép đoạn dưới đây/);
@@ -259,32 +262,34 @@ test('MCP App view: without catalog ids or tool proxying it falls back to a mess
 const PANTS = '44444444-4444-4444-8444-444444444444';
 const grouped = { v: 1, kind: 'products', items: [products.items[0], { ...products.items[0], id: PANTS, title: 'Quần jean' }],
   groups: [{ query: 'áo', itemIds: [ITEM] }, { query: 'quần', itemIds: [PANTS, ITEM] }] };
-const boxes = (view: View) => { const found: FakeNode[] = []; view.app.find(node => { if (node.type === 'checkbox') found.push(node); return false; }); return found; };
-const addButton = (view: View) => view.app.find(node => node.tag === 'button' && node.textContent === 'Thêm vào giỏ')!;
-const revised = (lines: { quantity: number; catalogId?: string }[], revision: number) => ({ ...cartOf(lines), cart: { ...cartOf(lines).cart, revision } });
+const revised = (lines: Record<string, unknown>[], revision: number) => ({ ...cartOf(lines), cart: { ...cartOf(lines).cart, revision } });
 
-test('MCP App view: a multi-query search is one grouped result, and both picks go into one new cart', async () => {
+test('MCP App view: a multi-query search is one grouped result, and adding from both rows keeps one cart', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-input', { arguments: { queries: ['áo', 'quần'], shoppingSession: SESSION } });
   assert.match(view.text(), /Đang tìm "áo", "quần"/);
   view.notify('ui/notifications/tool-result', { structuredContent: grouped });
   assert.match(view.text(), /Kết quả cho "áo" \(1\)/); assert.match(view.text(), /Kết quả cho "quần" \(1\)/); // ITEM is shown once.
-  const picks = boxes(view); assert.equal(picks.length, 2);
-  for (const box of picks) { box.checked = true; box.fire('change'); }
-  assert.equal(addButton(view).disabled, false);
-  addButton(view).fire('click');
+  assert.equal(cards(view).length, 2);
+  addCard(view, 1, 0);
   await nextCall(view, 'get_active_cart'); ok(view, { v: 1, kind: 'cart' });
-  const prepare = await nextCall(view, 'prepare_mutation');
-  assert.deepEqual({ type: prepare.type, items: prepare.items },
-    { type: 'create_cart', items: [{ variantId: ITEM, quantity: 1 }, { variantId: PANTS, quantity: 1 }] });
+  assert.deepEqual((await nextCall(view, 'prepare_mutation')).items, [{ variantId: ITEM, quantity: 1 }]);
+  ok(view); await nextCall(view, 'execute_mutation');
+  ok(view, cartOf([{ quantity: 1, catalogId: ITEM }])); await tick();
+  // Back to the same result, the second row's product goes into the cart that now exists.
+  button(view, 'Chọn thêm sản phẩm').fire('click');
+  addCard(view, 1, 1);
+  await nextCall(view, 'get_active_cart'); ok(view, cartOf([{ quantity: 1, catalogId: ITEM }]));
+  const merge = await nextCall(view, 'prepare_mutation');
+  assert.deepEqual({ type: merge.type, cartId: merge.cartId, items: merge.items },
+    { type: 'replace_cart', cartId: CART, items: [{ variantId: ITEM, quantity: 1 }, { variantId: PANTS, quantity: 1 }] });
 });
 
 test('MCP App view: an add that races another change reads the open cart again and merges into it', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-input', { arguments: { query: 'quan', shoppingSession: SESSION } });
   view.notify('ui/notifications/tool-result', { structuredContent: grouped });
-  const pick = boxes(view)[1]!; pick.checked = true; pick.fire('change');
-  addButton(view).fire('click');
+  addCard(view, 1, 1);
   // Another view created the cart meanwhile: the server refuses a second cart for this session.
   await nextCall(view, 'get_active_cart'); ok(view, { v: 1, kind: 'cart' });
   assert.equal((await nextCall(view, 'prepare_mutation')).type, 'create_cart');
@@ -312,8 +317,8 @@ test('MCP App view: no open cart, and an open cart without catalog ids is merged
   view.notify('ui/notifications/tool-result', { structuredContent: products });
   view.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'cart' } });
   assert.match(view.text(), /chưa có giỏ hàng nào đang mở/);
-  button(view, 'Chọn sản phẩm').fire('click');
-  pickFirst(view, '1');
+  button(view, 'Quay lại').fire('click');
+  addCard(view, 1);
   await nextCall(view, 'get_active_cart'); ok(view, cartOf([{ quantity: 1 }]));
   await tick();
   assert.match(last(view.posted, 'ui/message').params!.content[0].text, /không tạo giỏ mới/);
@@ -322,30 +327,32 @@ test('MCP App view: no open cart, and an open cart without catalog ids is merged
 
 const PRODUCT = '55555555-5555-4555-8555-555555555555';
 const offer = (id: string, size: string, seller: string, price: number, extra: Record<string, unknown> = {}) => ({ id, title: `Áo polo ${size}`,
-  priceMinor: price, currency: 'VND', availability: 'in_stock', snapshotFresh: true, productId: PRODUCT, productTitle: 'Áo polo basic',
+  priceMinor: price, currency: 'VND', availability: 'in_stock', snapshotFresh: true, productId: PRODUCT, productTitle: 'Áo polo basic', category: 'ao',
   options: { size, color: 'trắng' }, seller: { id: seller, name: seller === 'a' ? 'ShowMeOut Official' : 'Kho Thời Trang 24h' },
   delivery: { feeMinor: seller === 'a' ? 20000 : 0, minDays: seller === 'a' ? 2 : 1, maxDays: seller === 'a' ? 4 : 2 }, ...extra });
 const OFFER = (n: number) => `6666666${n}-6666-4666-8666-666666666666`;
+const polo = () => ({ v: 1, kind: 'products', items: [
+  offer(OFFER(1), 'M', 'a', 219000), offer(OFFER(2), 'M', 'b', 234000), offer(OFFER(3), 'L', 'a', 219000),
+  offer(OFFER(4), 'L', 'b', 234000, { availability: 'out_of_stock' })] });
+const sellerRows = (view: View) => all(view, node => node.attributes.role === 'radio');
 
-test('MCP App view: offers of one product are one card with size, seller and delivery; the chosen offer goes into the cart', async () => {
+test('MCP App view: offers of one product are one card; the detail shows size, seller rows and delivery, and the chosen offer goes into the cart', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-input', { arguments: { query: 'polo', shoppingSession: SESSION } });
-  view.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'products', items: [
-    offer(OFFER(1), 'M', 'a', 219000), offer(OFFER(2), 'M', 'b', 234000), offer(OFFER(3), 'L', 'a', 219000),
-    offer(OFFER(4), 'L', 'b', 234000, { availability: 'out_of_stock' })] } });
-  assert.match(view.text(), /Kết quả tìm kiếm \(1\)/); assert.equal(boxes(view).length, 1);
-  assert.match(view.text(), /Giao dự kiến 2–4 ngày · phí giao 20[.\s ]?000/); assert.match(view.text(), /miễn phí giao/);
+  view.notify('ui/notifications/tool-result', { structuredContent: polo() });
+  assert.match(view.text(), /Kết quả tìm kiếm \(1\)/); assert.equal(cards(view).length, 1);
+  assert.match(view.text(), /Từ 219[.\s ]?000/); assert.match(view.text(), /ShowMeOut Official \+ 1 nhà bán khác/);
   assert.match(view.text(), /nhà bán và phí giao là dữ liệu giả lập/);
+  openCard(view);
+  assert.match(view.text(), /Phí giao 20[.\s ]?000 ₫ · dự kiến/); assert.match(view.text(), /Miễn phí giao · dự kiến/);
   button(view, 'Size L - Áo polo basic').fire('click');
-  const radios: FakeNode[] = []; view.app.find(node => { if (node.type === 'radio') radios.push(node); return false; });
-  assert.equal(radios.length, 2); assert.equal(radios[1]!.disabled, true); // Out-of-stock seller cannot be chosen.
+  assert.equal(sellerRows(view).length, 2); assert.match(sellerRows(view)[1]!.className, /off/); // Out-of-stock seller cannot be chosen.
+  sellerRows(view)[1]!.fire('click'); assert.match(view.text(), /219[.\s ]?000/); assert(!/234[.\s ]?000 +Đặt/.test(view.text()));
   button(view, 'Size M - Áo polo basic').fire('click');
-  const fresh: FakeNode[] = []; view.app.find(node => { if (node.type === 'radio') fresh.push(node); return false; });
-  fresh[1]!.checked = true; fresh[1]!.fire('change');
-  assert.match(view.text(), /234[.\s ]?000/);
-  const pick = boxes(view)[0]!; pick.checked = true; pick.fire('change');
-  view.app.find(node => node.type === 'number')!.value = '2';
-  addButton(view).fire('click');
+  sellerRows(view)[1]!.fire('click');
+  assert.equal(sellerRows(view)[1]!.attributes['aria-checked'], 'true');
+  button(view, 'Thêm 1 sản phẩm').fire('click');
+  button(view, 'Thêm vào giỏ').fire('click');
   await nextCall(view, 'get_active_cart'); ok(view, { v: 1, kind: 'cart' });
   assert.deepEqual((await nextCall(view, 'prepare_mutation')).items, [{ variantId: OFFER(2), quantity: 2 }]);
 });
@@ -359,4 +366,65 @@ test('MCP App view: the cart shows retailer bundle promotions and accepted codes
   assert.match(view.text(), /Khuyến mãi COMBO_AO_QUAN/); assert.match(view.text(), /-50[.\s ]?000/);
   assert.match(view.text(), /Mã SAVE10 Đã áp dụng/); assert.match(view.text(), /Tổng cộng 90[.\s ]?000/);
   assert.match(view.text(), /chưa gồm phí giao/);
+});
+
+const lookOf = (name: string, seller: string, size: string, color: string, minDays = 2, maxDays = 4) => ({
+  productTitle: name, category: 'ao', options: { size, color }, seller: { id: seller.toLowerCase(), name: seller },
+  delivery: { feeMinor: 0, minDays, maxDays } });
+
+test('MCP App view: the cart groups lines by seller with pictures and options, and the bag reads the open cart', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-input', { arguments: { shoppingSession: SESSION } });
+  view.notify('ui/notifications/tool-result', { structuredContent: products });
+  button(view, 'Mở giỏ hàng').fire('click'); // No cart is known yet: the bag asks the retailer, which has none.
+  assert.deepEqual(await nextCall(view, 'get_active_cart'), { shoppingSession: SESSION });
+  ok(view, { v: 1, kind: 'cart' }); await tick();
+  assert.match(view.text(), /chưa có giỏ hàng nào đang mở/);
+  view.notify('ui/notifications/tool-result', { structuredContent: cartOf([
+    { quantity: 1, catalogId: ITEM, title: 'Áo polo M', ...lookOf('Áo polo basic', 'VESNA', 'M', 'trắng') },
+    { quantity: 2, catalogId: PANTS, title: 'Quần jean L', ...lookOf('Quần jean', 'VESNA', 'L', 'xanh denim'), category: 'quan' },
+    { quantity: 1, catalogId: OFFER(2), title: 'Áo khoác', ...lookOf('Áo khoác', 'Archive 31', 'S', 'đen', 3, 6), category: 'ao' }]) });
+  const groups = all(view, node => node.className === 'grp'); assert.equal(groups.length, 2);
+  assert.match(groups[0]!.textContent, /VESNA/); assert.match(groups[0]!.textContent, /Áo polo basic/); assert.match(groups[0]!.textContent, /trắng · Size M/);
+  assert.match(groups[0]!.textContent, /xanh denim · Size L/); assert.match(groups[1]!.textContent, /Archive 31/);
+  assert.equal(all(view, node => node.tag === 'svg').length, 3); // One drawn illustration per line.
+  assert.match(button(view, 'Tạo thanh toán').textContent, /Thanh toán 600[.\s ]?000/);
+});
+
+test('MCP App view: pictures are drawn locally, and a retailer picture is used only when it is https', async () => {
+  const view = mountView(); await connected(view);
+  const withImage = { ...offer(OFFER(1), 'M', 'a', 219000), imageUrl: 'https://retailer.example/assets/polo.svg', productId: 'p1' };
+  const plain = { ...offer(OFFER(2), 'M', 'a', 219000), imageUrl: 'http://retailer.example/assets/polo.svg', productId: 'p2', productTitle: 'Áo khác' };
+  view.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'products', items: [withImage, plain] } });
+  assert.equal(all(view, node => node.tag === 'svg').length, 2);
+  const images = all(view, node => node.tag === 'img');
+  assert.equal(images.length, 1); assert.equal(images[0]!.src, 'https://retailer.example/assets/polo.svg');
+});
+
+test('MCP App view: "Mua ngay" adds to the cart and creates the checkout of that cart', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-input', { arguments: { shoppingSession: SESSION } });
+  view.notify('ui/notifications/tool-result', { structuredContent: products });
+  openCard(view); button(view, 'Mua ngay').fire('click');
+  await nextCall(view, 'get_active_cart'); ok(view, { v: 1, kind: 'cart' });
+  assert.equal((await nextCall(view, 'prepare_mutation')).type, 'create_cart'); ok(view);
+  await nextCall(view, 'execute_mutation'); ok(view, revised([{ quantity: 1, catalogId: ITEM }], 4));
+  const checkout = await nextCall(view, 'prepare_mutation');
+  assert.deepEqual({ type: checkout.type, cartId: checkout.cartId, expectedRevision: checkout.expectedRevision }, { type: 'create_checkout', cartId: CART, expectedRevision: 4 });
+  ok(view); await nextCall(view, 'execute_mutation');
+  ok(view, { v: 1, kind: 'checkout', checkout: { id: ITEM, status: 'requires_buyer', total: 150000, currency: 'VND', expiresAt: '2026-10-20T12:00:00Z',
+    continueUrl: 'https://retailer.example/c?t=1' } }); await tick();
+  assert.match(view.text(), /Thanh toán/); assert.match(view.text(), /Áo thun/); assert(button(view, 'Mở trang xác nhận của retailer'));
+});
+
+test('MCP App view: a completed order shows what was bought, the sellers and the delivery estimate', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-input', { arguments: { shoppingSession: SESSION } });
+  view.notify('ui/notifications/tool-result', { structuredContent: cartOf([
+    { quantity: 1, catalogId: ITEM, title: 'Áo polo M', ...lookOf('Áo polo basic', 'VESNA', 'M', 'trắng', 2, 4) }]) });
+  view.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'checkout',
+    checkout: { id: ITEM, status: 'completed', total: 150000, currency: 'VND', expiresAt: '2026-10-20T12:00:00Z' }, order: { id: 'order-7' } } });
+  assert.match(view.text(), /Đơn giả lập đã được đặt/); assert.match(view.text(), /Áo polo basic/); assert.match(view.text(), /Bán bởi VESNA/);
+  assert.match(view.text(), /Dự kiến giao/); assert.match(view.text(), /Mã đơn order-7/); assert.match(view.text(), /Không thu tiền/);
+  assert.equal(all(view, node => node.tag === 'button').filter(node => node.className !== 'icon').length, 0);
 });

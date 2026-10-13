@@ -146,14 +146,36 @@ export async function getCatalogItem(pool: Pool, scope: Scope, id: string) {
   });
 }
 
-// Maps retailer variant ids (as they appear on cart lines) to canonical catalog ids, which is what replace_cart accepts.
-export async function catalogIdsByRetailerVariant(pool: Pool, scope: Scope, retailerIds: string[]) {
+// What the cart view shows about a cart line besides the retailer's own fields: the canonical catalog id (replace_cart takes
+// canonical ids, cart lines carry the retailer's variant id) and the offer facts that draw the line (picture, options, seller).
+export type CatalogLine = { id: string; productId: string; productTitle?: string; category?: string; imageUrl?: string;
+  options?: { size?: string; color?: string }; seller?: { id: string; name: string };
+  delivery?: { feeMinor: number | null; minDays: number; maxDays: number } };
+export async function catalogLinesByRetailerVariant(pool: Pool, scope: Scope, retailerIds: string[]) {
   const ids = [...new Set(retailerIds)].slice(0, 200);
-  if (!ids.length) return new Map<string, string>();
+  if (!ids.length) return new Map<string, CatalogLine>();
   return scoped(pool, scope, async db => {
-    const result = await db.query(`SELECT canonical_id AS id, item->>'variantId' AS rid FROM variants
+    const result = await db.query(`SELECT canonical_id AS id, product_id, item, commercial_expires_at>now() AS fresh FROM variants
       WHERE item->>'variantId' = ANY($1::text[]) AND tombstone_revision IS NULL`, [ids]);
-    return new Map<string, string>(result.rows.map(row => [row.rid as string, row.id as string]));
+    return new Map<string, CatalogLine>(result.rows.map(row => {
+      const item = row.item as CatalogItem;
+      return [item.variantId, { id: row.id as string, productId: row.product_id as string,
+        ...(item.productTitle ? { productTitle: item.productTitle } : {}), ...(item.category ? { category: item.category } : {}),
+        ...(item.imageUrl ? { imageUrl: item.imageUrl } : {}), ...(item.options ? { options: item.options } : {}),
+        ...(item.seller ? { seller: item.seller } : {}),
+        ...(item.delivery ? { delivery: { ...item.delivery, feeMinor: row.fresh ? item.delivery.feeMinor : null } } : {}) }];
+    }));
+  });
+}
+
+// Origins the retailer feed serves product pictures from, so the view's CSP allows exactly those and nothing else.
+export async function catalogImageOrigins(pool: Pool, scope: Scope) {
+  return scoped(pool, scope, async db => {
+    const result = await db.query(`SELECT DISTINCT substring(item->>'imageUrl' from '^https://[^/?#]+') AS origin FROM variants
+      WHERE tombstone_revision IS NULL LIMIT 6`);
+    const origins = new Set<string>();
+    for (const row of result.rows) { try { if (row.origin) origins.add(new URL(row.origin).origin); } catch { /* skip malformed origin */ } }
+    return [...origins].filter(origin => origin.startsWith('https://')).slice(0, 5);
   });
 }
 

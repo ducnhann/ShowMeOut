@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Scope } from '../../packages/contracts/catalog.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
-import { catalogIdsByRetailerVariant, getCatalogItem } from './catalog.ts';
+import { catalogLinesByRetailerVariant, getCatalogItem } from './catalog.ts';
 import { checkoutView, enrichedViews, toolResult, viewTool } from './mcp-app.ts';
 import { executeOperation, getOperation, listRecentOperations, prepareOperation, readActiveCart, readCart, recoverOperation, syncCheckout,
   type RetailerCommerce, type RetailerIntent } from './operations.ts';
@@ -31,7 +31,7 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
     return owner;
   };
   const result = toolResult('commerce_unavailable', onError);
-  const { cartView, operationView } = enrichedViews(ids => catalogIdsByRetailerVariant(pool, scope, ids));
+  const { cartView, operationView } = enrichedViews(ids => catalogLinesByRetailerVariant(pool, scope, ids));
   // Annotations describe the synthetic retailer as a closed domain. Only execute_mutation changes retailer state, and it can cancel.
   const read = { readOnlyHint: true, openWorldHint: false };
   const intentFor = async (raw: z.infer<typeof input>): Promise<RetailerIntent> => {

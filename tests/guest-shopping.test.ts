@@ -178,6 +178,10 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
         const viewHtml = 'text' in view ? view.text : '';
         assert.equal(view.mimeType, 'text/html;profile=mcp-app'); assert(viewHtml.includes('ui/initialize'));
         assert(!viewHtml.includes('http://') && !viewHtml.includes('https://'));
+        // The CSP lists only https picture origins taken from the catalog; the view still has no connect domain.
+        const csp = (view._meta?.ui as { csp?: { connectDomains?: string[]; resourceDomains?: string[] } } | undefined)?.csp;
+        assert.deepEqual(csp?.connectDomains, []); assert(Array.isArray(csp?.resourceDomains));
+        assert(csp!.resourceDomains!.every(origin => /^https:\/\/[^/]+$/.test(origin)));
         const run = async (name: string, args: Record<string, unknown> = {}) => {
           const result = await agent.callTool({ name, arguments: args });
           const content = result.content as { type: string; text: string }[];
@@ -186,7 +190,9 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
         };
         const found = await run('search_products', { query: 'ao thun' }); assert(found.value.length);
         assert.equal(found.structured?.kind, 'products'); assert.equal(found.structured?.items.length, found.value.length);
-        assert(!JSON.stringify(found.structured).includes('imageUrl'));
+        // The display copy carries a picture only when it is https, and never the retailer page link.
+        assert((found.structured?.items as { imageUrl?: string }[]).every(item => item.imageUrl === undefined || item.imageUrl.startsWith('https://')));
+        assert(!JSON.stringify(found.structured).includes('retailerUrl'));
         const issued = (await run('start_shopping_session')).value; const shoppingSession = issued.shoppingSession;
         assert.equal(shoppingSession.length, 43);
         assert.equal((await run('start_shopping_session')).structured, undefined);

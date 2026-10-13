@@ -113,3 +113,24 @@ Thay đổi người dùng thấy trong thẻ:
 |---|---|---|
 | K | "Tìm áo polo basic", đổi màu/size, chọn nhà bán khác | Giá và dòng giao hàng đổi theo; nhà bán hết hàng bị mờ |
 | L | Chọn 1 áo + 1 quần, thêm vào giỏ, áp `SAVE10` | Giỏ hiện `COMBO_AO_QUAN -50.000 ₫`, mã SAVE10 đã áp dụng, tổng khớp trang retailer |
+
+## Lượt 5 — giao diện mới kiểu ứng dụng mua sắm (chưa thử trên Claude thật)
+
+Giao diện thẻ được làm lại theo mẫu ứng dụng mua sắm trong chat: một hàng thẻ sản phẩm vuốt ngang cho mỗi truy vấn, chạm vào thẻ để sang màn chi tiết, giỏ hàng có ảnh và nhóm theo nhà bán, màn thanh toán và màn "Đặt đơn thành công". Không dùng thương hiệu hay giao diện của dịch vụ thanh toán nào; thanh toán vẫn là trang xác nhận của retailer, không thu tiền, không có ô nhập thẻ.
+
+- Danh sách: ảnh, tên, màu, giá thấp nhất (có chữ "Từ" nếu các nhà bán khác giá), nhà bán đầu tiên cộng số nhà bán còn lại. Thẻ không còn ô chọn: chọn và thêm hàng ở màn chi tiết.
+- Chi tiết: ảnh lớn, ảnh nhỏ theo màu, chip size, danh sách nhà bán (giá, phí giao, ngày giao dự kiến tính từ hôm nay), bộ đếm số lượng, **Thêm vào giỏ** và **Mua ngay**. "Mua ngay" thêm vào giỏ rồi tạo checkout cho cả giỏ của phiên (giao diện nói rõ điều này).
+- Giỏ: nhóm theo nhà bán, ảnh và "màu · Size" từng dòng, `−`/`+`/Xóa, khuyến mãi và mã giảm giá, nút **Thanh toán** kèm tổng tiền. Nút **Giỏ** ở đầu mỗi màn đọc giỏ đang mở từ retailer, nên một thẻ cũ trong chat không hiện giỏ lỗi thời.
+- Ảnh: giao diện tự vẽ ảnh minh họa theo loại hàng và màu nên không cần mạng. Nếu feed của retailer có ảnh https thì server đưa đúng các origin đó vào CSP (`resourceDomains`, `connectDomains` vẫn trống) và ảnh thật được phủ lên trên; ảnh lỗi thì quay về ảnh vẽ.
+- Hoàn tất: danh sách món (từ giỏ mà thẻ này đã thấy), "Dự kiến giao" (giả lập), "Bán bởi", tổng đơn, mã đơn. Thẻ mới mở chỉ từ `get_checkout` thì không có danh sách món vì kết quả đó không kèm giỏ.
+- Chưa có: giá gạch ngang (retailer chưa trả giá gốc), điểm sao, nhiều ảnh cho một sản phẩm, giỏ tách theo từng nhà bán thành nhiều checkout (một phiên vẫn một giỏ, một checkout).
+
+Phía server: dòng giỏ có thêm `productId`, tên sản phẩm, loại hàng, ảnh, size/màu, nhà bán, giao hàng (tra từ catalog theo mã biến thể của retailer); mục sản phẩm có thêm loại hàng và ảnh https.
+
+Đã kiểm tra: 16 test giao diện (host giả trong Node) và một lượt chạy Chromium thật với host giả lập có retailer trong bộ nhớ (sáng/tối, thêm vào giỏ, gộp áo và quần vào một giỏ, bundle, tạo thanh toán, hoàn tất; 0 tin nhắn gửi vào chat). Chưa kiểm tra: Claude web có hiện ảnh từ địa chỉ tunnel hay không, chiều cao thẻ, và thao tác chuyển màn trong thẻ trên host thật.
+
+| # | Bạn làm | Kỳ vọng |
+|---|---|---|
+| M | "Tìm áo và quần" | Một thẻ, hai hàng thẻ vuốt ngang; chạm một thẻ mở màn chi tiết |
+| N | Chọn size, màu, nhà bán khác, bấm **Thêm vào giỏ**, rồi quay lại và thêm quần | Một giỏ, hai dòng, nhóm theo nhà bán, có khuyến mãi combo |
+| O | Bấm **Thanh toán**, mở trang retailer, xác nhận, quay lại bấm "Kiểm tra trạng thái đơn" | Màn "Đặt đơn thành công" có món, nhà bán, ngày giao dự kiến |
