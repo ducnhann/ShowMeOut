@@ -36,13 +36,19 @@ export const toolResult = (fallback: string, onError?: (code: string) => void) =
 
 // Declared outputSchema of every tool linked to the view: the union of the view kinds below. The SDK checks each
 // successful structuredContent against it, so a builder drifting from this contract fails loudly instead of rendering wrong.
+// Offer facts are optional: productId groups the offers (size, colour, seller) of one product into one card.
 const itemOutput = z.object({ id: z.string(), title: z.string(), priceMinor: z.number().nullable(), currency: z.string(),
-  availability: z.string(), snapshotFresh: z.boolean() });
+  availability: z.string(), snapshotFresh: z.boolean(), productId: z.string().optional(), productTitle: z.string().optional(),
+  options: z.object({ size: z.string().optional(), color: z.string().optional() }).optional(),
+  seller: z.object({ id: z.string(), name: z.string() }).optional(),
+  delivery: z.object({ feeMinor: z.number().nullable(), minDays: z.number(), maxDays: z.number() }).optional() });
 const cartOutput = z.object({ id: z.string(), status: z.string(), revision: z.number(), currency: z.string(),
   subtotal: z.number(), discount: z.number(), total: z.number(),
   // catalogId is the canonical catalog id the view needs to send replace_cart; absent when it could not be resolved.
   items: z.array(z.object({ variantId: z.string(), catalogId: z.string().optional(), title: z.string(), quantity: z.number(), unitPrice: z.number() })),
-  vouchers: z.array(z.object({ code: z.string(), status: z.string() })) });
+  vouchers: z.array(z.object({ code: z.string(), status: z.string() })),
+  // Automatic bundle promotions the retailer applied; they are part of discount.
+  promotions: z.array(z.object({ code: z.string(), title: z.string(), amount: z.number() })).optional() });
 export const viewOutputSchema = z.object({
   v: z.literal(1), kind: z.enum(['products', 'product', 'cart', 'checkout', 'status']),
   items: z.array(itemOutput).optional(),
@@ -56,18 +62,26 @@ export const viewOutputSchema = z.object({
   order: z.object({ id: z.string() }).optional(), state: z.string().optional(), error: z.string().optional(),
 });
 export const viewTool = { outputSchema: viewOutputSchema, _meta: appToolMeta };
-type ItemLike = { id: string; title: string; priceMinor: number | null; currency: string; availability: string; snapshotFresh: boolean };
+type ItemLike = { id: string; title: string; priceMinor: number | null; currency: string; availability: string; snapshotFresh: boolean;
+  productId?: string; productTitle?: string; options?: { size?: string; color?: string }; seller?: { id: string; name: string };
+  delivery?: { feeMinor: number | null; minDays: number; maxDays: number } };
 type CartLike = { id: string; status: string; revision: number; currency: string; subtotal: number; discount: number; total: number;
-  items: { variantId: string; title: string; quantity: number; unitPrice: number }[]; vouchers: { code: string; status: string }[] };
+  items: { variantId: string; title: string; quantity: number; unitPrice: number }[]; vouchers: { code: string; status: string }[];
+  promotions?: { code: string; title: string; amount: number }[] };
 type CheckoutLike = { id: string; status: string; total: number; currency: string; expiresAt: string; continueUrl?: string; orderId?: string };
 
 const item = (value: ItemLike) => ({ id: value.id, title: value.title, priceMinor: value.priceMinor, currency: value.currency,
-  availability: value.availability, snapshotFresh: value.snapshotFresh });
+  availability: value.availability, snapshotFresh: value.snapshotFresh,
+  ...(value.productId ? { productId: value.productId } : {}), ...(value.productTitle ? { productTitle: value.productTitle } : {}),
+  ...(value.options ? { options: { ...(value.options.size ? { size: value.options.size } : {}), ...(value.options.color ? { color: value.options.color } : {}) } } : {}),
+  ...(value.seller ? { seller: { id: value.seller.id, name: value.seller.name } } : {}),
+  ...(value.delivery ? { delivery: { feeMinor: value.delivery.feeMinor, minDays: value.delivery.minDays, maxDays: value.delivery.maxDays } } : {}) });
 const cart = (value: CartLike, catalogIds?: ReadonlyMap<string, string>) => ({ id: value.id, status: value.status, revision: value.revision, currency: value.currency,
   subtotal: value.subtotal, discount: value.discount, total: value.total,
   items: value.items.map(line => ({ variantId: line.variantId, ...(catalogIds?.has(line.variantId) ? { catalogId: catalogIds.get(line.variantId)! } : {}),
     title: line.title, quantity: line.quantity, unitPrice: line.unitPrice })),
-  vouchers: value.vouchers.map(voucher => ({ code: voucher.code, status: voucher.status })) });
+  vouchers: value.vouchers.map(voucher => ({ code: voucher.code, status: voucher.status })),
+  ...(value.promotions?.length ? { promotions: value.promotions.map(promotion => ({ code: promotion.code, title: promotion.title, amount: promotion.amount })) } : {}) });
 
 export const productsView = (value: readonly ItemLike[] | { groups: { query: string; items: ItemLike[] }[] }): View => {
   if (!('groups' in value)) return { v: 1, kind: 'products', items: value.map(item) };

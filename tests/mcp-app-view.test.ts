@@ -319,3 +319,44 @@ test('MCP App view: no open cart, and an open cart without catalog ids is merged
   assert.match(last(view.posted, 'ui/message').params!.content[0].text, /không tạo giỏ mới/);
   assert(!view.posted.some(message => message.method === 'tools/call' && message.params!.name === 'prepare_mutation'));
 });
+
+const PRODUCT = '55555555-5555-4555-8555-555555555555';
+const offer = (id: string, size: string, seller: string, price: number, extra: Record<string, unknown> = {}) => ({ id, title: `Áo polo ${size}`,
+  priceMinor: price, currency: 'VND', availability: 'in_stock', snapshotFresh: true, productId: PRODUCT, productTitle: 'Áo polo basic',
+  options: { size, color: 'trắng' }, seller: { id: seller, name: seller === 'a' ? 'ShowMeOut Official' : 'Kho Thời Trang 24h' },
+  delivery: { feeMinor: seller === 'a' ? 20000 : 0, minDays: seller === 'a' ? 2 : 1, maxDays: seller === 'a' ? 4 : 2 }, ...extra });
+const OFFER = (n: number) => `6666666${n}-6666-4666-8666-666666666666`;
+
+test('MCP App view: offers of one product are one card with size, seller and delivery; the chosen offer goes into the cart', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-input', { arguments: { query: 'polo', shoppingSession: SESSION } });
+  view.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'products', items: [
+    offer(OFFER(1), 'M', 'a', 219000), offer(OFFER(2), 'M', 'b', 234000), offer(OFFER(3), 'L', 'a', 219000),
+    offer(OFFER(4), 'L', 'b', 234000, { availability: 'out_of_stock' })] } });
+  assert.match(view.text(), /Kết quả tìm kiếm \(1\)/); assert.equal(boxes(view).length, 1);
+  assert.match(view.text(), /Giao dự kiến 2–4 ngày · phí giao 20[.\s ]?000/); assert.match(view.text(), /miễn phí giao/);
+  assert.match(view.text(), /nhà bán và phí giao là dữ liệu giả lập/);
+  button(view, 'Size L - Áo polo basic').fire('click');
+  const radios: FakeNode[] = []; view.app.find(node => { if (node.type === 'radio') radios.push(node); return false; });
+  assert.equal(radios.length, 2); assert.equal(radios[1]!.disabled, true); // Out-of-stock seller cannot be chosen.
+  button(view, 'Size M - Áo polo basic').fire('click');
+  const fresh: FakeNode[] = []; view.app.find(node => { if (node.type === 'radio') fresh.push(node); return false; });
+  fresh[1]!.checked = true; fresh[1]!.fire('change');
+  assert.match(view.text(), /234[.\s ]?000/);
+  const pick = boxes(view)[0]!; pick.checked = true; pick.fire('change');
+  view.app.find(node => node.type === 'number')!.value = '2';
+  addButton(view).fire('click');
+  await nextCall(view, 'get_active_cart'); ok(view, { v: 1, kind: 'cart' });
+  assert.deepEqual((await nextCall(view, 'prepare_mutation')).items, [{ variantId: OFFER(2), quantity: 2 }]);
+});
+
+test('MCP App view: the cart shows retailer bundle promotions and accepted codes', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-input', { arguments: { shoppingSession: SESSION } });
+  view.notify('ui/notifications/tool-result', { structuredContent: cartOf([{ quantity: 1, catalogId: ITEM }], {
+    discount: 60000, total: 90000, vouchers: [{ code: 'SAVE10', status: 'accepted' }],
+    promotions: [{ code: 'COMBO_AO_QUAN', title: 'Combo áo + quần: giảm 50.000 ₫ mỗi bộ', amount: 50000 }] }) });
+  assert.match(view.text(), /Khuyến mãi COMBO_AO_QUAN/); assert.match(view.text(), /-50[.\s ]?000/);
+  assert.match(view.text(), /Mã SAVE10 Đã áp dụng/); assert.match(view.text(), /Tổng cộng 90[.\s ]?000/);
+  assert.match(view.text(), /chưa gồm phí giao/);
+});

@@ -61,7 +61,8 @@ test('one MCP shopping session keeps one cart: grouped search, active cart, refu
     const found = await run('search_products', { queries: ['áo thun', 'quần jean'], limit: 3, shoppingSession: session });
     const groups = found.value.groups as { query: string; items: Item[] }[];
     assert.deepEqual(groups.map(group => group.query), ['áo thun', 'quần jean']);
-    assert(groups.every(group => group.items.length > 0 && group.items.length <= 3));
+    // limit counts products: each group has at most 3 products, with all of their offers.
+    assert(groups.every(group => group.items.length > 0 && new Set(group.items.map(item => (item as Item & { productId: string }).productId)).size <= 3));
     assert.equal(found.structured?.kind, 'products');
     assert.deepEqual(found.structured?.groups, groups.map(group => ({ query: group.query, itemIds: group.items.map(item => item.id) })));
     assert.equal(found.structured?.items.length, new Set(groups.flatMap(group => group.items.map(item => item.id))).size);

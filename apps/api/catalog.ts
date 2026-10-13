@@ -95,7 +95,8 @@ export async function activate(pool: Pool, scope: Scope, mappingId: string, expe
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),now()+interval '15 minutes',now()+interval '24 hours',$9)
         ON CONFLICT(tenant_id,environment,source_id) DO UPDATE SET item=excluded.item,search_text=excluded.search_text,mapping_id=excluded.mapping_id,
           observed_at=excluded.observed_at,commercial_expires_at=excluded.commercial_expires_at,descriptive_expires_at=excluded.descriptive_expires_at,generation=excluded.generation`,
-      [scope.tenant, scope.environment, row.sourceId, variantId, productId, mappingId, item, normalizeSearch(`${item.title} ${item.variantId}`), generation]);
+      [scope.tenant, scope.environment, row.sourceId, variantId, productId, mappingId, item, normalizeSearch([item.title, item.variantId,
+        item.productTitle, item.options?.color, item.options?.size].filter(Boolean).join(' ')), generation]);
     }
     for (const sourceId of tombstones) {
       const previous = (await db.query('SELECT item,tombstone_revision FROM variants WHERE source_id=$1 FOR UPDATE', [sourceId])).rows[0];
@@ -111,14 +112,17 @@ export async function activate(pool: Pool, scope: Scope, mappingId: string, expe
   });
 }
 
+// limit counts products, not rows: every matching offer (size, colour, seller) of the first `limit` products is returned, so a
+// product card can offer all of its variants and sellers. Rows of one product stay together, in source order.
 export async function searchCatalog(pool: Pool, scope: Scope, query: string, limit = 10) {
   if (query.length > 200 || !Number.isInteger(limit) || limit < 1 || limit > 50) throw new AppError('invalid_search');
   const terms = normalizeSearch(query).split(/\s+/).filter(Boolean).map(term => `%${term.replace(/[\\%_]/g, '\\$&')}%`);
   return scoped(pool, scope, async db => {
-    const result = await db.query(`SELECT canonical_id AS id, product_id, item, mapping_id, generation, observed_at,
-      commercial_expires_at, commercial_expires_at>now() AS fresh
-      FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND search_text LIKE ALL($1::text[])
-      ORDER BY source_id LIMIT $2`, [terms, limit]);
+    const result = await db.query(`WITH matched AS (SELECT canonical_id AS id, product_id, source_id, item, mapping_id, generation, observed_at,
+        commercial_expires_at, commercial_expires_at>now() AS fresh
+        FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND search_text LIKE ALL($1::text[])),
+      products AS (SELECT product_id, min(source_id) AS first FROM matched GROUP BY product_id ORDER BY first LIMIT $2)
+      SELECT matched.* FROM matched JOIN products USING (product_id) ORDER BY products.first, matched.source_id LIMIT 600`, [terms, limit]);
     return result.rows.map(publicItem);
   });
 }
@@ -127,7 +131,11 @@ function publicItem(row: { item: CatalogItem; id: string; product_id: string; fr
   return { id: row.id, productId: row.product_id, title: item.title, retailerVariantId: item.variantId,
     priceMinor: row.fresh ? item.priceMinor : null, currency: item.currency, availability: row.fresh ? item.availability : 'unknown',
     snapshotFresh: row.fresh, observedAt: row.observed_at, commercialExpiresAt: row.commercial_expires_at,
-    mappingId: row.mapping_id, generation: row.generation, retailerUrl: item.url, imageUrl: item.imageUrl };
+    mappingId: row.mapping_id, generation: row.generation, retailerUrl: item.url, imageUrl: item.imageUrl,
+    // Offer facts when the retailer supplies them. The delivery fee is commercial, so it is suppressed with the price when stale.
+    ...(item.productTitle ? { productTitle: item.productTitle } : {}), ...(item.category ? { category: item.category } : {}),
+    ...(item.options ? { options: item.options } : {}), ...(item.seller ? { seller: item.seller } : {}),
+    ...(item.delivery ? { delivery: { ...item.delivery, feeMinor: row.fresh ? item.delivery.feeMinor : null } } : {}) };
 }
 export async function getCatalogItem(pool: Pool, scope: Scope, id: string) {
   return scoped(pool, scope, async db => {

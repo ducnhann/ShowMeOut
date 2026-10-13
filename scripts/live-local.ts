@@ -9,7 +9,7 @@ import { seedBuyer } from '../apps/mock-retailer/hosted.ts';
 import { retailerOperations } from '../apps/api/retailer.ts';
 import { enqueueImport, runImportJob } from '../apps/worker/jobs.ts';
 import { defaultMapping, ScopeSchema } from '../packages/contracts/catalog.ts';
-import { expandedRetailerItems } from '../packages/contracts/retailer-fixture.ts';
+import { marketplaceRetailerItems } from '../packages/contracts/retailer-fixture.ts';
 import { fetchUcpProfile } from '../packages/contracts/ucp/remote.ts';
 
 const { PUBLIC_ORIGIN, AUTH_ISSUER, AUTH_AUDIENCE, AUTH_CLIENT_IDS } = process.env;
@@ -51,7 +51,7 @@ const retailerToken = randomUUID();
 const retailer = retailerServer(retailerDb, retailerToken, { hostedOrigin: anyCommerce ? hostedOrigin : undefined });
 let api: ReturnType<typeof apiServer> | undefined; let refresh: NodeJS.Timeout | undefined; let refreshing = false;
 try {
-  await seedRetailer(retailerDb, expandedRetailerItems, 2);
+  await seedRetailer(retailerDb, marketplaceRetailerItems(anyCommerce ? hostedOrigin : undefined), 3);
   if (anyCommerce && process.env.DEMO_BUYER_SUBJECT && process.env.DEMO_BUYER_SECRET) await seedBuyer(retailerDb, process.env.DEMO_BUYER_SUBJECT!, process.env.DEMO_BUYER_SECRET!);
   const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: anyCommerce ? 3101 : 0 });
   const mapping = await approveMapping(pool, scope, defaultMapping, 'local-live-bootstrap');

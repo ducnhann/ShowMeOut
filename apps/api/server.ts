@@ -169,7 +169,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       title: 'Search products', description: 'Search synthetic Vietnamese catalog snapshots. Freshness is shown; guest shopping tools are available when the synthetic commerce demo is enabled. Hosts that support MCP Apps also show selectable product cards. Pass either query, or queries (up to 5) when the shopper asks for several kinds of products in one message (for example shirts and trousers): one call returns one result grouped by query, so everything picked goes into the same cart.' +
         (config.commerce ? ' Pass the shoppingSession from start_shopping_session when you have one.' : ''),
       inputSchema: z.object({ query: z.string().max(200).optional(), queries: z.array(z.string().trim().min(1).max(200)).min(1).max(5).optional(),
-        limit: z.number().int().min(1).max(50).default(10).describe('Maximum results per query'), ...sessionArg }).strict(),
+        limit: z.number().int().min(1).max(50).default(10).describe('Maximum products per query; every size, colour and seller offer of each product is returned'), ...sessionArg }).strict(),
       annotations: { readOnlyHint: true, openWorldHint: false }, ...viewTool,
     }, args => result(async () => {
       await checkSession((args as { shoppingSession?: string }).shoppingSession);

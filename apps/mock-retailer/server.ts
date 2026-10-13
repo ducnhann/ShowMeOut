@@ -8,6 +8,7 @@ import { AppError } from '../../packages/contracts/errors.ts';
 import { registerRetailerCommerce } from './commerce.ts';
 import { registerHostedCheckout } from './hosted.ts';
 import { admitHosted } from './admission.ts';
+import { productArt } from '../../packages/contracts/product-art.ts';
 
 export async function seedRetailer(pool: Pool, items = retailerItems, revision = 1) {
   await pool.query('INSERT INTO snapshots(revision,items) VALUES ($1,$2) ON CONFLICT(revision) DO NOTHING', [revision, JSON.stringify(items)]);
@@ -22,6 +23,8 @@ export function retailerServer(pool: Pool, token: string, options: { allowTestFa
   });
   boundHttpWork(app, () => true, 1200);
   app.addHook('onRequest', async (request, reply) => {
+    // Product illustrations are public like the policy pages: no bearer and no hosted-checkout admission.
+    if (request.url.startsWith('/assets/')) return;
     if (request.url.startsWith('/checkout/') || request.url.startsWith('/orders/') || request.url.startsWith('/policies/')) {
       reply.header('cache-control', 'no-store').header('referrer-policy', 'same-origin');
       if (request.headers.origin && request.headers.origin !== new URL(options.hostedOrigin ?? 'https://retailer.example').origin) throw new AppError('origin_denied', 403);
@@ -40,7 +43,9 @@ export function retailerServer(pool: Pool, token: string, options: { allowTestFa
     if (!row) return reply.code(404).send({ error: 'snapshot_not_found' });
     const offset = Number(offsetText ?? 0); const items = row.items as unknown[];
     if (offset > items.length) return reply.code(400).send({ error: 'invalid_cursor' });
-    const page = items.slice(offset, offset + 1); const next = offset + page.length;
+    // One item per page exercises cursor handling; larger snapshots use bigger pages so they stay within the importer's 100 pages.
+    const size = Math.max(1, Math.ceil(items.length / 100));
+    const page = items.slice(offset, offset + size); const next = offset + page.length;
     return { snapshot_id: row.id, revision: Number(row.revision), items: page, total: items.length, complete: next >= items.length, next_cursor: next < items.length ? `${row.id}:${next}` : null };
   });
   app.get('/catalog/items/:id', async (request, reply) => {
@@ -48,6 +53,17 @@ export function retailerServer(pool: Pool, token: string, options: { allowTestFa
     const items = (await pool.query('SELECT items FROM snapshots ORDER BY revision DESC LIMIT 1')).rows[0]?.items as typeof retailerItems | undefined;
     const item = items?.find(item => item.ma_bien_the === id);
     return item ?? reply.code(404).send({ error: 'not_found' });
+  });
+  // The image a snapshot row names in anh, drawn from that row's own category and colour.
+  app.get('/assets/:file', async (request, reply) => {
+    const parsed = z.object({ file: z.string().regex(/^[a-z0-9-]{1,80}\.svg$/) }).strict().safeParse(request.params);
+    if (!parsed.success) return reply.code(404).send({ error: 'not_found' });
+    const items = (await pool.query('SELECT items FROM snapshots ORDER BY revision DESC LIMIT 1')).rows[0]?.items as typeof retailerItems | undefined;
+    const item = items?.find(row => { try { return new URL(row.anh).pathname === `/assets/${parsed.data.file}`; } catch { return false; } });
+    if (!item) return reply.code(404).send({ error: 'not_found' });
+    return reply.type('image/svg+xml').header('cache-control', 'public, max-age=3600').header('x-content-type-options', 'nosniff')
+      .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'")
+      .send(productArt({ category: item.danh_muc, color: item.thuoc_tinh?.mau, label: item.ten_san_pham ?? item.ten }));
   });
   const hostedOrigin = options.hostedOrigin ?? 'https://retailer.example';
   const hostedUrl = new URL(hostedOrigin);

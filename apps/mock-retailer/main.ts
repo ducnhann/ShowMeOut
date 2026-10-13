@@ -1,6 +1,6 @@
 import { database } from '../api/db.ts';
 import { retailerServer, seedRetailer } from './server.ts';
-import { expandedRetailerItems } from '../../packages/contracts/retailer-fixture.ts';
+import { marketplaceRetailerItems } from '../../packages/contracts/retailer-fixture.ts';
 import { seedBuyer } from './hosted.ts';
 const url = process.env.RETAILER_DATABASE_URL; const token = process.env.RETAILER_TOKEN;
 if (!url || !token) throw new Error('RETAILER_DATABASE_URL and RETAILER_TOKEN are required');
@@ -9,7 +9,8 @@ if (commerceEnabled && !process.env.RETAILER_HOSTED_ORIGIN) {
   throw new Error('Commerce demo requires RETAILER_HOSTED_ORIGIN');
 }
 if (Boolean(process.env.DEMO_BUYER_SUBJECT) !== Boolean(process.env.DEMO_BUYER_SECRET)) throw new Error('Set both optional retailer buyer credentials or neither');
-const pool = database(url); await seedRetailer(pool, expandedRetailerItems, 2);
+// Product images point at this retailer's public /assets route when its hosted origin is configured.
+const pool = database(url); await seedRetailer(pool, marketplaceRetailerItems(process.env.RETAILER_HOSTED_ORIGIN?.trim() || undefined), 3);
 if (commerceEnabled && process.env.DEMO_BUYER_SUBJECT && process.env.DEMO_BUYER_SECRET) await seedBuyer(pool, process.env.DEMO_BUYER_SUBJECT!, process.env.DEMO_BUYER_SECRET!);
 const app = retailerServer(pool, token, { hostedOrigin: commerceEnabled ? process.env.RETAILER_HOSTED_ORIGIN!.trim() : undefined });
 await app.listen({ host: '127.0.0.1', port: 3101 });

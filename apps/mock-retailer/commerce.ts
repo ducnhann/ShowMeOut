@@ -4,11 +4,12 @@ import type { Pool, PoolClient } from 'pg';
 import { RetailerOperationSchema, RetailerCheckoutSchema, type RetailerOperation } from '../../packages/contracts/commerce.ts';
 import type { SourceItem } from '../../packages/contracts/catalog.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
+import { bundlePromotions, type Promotion } from './promotions.ts';
 
 type Outcome = Record<string, unknown> & { status: 'succeeded' | 'failed_confirmed' };
 const failed = (error: string): Outcome => ({ status: 'failed_confirmed', error });
 const cartView = (row: Record<string, unknown>) => ({ id: row.id, status: row.status, revision: row.revision,
-  currency: row.currency, items: row.items, vouchers: row.voucher_results, subtotal: Number(row.subtotal),
+  currency: row.currency, items: row.items, vouchers: row.voucher_results, promotions: row.promotions ?? [], subtotal: Number(row.subtotal),
   discount: Number(row.discount), total: Number(row.total) });
 const checkoutView = (row: Record<string, unknown>) => ({ id: row.id, cartId: row.cart_id, status: row.status,
   revision: row.revision, currency: row.currency, total: Number(row.total), expiresAt: row.continuation_expires_at,
@@ -21,18 +22,21 @@ async function continuationUrl(db: Pool | PoolClient, checkout: Record<string, u
     ORDER BY created_at,operation_id LIMIT 1`, [checkout.owner_key, checkout.id])).rows[0];
   return original?.url;
 }
-const discounts = (codes: string[], subtotal: number) => {
+// Bundle promotions first, then SAVE10 on what is left; the cart discount is their sum.
+const discounts = (codes: string[], subtotal: number, promotions: Promotion[]) => {
   const results = [...new Set(codes.map(code => code.toUpperCase()))].map(code => ({ code, status: code === 'SAVE10' ? 'accepted' : 'rejected' }));
-  return { results, codes: results.map(row => row.code), discount: results.some(row => row.status === 'accepted') ? Math.floor(subtotal / 10) : 0 };
+  const automatic = promotions.reduce((sum, promotion) => sum + promotion.amount, 0);
+  const voucher = results.some(row => row.status === 'accepted') ? Math.floor((subtotal - automatic) / 10) : 0;
+  return { results, codes: results.map(row => row.code), promotions, discount: automatic + voucher };
 };
 
 export async function priceLines(db: PoolClient, requested: { variantId: string; quantity: number }[]): Promise<
-  { error: string } | { lines: { variantId: string; title: string; quantity: number; unitPrice: number }[]; subtotal: number }
+  { error: string } | { lines: { variantId: string; title: string; quantity: number; unitPrice: number }[]; subtotal: number; promotions: Promotion[] }
 > {
   if (new Set(requested.map(line => line.variantId)).size !== requested.length) return { error: 'duplicate_variant' } as const;
   const source = (await db.query('SELECT items FROM snapshots ORDER BY revision DESC LIMIT 1')).rows[0]?.items as SourceItem[] | undefined;
   if (!source) return { error: 'catalog_unavailable' } as const;
-  const lines = [];
+  const lines = []; const categories: (string | undefined)[] = [];
   let subtotal = 0;
   for (const input of requested) {
     const item = source.find(row => row.ma_bien_the === input.variantId);
@@ -42,9 +46,11 @@ export async function priceLines(db: PoolClient, requested: { variantId: string;
     if (!Number.isSafeInteger(unitPrice) || unitPrice < 0) return { error: 'invalid_price' } as const;
     subtotal += unitPrice * input.quantity;
     if (!Number.isSafeInteger(subtotal)) return { error: 'invalid_total' } as const;
-    lines.push({ variantId: item.ma_bien_the, title: item.ten, quantity: input.quantity, unitPrice });
+    // Offers of one product differ by seller, so the line names the seller.
+    lines.push({ variantId: item.ma_bien_the, title: item.nguoi_ban ? `${item.ten} · ${item.nguoi_ban.ten}` : item.ten, quantity: input.quantity, unitPrice });
+    categories.push(item.danh_muc);
   }
-  return { lines, subtotal } as const;
+  return { lines, subtotal, promotions: bundlePromotions(lines.map((line, index) => ({ ...line, category: categories[index] }))) } as const;
 }
 
 async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: string): Promise<Outcome> {
@@ -52,10 +58,11 @@ async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: str
     await db.query("UPDATE carts SET status='canceled',revision=revision+1,updated_at=now() WHERE owner_key=$1 AND status='active' AND expires_at<=now()", [input.ownerKey]);
     const priced = await priceLines(db, input.items);
     if ('error' in priced) return failed(priced.error);
-    const voucher = discounts(input.codes ?? [], priced.subtotal);
-    const result = await db.query(`INSERT INTO carts(owner_key,status,currency,items,subtotal,total,discount,voucher_codes,voucher_results)
-      VALUES($1,'active','VND',$2,$3,$3::bigint-$4::bigint,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING *`,
-    [input.ownerKey, JSON.stringify(priced.lines), priced.subtotal, voucher.discount, JSON.stringify(voucher.codes), JSON.stringify(voucher.results)]);
+    const voucher = discounts(input.codes ?? [], priced.subtotal, priced.promotions);
+    const result = await db.query(`INSERT INTO carts(owner_key,status,currency,items,subtotal,total,discount,voucher_codes,voucher_results,promotions)
+      VALUES($1,'active','VND',$2,$3,$3::bigint-$4::bigint,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING *`,
+    [input.ownerKey, JSON.stringify(priced.lines), priced.subtotal, voucher.discount, JSON.stringify(voucher.codes), JSON.stringify(voucher.results),
+      JSON.stringify(voucher.promotions)]);
     return result.rowCount ? { status: 'succeeded', cart: cartView(result.rows[0]) } : failed('active_cart_exists');
   }
   if (input.type === 'replace_cart' || input.type === 'set_vouchers' || input.type === 'cancel_cart' || input.type === 'create_checkout') {
@@ -81,14 +88,15 @@ async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: str
     if (input.type === 'replace_cart') {
       const priced = await priceLines(db, input.items);
       if ('error' in priced) return failed(priced.error);
-      const voucher = discounts(input.codes ?? [], priced.subtotal);
+      const voucher = discounts(input.codes ?? [], priced.subtotal, priced.promotions);
       const row = (await db.query(`UPDATE carts SET items=$1,subtotal=$2,discount=$4,total=$2::bigint-$4::bigint,voucher_codes=$5,voucher_results=$6,
-        revision=revision+1,updated_at=now() WHERE id=$3 RETURNING *`,
-      [JSON.stringify(priced.lines), priced.subtotal, input.cartId, voucher.discount, JSON.stringify(voucher.codes), JSON.stringify(voucher.results)])).rows[0];
+        promotions=$7,revision=revision+1,updated_at=now() WHERE id=$3 RETURNING *`,
+      [JSON.stringify(priced.lines), priced.subtotal, input.cartId, voucher.discount, JSON.stringify(voucher.codes), JSON.stringify(voucher.results),
+        JSON.stringify(voucher.promotions)])).rows[0];
       return { status: 'succeeded', cart: cartView(row) };
     }
     if (input.type === 'set_vouchers') {
-      const voucher = discounts(input.codes, Number(cart.subtotal));
+      const voucher = discounts(input.codes, Number(cart.subtotal), (cart.promotions ?? []) as Promotion[]);
       const row = (await db.query(`UPDATE carts SET voucher_codes=$1,voucher_results=$2,discount=$3,total=subtotal-$3,
         revision=revision+1,updated_at=now() WHERE id=$4 RETURNING *`, [JSON.stringify(voucher.codes), JSON.stringify(voucher.results), voucher.discount, input.cartId])).rows[0];
       return { status: 'succeeded', cart: cartView(row) };
@@ -120,10 +128,11 @@ async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: str
     if (!input.items.length) return failed('empty_checkout');
     const priced = await priceLines(db, input.items);
     if ('error' in priced) return failed(priced.error);
-    const voucher = discounts(input.codes ?? [], priced.subtotal);
+    const voucher = discounts(input.codes ?? [], priced.subtotal, priced.promotions);
     await db.query(`UPDATE carts SET items=$1,subtotal=$2,total=$2::bigint-$3::bigint,discount=$3,voucher_codes=$4,voucher_results=$5,
-      revision=revision+1,updated_at=now() WHERE id=$6`,
-    [JSON.stringify(priced.lines), priced.subtotal, voucher.discount, JSON.stringify(voucher.codes), JSON.stringify(voucher.results), checkout.cart_id]);
+      promotions=$7,revision=revision+1,updated_at=now() WHERE id=$6`,
+    [JSON.stringify(priced.lines), priced.subtotal, voucher.discount, JSON.stringify(voucher.codes), JSON.stringify(voucher.results), checkout.cart_id,
+      JSON.stringify(voucher.promotions)]);
     const row = (await db.query('UPDATE checkouts SET total=$1,revision=revision+1,updated_at=now() WHERE id=$2 RETURNING *',
       [priced.subtotal-voucher.discount, input.checkoutId])).rows[0];
     return { status: 'succeeded', checkout: checkoutView(row) };

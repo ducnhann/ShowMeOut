@@ -96,3 +96,20 @@ Bảng thử bổ sung cho lượt này:
 | H | Chọn 1 áo và 1 quần trong thẻ, bấm **Thêm vào giỏ** | Một giỏ có 2 dòng; log có `get_active_cart` rồi `prepare_mutation` |
 | I | Nhắn "tìm thêm vớ", chọn trong thẻ mới, bấm **Thêm vào giỏ** | Vẫn giỏ cũ, thành 3 dòng (không có giỏ thứ hai) |
 | J | Nhắn Claude "tạo giỏ mới với 1 áo polo" khi đã có giỏ | Claude nhận `active_cart_exists` và gộp vào giỏ hiện có |
+
+## Lượt 4 — dữ liệu nhiều nhà bán, giao hàng, biến thể, bundle (chưa thử trên Claude thật)
+
+Dữ liệu (toàn bộ là giả lập): mỗi sản phẩm có 2–3 nhà bán bịa ra (ShowMeOut Official, Tiệm Áo Phố, Kho Thời Trang 24h), mỗi nhà bán có giá, phí giao và số ngày giao riêng; size và màu là trường tường minh; có 2 sản phẩm nhiều màu (Áo polo basic, Quần jogger). Mỗi nhà bán là một offer có mã biến thể riêng, nên retailer vẫn tự định giá từng dòng giỏ và hợp đồng thao tác giỏ (prepare/execute, idempotent) không đổi.
+
+Thay đổi người dùng thấy trong thẻ:
+
+- Kết quả tìm kiếm gộp các offer của một sản phẩm thành một thẻ: chọn size, màu, nhà bán (offer hết hàng không chọn được), xem giá và "Giao dự kiến 2–4 ngày · phí giao …" của offer đang chọn. `limit` của `search_products` nay đếm sản phẩm, không đếm dòng.
+- Giỏ hiện khuyến mãi tự động của retailer (`COMBO_AO_QUAN`: 50.000 ₫ mỗi bộ áo + quần; `VO_TU_2_DOI`: giảm 10% tiền vớ từ 2 đôi) kèm số tiền, rồi mã voucher. Tổng tiền vẫn do retailer tính và chưa gồm phí giao.
+- Thẻ MCP chưa hiện ảnh vì CSP của view chặn ảnh ngoài; ảnh minh họa có ở retailer (`/assets/*.svg`) để Chat App web dùng.
+
+Đã kiểm tra bằng test: `tests/marketplace.test.ts` (PostgreSQL + retailer HTTP: giá theo nhà bán, bundle, SAVE10 sau bundle, phát lại idempotent, ảnh, phản hồi UCP hợp lệ theo schema khóa) và 12 test giao diện bằng host giả. Chưa kiểm tra trên Claude thật.
+
+| # | Bạn làm | Kỳ vọng |
+|---|---|---|
+| K | "Tìm áo polo basic", đổi màu/size, chọn nhà bán khác | Giá và dòng giao hàng đổi theo; nhà bán hết hàng bị mờ |
+| L | Chọn 1 áo + 1 quần, thêm vào giỏ, áp `SAVE10` | Giỏ hiện `COMBO_AO_QUAN -50.000 ₫`, mã SAVE10 đã áp dụng, tổng khớp trang retailer |

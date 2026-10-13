@@ -84,8 +84,11 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
             totals: [{ type: 'subtotal', amount: cart.subtotal }, ...(Number(cart.discount) > 0 ? [{ type: 'discount', amount: -Number(cart.discount) }] : []), { type: 'total', amount: cart.total }],
             messages: [...messages, ...feedback, ...(kind === 'cart' && resource.status !== 'active' ? [{ type: 'info',
               code: `cart_${resource.status}`, content: `This cart is ${resource.status}. Create a new cart to shop again.` }] : [])],
-            ...(discount ? { discounts: { codes: (cart.vouchers as Row[]).map(entry => entry.code), applied: (cart.vouchers as Row[])
-              .filter(entry => entry.status === 'accepted').map(entry => ({ code: entry.code, title: 'SAVE10', amount: cart.discount })) } } : {}) };
+            // The retailer discount is its automatic bundle promotions plus the accepted voucher (the remainder).
+            ...(discount ? { discounts: { codes: (cart.vouchers as Row[]).map(entry => entry.code), applied: [
+              ...((cart.promotions ?? []) as Row[]).map(entry => ({ title: entry.title, amount: entry.amount, automatic: true })),
+              ...(cart.vouchers as Row[]).filter(entry => entry.status === 'accepted').map(entry => ({ code: entry.code, title: 'SAVE10',
+                amount: cart.discount - ((cart.promotions ?? []) as Row[]).reduce((sum: number, promotion) => sum + promotion.amount, 0) }))] } } : {}) };
           if (kind === 'checkout') {
             Object.assign(response, { status, links: [{ type: 'privacy_policy', url: `${retailerOrigin}/policies/privacy` },
               { type: 'terms_of_service', url: `${retailerOrigin}/policies/terms` }], expires_at: new Date(resource.expiresAt).toISOString() });
