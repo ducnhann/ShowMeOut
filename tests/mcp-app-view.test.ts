@@ -507,3 +507,27 @@ test('MCP App view: a search made in the view is one tool_call and replaces the 
   ok(view, polo()); await tick();
   assert.equal(cards(view).length, 1);
 });
+
+test('MCP App view: tapping the detail picture opens a large viewer in the same frame; Đóng, Esc and the backdrop close it', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-input', { arguments: { query: 'polo', shoppingSession: SESSION } });
+  view.notify('ui/notifications/tool-result', { structuredContent: polo() });
+  openCard(view);
+  const dialog = () => view.app.find(node => node.attributes.role === 'dialog');
+  const hero = () => view.app.find(node => node.className === 'zoombtn')!;
+  assert.equal(dialog(), undefined);
+  assert.match(hero().attributes['aria-label']!, /^Xem ảnh lớn - Áo polo basic/); assert.match(hero().textContent, /Phóng to/);
+  const before = view.posted.length;
+  hero().fire('click'); // a notification: it changes only this view, nothing is sent out
+  assert.equal(view.posted.filter((m, i) => i >= before && (m.method === 'tools/call' || m.method === 'ui/message')).length, 0);
+  assert.equal(dialog()?.attributes['aria-modal'], 'true'); assert.match(dialog()!.attributes['aria-label']!, /Áo polo basic/);
+  assert(dialog()!.find(node => /\bzoom\b/.test(node.className))); assert.match(dialog()!.textContent, /Đóng/);
+  button(view, 'Đóng ảnh').fire('click'); assert.equal(dialog(), undefined);
+  hero().fire('click'); (dialog()!.listeners.keydown![0] as (e: unknown) => void)({ key: 'Escape' }); assert.equal(dialog(), undefined);
+  hero().fire('click'); const box = dialog()!;
+  (box.listeners.click![0] as (e: unknown) => void)({ target: box.children[0] }); assert(dialog()); // a tap on the picture itself keeps it open
+  (box.listeners.click![0] as (e: unknown) => void)({ target: box }); assert.equal(dialog(), undefined);
+  // The choice made before opening survives the viewer.
+  button(view, 'Size L - Áo polo basic').fire('click'); hero().fire('click'); button(view, 'Đóng ảnh').fire('click');
+  assert.equal(button(view, 'Size L - Áo polo basic').attributes['aria-pressed'], 'true');
+});

@@ -56,7 +56,13 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .pic svg path{stroke:var(--outline)}
 .pic.sm{width:64px;height:64px;flex:none;border-radius:8px}
 .pic.thumb{width:48px;height:48px;border-radius:6px;flex:none}
-.pic.hero{aspect-ratio:1/1;max-height:340px}
+.pic.hero img,.pic.zoom img{object-fit:contain}
+.zoombtn{position:relative;display:block;width:min(100%,340px);margin:0 auto;padding:0;border:0;background:none;border-radius:10px;cursor:zoom-in;line-height:0}
+.zoomhint{position:absolute;right:8px;bottom:8px;padding:3px 9px;border-radius:999px;background:var(--card);color:var(--ink);border:1px solid var(--line);font-size:12px;font-weight:700;line-height:1.4}
+.lightbox{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;background:rgba(8,11,24,.92)}
+.lightbox .pic.zoom{width:min(100%,520px,calc(100vh - 120px));min-width:180px;flex:none;border-radius:12px}
+.lightbox .cap{color:#fff;font-weight:700;text-align:center;line-height:1.3;max-width:520px}
+.lightbox .close{min-width:120px;background:var(--card);color:var(--ink);border:1px solid var(--line);font-weight:700}
 .pcard .name{font-weight:700;word-break:break-word;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .pcard .sub{color:var(--muted);font-size:12.5px;line-height:1.35}
 .pcard .colors{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:12.5px}
@@ -66,7 +72,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .pcard .who{margin-top:auto;padding-top:6px;border-top:1px solid var(--line)}
 .badge{align-self:flex-start;padding:1px 8px;border-radius:6px;background:var(--soft);font-size:12px;font-weight:700}
 .pcard .price,.big-price{font-weight:800;font-variant-numeric:tabular-nums}
-.thumbs{display:flex;gap:8px;margin:10px 0 4px}
+.thumbs{display:flex;justify-content:center;gap:8px;margin:10px 0 4px}
 .thumbbtn{padding:0;border-radius:8px;border:2px solid transparent;background:none;line-height:0}
 .thumbbtn.on{border-color:var(--ink)}
 .big-price{font-size:24px;letter-spacing:-.02em;margin:4px 0 12px}
@@ -697,11 +703,26 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     return node;
   }
 
+  // --- picture viewer: the same picture, large, inside this iframe (no new window, no network); Esc, the scrim or Đóng closes it ---
+  function lightbox(it, name) {
+    var box = el('div', 'lightbox'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Ảnh sản phẩm - ' + name);
+    var shut = button('Đóng', 'ghost close', function () { events.notification('zoom', { open: false }); }, 'Đóng ảnh');
+    add(box, art(it, 'zoom'), el('div', 'cap', name + (opt(it, 'color') ? ' - ' + opt(it, 'color') : '')), shut);
+    box.addEventListener('click', function (e) { if (e && e.target === box) events.notification('zoom', { open: false }); });
+    box.addEventListener('keydown', function (e) {
+      if (!e) return;
+      if (e.key === 'Escape') events.notification('zoom', { open: false });
+      else if (e.key === 'Tab') { if (e.preventDefault) e.preventDefault(); if (shut.focus) shut.focus(); }
+    });
+    if (shut.focus) setTimeout(function () { shut.focus(); }, 0);
+    return box;
+  }
+
   // --- product detail: pictures by colour, size chips, one row per seller, then add to cart or buy now ---
   function detail(group, canGoBack) {
     var rows = group.rows; var first = rows[0]; var name = productName(first);
     var sizes = distinct(rows, 'size'); var colors = distinct(rows, 'color');
-    var state = { size: sizes[0] || null, color: colors[0] || null, offer: null, qty: 1 };
+    var state = { size: sizes[0] || null, color: colors[0] || null, offer: null, qty: 1, zoom: false };
     header(name, { back: canGoBack || (S.products && S.products.length > 1) ? backToProducts : null });
     var body = el('div', 'detail'); add(app, body);
     function matching() {
@@ -710,6 +731,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     local.pick = function (d) { pick(d.key, d.value); };
     local.offer = function (d) { state.offer = d.offer; draw(); };
     local.quantity = function (d) { state.qty = Math.max(1, Math.min(20, state.qty + d.by)); draw(); };
+    local.zoom = function (d) { state.zoom = !!d.open; draw(); if (!state.zoom && opener && opener.focus) opener.focus(); };
     function pick(key, value) {
       state[key] = value; state.offer = null;
       if (!matching().length) {
@@ -718,12 +740,16 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
       }
       draw();
     }
+    var opener = null;
     function draw() {
       clear(body);
       var list = matching();
       if (!state.offer || list.indexOf(state.offer) < 0) state.offer = list.filter(canSell)[0] || list[0] || null;
       var it = state.offer || first;
-      add(body, art(it, 'hero'));
+      var zoomBtn = opener = el('button', 'zoombtn'); zoomBtn.setAttribute('aria-label', 'Xem ảnh lớn - ' + name);
+      add(zoomBtn, art(it, 'hero'), el('span', 'zoomhint', 'Phóng to'));
+      zoomBtn.addEventListener('click', function () { events.notification('zoom', { open: true }); });
+      add(body, zoomBtn);
       if (colors.length > 1) {
         var thumbs = el('div', 'thumbs');
         colors.forEach(function (c) {
@@ -782,6 +808,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
       buy.disabled = !ready; add(body, buy);
       add(body, el('p', 'muted note', 'Mua ngay thanh toán cả giỏ hàng của phiên này, gồm cả sản phẩm đã thêm trước đó.'));
       add(body, shopLink(false));
+      if (state.zoom) add(body, lightbox(it, name));
       schedule();
     }
     draw();

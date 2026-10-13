@@ -26,7 +26,7 @@ View không gọi retailer hay API nào khác. Mọi thứ ra khỏi iframe đi 
 
 | Loại | Việc | Thông điệp thực tế | Ví dụ trong view |
 |---|---|---|---|
-| `notification` | Chỉ đổi trạng thái giao diện cục bộ, không gửi gì ra ngoài. | (không có) và `ui/notifications/size-changed`, `ui/notifications/initialized` cho host biết kích thước và trạng thái | chọn size, chọn nhà bán, đổi số lượng |
+| `notification` | Chỉ đổi trạng thái giao diện cục bộ, không gửi gì ra ngoài. | (không có) và `ui/notifications/size-changed`, `ui/notifications/initialized` cho host biết kích thước và trạng thái | chọn size, chọn nhà bán, đổi số lượng, mở/đóng ảnh lớn |
 | `tool_call` | Nhờ host chạy một MCP tool và trả kết quả. | `tools/call` | `get_active_cart`, `prepare_mutation` + `execute_mutation` khi bấm **Thêm vào giỏ**, **Thanh toán** |
 | `prompt` | Nhờ host gửi một câu ngôn ngữ tự nhiên thay người dùng. | `ui/message` | chỉ dùng khi host không cho chạy tool, hoặc khi cần Claude xử lý tiếp |
 
@@ -47,6 +47,7 @@ Giao diện gọn, ít trang trí; màu vàng chỉ dùng cho điểm nhấn nh�
 - Giỏ trình bày như hóa đơn: mỗi nhà bán một khối kẻ đậm, dòng hàng kẻ mảnh, tổng kẻ chấm.
 - Size là các nút chữ thường; size đang chọn có viền đậm.
 - Thẻ sản phẩm trong hàng vuốt ngang có viền và nền riêng: ảnh vuông có viền mảnh, tên tối đa 2 dòng, chấm màu cùng tên màu, giá (có chữ "Từ" nhỏ khi các nhà bán khác giá), nhà bán ở dưới đường kẻ mảnh; các thẻ cao bằng nhau và thanh cuộn ngang mảnh hợp nền tối.
+- Màn chi tiết: ảnh sản phẩm hiện trọn (`object-fit: contain`, vuông, tối đa 340 px, canh giữa) nên không bị cắt/phóng khi khung rộng. Bấm vào ảnh mở cửa sổ xem ảnh lớn ngay trong khung (`role=dialog`, `aria-modal`); đóng bằng nút **Đóng**, phím Esc hoặc bấm nền tối; tiêu điểm về ảnh khi đóng. Đây là sự kiện `notification` `zoom`, không gửi gì ra ngoài và không tải thêm gì từ mạng.
 - Nút chính màu mực. Mọi màn (chi tiết, giỏ, giỏ trống, thanh toán, hoàn tất, kết quả thao tác, lỗi) đều có nút **Quay lại cửa hàng**: về danh sách sản phẩm vừa xem, hoặc về trang Cửa hàng nếu chưa có danh sách.
 - Màu: mực chàm `#18213b`, giấy trắng ngà xanh `#f4f6f5`, vàng `#f6c945`, đỏ `#c23b22` (lỗi), xanh `#17794f` (thành công); bản tối đảo mực và giấy.
 - Chữ: font hệ thống (view không được tải font ngoài vì CSP không cho mạng), đặt nét bằng độ đậm 800, giãn chữ âm nhẹ cho tiêu đề và số liệu dạng bảng (`tabular-nums`) cho giá.
