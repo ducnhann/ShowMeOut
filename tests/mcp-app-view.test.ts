@@ -426,7 +426,8 @@ test('MCP App view: a completed order shows what was bought, the sellers and the
     checkout: { id: ITEM, status: 'completed', total: 150000, currency: 'VND', expiresAt: '2026-10-20T12:00:00Z' }, order: { id: 'order-7' } } });
   assert.match(view.text(), /Đơn giả lập đã được đặt/); assert.match(view.text(), /Áo polo basic/); assert.match(view.text(), /Bán bởi VESNA/);
   assert.match(view.text(), /Dự kiến giao/); assert.match(view.text(), /Mã đơn order-7/); assert.match(view.text(), /Không thu tiền/);
-  assert.equal(all(view, node => node.tag === 'button').filter(node => node.className !== 'icon').length, 0);
+  // The only way on from a finished order is back to the shop.
+  assert.deepEqual(all(view, node => node.tag === 'button').filter(node => node.className !== 'icon').map(node => node.textContent), ['Quay lại cửa hàng']);
 });
 
 test('MCP App view: picking size, seller and quantity is a notification (local only); adding is a tool_call; a view without tool access sends a prompt', async () => {
@@ -451,4 +452,21 @@ test('MCP App view: picking size, seller and quantity is a notification (local o
   openCard(plain); button(plain, 'Thêm vào giỏ').fire('click'); await tick();
   plain.reply('tools/call', { content: [{ type: 'text', text: 'x' }] }, { message: 'no tools' }); await tick();
   assert(plain.posted.some(message => message.method === 'ui/message'));
+});
+
+test('MCP App view: "Quay lại cửa hàng" returns to the last products, or asks Claude for more when there are none', async () => {
+  const done = { structuredContent: { v: 1, kind: 'checkout', checkout: { id: ITEM, status: 'completed', total: 150000, currency: 'VND' }, order: { id: 'order-7' } } };
+  const shop = mountView(); await connected(shop);
+  shop.notify('ui/notifications/tool-result', { structuredContent: polo() });
+  shop.notify('ui/notifications/tool-result', cartOf([{ quantity: 2, catalogId: ITEM }]));
+  shop.notify('ui/notifications/tool-result', done);
+  assert.match(shop.text(), /Đơn giả lập đã được đặt/);
+  button(shop, 'Quay lại cửa hàng').fire('click');
+  assert.match(shop.text(), /Kết quả tìm kiếm \(1\)/); assert.equal(cards(shop).length, 1);
+  assert.equal(all(shop, node => node.className === 'count').length, 0); // The finished cart no longer counts in the bag.
+
+  const bare = mountView(); await connected(bare);
+  bare.notify('ui/notifications/tool-result', done);
+  button(bare, 'Quay lại cửa hàng').fire('click'); await tick();
+  assert.match(String(last(bare.posted, 'ui/message').params!.content[0].text), /tiếp tục mua sắm/);
 });

@@ -135,10 +135,11 @@ Phía server: dòng giỏ có thêm `productId`, tên sản phẩm, loại hàng
 | N | Chọn size, màu, nhà bán khác, bấm **Thêm vào giỏ**, rồi quay lại và thêm quần | Một giỏ, hai dòng, nhóm theo nhà bán, có khuyến mãi combo |
 | O | Bấm **Thanh toán**, mở trang retailer, xác nhận, quay lại bấm "Kiểm tra trạng thái đơn" | Màn "Đặt đơn thành công" có món, nhà bán, ngày giao dự kiến |
 
-## Lượt 6 — diện mạo mới "thước dây" và lớp sự kiện (chưa thử trên Claude thật)
+## Lượt 6 — diện mạo mới và lớp sự kiện (chưa thử trên Claude thật)
 
-Giao diện đổi diện mạo (bảng màu mực chàm và vàng thước, thanh thước báo bước, chọn size dạng đoạn thước, giỏ dạng hóa đơn) và tách mọi trao đổi với host thành ba loại sự kiện `notification`, `tool_call`, `prompt`. Chức năng, chữ hiển thị chính và mã tool giữ nguyên lượt 5. Mô tả đầy đủ ở `docs/MCP_APP_UI.md`.
+Giao diện đổi diện mạo (bảng màu mực chàm, giỏ dạng hóa đơn, size là nút chữ thường) và tách mọi trao đổi với host thành ba loại sự kiện `notification`, `tool_call`, `prompt`. Chức năng, chữ hiển thị chính và mã tool giữ nguyên lượt 5. Mô tả đầy đủ ở `docs/MCP_APP_UI.md`.
 
+- Màn "Đặt đơn thành công" có nút **Quay lại cửa hàng**: về danh sách sản phẩm vừa xem, hoặc nhờ Claude gợi ý thêm nếu thẻ không có danh sách. Sau khi đặt đơn, nút **Giỏ** không còn hiện số của giỏ cũ.
 - Thêm `pnpm dev:view`: host thử nghiệm cục bộ để xem giao diện và nhật ký sự kiện mà không cần Claude.
-- Đã kiểm tra: 17 test giao diện (thêm một test chứng minh chọn size, nhà bán, số lượng không gửi gì ra host; thêm vào giỏ là `tool_call`; host không có tool thì chuyển sang `prompt`), một lượt Chromium sáng/tối ở 320 px và 420 px, và luồng chọn → giỏ → thanh toán → hoàn tất trên host thử nghiệm (0 lỗi console).
-- Chưa kiểm tra: Claude web thật (ảnh qua tunnel, chiều cao thẻ, chuyển màn). Ba bước M, N, O của lượt 5 vẫn là bước thử; nhìn thêm: thanh thước ở đầu mỗi màn và kim chuyển bước.
+- Đã kiểm tra: 18 test giao diện (có test cho ba loại sự kiện và cho nút quay lại cửa hàng), một lượt Chromium ở 320 px và 420 px, sáng và tối, và luồng chọn → giỏ → thanh toán → hoàn tất → quay lại cửa hàng trên host thử nghiệm (0 lỗi console).
+- Chưa kiểm tra: Claude web thật (ảnh qua tunnel, chiều cao thẻ, chuyển màn). Ba bước M, N, O của lượt 5 vẫn là bước thử; thêm: sau bước O, bấm **Quay lại cửa hàng** phải về danh sách sản phẩm.

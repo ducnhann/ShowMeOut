@@ -34,20 +34,19 @@ Repo hiện dùng cầu nối viết tay theo đúng đặc tả (resource, `_me
 
 ## Thiết kế
 
-Chủ đề là thước dây của thợ may, vì đây là shop thời trang và size là việc quan trọng nhất khi mua:
+Giao diện gọn, ít trang trí; màu vàng chỉ dùng cho điểm nhấn nhỏ (số trong nút Giỏ, nhà bán đang chọn, dấu tích đặt đơn):
 
-- Thanh thước dây vàng dưới tiêu đề cho biết đang ở bước nào trong chuỗi thật: Chọn, Chi tiết, Giỏ, Thanh toán. Kim chỉ trượt từ vạch bước trước sang vạch bước này (chuyển động duy nhất tự chạy, tắt khi người dùng bật giảm chuyển động).
-- Chọn size là một đoạn thước có vạch chia; size đang chọn tô vàng.
 - Giỏ trình bày như hóa đơn: mỗi nhà bán một khối kẻ đậm, dòng hàng kẻ mảnh, tổng kẻ chấm.
-- Nút chính màu mực (không dùng vàng) để màu vàng chỉ còn nghĩa "thước và lựa chọn".
-- Màu: mực chàm `#18213b`, giấy trắng ngà xanh `#f4f6f5`, vàng thước `#f6c945`, đỏ chỉ khâu `#c23b22` (lỗi), xanh chỉ `#17794f` (thành công); bản tối đảo mực và giấy.
+- Size là các nút chữ thường; size đang chọn có viền đậm.
+- Nút chính màu mực. Từ màn hoàn tất có nút **Quay lại cửa hàng** để về danh sách sản phẩm vừa xem (nếu thẻ chỉ mở từ đơn hàng và chưa có danh sách, nút nhờ Claude gợi ý thêm sản phẩm).
+- Màu: mực chàm `#18213b`, giấy trắng ngà xanh `#f4f6f5`, vàng `#f6c945`, đỏ `#c23b22` (lỗi), xanh `#17794f` (thành công); bản tối đảo mực và giấy.
 - Chữ: font hệ thống (view không được tải font ngoài vì CSP không cho mạng), đặt nét bằng độ đậm 800, giãn chữ âm nhẹ cho tiêu đề và số liệu dạng bảng (`tabular-nums`) cho giá.
-- Co giãn từ 320 px; focus bàn phím hiện rõ; giảm chuyển động được tôn trọng.
+- Co giãn từ 320 px; focus bàn phím hiện rõ.
 
 ## Chạy thử
 
 ```
-node --experimental-transform-types --test tests/mcp-app-view.test.ts   # 17 test view, không cần DB
+node --experimental-transform-types --test tests/mcp-app-view.test.ts   # 18 test view, không cần DB
 pnpm dev:view                                                           # mở http://127.0.0.1:4179/
 ```
 

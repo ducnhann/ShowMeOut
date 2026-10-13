@@ -31,12 +31,6 @@ p{margin:0 0 10px}
 .muted{color:var(--muted);font-size:12.5px}
 .ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
 .hd{display:flex;align-items:center;gap:10px;margin-bottom:10px}
-.ruler{margin:0 0 14px}
-.tape{position:relative;height:12px;border-radius:2px;background-color:var(--tape);background-image:linear-gradient(90deg,var(--tape-ink) 1px,transparent 1px),linear-gradient(90deg,var(--tape-ink) 1px,transparent 1px);background-size:6px 5px,30px 9px;background-repeat:repeat-x;background-position:0 100%}
-.pin{position:absolute;top:-5px;width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:9px solid var(--ink);transform:translateX(-50%);transition:left .45s cubic-bezier(.2,.8,.2,1)}
-.at0{left:12.5%}.at1{left:37.5%}.at2{left:62.5%}.at3{left:87.5%}
-.steps{display:grid;grid-template-columns:repeat(4,1fr);margin-top:5px;text-align:center;font-size:11.5px;color:var(--muted)}
-.steps .on{color:var(--ink);font-weight:800}
 button{font:inherit;font-weight:700;padding:9px 16px;border-radius:10px;border:1.5px solid var(--ink);background:var(--ink);color:var(--paper);cursor:pointer}
 button:focus-visible,.pcard:focus-visible,.seller:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 button.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
@@ -64,10 +58,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .thumbbtn{padding:0;border-radius:8px;border:2px solid transparent;background:none;line-height:0}
 .thumbbtn.on{border-color:var(--ink)}
 .big-price{font-size:24px;letter-spacing:-.02em;margin:4px 0 12px}
-.sizes{display:inline-flex;margin:6px 0 12px;border:1.5px solid var(--ink);border-radius:4px;overflow:hidden;background:var(--card)}
-button.chip{border:0;border-right:1.5px solid var(--ink);border-radius:0;min-width:50px;padding:15px 14px 7px;background-color:var(--card);color:var(--ink);background-image:linear-gradient(90deg,var(--ink) 1px,transparent 1px);background-size:6px 6px;background-repeat:repeat-x;background-position:0 0;font-variant-numeric:tabular-nums}
-button.chip:last-child{border-right:0}
-button.chip.on{background-color:var(--tape);color:var(--tape-ink);background-image:linear-gradient(90deg,var(--tape-ink) 1px,transparent 1px)}
+.sizes{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+button.chip{min-width:46px;padding:7px 14px;border-radius:8px;background:transparent;color:var(--ink);border:1.5px solid var(--line);font-variant-numeric:tabular-nums}
+button.chip.on{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
 .sellers{display:flex;flex-direction:column;margin:6px 0 4px}
 .seller{display:flex;align-items:center;gap:12px;padding:11px 8px 11px 12px;border-top:1px solid var(--line);cursor:pointer}
 .seller:last-child{border-bottom:1px solid var(--line)}
@@ -103,7 +96,6 @@ input[type=text]{flex:1;min-width:0;padding:9px 12px;border:1.5px solid var(--li
 .done{display:flex;align-items:center;gap:10px;font-weight:800;font-size:17px;letter-spacing:-.01em;margin-bottom:8px}
 .done .tick{width:30px;height:30px;border-radius:6px;background:var(--tape);color:var(--tape-ink);display:flex;align-items:center;justify-content:center;font-size:16px}
 textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit}
-@media (prefers-reduced-motion:reduce){.pin{transition:none}}
 </style>
 </head>
 <body>
@@ -362,7 +354,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
   }
   function applyState(data) {
     if (data.kind === 'cart') { S.cart = data.cart && data.cart.status === 'active' ? data.cart : null; if (S.cart) S.lastCart = S.cart; S.op = null; }
-    else if (data.kind === 'checkout' && data.checkout) { S.op = null; }
+    else if (data.kind === 'checkout' && data.checkout) { S.op = null; S.cart = null; } // the cart moved on to checkout, so the bag starts empty again
     else if (data.kind === 'status' && data.state !== 'unknown_outcome') S.op = null;
   }
   // Tell Claude what the view just did, so a later chat request works on the same session and cart (best effort).
@@ -425,24 +417,6 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     draw();
     add(app, noticeEl); schedule();
   }
-  // The tape measure under the title shows where the shopper is in the one real sequence: pick, look, cart, checkout.
-  // The pin slides from the previous screen's mark to this one (the only motion that runs on its own); a reduced-motion setting turns it off.
-  var STEPS = ['Chọn', 'Chi tiết', 'Giỏ', 'Thanh toán'];
-  var lastStep = null;
-  function ruler(step) {
-    var box = el('div', 'ruler');
-    box.setAttribute('role', 'img'); box.setAttribute('aria-label', 'Bước ' + (step + 1) + ' trên 4: ' + STEPS[step]);
-    var tape = el('div', 'tape'); var pin = el('div', 'pin at' + (lastStep === null ? step : lastStep));
-    add(tape, pin);
-    var labels = el('div', 'steps');
-    STEPS.forEach(function (name, i) { add(labels, el('span', i === step ? 'on' : '', name)); });
-    add(box, tape, labels);
-    if (lastStep !== null && lastStep !== step && typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(function () { requestAnimationFrame(function () { pin.className = 'pin at' + step; }); });
-    } else pin.className = 'pin at' + step;
-    lastStep = step;
-    return box;
-  }
   function header(title, opts) {
     var hd = el('div', 'hd');
     if (opts && opts.back) add(hd, button('←', 'icon', opts.back, 'Quay lại'));
@@ -455,7 +429,6 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
       add(hd, bag);
     }
     add(app, hd);
-    if (opts && typeof opts.step === 'number') add(app, ruler(opts.step));
   }
   // The bag always reads the session's open cart from the retailer, so an older view in the chat never shows a stale cart.
   function openCart() {
@@ -612,7 +585,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     var total = 0;
     sections.forEach(function (section) { section.cards = byProduct(section.rows); total += section.cards.length; });
     if (single && total === 1) { detail(sections[0].cards[0], false); return; }
-    header(single ? 'Chi tiết sản phẩm' : 'Kết quả tìm kiếm (' + total + ')', { step: 0 });
+    header(single ? 'Chi tiết sản phẩm' : 'Kết quả tìm kiếm (' + total + ')');
     add(app, el('p', 'muted', 'Giá, tồn kho và giao hàng là ảnh chụp có hạn dùng; nhà bán và phí giao là dữ liệu giả lập. Retailer kiểm tra lại khi bạn thêm vào giỏ và khi xác nhận.'));
     if (!items.length) { add(app, el('p', '', 'Không có sản phẩm phù hợp.')); return; }
     sections.forEach(function (section) {
@@ -648,7 +621,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     var rows = group.rows; var first = rows[0]; var name = productName(first);
     var sizes = distinct(rows, 'size'); var colors = distinct(rows, 'color');
     var state = { size: sizes[0] || null, color: colors[0] || null, offer: null, qty: 1 };
-    header(name, { back: canGoBack || (S.products && S.products.length > 1) ? backToProducts : null, step: 1 });
+    header(name, { back: canGoBack || (S.products && S.products.length > 1) ? backToProducts : null });
     var body = el('div', 'detail'); add(app, body);
     function matching() {
       return rows.filter(function (r) { return (!state.size || opt(r, 'size') === state.size) && (!state.color || opt(r, 'color') === state.color); });
@@ -786,7 +759,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     function withQty(line, qty) {
       return items.map(function (l) { return l === line ? { catalogId: l.catalogId, title: l.title, quantity: qty } : l; });
     }
-    header('Giỏ hàng', { nobag: true, back: S.products && S.products.length ? backToProducts : null, step: 2 });
+    header('Giỏ hàng', { nobag: true, back: S.products && S.products.length ? backToProducts : null });
     add(app, el('p', 'muted', (CART_STATUS[c.status] || String(c.status || '')) + (c.revision ? ' · phiên bản ' + c.revision : '')));
     if (!items.length) add(app, add(el('div', 'rows'), row('Giỏ hàng trống', '')));
     groupBySeller(items).forEach(function (g) {
@@ -870,7 +843,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
   function checkout(d) {
     var c = d.checkout; var snap = S.lastCart;
     if (c.status === 'completed') { complete(d, snap); return; }
-    header('Thanh toán', { nobag: true, step: 3 });
+    header('Thanh toán', { nobag: true });
     add(app, el('p', '', CHECKOUT_STATUS[c.status] || String(c.status || '')));
     var sum = summary(snap); if (sum) add(app, sum);
     var rows = el('div', 'rows');
@@ -901,7 +874,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
   }
   function complete(d, snap) {
     var c = d.checkout;
-    header('Đặt đơn thành công', { nobag: true, step: 3 });
+    header('Đặt đơn thành công', { nobag: true });
     var ok = el('div', 'done'); add(ok, el('span', 'tick', '✓'), el('span', '', 'Đơn giả lập đã được đặt')); add(app, ok);
     var sum = summary(snap); if (sum) add(app, sum);
     var rows = el('div', 'rows');
@@ -911,6 +884,12 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     if (d.order) add(rows, row('Mã đơn', String(d.order.id)));
     add(app, rows);
     add(app, el('p', 'note muted', 'Không thu tiền: đây là đơn giả lập của retailer thử nghiệm.'));
+    add(app, button('Quay lại cửa hàng', 'cta', backToShop));
+  }
+  // Back to the products this view last showed; a view opened only from an order has none, so Claude is asked to show more.
+  function backToShop() {
+    if (S.products && S.products.length) { backToProducts(); return; }
+    ask('Tôi muốn tiếp tục mua sắm, hãy gợi ý thêm sản phẩm. Dùng phiên mua sắm hiện tại.');
   }
 
   function status(d) {
