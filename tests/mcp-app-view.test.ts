@@ -428,3 +428,27 @@ test('MCP App view: a completed order shows what was bought, the sellers and the
   assert.match(view.text(), /Dự kiến giao/); assert.match(view.text(), /Mã đơn order-7/); assert.match(view.text(), /Không thu tiền/);
   assert.equal(all(view, node => node.tag === 'button').filter(node => node.className !== 'icon').length, 0);
 });
+
+test('MCP App view: picking size, seller and quantity is a notification (local only); adding is a tool_call; a view without tool access sends a prompt', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-result', { structuredContent: polo() });
+  openCard(view);
+  const before = view.posted.length;
+  button(view, 'Size L - Áo polo basic').fire('click');
+  sellerRows(view)[0]!.fire('click');
+  button(view, 'Thêm 1 sản phẩm').fire('click');
+  // Nothing was sent to the host: these three clicks only changed what this view shows.
+  assert.equal(view.posted.length, before);
+  assert.match(view.text(), /− 2 \+/); // The quantity changed on screen.
+  // The cart change is a tool_call, not a chat message.
+  button(view, 'Thêm vào giỏ').fire('click');
+  assert.deepEqual(await nextCall(view, 'start_shopping_session'), {});
+  assert(!view.posted.some(message => message.method === 'ui/message'));
+
+  // A host that cannot run tools gets the same request as a prompt.
+  const plain = mountView(); plain.reply('ui/initialize', {}); await tick();
+  plain.notify('ui/notifications/tool-result', { structuredContent: polo() });
+  openCard(plain); button(plain, 'Thêm vào giỏ').fire('click'); await tick();
+  plain.reply('tools/call', { content: [{ type: 'text', text: 'x' }] }, { message: 'no tools' }); await tick();
+  assert(plain.posted.some(message => message.method === 'ui/message'));
+});

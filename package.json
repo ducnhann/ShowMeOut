@@ -19,6 +19,7 @@
     "dev:worker": "node --env-file=.env --import tsx apps/worker/main.ts",
     "dev:live": "node --env-file=.env --import tsx scripts/live-local.ts",
     "dev:claude": "tsx scripts/live-claude.ts",
+    "dev:view": "tsx scripts/view-playground.ts",
     "dev:ucp-client": "node --env-file=.env --import tsx apps/demo-client/main.ts",
     "demo:agent": "node --env-file=.env --import tsx apps/demo-client/agent.ts",
     "demo": "tsx scripts/demo.ts",
