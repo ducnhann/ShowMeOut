@@ -18,8 +18,8 @@ Each task gets an immutable commit and its own QC verdict. QC reviews the exact 
 
 | ID | Deliverable | Plan | AC | State |
 |---|---|---|---|---|
-| P0 | Runtime/dependency baseline and per-worktree graph readiness | tool setup | P0 | Initial worktree inspection done; full baseline pending |
-| A1 | Structured shopping instructions and bounded typed agent turn | ucp-agent, Task A1 | A1 | Ready after P0 |
+| P0 | Runtime/dependency baseline and per-worktree graph readiness | tool setup | P0 | PASS; independent QC report 1bad4e0; both worktrees 97 tests passed |
+| A1 | Structured shopping instructions and bounded typed agent turn | ucp-agent, Task A1 | A1 | Dispatched to coder in GOAL mode; implementation running |
 | A2 | Chat shell and compact validated UCP catalog UI | ucp-agent, Task A2 | A2 | Wait A1 |
 | A3 | Direct cart/voucher/hosted checkout/recovery and shared chat state | ucp-agent, Task A3 | A3 | Wait A2 |
 | R1 | Read-only PostgreSQL catalog adapter and constrained mapping | retailer-onboarding, Task R1 | R1 | Wait A3 |
@@ -41,6 +41,8 @@ AC files: `docs/jarvis/ac/<ID>.md`. Reports: `docs/jarvis/reports/<ID>-coder.md`
 - Mapping is fixed retailer-rest-v1; onboarding portal, configurable checkout policy and channel exposure policy do not exist.
 - QC preflight ran dependency-free view/search tests: 23 passed at pinned baseline. Full suite/live Gemini/real Claude not verified in this planning chat.
 - Tool installation: [verified setup](CODEBASE_MEMORY_SETUP.md).
+
+Planning packet: dbac368 plus whitespace correction f424246. QC plan-readiness PASS; independent P0 PASS report commit `1bad4e0707338b7b8577e53da7d525529022c00e`. Coder imported matching docs at `47e77ba3a74f027cdbd09bee0c6807d76e9aee7e`. Current native child-report sends are blocked by automatic approval and parent wait_threads fails; direct report/thread reads work while Jarvis is active. Unattended handoffs need app-level reporting authorization in the child chats; never claim they are functioning until a send succeeds.
 
 ## Autonomy boundaries
 
