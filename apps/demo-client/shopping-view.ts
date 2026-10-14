@@ -1,0 +1,109 @@
+import { z } from 'zod';
+import type { AgentTurnResult } from './chat.ts';
+import type { ChatMessage } from './journal.ts';
+
+const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
+const price = z.object({ amount: z.number().int().nonnegative(), currency: z.string() });
+const option = z.object({ name: z.string(), label: z.string() });
+const variantSchema = z.object({ id: z.string(), title: z.string(), price: price.optional(), options: z.array(option).optional(),
+  seller: z.object({ name: z.string().optional() }).optional(), availability: z.object({ available: z.boolean().optional(), status: z.string().optional() }).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional() });
+const productSchema = z.object({ id: z.string(), title: z.string(), variants: z.array(variantSchema).optional() });
+const extensionSchema = z.object({ category: z.enum(['ao','quan','vay','vo','phu_kien']).optional(), snapshotFresh: z.boolean().optional(),
+  observedAt: z.string().optional(), commercialExpiresAt: z.string().optional(),
+  delivery: z.object({ feeMinor: z.number().int().nonnegative().nullable(), minDays: z.number().int().nonnegative(), maxDays: z.number().int().nonnegative() })
+    .refine(value => value.maxDays >= value.minDays).optional() });
+
+export function catalogGroups(results: AgentTurnResult['results']) {
+  return results.map(row => {
+    const response = row.response && typeof row.response === 'object' ? row.response as Record<string, unknown> : {};
+    const values = Array.isArray(response.products) ? response.products : response.product ? [response.product] : [];
+    return { query: row.query, products: values.flatMap(value => {
+      const parsed = productSchema.safeParse(value);
+      if (!parsed.success) return [];
+      const product = parsed.data;
+      return [{ id: product.id, title: product.title, variants: (product.variants ?? []).map(variant => {
+        const metadata = extensionSchema.safeParse(variant.metadata?.showmeout);
+        const facts = metadata.success ? metadata.data : {};
+        const options = variant.options ?? [];
+        const color = options.find(option => /^(color|colour|màu)$/i.test(option.name))?.label;
+        return { id: variant.id, title: variant.title, price: variant.price, options, seller: variant.seller?.name,
+          availability: variant.availability?.status, snapshotFresh: facts.snapshotFresh, delivery: facts.delivery,
+          selectable: variant.availability?.available === true && Boolean(variant.price) && facts.snapshotFresh !== false,
+          image: facts.category ? '/assets/product-art.svg?category=' + facts.category + '&color=' + encodeURIComponent(color ?? '') : '/assets/product-placeholder.svg' };
+      }) }];
+    }) };
+  });
+}
+
+const money = (value?: z.infer<typeof price>) => value ? value.amount.toLocaleString('vi-VN') + ' ' + value.currency : 'Price unavailable';
+export function renderShoppingPage(messages: ChatMessage[], csrf: string | undefined, pending: boolean, available: boolean) {
+  const latest = [...messages].reverse().find(message => message.results?.length)?.results ?? [];
+  const groups = catalogGroups(latest);
+  const products = [...new Map(groups.flatMap(group => group.products).map(product => [product.id, product])).values()];
+  const cards = groups.map(group => '<section class="query-group"><h3>' + escape(group.query) + '</h3><div class="product-rail">' +
+    (group.products.map(product => { const first = product.variants[0]; return '<article class="product-card"><img src="' + escape(first?.image ?? '/assets/product-placeholder.svg') +
+      '" alt="Synthetic illustration of ' + escape(product.title) + '"><div><h4>' + escape(product.title) + '</h4><p class="muted">' + escape(money(first?.price)) +
+      '</p><button class="detail-button" data-open="detail-' + escape(product.id) + '">View options <span aria-hidden="true">↗</span></button></div></article>'; }).join('') || '<p class="empty">No products returned. Send a new message to search again.</p>') + '</div></section>').join('');
+  const details = products.map(product => '<section class="product-detail" id="detail-' + escape(product.id) + '" hidden><button class="back" data-back>← Back to shop</button><div class="detail-layout"><img class="detail-image" src="' +
+    escape(product.variants[0]?.image ?? '/assets/product-placeholder.svg') + '" alt="Synthetic illustration"><div><p class="eyebrow">SYNTHETIC CATALOG</p><h2>' + escape(product.title) +
+    '</h2><p>Choose a known offer. Selection does not add to a cart.</p><fieldset class="offers"><legend>Size, colour and seller</legend>' + product.variants.map(variant =>
+      '<label class="offer"><input type="radio" name="variant-' + escape(product.id) + '" value="' + escape(variant.id) + '" data-title="' + escape(variant.title) + '"' + (variant.selectable ? '' : ' disabled') +
+      '><span><strong>' + escape(variant.options.map(option => option.label).join(' / ') || variant.title) + '</strong><small>' + escape(variant.seller ?? 'Seller not supplied') +
+      ' · ' + escape(money(variant.price)) + ' · ' + escape(variant.availability ?? 'Availability unknown') + '</small><small>' +
+      (variant.snapshotFresh === undefined ? 'Freshness not supplied' : variant.snapshotFresh ? 'Catalog snapshot · not reserved' : 'Stale snapshot') + '</small>' +
+      (variant.delivery ? '<small>Delivery estimate: ' + escape(variant.delivery.minDays) + '–' + escape(variant.delivery.maxDays) + ' days · fee ' +
+        escape(variant.delivery.feeMinor === null ? 'undetermined' : variant.price ? money({ amount: variant.delivery.feeMinor, currency: variant.price.currency }) : variant.delivery.feeMinor + ' (currency not supplied)') + ' · separate from cart totals</small>' : '') +
+      '</span></label>').join('') + '</fieldset><label class="quantity">Quantity <input name="quantity" type="number" min="1" max="20" value="1" required></label><button class="select-button">Select offer</button><p class="selection-status" role="status"></p><a class="direct-product" hidden>Continue in direct shopping →</a></div></div></section>').join('');
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ShowMeOut · shopping assistant</title><style>' + shoppingStyles +
+    '</style><script src="/assets/shopping.js" defer></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="/"><span>SMO</span>ShowMeOut</a><nav><a href="/search?q=áo">Browse</a><a href="/shopping">Shopping & recovery</a></nav></header><main id="content" tabindex="-1"><div class="welcome"><p class="eyebrow">YOUR UCP SHOPPING ASSISTANT</p><h1>A little help finding<br>your next favourite.</h1><p class="muted">Tell me what you’re looking for. Explore returned catalog offers.</p></div><section id="transcript" aria-label="Conversation">' +
+    messages.map(message => '<article class="message ' + (message.role === 'user' ? 'user' : 'assistant') + '"><span class="speaker">' + (message.role === 'user' ? 'You' : 'SMO') +
+      '</span><p>' + escape(message.text) + '</p></article>').join('') + '</section>' +
+    '<section id="shop-block" aria-label="Shopping results"' + (groups.length ? '' : ' hidden') + '><div class="shop-heading"><h2>From the catalog</h2><span>Synthetic offers</span></div><div id="shop-list">' + cards + '</div>' + details + '</section>' +
+    (pending ? '<p class="notice" role="status">A shopping request is pending. <a href="/shopping">Recover the original request</a>.</p>' : '') +
+    (!available || !csrf ? '<p class="notice" role="status">Chat is unavailable. You can still <a href="/search?q=áo">browse products</a> and <a href="/shopping">use shopping & recovery</a>.</p>' : '') +
+    '<form id="composer" method="post" action="/chat"><input type="hidden" name="csrf" value="' + escape(csrf) + '"><label for="prompt">What are you looking for?</label><div class="composer-box"><textarea id="prompt" name="prompt" maxlength="1000" rows="2" placeholder="A blue shirt and a pair of jeans…" required' + (!available || !csrf ? ' disabled' : '') +
+    '></textarea><button type="submit" aria-label="Send message"' + (!available || !csrf ? ' disabled' : '') + '>↑</button></div><p id="chat-status" role="status" aria-live="polite"></p><small>Synthetic shopping. No payment collected. Selection is separate from adding.</small></form></main><footer>Powered by your independent UCP client</footer></body></html>';
+}
+
+const shoppingStyles = `
+:root{color-scheme:light;--ink:#222624;--muted:#69716a;--line:#dce1d9;--paper:#f7f8f4;--yellow:#eeef79}*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}
+a{color:inherit}button,input,textarea{font:inherit}button{cursor:pointer}button:disabled,input:disabled{cursor:not-allowed;opacity:.5}
+:focus-visible{outline:3px solid #566e40;outline-offset:4px}header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px 5vw;border-bottom:1px solid var(--line)}
+.brand{white-space:nowrap;flex-shrink:0;display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:650}.brand span{background:var(--yellow);padding:6px 8px;font-size:12px;border-radius:6px}
+nav{display:flex;gap:20px;font-size:13px}main{max-width:790px;margin:auto;padding:40px 24px 10px}.welcome{padding:24px 0 32px}.eyebrow{font-size:11px;letter-spacing:.15em;font-weight:650;color:var(--muted)}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.17;font-weight:500;letter-spacing:-.04em;margin:12px 0 18px}h2{font-weight:550;line-height:1.3}h3{font-size:13px;margin:20px 0 10px;font-weight:600}h4{font-size:15px;line-height:1.3;margin:0}
+.muted,small{color:var(--muted)}.message{margin:18px 0;display:flex;gap:12px;align-items:flex-start}.message p{margin:0;white-space:pre-wrap;max-width:calc(100% - 44px)}.speaker{font-size:10px;flex:none;background:var(--yellow);padding:7px 4px;border-radius:50%;width:32px;text-align:center}
+.user{justify-content:flex-end}.user .speaker{display:none}.user p{background:#e9ece4;padding:12px 18px;border-radius:18px 18px 3px 18px}.shop-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.shop-heading h2{font-size:18px;margin:8px 0}.shop-heading span{font-size:11px;color:var(--muted)}
+.product-rail{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.product-card{background:white;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;gap:12px;min-width:0}.product-card img{width:80px;height:96px;object-fit:contain;flex:none;border-radius:6px}.product-card>div{min-width:0}.product-card p{font-size:12px;margin:8px 0}
+button{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:white;color:var(--ink)}.detail-button{font-size:12px;padding:5px 8px}.back{margin:12px 0;border:0;background:transparent;padding:8px 0}.detail-layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:24px;background:white;padding:20px;border:1px solid var(--line);border-radius:14px}.detail-image{width:100%;max-height:280px;object-fit:contain}.product-detail h2{font-size:24px;margin:10px 0}.product-detail p{font-size:14px}
+.offers{border:0;padding:0;min-width:0}.offers legend{font-size:12px;color:var(--muted);margin:10px 0}.offer{display:flex;gap:10px;padding:10px;border:1px solid var(--line);border-radius:8px;margin-bottom:8px}.offer input{accent-color:#334532}.offer strong{font-size:13px}.offer small{display:block;font-size:11px;margin-top:3px}.offer:has(input:checked){border-color:#334532;background:#f0f3e7}.quantity{display:flex;align-items:center;gap:12px;font-size:13px;margin:14px 0}.quantity input{width:65px;padding:5px;border:1px solid var(--line);border-radius:6px}.select-button{background:var(--ink);color:white}.direct-product{font-size:13px}.selection-status{color:#40532d}
+#composer{margin:30px 0 10px;position:relative;background:var(--paper);padding:12px 0 18px}#composer>label{font-size:12px;display:block;margin-bottom:8px}.composer-box{display:flex;gap:8px;align-items:flex-end;background:white;border:1px solid #cbd1c4;border-radius:16px;padding:12px}.composer-box textarea{width:100%;min-width:0;resize:vertical;border:0;background:transparent;max-height:180px;padding:4px}.composer-box button{background:var(--ink);color:white;flex:none;width:36px;height:36px;padding:0;border-radius:50%;font-size:23px}#composer small{font-size:10px;display:block;margin-top:10px;text-align:center}#chat-status{font-size:13px;margin:8px 0}.notice{padding:12px;background:#eef0dc;font-size:13px;border-radius:8px}
+footer{text-align:center;font-size:10px;color:var(--muted);padding:18px}.skip{position:absolute;left:-9999px}.skip:focus{left:12px;top:8px;background:white;padding:6px;z-index:5}[hidden]{display:none!important}
+@media(max-width:600px){header{padding:16px;align-items:flex-start}.brand{font-size:14px}nav{gap:8px;font-size:11px;flex-wrap:wrap;justify-content:flex-end}main{padding:20px 14px}.welcome{padding:14px 0}.product-rail{grid-template-columns:1fr}.detail-layout{grid-template-columns:1fr;padding:14px}.detail-image{height:160px}.product-card img{width:76px;height:84px}.shop-heading span{max-width:80px;text-align:right}}
+@media(prefers-reduced-motion:no-preference){.message,.product-card{animation:arrive .2s ease-out}@keyframes arrive{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}}
+`;
+
+export const shoppingScript = `'use strict';
+const composer=document.getElementById('composer');
+const status=document.getElementById('chat-status');
+let opener;
+document.addEventListener('error',event=>{const img=event.target;if(img instanceof HTMLImageElement&&!img.dataset.fallback){img.dataset.fallback='true';img.src='/assets/product-placeholder.svg';}},true);
+document.addEventListener('click',event=>{
+ const button=event.target.closest('button');if(!button)return;
+ if(button.dataset.open){opener=button;document.getElementById('shop-list').hidden=true;document.querySelectorAll('.product-detail').forEach(node=>node.hidden=true);const panel=document.getElementById(button.dataset.open);panel.hidden=false;panel.querySelector('[data-back]').focus();}
+ if(button.hasAttribute('data-back')){document.querySelectorAll('.product-detail').forEach(node=>node.hidden=true);document.getElementById('shop-list').hidden=false;if(opener)opener.focus();}
+ if(button.classList.contains('select-button')){const panel=button.closest('.product-detail');const chosen=panel.querySelector('input[type=radio]:checked:not(:disabled)');const qty=panel.querySelector('[name=quantity]');const note=panel.querySelector('.selection-status');
+ if(!chosen||!qty.checkValidity()){note.textContent='Choose an available offer and quantity from 1 to 20.';return;}
+ const selection={variantId:chosen.value,quantity:Number(qty.value)};document.dispatchEvent(new CustomEvent('shopping:selection',{detail:selection}));note.textContent='Selected '+qty.value+' × '+chosen.dataset.title+'. Not added to a cart.';const link=panel.querySelector('.direct-product');link.href='/product/'+encodeURIComponent(chosen.value);link.hidden=false;}
+});
+if(composer)composer.addEventListener('submit',async event=>{
+ event.preventDefault();const send=composer.querySelector('button');if(send.disabled)return;const prompt=composer.querySelector('[name=prompt]');if(!prompt.reportValidity())return;
+ send.disabled=true;status.textContent='Working on your message…';
+ try{const response=await fetch('/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:prompt.value,csrf:composer.querySelector('[name=csrf]').value})});
+ if(response.ok){window.location.reload();return;}const value=await response.json().catch(()=>({}));status.textContent=value.error||'Chat could not finish. Direct shopping and recovery are still available.';}
+ catch{status.textContent='Connection interrupted. Direct shopping and recovery are still available.';}finally{send.disabled=false;}
+});
+document.getElementById('prompt')?.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();composer.requestSubmit();}});
+`;

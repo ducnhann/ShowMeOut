@@ -40,13 +40,18 @@ function variant(item: Item, inputs?: { id: string; match: string }[]) {
   return { id: item.id, sku: item.retailerVariantId, title: item.title, description: { plain: item.title },
     price: { amount: item.priceMinor, currency: item.currency }, url: item.retailerUrl,
     availability: { available: item.availability === 'in_stock', status: item.availability },
+    ...(item.options ? { options: Object.entries(item.options).map(([name, label]) => ({ name, label })) } : {}),
+    ...(item.seller ? { seller: { name: item.seller.name } } : {}),
+    metadata: { showmeout: { snapshotFresh: item.snapshotFresh, observedAt: item.observedAt, commercialExpiresAt: item.commercialExpiresAt,
+      ...(item.category ? { category: item.category } : {}), ...(item.seller ? { sellerId: item.seller.id } : {}),
+      ...(item.delivery ? { delivery: item.delivery } : {}) } },
     media: [{ type: 'image', url: item.imageUrl, alt_text: item.title }], ...(inputs ? { inputs } : {}) };
 }
 function product(items: Item[], inputs?: Map<string, { id: string; match: string }[]>) {
   const prices = items.map(item => item.priceMinor as number);
   const first = items[0]!;
-  return { id: first.productId, title: first.title.replace(/\s+(M|L)$/, ''),
-    description: { plain: first.title.replace(/\s+(M|L)$/, '') }, url: first.retailerUrl,
+  return { id: first.productId, title: first.productTitle ?? first.title,
+    description: { plain: first.productTitle ?? first.title }, url: first.retailerUrl,
     price_range: { min: { amount: Math.min(...prices), currency: first.currency }, max: { amount: Math.max(...prices), currency: first.currency } },
     media: [{ type: 'image', url: first.imageUrl, alt_text: first.title }],
     variants: items.map(item => variant(item, inputs?.get(item.id))) };

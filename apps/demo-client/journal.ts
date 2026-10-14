@@ -1,6 +1,9 @@
 import { mkdirSync, openSync, closeSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import type { AgentTurnResult } from './chat.ts';
+
+export type ChatMessage = { role: 'user' | 'model'; text: string; results?: AgentTurnResult['results'] };
 
 export type JournalRequest = { key: string; owner: string; endpoint: string; method: 'POST' | 'PUT'; path: string; body: unknown };
 export type JournalEntry = JournalRequest & { response?: { status: number; body: any }; created: number };
@@ -15,9 +18,23 @@ export class CommerceJournal {
         body TEXT NOT NULL,response TEXT,created INTEGER NOT NULL,PRIMARY KEY(owner,key));
       CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,owner TEXT NOT NULL,access_token TEXT NOT NULL,csrf TEXT NOT NULL,expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS guests(id TEXT PRIMARY KEY,csrf TEXT NOT NULL,expires INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS logins(id TEXT PRIMARY KEY,verifier TEXT NOT NULL,nonce TEXT NOT NULL,expires INTEGER NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS logins(id TEXT PRIMARY KEY,verifier TEXT NOT NULL,nonce TEXT NOT NULL,expires INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS chat_messages(id INTEGER PRIMARY KEY,owner TEXT NOT NULL,role TEXT NOT NULL,text TEXT NOT NULL,results TEXT);`);
     if (!this.db.prepare('PRAGMA table_info(sessions)').all().some(column => column.name === 'account'))
       this.db.exec("ALTER TABLE sessions ADD COLUMN account TEXT NOT NULL DEFAULT ''");
+  }
+  chat(owner: string): ChatMessage[] {
+    return this.db.prepare('SELECT m.* FROM chat_messages m JOIN guests g ON g.id=m.owner WHERE m.owner=? AND g.expires>? ORDER BY m.id').all(owner, Date.now())
+      .map(row => ({ role: row.role === 'model' ? 'model' : 'user', text: String(row.text), ...(row.results ? { results: JSON.parse(String(row.results)) } : {}) }));
+  }
+  appendChat(owner: string, message: ChatMessage) {
+    if (!this.db.prepare('SELECT 1 FROM guests WHERE id=? AND expires>?').get(owner, Date.now())) throw new Error('shopping_session_required');
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.prepare('INSERT INTO chat_messages(owner,role,text,results) VALUES(?,?,?,?)').run(owner, message.role, message.text, message.results ? JSON.stringify(message.results) : null);
+      this.db.prepare('DELETE FROM chat_messages WHERE owner=? AND id NOT IN (SELECT id FROM chat_messages WHERE owner=? ORDER BY id DESC LIMIT 40)').run(owner, owner);
+      this.db.exec('COMMIT');
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
   prepare(request: JournalRequest): JournalEntry {
     this.db.exec('BEGIN IMMEDIATE');

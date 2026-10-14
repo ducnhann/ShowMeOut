@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import type { Content, ModelReply } from './agent.ts';
 import { validateCatalogResponse } from './ucp.ts';
+import { catalogCall, type ClientTransport } from './ucp.ts';
+import type { FastifyInstance } from 'fastify';
+import type { CommerceJournal } from './journal.ts';
+import { requireGuestClientSession } from './guest.ts';
 
 export type AgentTurnResult = { answer: string; calls: number; results: { query: string; response: unknown }[] };
 const query = z.string().trim().min(1).max(200);
@@ -114,4 +118,32 @@ export async function runShoppingTurn(prompt: string, history: Content[],
     contents.push({ role: 'user', parts: responses });
   }
   throw new Error('agent_turn_limit');
+}
+
+export function registerShoppingChat(app: FastifyInstance, journal: CommerceJournal,
+  config: { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport,
+  model: (contents: Content[], forced: boolean) => Promise<ModelReply>, available: boolean) {
+  const active = new Set<string>();
+  app.post('/chat', async (request, reply) => {
+    const body = z.object({ prompt: z.string().trim().min(1).max(1000), csrf: z.string().min(1).max(128) }).strict().parse(request.body);
+    const session = requireGuestClientSession(journal, request, body.csrf);
+    if (!available) return reply.code(503).send({ error: 'Chat is unavailable. You can still search products and use shopping/recovery.' });
+    if (active.has(session.owner)) return reply.code(409).send({ error: 'Please wait for the current reply.' });
+    active.add(session.owner);
+    try {
+      const history: Content[] = [];
+      for (const message of journal.chat(session.owner)) {
+        history.push({ role: message.role, parts: [{ text: message.text }] });
+        if (message.results?.length) history.push({ role: 'user', parts: message.results.map(row => ({ functionResponse: {
+          name: row.response && typeof row.response === 'object' && 'product' in row.response ? 'get_product' : 'search_catalog', response: { result: row.response },
+        } })) });
+      }
+      const result = await runShoppingTurn(body.prompt, history, model, async (path, value) => (await catalogCall(config, path, value)).result);
+      journal.appendChat(session.owner, { role: 'user', text: body.prompt });
+      journal.appendChat(session.owner, { role: 'model', text: result.answer, results: result.results });
+      return { answer: result.answer, results: result.results };
+    } catch {
+      return reply.code(502).send({ error: 'Chat could not finish. Your shopping state is unchanged. Use direct search or try a new message.' });
+    } finally { active.delete(session.owner); }
+  });
 }

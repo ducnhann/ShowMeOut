@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { demoClient } from '../apps/demo-client/main.ts';
+import { CommerceJournal } from '../apps/demo-client/journal.ts';
+import { businessProfile } from '../apps/api/ucp.ts';
+import { catalogSearchResponseFixture as found } from '../packages/contracts/ucp/fixtures.ts';
+
+test('chat is guest-bound, strict, isolated, expiring and preserves pending commerce on eviction', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'shopping-chat-'));
+  const file = path.join(dir, 'journal.sqlite');
+  const app = await demoClient({ origin: 'https://platform.example', businessProfileUrl: 'https://business.example/.well-known/ucp', guestShopping: true, journalPath: file,
+    model: async contents => contents.at(-1)?.parts.some(part => part.functionResponse) ? { candidates: [{ content: { role: 'model', parts: [{ text: 'Returned products.' }] } }] } :
+      { candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'search_catalog', args: { query: 'shirt' } } }] } }] },
+    remote: { loadProfile: async () => businessProfile('https://business.example'), transport: async () => ({ status: 200, body: found }) } });
+  const journal = new CommerceJournal(file);
+  t.after(async () => { journal.close(); await app.close(); await rm(dir, { recursive: true, force: true }); });
+  const guest = async () => {
+    const page = await app.inject({ url: '/', headers: { host: 'platform.example' } });
+    return { cookie: String(page.headers['set-cookie']).split(';')[0]!, csrf: /name="csrf" value="([^"]+)"/.exec(page.body)![1]!, page };
+  };
+  const a = await guest(); const b = await guest();
+  const headers = { host: 'platform.example', origin: 'https://platform.example', cookie: a.cookie };
+  for (const payload of [{ prompt: 'shirt', csrf: 'wrong' }, { prompt: 'x'.repeat(1001), csrf: a.csrf },
+    { prompt: 'shirt', csrf: a.csrf, owner: 'foreign' }, { prompt: 'shirt', csrf: a.csrf, history: [] }]) {
+    assert((await app.inject({ method: 'POST', url: '/chat', headers, payload })).statusCode >= 400);
+  }
+  for (const origin of ['null', 'https://evil.example']) assert.equal((await app.inject({ method: 'POST', url: '/chat', headers: { ...headers, origin }, payload: { prompt: 'shirt', csrf: a.csrf } })).statusCode, 403);
+  const result = await app.inject({ method: 'POST', url: '/chat', headers, payload: { prompt: 'UNIQUE_GUEST_A', csrf: a.csrf } });
+  assert.equal(result.statusCode, 200, result.body); assert.deepEqual(Object.keys(result.json()).sort(), ['answer', 'results']);
+  assert.match((await app.inject({ url: '/', headers })).body, /UNIQUE_GUEST_A/);
+  assert.doesNotMatch((await app.inject({ url: '/', headers: { host: 'platform.example', cookie: b.cookie } })).body, /UNIQUE_GUEST_A/);
+  const owner = String(journal.db.prepare('SELECT id FROM guests WHERE csrf=?').get(a.csrf)!.id);
+  const key = randomUUID(); journal.prepare({ owner, key, endpoint: 'https://business.example/ucp', method: 'POST', path: '/carts', body: {} });
+  for (let i = 0; i < 41; i++) journal.appendChat(owner, { role: 'user', text: `message-${i}` });
+  assert.equal(journal.chat(owner).length, 40); assert.equal(journal.chat(owner)[0]!.text, 'message-1');
+  assert.equal(journal.get(owner, key)?.response, undefined);
+  journal.db.prepare('UPDATE guests SET expires=0 WHERE id=?').run(owner);
+  assert.deepEqual(journal.chat(owner), []); assert(journal.get(owner, key));
+  assert.equal((await app.inject({ method: 'POST', url: '/chat', headers, payload: { prompt: 'shirt', csrf: a.csrf } })).statusCode, 401);
+  assert.match(String(a.page.headers['content-security-policy']), /script-src 'self'/);
+  assert.doesNotMatch(String(a.page.headers['content-security-policy']), /script-src[^;]*unsafe-inline/);
+  assert.equal((await app.inject({ url: '/assets/shopping.js', headers: { host: 'platform.example' } })).statusCode, 200);
+});
+
+test('missing model configuration is readable while direct shopping remains usable', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'chat-unavailable-'));
+  const app = await demoClient({ origin: 'https://platform.example', businessProfileUrl: 'https://business.example/.well-known/ucp', guestShopping: true, journalPath: path.join(dir, 'journal.sqlite'),
+    remote: { loadProfile: async () => businessProfile('https://business.example'), transport: async () => ({ status: 200, body: found }) } });
+  t.after(async () => { await app.close(); await rm(dir, { recursive: true, force: true }); });
+  const page = await app.inject({ url: '/', headers: { host: 'platform.example' } });
+  assert.match(page.body, /Chat unavailable|Chat is unavailable/); assert.match(page.body, /\/search|\/shopping/);
+  const cookie = String(page.headers['set-cookie']).split(';')[0]!;
+  assert.equal((await app.inject({ url: '/search?q=shirt', headers: { host: 'platform.example', cookie } })).statusCode, 200);
+});

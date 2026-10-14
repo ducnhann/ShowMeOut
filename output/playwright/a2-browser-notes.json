@@ -1,0 +1,53 @@
+{
+  "scope": "Real Edge browser on local HTTPS Fastify test host; injected synthetic model/UCP responses, no live provider or merchant",
+  "notes": [
+    {
+      "viewport": 320,
+      "url": "https://localhost:63385",
+      "selection": {
+        "variantId": "22222222-2222-4222-8222-222222222222",
+        "quantity": 2
+      },
+      "overflow": false,
+      "selectionNetworkRequests": 0,
+      "backFocusRestored": true,
+      "keyboardOnlyActions": true,
+      "loadingAnnounced": true
+    },
+    {
+      "viewport": 768,
+      "url": "https://localhost:63385",
+      "selection": {
+        "variantId": "22222222-2222-4222-8222-222222222222",
+        "quantity": 2
+      },
+      "overflow": false,
+      "selectionNetworkRequests": 0,
+      "backFocusRestored": true,
+      "keyboardOnlyActions": true,
+      "loadingAnnounced": true
+    },
+    {
+      "viewport": 1440,
+      "url": "https://localhost:63385",
+      "selection": {
+        "variantId": "22222222-2222-4222-8222-222222222222",
+        "quantity": 2
+      },
+      "overflow": false,
+      "selectionNetworkRequests": 0,
+      "backFocusRestored": true,
+      "keyboardOnlyActions": true,
+      "loadingAnnounced": true
+    },
+    {
+      "security": {
+        "executed": false,
+        "fallback": true
+      },
+      "syntheticReadCalls": 8,
+      "emptyQuantityRejected": true,
+      "errorAnnounced": true
+    }
+  ]
+}

@@ -10,8 +10,13 @@ import { defaultMapping } from '../../packages/contracts/catalog.ts';
 import { CommerceJournal } from './journal.ts';
 import { clientSession, registerClientLogin, requireClientSession, type LoginConfig } from './auth.ts';
 import { bootstrapGuest, dispatchCommerce, prepareCommerce, readCommerce, redactExchange } from './commerce.ts';
+import { gemini, type Content, type ModelReply } from './agent.ts';
+import { registerShoppingChat } from './chat.ts';
+import { renderShoppingPage, shoppingScript } from './shopping-view.ts';
+import { productArt } from '../../packages/contracts/product-art.ts';
 
-export async function demoClient(options: { origin: string; businessProfileUrl: string; guestShopping?: boolean; remote?: ClientTransport; login?: Omit<LoginConfig, 'origin'>; journalPath?: string }) {
+export async function demoClient(options: { origin: string; businessProfileUrl: string; guestShopping?: boolean; remote?: ClientTransport; login?: Omit<LoginConfig, 'origin'>; journalPath?: string;
+  model?: (contents: Content[], forced: boolean) => Promise<ModelReply> }) {
 if (new URL(options.origin).protocol !== 'https:' || new URL(options.businessProfileUrl).protocol !== 'https:') throw new Error('Demo client HTTPS origins are required');
 const origin = new URL(options.origin).origin;
 const config = { businessProfileUrl: options.businessProfileUrl, platformProfileUrl: `${origin}/.well-known/ucp`, ...options.remote };
@@ -22,6 +27,7 @@ const journal = commerce ? new CommerceJournal(options.journalPath ?? path.resol
 journal?.db.exec('DELETE FROM sessions; DELETE FROM logins;');
 const app = Fastify({ logger: false, trustProxy: false, bodyLimit: 16384 });
 const productPlaceholder = await readFile(new URL('./product-placeholder.svg', import.meta.url));
+const chatAvailable = Boolean(options.model || (process.env.GEMINI_API_KEY && process.env.GEMINI_MODEL));
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const pending = (owner: string) => Boolean(journal?.db.prepare('SELECT 1 FROM requests WHERE owner=? AND response IS NULL').get(owner));
 const accountBar = (request: FastifyRequest) => {
@@ -43,13 +49,23 @@ app.addHook('onRequest', async (request, reply) => {
   if (request.headers.host !== new URL(origin).host || (request.headers.origin && request.headers.origin !== origin)) return reply.code(403).send('Origin denied');
   reply.header('cache-control', 'no-store').header('x-content-type-options', 'nosniff')
     .header('referrer-policy', 'same-origin')
-    .header('content-security-policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+    .header('content-security-policy', "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 });
 if (journal && options.guestShopping) registerGuestClient(app, journal);
 app.get('/.well-known/ucp', async () => platformProfile(commerce));
 app.get('/assets/product-placeholder.svg', async (_request, reply) => reply.type('image/svg+xml').send(productPlaceholder));
+app.get('/assets/shopping.js', async (_request, reply) => reply.type('text/javascript').send(shoppingScript));
+app.get('/assets/product-art.svg', async (request, reply) => {
+  const input = z.object({ category: z.enum(['ao','quan','vay','vo','phu_kien']), color: z.string().max(40).optional() }).strict().parse(request.query);
+  return reply.type('image/svg+xml').send(productArt(input));
+});
+if (journal && options.guestShopping) registerShoppingChat(app, journal, config, options.model ?? gemini, chatAvailable);
 app.get('/', async (request, reply) => {
   const cart = z.string().uuid().optional().parse((request.query as { cart?: string }).cart);
+  if (options.guestShopping && journal && !cart) {
+    const session = guestClientSession(journal, request);
+    return reply.type('text/html').send(renderShoppingPage(session ? journal.chat(session.owner) : [], session?.csrf, Boolean(session && pending(session.owner)), chatAvailable));
+  }
   return reply.type('text/html').send(page('Search', `<p>${commerce ? '' : 'Commerce disabled: enable the synthetic commerce demo to shop.'}</p>${cart ? '<p>Choose a product to add to your cart.</p>' : ''}<form action="/search" method="get">${cart ? `<input type="hidden" name="cart" value="${cart}">` : ''}<label for="q">Tìm sản phẩm</label><br><input id="q" name="q" required maxlength="200" placeholder="áo thun"><button>Search</button></form>${mappingPreview}`, request));
 });
 app.get('/search', async (request, reply) => {

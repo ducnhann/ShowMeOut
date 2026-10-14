@@ -33,11 +33,35 @@
         "availability": {
           "available": true,
           "status": "in_stock"
+        },
+        "options": [
+          {
+            "label": "M",
+            "name": "size"
+          },
+          {
+            "label": "xanh",
+            "name": "color"
+          }
+        ],
+        "seller": {
+          "name": "ShowMeOut Official"
+        },
+        "metadata": {
+          "showmeout": {
+            "category": "ao",
+            "delivery": {
+              "maxDays": 4,
+              "feeMinor": 20000,
+              "minDays": 2
+            },
+            "snapshotFresh": true
+          }
         }
       }
     ]
   },
   "selectedVariantId": "variant-blue-shirt-m",
   "selected": false,
-  "imagePolicy": "approved_fixture_or_fallback"
+  "imagePolicy": "local_fixture_art_or_fallback"
 }

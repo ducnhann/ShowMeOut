@@ -109,6 +109,15 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
       authenticate: async () => { throw new AppError('unauthorized', 401); },
       ucp: { platformProfileUrl: platformUrl, platformProfile: platformProfile(true) },
       ucpCommerce: { retailer: adapter, clients: [] } });
+    const catalog = await api.inject({ method: 'POST', url: '/ucp/catalog/search',
+      headers: { host: 'business.example', 'ucp-agent': `profile="${platformUrl}"`, 'request-id': randomUUID() }, payload: { query: 'ao thun xanh' } });
+    assert.equal(catalog.statusCode, 200, catalog.body);
+    const product = catalog.json().products.find((product: { id: string }) => product.id === fast.productId);
+    assert.equal(product.title, fast.productTitle);
+    const offer = product.variants.find((variant: { id: string }) => variant.id === fast.id);
+    assert.deepEqual(offer.options, [{ name: 'size', label: fast.options!.size }, { name: 'color', label: fast.options!.color }]);
+    assert.equal(offer.seller.name, fast.seller!.name); assert.equal(offer.price.amount, fast.priceMinor);
+    assert.deepEqual(offer.metadata.showmeout.delivery, fast.delivery); assert.equal(offer.metadata.showmeout.snapshotFresh, true);
     const proof = guestToken();
     const headers = () => ({ host: 'business.example', 'content-type': 'application/json', 'ucp-agent': `profile="${platformUrl}"`,
       'x-shopping-session': proof, 'request-id': randomUUID(), 'idempotency-key': randomUUID() });
