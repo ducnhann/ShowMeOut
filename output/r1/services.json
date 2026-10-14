@@ -1,0 +1,60 @@
+[
+  {
+    "evidence": "r1-read-only-snapshots",
+    "services": {
+      "catalog": "http://127.0.0.1:64057"
+    },
+    "database": {
+      "engine": "PostgreSQL",
+      "role": "reference_catalog_reader",
+      "schema": "public",
+      "views": [
+        "reference_catalog_view",
+        "reference_revision_view"
+      ]
+    },
+    "observed": {
+      "concurrentCapacity": [
+        200,
+        200,
+        200,
+        200,
+        503
+      ],
+      "rows": 10000,
+      "pages": 100,
+      "expiredCursor": 400,
+      "globalEmptyRevision": 4,
+      "exactNumericFractionRejected": true
+    }
+  },
+  {
+    "evidence": "r1-separate-source-commerce",
+    "services": {
+      "catalog": "http://127.0.0.1:64088",
+      "commerce": "http://127.0.0.1:64090",
+      "admin": "http://127.0.0.1:64093",
+      "ucp": "http://127.0.0.1:64097"
+    },
+    "database": {
+      "engine": "PostgreSQL",
+      "role": "separate_catalog_reader",
+      "schema": "public",
+      "views": [
+        "english_view",
+        "english_revision_view"
+      ]
+    },
+    "mapping": {
+      "version": 2,
+      "id": "7f58e8f0-7afa-421c-90ee-06cb3581b0c4"
+    },
+    "observed": {
+      "catalogOnlyStatus": "catalog_only",
+      "supportedCartCount": 1,
+      "unsupportedStatus": 409,
+      "unsupportedCode": "variant_not_found",
+      "canonicalIdPreserved": true
+    }
+  }
+]

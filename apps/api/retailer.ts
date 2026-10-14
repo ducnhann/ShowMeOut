@@ -11,6 +11,16 @@ import { RetailerOperationSchema, RetailerOutcomeSchema, RetailerCartSchema, Ret
 import type { RetailerCommerce } from './operations.ts';
 
 const blocked = new BlockList();
+export type CatalogSource = {origin:string;token:string};
+export function catalogSource(env:NodeJS.ProcessEnv):CatalogSource|undefined {
+  const dedicated=Boolean(env.CATALOG_SOURCE_ORIGIN?.trim()||env.CATALOG_SOURCE_TOKEN?.trim());
+  const origin=(dedicated?env.CATALOG_SOURCE_ORIGIN:env.RETAILER_ORIGIN)?.trim(),token=(dedicated?env.CATALOG_SOURCE_TOKEN:env.RETAILER_TOKEN)?.trim();
+  if(!origin&&!token)return;
+  if(!origin||!token){if(dedicated)throw new AppError('catalog_source_configuration_incomplete');return;}
+  let url:URL;try{url=new URL(origin);}catch{throw new AppError('invalid_catalog_source_origin');}
+  if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw new AppError('invalid_catalog_source_origin');
+  return {origin:url.origin,token};
+}
 function parseRetailer<T>(schema: ZodType<T>, raw: unknown): T {
   const result = schema.safeParse(raw);
   if (!result.success) throw new AppError('retailer_response_rejected', 502);

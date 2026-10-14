@@ -15,6 +15,7 @@
     "db:migrate": "node --env-file=.env --import tsx scripts/migrate.ts",
     "db:bootstrap": "node --env-file=.env --import tsx scripts/bootstrap.ts",
     "dev:retailer": "node --env-file=.env --import tsx apps/mock-retailer/main.ts",
+    "dev:catalog-adapter": "node --env-file=apps/retailer-adapter/.env --import tsx apps/retailer-adapter/main.ts",
     "dev:api": "node --env-file=.env --import tsx apps/api/main.ts",
     "dev:worker": "node --env-file=.env --import tsx apps/worker/main.ts",
     "dev:live": "node --env-file=.env --import tsx scripts/live-local.ts",

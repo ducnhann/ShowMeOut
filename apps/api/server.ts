@@ -7,7 +7,7 @@ import { z, ZodError } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { AppError } from '../../packages/contracts/errors.ts';
-import { ScopeSchema, type Scope } from '../../packages/contracts/catalog.ts';
+import { ScopeSchema, MappingSchema, type Scope } from '../../packages/contracts/catalog.ts';
 import { approveMapping, catalogImageOrigins, getCatalogItem, preview, searchCatalog } from './catalog.ts';
 import { scoped } from './db.ts';
 import { enqueueImport } from '../worker/jobs.ts';
@@ -19,6 +19,7 @@ import type { RetailerCommerce } from './operations.ts';
 import { registerUcpCommerce } from './ucp-commerce.ts';
 import { commerceCapabilities } from '../../packages/contracts/ucp/commerce.ts';
 import { commerceControls, setCommerceControl } from './commerce-controls.ts';
+import type {CatalogSource} from './retailer.ts';
 
 // One line per HTTP request, safe to keep: the route pattern (never the query or IDs), status, timing, error code and, for /mcp,
 // the JSON-RPC method and tool name. Arguments, shoppingSession, continuation URLs, Authorization, cookies and buyer data are
@@ -51,6 +52,7 @@ export type ApiConfig = {
   origin: string; issuer: string; scope: Scope;
   authenticate: (authorization: string | undefined, scope: string) => Promise<Principal>;
   ucp?: UcpConfig;
+  catalogSource?: CatalogSource;
   commerce?: { retailer: RetailerCommerce; buyerSubject?: string };
   ucpCommerce?: { retailer: RetailerCommerce; buyerSubject?: string; clients?: string[] };
   requestLog?: (entry: RequestLogEntry) => void;
@@ -117,7 +119,8 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   if (config.ucpCommerce && !config.guestShopping) app.get('/.well-known/oauth-protected-resource/ucp', () => ({ ...metadata(), resource: `${origin.origin}/ucp`, scopes_supported: ['commerce:write'] }));
   app.get('/admin/capabilities', async request => {
     await config.authenticate(request.headers.authorization, 'catalog:read');
-    return { catalog: { state: 'enabled', backend: 'synthetic' }, commerce: config.commerce ? { state: 'demo_enabled', backend: 'synthetic' } :
+    return { catalog: { state: 'enabled', backend:config.catalogSource?'snapshot_http':'synthetic',
+      ...(config.catalogSource?{sourceOrigin:config.catalogSource.origin,commerceCompatibility:config.commerce||config.ucpCommerce?'retailer_validated_at_mutation':'catalog_only'}:{}) }, commerce: config.commerce ? { state: 'demo_enabled', backend: 'synthetic' } :
       { state: 'blocked', reason: 'commerce_demo_not_configured' }, commerceControls: await commerceControls(pool, config.scope), ucp: config.ucp ? { state: 'enabled', capabilities: ['dev.ucp.shopping.catalog.search', 'dev.ucp.shopping.catalog.lookup', ...(config.ucpCommerce ? commerceCapabilities : [])] } : { state: 'blocked', reason: 'platform_client_not_configured' } };
   });
   app.get('/admin/commerce-controls', async request => {
@@ -140,7 +143,8 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   });
   app.post('/admin/mappings/preview', async request => {
     await config.authenticate(request.headers.authorization, 'catalog:write');
-    return preview(z.object({ items: z.array(z.unknown()).max(100) }).strict().parse(request.body).items);
+    const body=z.object({ items:z.array(z.unknown()).max(100),mapping:MappingSchema.optional() }).strict().parse(request.body);
+    return preview(body.items,body.mapping);
   });
   app.post('/admin/mappings', async request => {
     const principal = await config.authenticate(request.headers.authorization, 'catalog:write');

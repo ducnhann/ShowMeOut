@@ -23,14 +23,22 @@ export const SourcePageSchema = z.object({
   items: z.array(z.unknown()).max(100), next_cursor: z.string().max(512).nullable(),
   complete: z.boolean(), total: z.number().int().min(0).max(10000),
 }).strict().refine(page => page.complete === (page.next_cursor === null), 'Completion must match terminal cursor');
-export const MappingSchema = z.object({
+const V1MappingSchema = z.object({
   version: z.literal(1),
   fields: z.object({
     productId: z.literal('ma_san_pham'), variantId: z.literal('ma_bien_the'), title: z.literal('ten'),
     price: z.literal('gia_ban'), currency: z.literal('tien_te'), availability: z.literal('ton_kho'),
   }).strict(),
 }).strict();
-export const defaultMapping = MappingSchema.parse({ version: 1, fields: {
+const flatKey = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/);
+const V2MappingSchema = z.object({version:z.literal(2),fields:z.object({
+  productId:flatKey,variantId:flatKey,title:flatKey,price:flatKey,currency:flatKey,availability:flatKey,
+  url:flatKey,imageUrl:flatKey,sourceRevision:flatKey,
+}).strict(),availabilityValues:z.object({inStock:z.string().min(1).max(80),outOfStock:z.string().min(1).max(80)}).strict()
+  .refine(values=>values.inStock!==values.outOfStock,'Availability values must differ')}).strict();
+export const MappingSchema = z.discriminatedUnion('version',[V1MappingSchema,V2MappingSchema]);
+export type Mapping = z.infer<typeof MappingSchema>;
+export const defaultMapping = V1MappingSchema.parse({ version: 1, fields: {
   productId: 'ma_san_pham', variantId: 'ma_bien_the', title: 'ten', price: 'gia_ban', currency: 'tien_te', availability: 'ton_kho',
 } });
 export type CatalogItem = {
@@ -46,8 +54,24 @@ const vnd = (value: string) => {
   if (!Number.isSafeInteger(amount) || amount < 0) throw new Error('Invalid VND amount');
   return amount;
 };
-export function mapItem(input: unknown): CatalogItem {
-  const row = SourceItemSchema.parse(input);
+export function sourceIdentity(input: unknown, mapping: Mapping = defaultMapping) {
+  const key = mapping.fields.variantId;
+  const id = input && typeof input === 'object' && Object.hasOwn(input,key) ? (input as Record<string,unknown>)[key] : undefined;
+  return SourceItemSchema.shape.ma_bien_the.parse(id);
+}
+export function mapItem(input: unknown, mapping: Mapping = defaultMapping): CatalogItem {
+  mapping = MappingSchema.parse(mapping);
+  let normalized = input;
+  if (mapping.version === 2) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid source row');
+    const value = (key: string) => Object.hasOwn(input,key) ? (input as Record<string,unknown>)[key] : undefined;
+    const fields = mapping.fields, price = value(fields.price), revision = value(fields.sourceRevision), stock = value(fields.availability);
+    normalized = {ma_san_pham:value(fields.productId),ma_bien_the:value(fields.variantId),ten:value(fields.title),
+      gia_ban:typeof price==='number' && Number.isSafeInteger(price) && price>=0 ? String(price) : price,
+      tien_te:value(fields.currency),ton_kho:stock===mapping.availabilityValues.inStock?'con_hang':stock===mapping.availabilityValues.outOfStock?'tam_het':undefined,
+      url:value(fields.url),anh:value(fields.imageUrl),revision:typeof revision==='string' && /^(0|[1-9]\d*)$/.test(revision)?Number(revision):revision};
+  }
+  const row = SourceItemSchema.parse(normalized);
   const price = vnd(row.gia_ban);
   for (const address of [row.url, row.anh]) {
     const url = new URL(address);

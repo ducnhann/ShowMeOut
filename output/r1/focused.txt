@@ -1,0 +1,159 @@
+TAP version 13
+# Subtest: v2 flat mapping and preview preserve v1 canonical facts and reject ambiguous transforms
+ok 1 - v2 flat mapping and preview preserve v1 canonical facts and reject ambiguous transforms
+  ---
+  duration_ms: 7.1843
+  ...
+# Subtest: VND mapping rejects rounding, coercion and unsafe URLs; Vietnamese search preserves display separately
+ok 2 - VND mapping rejects rounding, coercion and unsafe URLs; Vietnamese search preserves display separately
+  ---
+  duration_ms: 1.4698
+  ...
+# Subtest: retailer fetch refuses private targets and insecure nonlocal URLs
+ok 3 - retailer fetch refuses private targets and insecure nonlocal URLs
+  ---
+  duration_ms: 0.6528
+  ...
+# Subtest: UCP profile discovery refuses private or insecure addresses
+ok 4 - UCP profile discovery refuses private or insecure addresses
+  ---
+  duration_ms: 0.3141
+  ...
+# Subtest: catalog source selects its own complete credential pair and preserves legacy fallback
+ok 5 - catalog source selects its own complete credential pair and preserves legacy fallback
+  ---
+  duration_ms: 2.694
+  ...
+# Subtest: retailer adapter startup errors never echo a database credential
+ok 6 - retailer adapter startup errors never echo a database credential
+  ---
+  duration_ms: 704.9708
+  ...
+# Subtest: real PostgreSQL + retailer HTTP + durable import + official MCP client
+    # Subtest: worker imports complete snapshot and observes approval
+    ok 1 - worker imports complete snapshot and observes approval
+      ---
+      duration_ms: 34.535
+      ...
+    # Subtest: retailer operations are durable, idempotent and revision-checked
+    ok 2 - retailer operations are durable, idempotent and revision-checked
+      ---
+      duration_ms: 71.8703
+      ...
+    # Subtest: hosted checkout binds the original buyer and confirms only after POST
+    ok 3 - hosted checkout binds the original buyer and confirms only after POST
+      ---
+      duration_ms: 76.1666
+      ...
+    # Subtest: middleware persists intent, ownership and unknown-outcome recovery before dispatch
+    ok 4 - middleware persists intent, ownership and unknown-outcome recovery before dispatch
+      ---
+      duration_ms: 318.2254
+      ...
+    # Subtest: public MCP commerce uses guest ownership and completes the retailer-hosted order
+    ok 5 - public MCP commerce uses guest ownership and completes the retailer-hosted order
+      ---
+      duration_ms: 437.0909
+      ...
+    # Subtest: C2 truncated traversal cannot activate or delete catalog rows
+    ok 6 - C2 truncated traversal cannot activate or delete catalog rows
+      ---
+      duration_ms: 4.3217
+      ...
+    # Subtest: RLS and pooled transaction context isolate tenants and environments
+    ok 7 - RLS and pooled transaction context isolate tenants and environments
+      ---
+      duration_ms: 4.8448
+      ...
+    # Subtest: repeated import preserves IDs and rejects inconsistent source revisions or late activation
+    ok 8 - repeated import preserves IDs and rejects inconsistent source revisions or late activation
+      ---
+      duration_ms: 8.2825
+      ...
+    # Subtest: quarantine keeps prior expiry; no accidental deletion or fresh price
+    ok 9 - quarantine keeps prior expiry; no accidental deletion or fresh price
+      ---
+      duration_ms: 6.2764
+      ...
+    # Subtest: C3/C7 delta omission preserves rows and non-authoritative patches are rejected
+    ok 10 - C3/C7 delta omission preserves rows and non-authoritative patches are rejected
+      ---
+      duration_ms: 3.7175
+      ...
+    # Subtest: expired worker lease can be reclaimed and job failure is durable
+    ok 11 - expired worker lease can be reclaimed and job failure is durable
+      ---
+      duration_ms: 4.6349
+      ...
+    # Subtest: official MCP SDK discovers and invokes real catalog tools over HTTP
+    ok 12 - official MCP SDK discovers and invokes real catalog tools over HTTP
+      ---
+      duration_ms: 51.8918
+      ...
+    # Subtest: UCP discovery, search, lookup and detail use the same catalog over HTTP
+    ok 13 - UCP discovery, search, lookup and detail use the same catalog over HTTP
+      ---
+      duration_ms: 143.4618
+      ...
+    # Subtest: C6/C8 explicit tombstones survive replay and stale rollback
+    ok 14 - C6/C8 explicit tombstones survive replay and stale rollback
+      ---
+      duration_ms: 6.0083
+      ...
+    # Subtest: C9 unordered notifications coalesce and refetch current retailer state
+    ok 15 - C9 unordered notifications coalesce and refetch current retailer state
+      ---
+      duration_ms: 38.3013
+      ...
+    # Subtest: 30-product catalog supports Vietnamese relevance and UCP cursor pages
+    ok 16 - 30-product catalog supports Vietnamese relevance and UCP cursor pages
+      ---
+      duration_ms: 137.5698
+      ...
+    1..16
+ok 7 - real PostgreSQL + retailer HTTP + durable import + official MCP client
+  ---
+  duration_ms: 6770.0253
+  ...
+# {"evidence":"r1-read-only-snapshots","services":{"catalog":"http://127.0.0.1:64057"},"database":{"engine":"PostgreSQL","role":"reference_catalog_reader","schema":"public","views":["reference_catalog_view","reference_revision_view"]},"observed":{"concurrentCapacity":[200,200,200,200,503],"rows":10000,"pages":100,"expiredCursor":400,"globalEmptyRevision":4,"exactNumericFractionRejected":true}}
+# Subtest: real read-only PostgreSQL snapshots are authenticated, materialized, bounded and expiring
+ok 8 - real read-only PostgreSQL snapshots are authenticated, materialized, bounded and expiring
+  ---
+  duration_ms: 5931.5363
+  ...
+# Subtest: immutable approved v2 mapping determines preview, quarantine and stable activation identity
+ok 9 - immutable approved v2 mapping determines preview, quarantine and stable activation identity
+  ---
+  duration_ms: 4831.5504
+  ...
+# {"evidence":"r1-separate-source-commerce","services":{"catalog":"http://127.0.0.1:64088","commerce":"http://127.0.0.1:64090","admin":"http://127.0.0.1:64093","ucp":"http://127.0.0.1:64097"},"database":{"engine":"PostgreSQL","role":"separate_catalog_reader","schema":"public","views":["english_view","english_revision_view"]},"mapping":{"version":2,"id":"7f58e8f0-7afa-421c-90ee-06cb3581b0c4"},"observed":{"catalogOnlyStatus":"catalog_only","supportedCartCount":1,"unsupportedStatus":409,"unsupportedCode":"variant_not_found","canonicalIdPreserved":true}}
+# Subtest: real adapter catalog HTTP, immutable approval/import and independent retailer commerce use separate credentials
+ok 10 - real adapter catalog HTTP, immutable approval/import and independent retailer commerce use separate credentials
+  ---
+  duration_ms: 4995.4227
+  ...
+# Subtest: retailer HTTP boundary rejects malformed resources, wrong linkage and unsafe handoffs
+ok 11 - retailer HTTP boundary rejects malformed resources, wrong linkage and unsafe handoffs
+  ---
+  duration_ms: 47.1622
+  ...
+# Subtest: malformed post-commit HTTP replies stay unknown and recover the original effect without redispatch
+    # Subtest: preparation and execution avoid an inverted shopping/operation lock order
+    ok 1 - preparation and execution avoid an inverted shopping/operation lock order
+      ---
+      duration_ms: 86.0279
+      ...
+    1..1
+ok 12 - malformed post-commit HTTP replies stay unknown and recover the original effect without redispatch
+  ---
+  duration_ms: 5648.3258
+  ...
+1..12
+# tests 29
+# suites 0
+# pass 29
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 16354.8766

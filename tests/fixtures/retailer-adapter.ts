@@ -1,0 +1,3 @@
+import { retailerItems } from '../../packages/contracts/retailer-fixture.ts';
+export const englishMapping = {version:2,fields:{productId:'product_id',variantId:'variant_id',title:'title',price:'price',currency:'currency',availability:'stock',url:'product_url',imageUrl:'image_url',sourceRevision:'revision'},availabilityValues:{inStock:'available',outOfStock:'unavailable'}} as const;
+export const englishItem = (row = retailerItems[0]!) => ({product_id:row.ma_san_pham,variant_id:row.ma_bien_the,title:row.ten,price:row.gia_ban,currency:row.tien_te,stock:row.ton_kho==='con_hang'?'available':'unavailable',product_url:row.url,image_url:row.anh,revision:row.revision});

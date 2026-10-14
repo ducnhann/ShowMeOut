@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import { MappingSchema, mapItem, normalizeSearch, type Scope, type CatalogItem } from '../../packages/contracts/catalog.ts';
+import { MappingSchema, mapItem, sourceIdentity, normalizeSearch, defaultMapping, type Mapping, type Scope, type CatalogItem } from '../../packages/contracts/catalog.ts';
 import { searchTerms, wordStartPattern } from '../../packages/contracts/search.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { scoped } from './db.ts';
@@ -20,9 +20,10 @@ export async function currentGeneration(pool: Pool, scope: Scope) {
   return scoped(pool, scope, async db => (await db.query('SELECT generation FROM catalogs')).rows[0]?.generation as number | undefined);
 }
 
-export function preview(items: unknown[]) {
+export function preview(items: unknown[], mapping: Mapping = defaultMapping) {
+  mapping = MappingSchema.parse(mapping);
   return items.map(input => {
-    try { return { item: mapItem(input), issue: null }; }
+    try { return { item: mapItem(input,mapping), issue: null }; }
     catch { return { item: null, issue: 'invalid_source_item' }; }
   });
 }
@@ -46,23 +47,22 @@ export async function activate(pool: Pool, scope: Scope, mappingId: string, expe
   const mode = snapshot.mode ?? 'full_snapshot';
   const tombstones = snapshot.mode === 'delta' ? snapshot.tombstones.map(id => id.trim()) : [];
   if (tombstones.some(id => !id || id.length > 120) || new Set(tombstones).size !== tombstones.length) throw new AppError('invalid_tombstone');
-  const seen = new Set<string>(tombstones);
-  const rows = snapshot.items.map(input => {
-    const id = input && typeof input === 'object' && 'ma_bien_the' in input ? input.ma_bien_the : null;
-    if (typeof id !== 'string' || !id.trim() || id.length > 120) throw new AppError('unidentifiable_record');
-    const sourceId = id.trim();
-    if (seen.has(sourceId)) throw new AppError('duplicate_variant');
-    seen.add(sourceId);
-    let item: CatalogItem | null;
-    try { item = mapItem(input); } catch { item = null; }
-    if (item && item.sourceRevision > snapshot.revision) throw new AppError('inconsistent_revision');
-    return { sourceId, item };
-  });
-  const hash = createHash('sha256').update(JSON.stringify({ mode, rows: [...rows].sort((a,b) => a.sourceId.localeCompare(b.sourceId)), tombstones: [...tombstones].sort() })).digest('hex');
   return scoped(pool, scope, async db => {
     const mapping = (await db.query('SELECT definition FROM mappings WHERE id=$1', [mappingId])).rows[0];
     if (!mapping) throw new AppError('mapping_not_approved', 409);
-    MappingSchema.parse(mapping.definition);
+    const approved = MappingSchema.parse(mapping.definition);
+    const seen = new Set<string>(tombstones);
+    const rows = snapshot.items.map(input => {
+      let sourceId: string;
+      try { sourceId = sourceIdentity(input,approved); } catch { throw new AppError('unidentifiable_record'); }
+      if (seen.has(sourceId)) throw new AppError('duplicate_variant');
+      seen.add(sourceId);
+      let item: CatalogItem | null;
+      try { item = mapItem(input,approved); } catch { item = null; }
+      if (item && item.sourceRevision > snapshot.revision) throw new AppError('inconsistent_revision');
+      return { sourceId, item };
+    });
+    const hash = createHash('sha256').update(JSON.stringify({ ...(approved.version === 2 ? {mapping:approved} : {}), mode, rows: [...rows].sort((a,b) => a.sourceId.localeCompare(b.sourceId)), tombstones: [...tombstones].sort() })).digest('hex');
     if (lease) {
       const owned = await db.query("SELECT id FROM jobs WHERE id=$1 AND lease=$2 AND state='running' AND lease_until>now() FOR UPDATE", [lease.jobId, lease.token]);
       if (!owned.rowCount) throw new AppError('job_lease_lost', 409);

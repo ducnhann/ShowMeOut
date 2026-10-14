@@ -1,0 +1,115 @@
+{
+  "project": "showmeout-coder",
+  "signal": "best_effort",
+  "indexed_at": "2026-10-14T14:28:19Z",
+  "metadata": {
+    "generation": "2026-10-14T14:28:19Z",
+    "index_mode": "full",
+    "recorded_at": "2026-10-14T14:28:19Z",
+    "recording_status": "complete",
+    "ignored_files_stored": 61,
+    "ignored_files_total": 61,
+    "hash_records_complete": true,
+    "coverage_version": 3,
+    "generation_matches": true
+  },
+  "paths": [
+    {
+      "requested_path": "apps/retailer-adapter/catalog.ts",
+      "path": "apps/retailer-adapter/catalog.ts",
+      "status": "no_recorded_issue",
+      "freshness": "not_tracked",
+      "recommended_action": "read_source_and_reindex",
+      "coverage": []
+    },
+    {
+      "requested_path": "apps/retailer-adapter/server.ts",
+      "path": "apps/retailer-adapter/server.ts",
+      "status": "no_recorded_issue",
+      "freshness": "not_tracked",
+      "recommended_action": "read_source_and_reindex",
+      "coverage": []
+    },
+    {
+      "requested_path": "apps/retailer-adapter/main.ts",
+      "path": "apps/retailer-adapter/main.ts",
+      "status": "no_recorded_issue",
+      "freshness": "not_tracked",
+      "recommended_action": "read_source_and_reindex",
+      "coverage": []
+    },
+    {
+      "requested_path": "packages/contracts/catalog.ts",
+      "path": "packages/contracts/catalog.ts",
+      "status": "no_recorded_issue",
+      "freshness": "metadata_changed",
+      "recommended_action": "read_source_and_reindex",
+      "coverage": []
+    },
+    {
+      "requested_path": "apps/api/catalog.ts",
+      "path": "apps/api/catalog.ts",
+      "status": "no_recorded_issue",
+      "freshness": "metadata_changed",
+      "recommended_action": "read_source_and_reindex",
+      "coverage": []
+    },
+    {
+      "requested_path": "apps/api/server.ts",
+      "path": "apps/api/server.ts",
+      "status": "no_recorded_issue",
+      "freshness": "metadata_changed",
+      "recommended_action": "read_source_and_reindex",
+      "coverage": []
+    },
+    {
+      "requested_path": "apps/api/retailer.ts",
+      "path": "apps/api/retailer.ts",
+      "status": "no_recorded_issue",
+      "freshness": "metadata_changed",
+      "recommended_action": "read_source_and_reindex",
+      "coverage": []
+    },
+    {
+      "requested_path": "apps/api/main.ts",
+      "path": "apps/api/main.ts",
+      "status": "no_recorded_issue",
+      "freshness": "metadata_changed",
+      "recommended_action": "read_source_and_reindex",
+      "coverage": []
+    },
+    {
+      "requested_path": "apps/worker/main.ts",
+      "path": "apps/worker/main.ts",
+      "status": "no_recorded_issue",
+      "freshness": "metadata_changed",
+      "recommended_action": "read_source_and_reindex",
+      "coverage": []
+    },
+    {
+      "requested_path": "scripts/live-local.ts",
+      "path": "scripts/live-local.ts",
+      "status": "no_recorded_issue",
+      "freshness": "metadata_changed",
+      "recommended_action": "read_source_and_reindex",
+      "coverage": []
+    },
+    {
+      "requested_path": "tests/retailer-adapter.test.ts",
+      "path": "tests/retailer-adapter.test.ts",
+      "status": "no_recorded_issue",
+      "freshness": "not_tracked",
+      "recommended_action": "read_source_and_reindex",
+      "coverage": []
+    }
+  ],
+  "path_total": 11,
+  "path_returned": 11,
+  "path_has_more": false,
+  "scopes": [],
+  "scope_total": 0,
+  "scope_returned": 0,
+  "scope_truncated": false,
+  "has_more": false,
+  "caveat": "Best-effort signal only. No recorded issue does not prove graph or source completeness; read flagged source and qualify claims when metadata is changed or unavailable."
+}

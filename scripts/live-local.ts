@@ -6,9 +6,9 @@ import { apiServer } from '../apps/api/server.ts';
 import { approveMapping } from '../apps/api/catalog.ts';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
 import { seedBuyer } from '../apps/mock-retailer/hosted.ts';
-import { retailerOperations } from '../apps/api/retailer.ts';
+import { retailerOperations, catalogSource } from '../apps/api/retailer.ts';
 import { enqueueImport, runImportJob } from '../apps/worker/jobs.ts';
-import { defaultMapping, ScopeSchema } from '../packages/contracts/catalog.ts';
+import { defaultMapping, MappingSchema, ScopeSchema } from '../packages/contracts/catalog.ts';
 import { marketplaceRetailerItems } from '../packages/contracts/retailer-fixture.ts';
 import { fetchUcpProfile } from '../packages/contracts/ucp/remote.ts';
 
@@ -20,6 +20,10 @@ if (scope.environment === 'production') throw new Error('The local live stack ca
 const commerceEnabled = process.env.MCP_COMMERCE_DEMO === 'enabled';
 const ucpCommerceEnabled = process.env.UCP_COMMERCE_DEMO === 'enabled';
 const anyCommerce = commerceEnabled || ucpCommerceEnabled;
+const mappingDefinition=(()=>{
+  const raw=process.env.CATALOG_SOURCE_MAPPING?.trim();if(!raw)return defaultMapping;
+  try{return MappingSchema.parse(JSON.parse(raw));}catch{throw new Error('Invalid trusted catalog mapping configuration');}
+})();
 const hostedOrigin = process.env.RETAILER_HOSTED_ORIGIN?.trim();
 if (anyCommerce && !hostedOrigin) {
   throw new Error('Commerce demo requires RETAILER_HOSTED_ORIGIN');
@@ -54,13 +58,14 @@ try {
   await seedRetailer(retailerDb, marketplaceRetailerItems(anyCommerce ? hostedOrigin : undefined), 3);
   if (anyCommerce && process.env.DEMO_BUYER_SUBJECT && process.env.DEMO_BUYER_SECRET) await seedBuyer(retailerDb, process.env.DEMO_BUYER_SUBJECT!, process.env.DEMO_BUYER_SECRET!);
   const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: anyCommerce ? 3101 : 0 });
-  const mapping = await approveMapping(pool, scope, defaultMapping, 'local-live-bootstrap');
+  const source=catalogSource({CATALOG_SOURCE_ORIGIN:process.env.CATALOG_SOURCE_ORIGIN,CATALOG_SOURCE_TOKEN:process.env.CATALOG_SOURCE_TOKEN,RETAILER_ORIGIN:retailerOrigin,RETAILER_TOKEN:retailerToken})!;
+  const mapping = await approveMapping(pool, scope, mappingDefinition, 'local-live-bootstrap');
   await enqueueImport(pool, scope, mapping);
-  await runImportJob(pool, scope, retailerOrigin, retailerToken, true);
+  await runImportJob(pool, scope, source.origin, source.token, true);
   const authenticate = authenticator({ issuer: AUTH_ISSUER, audience: AUTH_AUDIENCE,
     clients: AUTH_CLIENT_IDS.split(',').map(value => value.trim()).filter(Boolean) });
   const commerceRetailer = anyCommerce ? retailerOperations(retailerOrigin, retailerToken, true, hostedOrigin!) : undefined;
-  api = apiServer(pool, { origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, scope, authenticate, ucp, guestShopping: anyCommerce,
+  api = apiServer(pool, { origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, scope, authenticate, ucp, catalogSource:source, guestShopping: anyCommerce,
     commerce: commerceEnabled ? { retailer: commerceRetailer! } : undefined,
     ucpCommerce: ucpCommerceEnabled ? { retailer: commerceRetailer!, clients: [] } : undefined,
     requestLog: entry => console.log(JSON.stringify(entry)) });
@@ -68,7 +73,7 @@ try {
   refresh = setInterval(async () => {
     if (refreshing) return;
     refreshing = true;
-    try { await enqueueImport(pool, scope, mapping); await runImportJob(pool, scope, retailerOrigin, retailerToken, true); }
+    try { await enqueueImport(pool, scope, mapping); await runImportJob(pool, scope, source.origin, source.token, true); }
     catch (error) { console.error(error instanceof Error ? error.message : 'catalog_refresh_failed'); }
     finally { refreshing = false; }
   }, 5 * 60 * 1000);
