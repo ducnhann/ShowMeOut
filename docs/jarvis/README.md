@@ -21,7 +21,7 @@ Each task gets an immutable commit and its own QC verdict. QC reviews the exact 
 | P0 | Runtime/dependency baseline and per-worktree graph readiness | tool setup | P0 | PASS; independent QC report 1bad4e0; both worktrees 97 tests passed |
 | A1 | Structured shopping instructions and bounded typed agent turn | ucp-agent, Task A1 | A1 | ACCEPTED at 36b6cc78; QC PASS 0567a552; independent focused24/full115 passed |
 | A2 | Chat shell and compact validated UCP catalog UI | ucp-agent, Task A2 | A2 | ACCEPTED at 1a8dd931; QC PASS 7b656a8a; independent focused14/browser checks passed |
-| A3 | Direct cart/voucher/hosted checkout/recovery and shared chat state | ucp-agent, Task A3 | A3 | Independent QC running at 6cbc8a44; coder focused31/full124 and real local commerce browser evidence supplied |
+| A3 | Direct cart/voucher/hosted checkout/recovery and shared chat state | ucp-agent, Task A3 | A3 + A3-fix1 | QC FAIL f4008696: hosted checkout consumes shop tab; bounded return/navigation correction dispatched from 6cbc8a44 |
 | R1 | Read-only PostgreSQL catalog adapter and constrained mapping | retailer-onboarding, Task R1 | R1 | Wait A3 |
 | R2 | Protected retailer portal and onboarding workflow | retailer-onboarding, Task R2 | R2 | Wait R1 |
 | R3 | Retailer-owned checkout requirements and mandatory storefront login | retailer-controls, Task R3 | R3 | Wait R2 |
@@ -47,3 +47,5 @@ Planning packet: dbac368 plus whitespace correction f424246. QC plan-readiness P
 ## Autonomy boundaries
 
 Use the spec's documented MVP defaults; do not reopen reversible implementation choices with the human. New authentication/payment providers, native payment, public deployment and live merchant data are outside this packet. User-requested deployment must still pass the tool and release gates. Report material external blockers and keep independent work moving.
+
+A3 independent review at `6cbc8a44c86dd0a1c7c16d321dc47c0558a564d5` failed required A3-08 only: the retailer confirmation page consumes the only shop tab and has no supported return control. QC report/evidence: `f400869638fc30dc034273fbdeb695b56e196236`. Independent focused31/full124/check/contracts passed for that original SHA. [A3-fix1](ac/A3-fix1.md) specifies the smallest correction and browser interaction that must replace harness-injected return navigation. A3 remains unaccepted and R1 gated.
