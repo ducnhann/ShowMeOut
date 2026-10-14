@@ -1,0 +1,48 @@
+# Jarvis delivery board
+
+Created 2026-10-14. Product baseline: `3a5b71ac97168d2ac1a5e3c505fe39062db4bf74`, pulled from origin/master. These task packets supersede conflicting historical M2/M4 and two-developer assignments for this MVP only. Existing security/protocol guarantees still apply.
+
+## Sessions and authority
+
+| Role | Thread | Worktree / settings |
+|---|---|---|
+| Jarvis, planner and gate owner | 01a13833-44bd-7060-ad68-1ab35d315509 | Primary checkout; documents and orchestration only |
+| Coder | 01a13836-8b57-7693-a88b-276c7c42e8c1 | C:/Users/Admin/.codex/worktrees/f017/ShowMeOut; gpt-6.1-sol, medium; one GOAL per assigned task |
+| QC | 01a13836-8b57-7693-a88b-27491dba35d7 | C:/Users/Admin/.codex/worktrees/488c/ShowMeOut; independent review; no product fixes |
+
+The human requested autonomous Jarvis → coder → QC → Jarvis delivery, no scheduled monitoring and no product code in Jarvis. The human explicitly authorized task/report messages around this loop. Child-origin messaging was nevertheless rejected by automatic approval review. Do not repeat rejected sends or ask the human to authorize each report. Supported fallback: coder/QC publish a repository report and final answer; Jarvis uses native wait_threads/read_thread and sends the next packet from the parent chat. No cron/heartbeat/polling service.
+
+Each task gets an immutable commit and its own QC verdict. QC reviews the exact commit in its worktree, never the coder's moving working directory. Jarvis accepts the task or sends a bounded correction before releasing the next task. Never mark a skipped required check PASS.
+
+## Queue
+
+| ID | Deliverable | Plan | AC | State |
+|---|---|---|---|---|
+| P0 | Runtime/dependency baseline and per-worktree graph readiness | tool setup | P0 | Initial worktree inspection done; full baseline pending |
+| A1 | Structured shopping instructions and bounded typed agent turn | ucp-agent, Task A1 | A1 | Ready after P0 |
+| A2 | Chat shell and compact validated UCP catalog UI | ucp-agent, Task A2 | A2 | Wait A1 |
+| A3 | Direct cart/voucher/hosted checkout/recovery and shared chat state | ucp-agent, Task A3 | A3 | Wait A2 |
+| R1 | Read-only PostgreSQL catalog adapter and constrained mapping | retailer-onboarding, Task R1 | R1 | Wait A3 |
+| R2 | Protected retailer portal and onboarding workflow | retailer-onboarding, Task R2 | R2 | Wait R1 |
+| R3 | Retailer-owned checkout requirements and mandatory storefront login | retailer-controls, Task R3 | R3 | Wait R2 |
+| R4 | Enforced channel controls and synthetic sales dashboard | retailer-controls, Task R4 | R4 | Wait R3 |
+| QF | Whole-MVP regression and UI acceptance | acceptance run | QF | Wait R4 |
+
+Plans: [UCP agent](../superpowers/plans/2026-10-14-ucp-agent.md), [retailer onboarding](../superpowers/plans/2026-10-14-retailer-onboarding.md), [retailer controls](../superpowers/plans/2026-10-14-retailer-controls.md).
+Spec: [MVP design](../superpowers/specs/2026-10-14-agent-retailer-mvp-design.md).
+AC files: `docs/jarvis/ac/<ID>.md`. Reports: `docs/jarvis/reports/<ID>-coder.md`, `<ID>-qc.md`. [Workflow](WORKFLOW.md).
+
+## Baseline findings
+
+- MCP instructions already exist in `apps/api/server.ts:mcpInstructions` and commerce tool descriptions. Tool `outputSchema` validates Apps display data. This is guidance, not a guarantee of external Claude behavior.
+- `apps/demo-client/agent.ts` has a short read-only Gemini system instruction and bounded search/detail loop. It is CLI-only and requires an explicitly configured GEMINI_MODEL; preserve that rule.
+- `docs/SHOPPING_AGENT_RESPONSE_GUIDELINES.md` describes fuller target behavior but is not loaded as a comprehensive runtime prompt.
+- UCP HTML search/cart/recovery works; integrated chat does not exist. UCP translation drops explicit options/seller metadata currently present in MCP.
+- Mapping is fixed retailer-rest-v1; onboarding portal, configurable checkout policy and channel exposure policy do not exist.
+- QC preflight ran dependency-free view/search tests: 23 passed at pinned baseline. Full suite/live Gemini/real Claude not verified in this planning chat.
+- Tool installation: [verified setup](CODEBASE_MEMORY_SETUP.md).
+
+## Autonomy boundaries
+
+Use the spec's documented MVP defaults; do not reopen reversible implementation choices with the human. New authentication/payment providers, native payment, public deployment and live merchant data are outside this packet. User-requested deployment must still pass the tool and release gates. Report material external blockers and keep independent work moving.
+
