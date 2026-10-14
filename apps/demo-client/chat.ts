@@ -1,0 +1,108 @@
+import { z } from 'zod';
+import type { Content, ModelReply } from './agent.ts';
+import { validateCatalogResponse } from './ucp.ts';
+
+export type AgentTurnResult = { answer: string; calls: number; results: { query: string; response: unknown }[] };
+const query = z.string().trim().min(1).max(200);
+const searchArgs = z.union([
+  z.object({ query }).strict(),
+  z.object({ queries: z.array(query).min(1).max(5) }).strict(),
+]);
+const detailArgs = z.object({ id: z.string().min(1).max(120) }).strict();
+const contentSchema = z.object({ role: z.literal('model'), parts: z.array(z.object({
+  text: z.string().optional(),
+  functionCall: z.object({ id: z.string().max(120).optional(), name: z.string().max(120), args: z.unknown().optional() }).optional(),
+})).min(1).max(20) });
+const readHistory = z.object({ name: z.enum(['search_catalog', 'get_product']), response: z.object({ result: z.unknown() }) });
+const privateKey = /authorization|token|secret|cookie|shopping.?session|api.?key|buyer|recipient|payment|continuation/i;
+function publicData(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(publicData);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => !privateKey.test(key)).map(([key, entry]) => [key, publicData(entry)]));
+  return value;
+}
+
+export async function runShoppingTurn(prompt: string, history: Content[],
+  model: (contents: Content[], forced: boolean) => Promise<ModelReply>,
+  catalog: (path: 'search' | 'product', body: unknown) => Promise<unknown>, requireRead = false): Promise<AgentTurnResult> {
+  if (!prompt.trim() || prompt.length > 1000) throw new Error('invalid_prompt');
+  const known = new Set<string>();
+  const remember = (response: Record<string, unknown>, path: 'search' | 'product') => {
+    const products = path === 'search' ? response.products as { id: string; variants?: { id: string }[] }[] :
+      [response.product as { id: string; variants?: { id: string }[] }];
+    for (const product of products) {
+      known.add(product.id);
+      for (const variant of product.variants ?? []) known.add(variant.id);
+    }
+    return products;
+  };
+  const contents: Content[] = [];
+  for (const content of history.slice(-40)) {
+    const parts: Content['parts'] = [];
+    for (const part of content.parts) {
+      if (typeof part.text === 'string') parts.push({ text: part.text.slice(0, 10000) });
+      // Only server tool-response history establishes IDs; model history cannot mint read evidence.
+      const parsed = content.role === 'user' ? readHistory.safeParse(part.functionResponse) : undefined;
+      if (!parsed?.success) continue;
+      const { name, response: { result } } = parsed.data;
+      if (JSON.stringify(result)?.length > 262144) throw new Error('ucp_response_too_large');
+      const batch = Array.isArray(result) ? result : [result];
+      const responses = [];
+      for (const value of batch) {
+        const path = name === 'search_catalog' ? 'search' : 'product';
+        const response = await validateCatalogResponse(path, publicData(value));
+        if ((response.ucp as { status?: string })?.status !== 'success') throw new Error('ucp_invalid_response');
+        remember(response, path); responses.push(response);
+      }
+      parts.push({ functionResponse: { name, response: { result: Array.isArray(result) ? responses : responses[0] } } });
+    }
+    if (parts.length) contents.push({ role: content.role, parts });
+  }
+  contents.push({ role: 'user', parts: [{ text: prompt }] });
+  const results: AgentTurnResult['results'] = [];
+  let calls = 0; let searchStopped = false;
+  for (let turn = 0; turn < 5; turn++) {
+    const raw = await model(structuredClone(contents), requireRead && calls === 0);
+    if (JSON.stringify(raw)?.length > 1_000_000) throw new Error('gemini_response_too_large');
+    const parsed = contentSchema.safeParse(raw?.candidates?.[0]?.content);
+    if (!parsed.success) throw new Error('empty_model_reply');
+    const content = parsed.data;
+    const requested = content.parts.flatMap(part => part.functionCall ? [part.functionCall] : []);
+    if (!requested.length) {
+      const answer = content.parts.map(part => part.text ?? '').join('').trim();
+      if (!answer || (requireRead && !calls)) throw new Error('agent_did_not_answer_from_ucp');
+      if (/<\/?[a-z][^>]*>/i.test(answer)) throw new Error('agent_html_not_allowed');
+      return { answer, calls, results };
+    }
+    contents.push(content);
+    const responses: Content['parts'] = [];
+    for (const call of requested) {
+      const path = call.name === 'search_catalog' ? 'search' : call.name === 'get_product' ? 'product' : undefined;
+      if (!path) throw new Error('unknown_agent_tool');
+      const bodies = path === 'search' ? (() => {
+        const args = searchArgs.parse(call.args);
+        if (searchStopped) throw new Error('agent_search_stopped_after_empty');
+        return ('queries' in args ? args.queries : [args.query]).map(query => ({ query }));
+      })() : [detailArgs.parse(call.args)];
+      if (calls + bodies.length > 6) throw new Error('agent_tool_limit');
+      const batch: unknown[] = [];
+      for (const body of bodies) {
+        if ('id' in body && !known.has(body.id)) throw new Error('unknown_agent_product');
+        const rawResult = await catalog(path, body);
+        if (JSON.stringify(rawResult)?.length > 262144) throw new Error('ucp_response_too_large');
+        const response = await validateCatalogResponse(path, publicData(rawResult));
+        if ((response.ucp as { status?: string })?.status !== 'success') throw new Error('ucp_invalid_response');
+        const products = remember(response, path);
+        if ('id' in body && !products.some(product => product.id === body.id || product.variants?.some(variant => variant.id === body.id)))
+          throw new Error('ucp_product_mismatch');
+        if (path === 'search' && products.length === 0) searchStopped = true;
+        results.push({ query: 'query' in body ? body.query : body.id, response });
+        batch.push(response); calls++;
+      }
+      responses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name: call.name,
+        response: { result: batch.length === 1 ? batch[0] : batch } } });
+    }
+    contents.push({ role: 'user', parts: responses });
+  }
+  throw new Error('agent_turn_limit');
+}

@@ -1,6 +1,14 @@
 # Shopping Agent Response Guidelines
 
-**Updated:** 2026-10-03. Part of [plan revision 4.2](../RETAIL_COMMERCE_MIDDLEWARE_PRODUCTION_PLAN.md). These are target response and controller requirements, not a claim that the current read-only CLI or external Claude agent enforces every rule.
+**Updated:** 2026-10-14. The controlled read-only agent now uses the structured runtime instruction in `apps/demo-client/shopping-prompt.ts`. The remaining cart/chat UI and commerce requirements follow the [MVP packet](jarvis/README.md); this document does not claim that external Claude agents enforce them.
+
+## Implemented read-only turn (A1)
+
+`runShoppingTurn` validates public UCP evidence, returns grouped query/product responses separately from model prose, permits general conversation without reads, and allows details only for IDs observed in successful current reads or revalidated server tool-response history. It enforces 1,000 prompt characters, 200 query characters, five grouped queries, six underlying reads, five model rounds and bounded model/catalog responses. After any empty search it rejects every subsequent search invocation in that turn, including synonyms; independent queries of an already accepted grouped batch finish. New user input starts a new turn. No mutation tool exists. The legacy CLI keeps its signature and requires a catalog read before an answer.
+
+The model receives text history and revalidated public read evidence; private action/session objects and model-forged tool responses are not replayed. Unknown tools/arguments, invalid evidence, invented detail IDs, mismatched detail results and model HTML reject. Gemini actually sends the shared instruction and still requires explicit server-side model/key configuration. Model prose is explanatory text, never a source of authoritative card prices, cart state or action permissions; presentation must escape untrusted text and use the validated `results`. Prompt advice is not a guarantee that every natural-language claim is correct. Backend evidence and permissions remain deterministic boundaries.
+
+External MCP server/tool descriptions remain advisory. MCP Apps output schemas validate display shape; ownership and effects are independently checked server-side. A1 adds no browser chat, cart mutation, checkout or payment behavior; those later tasks must implement their own AC.
 
 The demo agent uses system instructions and validated structured tools under our control. MCP tool descriptions/resources advise external agents; they cannot guarantee external agent behavior. Enforce ownership, supported operations, current commercial validation, confirmation and idempotency in the backend.
 
