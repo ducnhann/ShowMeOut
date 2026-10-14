@@ -26,4 +26,3 @@ codex mcp get codebase-memory-mcp
 & 'C:\Users\Admin\Documents\ChatGPT\ShowMeOut\.cache\tools\codebase-memory-mcp\codebase-memory-mcp.exe' --version
 & 'C:\Users\Admin\Documents\ChatGPT\ShowMeOut\.cache\tools\codebase-memory-mcp\codebase-memory-mcp.exe' cli index_repository --repo-path <worktree> --name showmeout-coder --mode full
 ```
-

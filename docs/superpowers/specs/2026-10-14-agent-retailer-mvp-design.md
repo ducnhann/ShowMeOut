@@ -88,4 +88,3 @@ Codebase-memory is developer tooling only, never embedded into commerce/product 
 | Coordination | Two managed sessions, immutable QC gate, parent relay if child sends rejected |
 
 No unrecorded provider purchase/credential/deployment decision is delegated to implementation. These defaults are reversible except the existing trust boundaries, retained in the ADRs.
-

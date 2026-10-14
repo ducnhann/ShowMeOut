@@ -77,4 +77,3 @@ New apps/retailer-adapter/{catalog,server,main}.ts is retailer-owned read-only D
 - [ ] Implement responsive Shopify-like sidebar, connection status/setup guidance, constrained field selectors, preview rows/errors, explicit Approve mapping, Start import and status/quarantine. Use current API/worker, no manual canonical-row edits. Existing local runner may launch portal only with explicit config, never weaken operator auth for convenience.
 - [ ] Run focused tests/`pnpm check`/`pnpm contracts:check`; pass. Browser at 320/768/1440px, keyboard-only: login seam → source preview → fix mapping → approve → import → view status. Synthetic login fixture acceptable for deterministic UI; record real Auth0 separately.
 - [ ] Commit/report R2; wait QC.
-
