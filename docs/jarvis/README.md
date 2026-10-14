@@ -20,7 +20,7 @@ Each task gets an immutable commit and its own QC verdict. QC reviews the exact 
 |---|---|---|---|---|
 | P0 | Runtime/dependency baseline and per-worktree graph readiness | tool setup | P0 | PASS; independent QC report 1bad4e0; both worktrees 97 tests passed |
 | A1 | Structured shopping instructions and bounded typed agent turn | ucp-agent, Task A1 | A1 | ACCEPTED at 36b6cc78; QC PASS 0567a552; independent focused24/full115 passed |
-| A2 | Chat shell and compact validated UCP catalog UI | ucp-agent, Task A2 | A2 | Independent QC running at c6ab90d6; coder focused13/API19/full120 and browser evidence supplied |
+| A2 | Chat shell and compact validated UCP catalog UI | ucp-agent, Task A2 | A2 | QC FAIL 1448ada4; bounded A2-fix1 for image failure before deferred-script startup |
 | A3 | Direct cart/voucher/hosted checkout/recovery and shared chat state | ucp-agent, Task A3 | A3 | Wait A2 |
 | R1 | Read-only PostgreSQL catalog adapter and constrained mapping | retailer-onboarding, Task R1 | R1 | Wait A3 |
 | R2 | Protected retailer portal and onboarding workflow | retailer-onboarding, Task R2 | R2 | Wait R1 |
