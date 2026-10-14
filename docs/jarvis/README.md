@@ -20,7 +20,7 @@ Each task gets an immutable commit and its own QC verdict. QC reviews the exact 
 |---|---|---|---|---|
 | P0 | Runtime/dependency baseline and per-worktree graph readiness | tool setup | P0 | PASS; independent QC report 1bad4e0; both worktrees 97 tests passed |
 | A1 | Structured shopping instructions and bounded typed agent turn | ucp-agent, Task A1 | A1 | ACCEPTED at 36b6cc78; QC PASS 0567a552; independent focused24/full115 passed |
-| A2 | Chat shell and compact validated UCP catalog UI | ucp-agent, Task A2 | A2 | Released to coder from accepted 36b6cc78; GOAL task A2 |
+| A2 | Chat shell and compact validated UCP catalog UI | ucp-agent, Task A2 | A2 | Independent QC running at c6ab90d6; coder focused13/API19/full120 and browser evidence supplied |
 | A3 | Direct cart/voucher/hosted checkout/recovery and shared chat state | ucp-agent, Task A3 | A3 | Wait A2 |
 | R1 | Read-only PostgreSQL catalog adapter and constrained mapping | retailer-onboarding, Task R1 | R1 | Wait A3 |
 | R2 | Protected retailer portal and onboarding workflow | retailer-onboarding, Task R2 | R2 | Wait R1 |
@@ -42,7 +42,7 @@ AC files: `docs/jarvis/ac/<ID>.md`. Reports: `docs/jarvis/reports/<ID>-coder.md`
 - QC preflight ran dependency-free view/search tests: 23 passed at pinned baseline. Full suite/live Gemini/real Claude not verified in this planning chat.
 - Tool installation: [verified setup](CODEBASE_MEMORY_SETUP.md).
 
-Planning packet: dbac368 plus whitespace correction f424246. QC plan-readiness PASS; independent P0 PASS report commit `1bad4e0707338b7b8577e53da7d525529022c00e`. Coder imported matching docs at `47e77ba3a74f027cdbd09bee0c6807d76e9aee7e`. A1 source is `13f7815d71cd46f7cf09a3d70b10fbb8a78924d0`, final/report `7eded4324679be6583067245f8530213bede9f59`; QC acceptance is pending. Coder-to-Jarvis report delivery now succeeded after direct human authorization. Parent wait_threads previously failed; native report messages and direct reads remain the coordination paths.
+Planning packet: dbac368 plus whitespace correction f424246. QC plan-readiness PASS; independent P0 PASS report commit `1bad4e0707338b7b8577e53da7d525529022c00e`. A1 was accepted at corrected final `36b6cc7804085cabf0fd5d0e5dde68ee53e0f085`, with QC PASS `0567a552967915813ddc6c9283a208802092a847`; original FAIL evidence remains preserved. A2 source/evidence is `7ae57f498b4e44d0a44df251881da4b7b7c98d22`, final/report `c6ab90d645bdc1d3dc106d89b3dc24fac7ab4a33`; independent QC is pending. Coder and QC report delivery to Jarvis now succeed after direct human authorization. Parent wait_threads previously failed; native report messages and direct reads remain the coordination paths.
 
 ## Autonomy boundaries
 
