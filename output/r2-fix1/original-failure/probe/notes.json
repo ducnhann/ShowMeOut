@@ -1,0 +1,14 @@
+{
+  "reviewedSha": "089ed29a46466d3a67ef306b574c155c17762bf2",
+  "scope": "Actual PostgreSQL/adapter/API HTTP; portal request with loopback transport enforcing production 262144-byte ceiling; synthetic login",
+  "validRows": 100,
+  "apiStatus": 200,
+  "previewResponseBytes": 388025,
+  "portalByteBudget": 262144,
+  "portalStatus": 502,
+  "readExceededLimit": true,
+  "errorAlert": true,
+  "continuationAllowed": false,
+  "diagnosticOnlyBudget": 1048576,
+  "diagnosticOnlyStatus": 302
+}

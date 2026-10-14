@@ -1,0 +1,94 @@
+{
+  "fixture": "Synthetic login factory only; signed local RS256 API JWT; actual HTTPS browser proxy, HTTP BFF/API/adapter, PostgreSQL and worker; loopback BFF bridge mirrors production JSON decoding and unchanged 262144-byte cap, not production HTTPS/DNS; no real Auth0 login",
+  "services": {
+    "portal": "https://localhost:52545",
+    "api": "owned loopback dynamically allocated",
+    "adapter": "http://127.0.0.1:52552"
+  },
+  "notes": [
+    {
+      "width": 320,
+      "url": "https://localhost:52545/catalog",
+      "keyboard": "Tab/Home/ArrowDown/Control+A/type/Enter; refresh link reload via Tab/Enter; no pointer clicks or programmatic focus",
+      "invalidPreview": 100,
+      "validPreview": {
+        "accepted": 100,
+        "invalid": 0
+      },
+      "previewWireBytes": [
+        {
+          "route": "/admin/source/preview",
+          "bytes": 4449
+        },
+        {
+          "route": "/admin/source/preview",
+          "bytes": 13546
+        }
+      ],
+      "cap": 262144,
+      "pendingObserved": true,
+      "workerConfirmed": true,
+      "reloadPreserved": true,
+      "documentOverflow": false,
+      "privateStorageEmpty": true,
+      "cookie": "Secure/HttpOnly/SameSite=Lax",
+      "errors": []
+    },
+    {
+      "width": 768,
+      "url": "https://localhost:52545/catalog",
+      "keyboard": "Tab/Home/ArrowDown/Control+A/type/Enter; refresh link reload via Tab/Enter; no pointer clicks or programmatic focus",
+      "invalidPreview": 100,
+      "validPreview": {
+        "accepted": 100,
+        "invalid": 0
+      },
+      "previewWireBytes": [
+        {
+          "route": "/admin/source/preview",
+          "bytes": 4449
+        },
+        {
+          "route": "/admin/source/preview",
+          "bytes": 13546
+        }
+      ],
+      "cap": 262144,
+      "pendingObserved": true,
+      "workerConfirmed": true,
+      "reloadPreserved": true,
+      "documentOverflow": false,
+      "privateStorageEmpty": true,
+      "cookie": "Secure/HttpOnly/SameSite=Lax",
+      "errors": []
+    },
+    {
+      "width": 1440,
+      "url": "https://localhost:52545/catalog",
+      "keyboard": "Tab/Home/ArrowDown/Control+A/type/Enter; refresh link reload via Tab/Enter; no pointer clicks or programmatic focus",
+      "invalidPreview": 100,
+      "validPreview": {
+        "accepted": 100,
+        "invalid": 0
+      },
+      "previewWireBytes": [
+        {
+          "route": "/admin/source/preview",
+          "bytes": 4449
+        },
+        {
+          "route": "/admin/source/preview",
+          "bytes": 13546
+        }
+      ],
+      "cap": 262144,
+      "pendingObserved": true,
+      "workerConfirmed": true,
+      "reloadPreserved": true,
+      "documentOverflow": false,
+      "privateStorageEmpty": true,
+      "cookie": "Secure/HttpOnly/SameSite=Lax",
+      "errors": []
+    }
+  ]
+}

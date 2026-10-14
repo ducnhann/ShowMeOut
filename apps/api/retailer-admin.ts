@@ -33,7 +33,13 @@ export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: S
     const data=await snapshot();
     const fields=new Set(data.items.slice(0,100).flatMap(row=>row&&typeof row==='object'?Object.keys(row):[]));
     if(Object.values(body.mapping.fields).some(key=>!fields.has(key)))throw new AppError('source_field_not_found',400);
-    return {rows:preview(data.items.slice(0,100),body.mapping),total:data.total,revision:data.revision,sampled:Math.min(data.items.length,100)};
+    // Keep the validated sample within the portal's HTTP read budget.
+    const rows=preview(data.items.slice(0,100),body.mapping).map(({item,issue})=>{
+      if(!item)return {item:null,issue};
+      const {title,variantId,priceMinor,currency,availability}=item;
+      return {item:{title,variantId,priceMinor,currency,availability},issue};
+    });
+    return {rows,total:data.total,revision:data.revision,sampled:Math.min(data.items.length,100)};
   });
   app.get('/admin/mappings',async request=>{
     z.object({}).strict().parse(request.query);

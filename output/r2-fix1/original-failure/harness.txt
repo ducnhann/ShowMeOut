@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import {request} from 'node:http';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {portalFixture} from '../../tests/fixtures/retailer-portal.ts';
+import {retailerPortal} from '../../apps/retailer-portal/server.ts';
+import {englishMapping} from '../../tests/fixtures/retailer-adapter.ts';
+const out='output/qc-r2/preview-budget';await mkdir(out,{recursive:true});const fixture=await portalFixture();let portal:any;
+try{
+ await fixture.admin.query("UPDATE portal_rows SET price=150000,product_url='https://retailer.example/product?padding='||repeat('a',1800),image_url='https://retailer.example/image?padding='||repeat('b',1800);INSERT INTO portal_rows SELECT 'extra-'||i,'extra-'||i,'Valid shirt '||i,150000,'VND','available','https://retailer.example/product?padding='||repeat('a',1800),'https://retailer.example/image?padding='||repeat('b',1800),1,'PRIVATE_DB_SENTINEL' FROM generate_series(1,98) i");
+ const actual=await fixture.apiCall('/admin/source/preview',{mapping:englishMapping});assert.equal(actual.status,200);assert.equal(actual.body.rows.length,100);assert(actual.body.rows.every((row:any)=>row.item&&row.issue===null));const responseBytes=Buffer.byteLength(JSON.stringify(actual.body));assert(responseBytes>262144);
+ const address=fixture.api.server.address();assert(address&&typeof address!=='string');const apiOrigin='http://127.0.0.1:'+address.port;let boundedBytes=0,budget=262144;
+ // Same byte ceiling as production portal call(); loopback-only transport preserves real HTTP and validates the size boundary.
+ const bounded=async(endpoint:URL,token:string,method:'GET'|'POST',body?:unknown)=>new Promise<any>((resolve,reject)=>{
+  const sent=request(new URL(endpoint.pathname,apiOrigin),{method,headers:{authorization:'Bearer '+token,'content-type':'application/json'}},response=>{const chunks:Buffer[]=[];response.on('data',(chunk:Buffer)=>{boundedBytes+=chunk.length;if(boundedBytes>budget)sent.destroy(new Error('ucp_response_too_large'));else chunks.push(chunk);});response.on('end',()=>{try{resolve({status:response.statusCode,body:JSON.parse(Buffer.concat(chunks).toString())});}catch(error){reject(error);}});response.on('error',reject);});sent.on('error',reject);sent.end(body===undefined?undefined:JSON.stringify(body));
+ });
+ portal=await retailerPortal({origin:'https://operator.example',middlewareOrigin:'https://fixture.example',journalPath:'.cache/r2-qc/budget-'+randomUUID()+'.sqlite',login:{issuer:'https://identity.example/',clientId:'fixture',clientSecret:'SYNTHETIC_ONLY',audience:'https://fixture.example/mcp'},remote:bounded,
+ registerLogin:(app,journal)=>{app.get('/login',async(_request,reply)=>{const raw=randomBytes(32).toString('base64url');journal.db.prepare('INSERT INTO sessions(id,owner,access_token,csrf,expires,account) VALUES(?,?,?,?,?,?)').run(createHash('sha256').update(raw).digest('hex'),'qc-budget',fixture.token,'qc-csrf',Date.now()+60000,'Synthetic operator');return reply.header('set-cookie','__Host-smo_operator='+raw+'; Path=/; Secure; HttpOnly; SameSite=Lax').redirect('/catalog');});}});
+ const login=await portal.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0];
+ const response=await portal.inject({method:'POST',url:'/actions/preview',headers:{host:'operator.example',origin:'https://operator.example',cookie,'content-type':'application/x-www-form-urlencoded'},payload:new URLSearchParams({csrf:'qc-csrf',...englishMapping.fields,...englishMapping.availabilityValues}).toString()});
+ const result={reviewedSha:'089ed29a46466d3a67ef306b574c155c17762bf2',scope:'Actual PostgreSQL/adapter/API HTTP; portal request with loopback transport enforcing production 262144-byte ceiling; synthetic login',validRows:100,apiStatus:actual.status,previewResponseBytes:responseBytes,portalByteBudget:262144,portalStatus:response.statusCode,readExceededLimit:boundedBytes>262144,errorAlert:response.body.includes('Request could not finish'),continuationAllowed:response.statusCode<400};
+ // Diagnostic control only: a larger injected read budget isolates the cause; production's budget remains unchanged.
+ budget=1048576;boundedBytes=0;const control=await portal.inject({method:'POST',url:'/actions/preview',headers:{host:'operator.example',origin:'https://operator.example',cookie,'content-type':'application/x-www-form-urlencoded'},payload:new URLSearchParams({csrf:'qc-csrf',...englishMapping.fields,...englishMapping.availabilityValues}).toString()});assert.equal(control.statusCode,302);Object.assign(result,{diagnosticOnlyBudget:budget,diagnosticOnlyStatus:control.statusCode});
+ await writeFile(out+'/notes.json',JSON.stringify(result,null,2));await writeFile(out+'/error.html',response.body);console.log(JSON.stringify(result));
+ assert.equal(response.statusCode,302,'R2-04: valid bounded 100-row source preview must reach approval within portal transport limits');
+}finally{await portal?.close();await fixture.close();}

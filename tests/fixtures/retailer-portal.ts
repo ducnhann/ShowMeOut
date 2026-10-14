@@ -1,4 +1,5 @@
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
+import {request} from 'node:http';
 import path from 'node:path';
 import {createLocalJWKSet,exportJWK,generateKeyPair,SignJWT} from 'jose';
 import {localPostgres,availablePort} from '../../scripts/local-postgres.ts';
@@ -43,14 +44,28 @@ export async function portalFixture(portalOrigin='https://operator.example'){
       return{status:response.status,body:await response.json() as any};
     };
     const csrf='fixture-csrf',journalPath=path.resolve('.cache/r2',randomUUID()+'.sqlite');
+    const wireReads:{route:string;bytes:number}[]=[];
+    // Loopback bridge mirrors production JSON decoding and its unchanged 262144-byte ceiling; not production HTTPS/DNS.
+    const boundedRemote=async(endpoint:URL,proof:string,method:'GET'|'POST',body?:unknown)=>new Promise<{status:number;body:unknown}>((resolve,reject)=>{
+      const encoded=body===undefined?undefined:Buffer.from(JSON.stringify(body));
+      const sent=request(new URL(endpoint.pathname,apiOrigin),{method,timeout:10000,headers:{authorization:'Bearer '+proof,accept:'application/json',...(encoded?{'content-type':'application/json','content-length':String(encoded.length)}:{})}},response=>{
+        const status=response.statusCode??0;
+        if(status>=300&&status<400||!String(response.headers['content-type']).startsWith('application/json')){response.resume();reject(new Error('ucp_profile_response_rejected'));return;}
+        let size=0;const chunks:Buffer[]=[];
+        response.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>262144)sent.destroy(new Error('ucp_response_too_large'));else chunks.push(chunk);});
+        response.on('end',()=>{try{wireReads.push({route:endpoint.pathname,bytes:size});resolve({status,body:JSON.parse(Buffer.concat(chunks).toString('utf8'))});}catch{reject(new Error('invalid_ucp_json'));}});
+        response.on('error',reject);
+      });
+      sent.on('timeout',()=>sent.destroy(new Error('ucp_request_timeout')));sent.on('error',reject);sent.end(encoded);
+    });
     portal=await retailerPortal({origin:portalOrigin,middlewareOrigin:'https://fixture.example',journalPath,login:{issuer:'https://identity.example/',clientId:'portal-fixture',clientSecret:'TEST_ONLY_CLIENT_SECRET',audience},
       registerLogin:(app,journal)=>{app.get('/login',async(_request,reply)=>{
         const raw=randomBytes(32).toString('base64url');
         journal.db.prepare('INSERT INTO sessions(id,owner,access_token,csrf,expires,account) VALUES(?,?,?,?,?,?)').run(createHash('sha256').update(raw).digest('hex'),'fixture-operator',token,csrf,Date.now()+1800000,'Synthetic operator fixture');
         return reply.header('set-cookie',`__Host-smo_operator=${raw}; Path=/; Secure; HttpOnly; SameSite=Lax`).redirect('/catalog');
       });},
-      remote:async(endpoint,proof,method,body)=>apiCall(endpoint.pathname,method==='POST'?body:undefined,proof)});
-    return {portal,api,pool,scope,admin,apiCall,token,foreignToken,readToken,sourceToken,csrf,sourceOrigin,journalPath,close,
+      remote:boundedRemote});
+    return {portal,api,pool,scope,admin,apiCall,token,foreignToken,readToken,sourceToken,csrf,sourceOrigin,journalPath,close,wireReads,
       worker:async()=>{now+=300001;return runImportJob(pool,scope,sourceOrigin,sourceToken,true);}};
   }catch(error){await close();throw error;}
 }

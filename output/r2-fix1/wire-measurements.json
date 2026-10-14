@@ -1,0 +1,24 @@
+[
+  {
+    "fixture": "exact QC 100-row long-URL fixture",
+    "actualApiBytes": 13546,
+    "actualPortalWireBytes": 13546,
+    "cap": 262144,
+    "validRows": 100,
+    "accepted": 100,
+    "quarantined": 0,
+    "urlsComplete": true,
+    "transport": "Actual portal/API/adapter HTTP and PostgreSQL/worker; synthetic login; loopback bridge mirrors production JSON decoder and byte cap, not production HTTPS/DNS"
+  },
+  {
+    "fixture": "maximum text/escaping + 2048-character URLs",
+    "actualApiBytes": 204764,
+    "actualPortalWireBytes": 204764,
+    "cap": 262144,
+    "validRows": 100,
+    "accepted": 100,
+    "quarantined": 0,
+    "urlsComplete": true,
+    "transport": "Actual portal/API/adapter HTTP and PostgreSQL/worker; synthetic login; loopback bridge mirrors production JSON decoder and byte cap, not production HTTPS/DNS"
+  }
+]

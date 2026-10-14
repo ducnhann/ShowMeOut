@@ -1,0 +1,15 @@
+# R2-fix1 evidence
+
+Base `089ed29a46466d3a67ef306b574c155c17762bf2`. The only product change projects already validated source-preview items to the portal's five display fields; full canonical validation/import and the 262144-byte production response cap remain intact.
+
+- `original-failure/`: exact retained QC harness executed on unchanged product source; API 200/100 valid rows/**388025 bytes**, portal **502**, read limit exceeded. The larger-budget control is solely the original diagnostic, not correction evidence. `reproduction.txt` preserves exit1; `probe/notes.json`/`error.html` preserve the original result.
+- `regression-red.txt`: new real-wire regression fails on original source at 388025 bytes before the projection.
+- `regression-green.txt`: initial narrow green test; authoritative final checks and maximum fixture are in `focused.txt` and `wire-measurements.json`.
+- `wire-measurements.json`: actual API and BFF wire bytes match. Exact QC data **13546 bytes** after correction; maximum valid title200/variant120 six-byte JSON escapes, whole safe price/revision maxima and 2048-character URLs **204764 bytes**. Both100 valid rows, explicit approval, pending enqueue, actual worker success/100 accepted/0 quarantined, exact canonical facts and complete URLs checked.
+- `focused.txt`: required R2 five-file suite, **29 passed, zero failed/skipped**. Unsafe URLs still invalid before projection; unrelated full canonical mapping-preview interface remains complete. Existing subject/scopes/CSRF/Origin/shopper regressions run unchanged.
+- `typecheck.txt` / `contracts.txt`: successful required commands.
+- `browser-check.ts` / `browser.txt`: actual installed Edge keyboard onboarding for the exact QC100-row data at320/768/1440; invalid mapping produces100 invalid rows, correction yields100 valid rows; explicit approval/import/worker refresh; no optimistic completion. Source/test fixture uses bounded loopback HTTP. `../playwright/r2-fix1/` has independently captured final screenshots/notes and readable viewport excerpts.
+
+The test fixture now uses native HTTP with a per-response262144-byte ceiling, production-equivalent IncomingMessage byte counting/JSON.parse, redirect/nonJSON rejection and timeout handling. It does not return a decoded-object stub. Production HTTPS/DNS safety remains unmodified and distinct; local transport bridge and synthetic login are explicitly labelled. Portal itself is reached through actual HTTP in the wire regression and owned HTTPS proxy in browser evidence. No live Auth0 claim.
+
+Reproduce focused command from the correction AC. Browser: `pnpm exec tsx output/r2-fix1/browser-check.ts`, using this host's bundled Playwright/Edge and owned ignored `.cache/a2/browser.key`/`.pem`. Private TLS/session/DB files are excluded. Services stop their owned test instances. No dependency/provider/migration/deployment. Prior full135 is original R2 evidence; full suite is deliberately not repeated for a response-only product change with no shared production helper edits.

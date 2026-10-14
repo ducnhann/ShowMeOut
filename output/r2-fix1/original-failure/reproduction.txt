@@ -1,0 +1,20 @@
+(node:30348) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+{"reviewedSha":"089ed29a46466d3a67ef306b574c155c17762bf2","scope":"Actual PostgreSQL/adapter/API HTTP; portal request with loopback transport enforcing production 262144-byte ceiling; synthetic login","validRows":100,"apiStatus":200,"previewResponseBytes":388025,"portalByteBudget":262144,"portalStatus":502,"readExceededLimit":true,"errorAlert":true,"continuationAllowed":false,"diagnosticOnlyBudget":1048576,"diagnosticOnlyStatus":302}
+node:internal/modules/run_main:122
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: R2-04: valid bounded 100-row source preview must reach approval within portal transport limits
+
+502 !== 302
+
+    at <anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\.cache\r2-qc\preview-budget.ts:25:9) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 502,
+  expected: 302,
+  operator: 'strictEqual'
+}
+
+Node.js v22.14.0

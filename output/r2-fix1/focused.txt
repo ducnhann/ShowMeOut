@@ -1,0 +1,160 @@
+TAP version 13
+# Subtest: every admin route binds an otherwise valid operator subject to the configured retailer before DB work
+ok 1 - every admin route binds an otherwise valid operator subject to the configured retailer before DB work
+  ---
+  duration_ms: 360.8023
+  ...
+# Subtest: JWT auth verifies issuer, audience, client, expiry, scope and user permission
+ok 2 - JWT auth verifies issuer, audience, client, expiry, scope and user permission
+  ---
+  duration_ms: 106.9905
+  ...
+# Subtest: real PostgreSQL + retailer HTTP + durable import + official MCP client
+    # Subtest: worker imports complete snapshot and observes approval
+    ok 1 - worker imports complete snapshot and observes approval
+      ---
+      duration_ms: 31.355
+      ...
+    # Subtest: retailer operations are durable, idempotent and revision-checked
+    ok 2 - retailer operations are durable, idempotent and revision-checked
+      ---
+      duration_ms: 85.1792
+      ...
+    # Subtest: hosted checkout binds the original buyer and confirms only after POST
+    ok 3 - hosted checkout binds the original buyer and confirms only after POST
+      ---
+      duration_ms: 54.4019
+      ...
+    # Subtest: middleware persists intent, ownership and unknown-outcome recovery before dispatch
+    ok 4 - middleware persists intent, ownership and unknown-outcome recovery before dispatch
+      ---
+      duration_ms: 321.5616
+      ...
+    # Subtest: public MCP commerce uses guest ownership and completes the retailer-hosted order
+    ok 5 - public MCP commerce uses guest ownership and completes the retailer-hosted order
+      ---
+      duration_ms: 403.7866
+      ...
+    # Subtest: C2 truncated traversal cannot activate or delete catalog rows
+    ok 6 - C2 truncated traversal cannot activate or delete catalog rows
+      ---
+      duration_ms: 6.2756
+      ...
+    # Subtest: RLS and pooled transaction context isolate tenants and environments
+    ok 7 - RLS and pooled transaction context isolate tenants and environments
+      ---
+      duration_ms: 6.2633
+      ...
+    # Subtest: repeated import preserves IDs and rejects inconsistent source revisions or late activation
+    ok 8 - repeated import preserves IDs and rejects inconsistent source revisions or late activation
+      ---
+      duration_ms: 12.7857
+      ...
+    # Subtest: quarantine keeps prior expiry; no accidental deletion or fresh price
+    ok 9 - quarantine keeps prior expiry; no accidental deletion or fresh price
+      ---
+      duration_ms: 10.3343
+      ...
+    # Subtest: C3/C7 delta omission preserves rows and non-authoritative patches are rejected
+    ok 10 - C3/C7 delta omission preserves rows and non-authoritative patches are rejected
+      ---
+      duration_ms: 5.8778
+      ...
+    # Subtest: expired worker lease can be reclaimed and job failure is durable
+    ok 11 - expired worker lease can be reclaimed and job failure is durable
+      ---
+      duration_ms: 9.4579
+      ...
+    # Subtest: official MCP SDK discovers and invokes real catalog tools over HTTP
+    ok 12 - official MCP SDK discovers and invokes real catalog tools over HTTP
+      ---
+      duration_ms: 79.4637
+      ...
+    # Subtest: UCP discovery, search, lookup and detail use the same catalog over HTTP
+    ok 13 - UCP discovery, search, lookup and detail use the same catalog over HTTP
+      ---
+      duration_ms: 214.4803
+      ...
+    # Subtest: C6/C8 explicit tombstones survive replay and stale rollback
+    ok 14 - C6/C8 explicit tombstones survive replay and stale rollback
+      ---
+      duration_ms: 6.4924
+      ...
+    # Subtest: C9 unordered notifications coalesce and refetch current retailer state
+    ok 15 - C9 unordered notifications coalesce and refetch current retailer state
+      ---
+      duration_ms: 38.1881
+      ...
+    # Subtest: 30-product catalog supports Vietnamese relevance and UCP cursor pages
+    ok 16 - 30-product catalog supports Vietnamese relevance and UCP cursor pages
+      ---
+      duration_ms: 135.1737
+      ...
+    1..16
+ok 3 - real PostgreSQL + retailer HTTP + durable import + official MCP client
+  ---
+  duration_ms: 6711.1654
+  ...
+# (node:18572) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: portal keeps tokens private, separates cookies and enforces session, Origin and CSRF
+ok 4 - portal keeps tokens private, separates cookies and enforces session, Origin and CSRF
+  ---
+  duration_ms: 94.1017
+  ...
+# Subtest: wire-bounded 100-row preview reaches explicit approval and real worker import with full URLs
+ok 5 - wire-bounded 100-row preview reaches explicit approval and real worker import with full URLs
+  ---
+  duration_ms: 12128.4972
+  ...
+# Subtest: production portal login requests catalog scopes, isolated PKCE cookie and managed callback
+ok 6 - production portal login requests catalog scopes, isolated PKCE cookie and managed callback
+  ---
+  duration_ms: 19.3556
+  ...
+# Subtest: source preview validates unsafe URLs before projection and keeps invalid row issues
+ok 7 - source preview validates unsafe URLs before projection and keeps invalid row issues
+  ---
+  duration_ms: 5251.0401
+  ...
+# Subtest: real HTTP adapter/API and PostgreSQL worker: preview, approval, pending, activation, quarantine and foreign IDs
+ok 8 - real HTTP adapter/API and PostgreSQL worker: preview, approval, pending, activation, quarantine and foreign IDs
+  ---
+  duration_ms: 5349.6638
+  ...
+# Subtest: admin retains its OAuth challenge even when the database is unavailable
+ok 9 - admin retains its OAuth challenge even when the database is unavailable
+  ---
+  duration_ms: 72.9672
+  ...
+# Subtest: public MCP never advertises OAuth or challenges callers, including catalog-only mode and query strings
+ok 10 - public MCP never advertises OAuth or challenges callers, including catalog-only mode and query strings
+  ---
+  duration_ms: 7.2866
+  ...
+# Subtest: request log records route patterns, status and error codes but never query strings or credentials
+ok 11 - request log records route patterns, status and error codes but never query strings or credentials
+  ---
+  duration_ms: 8.8874
+  ...
+# (node:10400) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: browser pages identify the shopper, permit same-origin logout and reject null/foreign form origins
+ok 12 - browser pages identify the shopper, permit same-origin logout and reject null/foreign form origins
+  ---
+  duration_ms: 109.3301
+  ...
+# Subtest: client restart clears login sessions but preserves shopper request recovery
+ok 13 - client restart clears login sessions but preserves shopper request recovery
+  ---
+  duration_ms: 22.322
+  ...
+1..13
+# tests 29
+# suites 0
+# pass 29
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 23548.1358

@@ -8,6 +8,9 @@ import {englishMapping} from './fixtures/retailer-adapter.ts';
 import {approveMapping,searchCatalog} from '../apps/api/catalog.ts';
 import {scoped} from '../apps/api/db.ts';
 import {apiServer} from '../apps/api/server.ts';
+import {seedPreviewBudget} from './fixtures/retailer-preview-budget.ts';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {request} from 'node:http';
 
 test('portal keeps tokens private, separates cookies and enforces session, Origin and CSRF',async()=>{
   const calls: {path:string;token:string;body:unknown}[]=[];
@@ -47,6 +50,56 @@ test('portal keeps tokens private, separates cookies and enforces session, Origi
   }finally{await app.close();}
 });
 
+test('wire-bounded 100-row preview reaches explicit approval and real worker import with full URLs',{timeout:120000},async()=>{
+  const measurements=[];
+  for(const maximum of [false,true]){
+    const fixture=await portalFixture();
+    try{
+      await seedPreviewBudget(fixture.admin,maximum);
+      const address=fixture.api!.server.address();assert(address&&typeof address!=='string');
+      const apiOrigin='http://127.0.0.1:'+address.port;
+      const direct=await fetch(apiOrigin+'/admin/source/preview',{method:'POST',headers:{authorization:'Bearer '+fixture.token,'content-type':'application/json'},body:JSON.stringify({mapping:englishMapping})});
+      assert.equal(direct.status,200);const text=await direct.text(),bytes=Buffer.byteLength(text),sample=JSON.parse(text);
+      assert.equal(sample.rows.length,100);assert.equal(sample.total,100);assert.equal(sample.sampled,100);assert.equal(sample.revision,maximum?Number.MAX_SAFE_INTEGER:1);
+      assert(sample.rows.every((row:any)=>row.item&&row.issue===null));assert(bytes<=262144,`actual preview response ${bytes} exceeds unchanged production ceiling`);
+      for(const row of sample.rows)assert.deepEqual(Object.keys(row.item).sort(),['availability','currency','priceMinor','title','variantId']);
+      if(maximum){assert(sample.rows.every((row:any)=>row.item.title.length===200&&row.item.variantId.length===120&&Buffer.byteLength(JSON.stringify(row.item.title))===1202&&Buffer.byteLength(JSON.stringify(row.item.variantId))===722));assert(text.includes('\\u0001'));}
+      const portalOrigin=await fixture.portal!.listen({host:'127.0.0.1',port:0});
+      const send=(route:string,cookie?:string,body?:URLSearchParams)=>new Promise<Response>((resolve,reject)=>{
+        const encoded=body?.toString();
+        const sent=request(new URL(route,portalOrigin),{method:body?'POST':'GET',headers:{host:'operator.example',...(cookie?{cookie}:{}),...(body?{origin:'https://operator.example','content-type':'application/x-www-form-urlencoded','content-length':String(Buffer.byteLength(encoded!))}:{})}},response=>{
+          const chunks:Buffer[]=[];response.on('data',(chunk:Buffer)=>chunks.push(chunk));response.on('error',reject);
+          response.on('end',()=>{const headers=new Headers();for(const [name,value]of Object.entries(response.headers))if(value!==undefined)for(const item of Array.isArray(value)?value:[value])headers.append(name,item);resolve(new Response(Buffer.concat(chunks).toString('utf8'),{status:response.statusCode,headers}));});
+        });sent.on('error',reject);sent.end(encoded);
+      });
+      const get=(route:string,cookie?:string)=>send(route,cookie);
+      const login=await get('/login');assert.equal(login.status,302,await login.text());
+      const cookie=login.headers.get('set-cookie')!.split(';')[0]!;
+      const action=(name:string,body:Record<string,string>={})=>send('/actions/'+name,cookie,new URLSearchParams({csrf:fixture.csrf,...body}));
+      assert.equal((await action('preview',{...englishMapping.fields,...englishMapping.availabilityValues})).status,302);
+      assert.match(await(await get('/catalog',cookie)).text(),/100 of 100 rows previewed/);
+      assert.equal((await action('approve')).status,302);assert.match(await(await get('/catalog',cookie)).text(),/Approved mapping:/);
+      const mappings=(await fixture.apiCall('/admin/mappings')).body.mappings;assert.deepEqual(mappings[0].definition,englishMapping);
+      assert.equal((await action('import')).status,302);assert.equal((await fixture.apiCall('/admin/imports')).body.jobs[0].state,'pending');
+      assert.match(await(await get('/catalog',cookie)).text(),/enqueue does not mean completed/);
+      await fixture.worker();const confirmed=(await fixture.apiCall('/admin/imports')).body;
+      assert.equal(confirmed.jobs[0].state,'succeeded');assert.equal(confirmed.imports[0].accepted,100);assert.equal(confirmed.imports[0].quarantined,0);
+      const stored=await scoped(fixture.pool,fixture.scope,db=>db.query('SELECT item FROM variants WHERE tombstone_revision IS NULL'));
+      const expected=(await fixture.admin.query('SELECT product_id,variant_id,title,price::text,currency,stock,product_url,image_url,revision::text FROM portal_rows')).rows;
+      assert.equal(stored.rowCount,100);
+      for(const row of expected){const item=stored.rows.find(value=>value.item.variantId===row.variant_id)!.item;assert.deepEqual(item,{productId:row.product_id,variantId:row.variant_id,title:row.title,priceMinor:Number(row.price),currency:row.currency,availability:row.stock==='available'?'in_stock':'out_of_stock',url:row.product_url,imageUrl:row.image_url,sourceRevision:Number(row.revision)});assert(item.url.length>1800);if(maximum)assert.equal(item.url.length,2048);}
+      assert.match(await(await get('/catalog',cookie)).text(),/worker confirmed import/);
+      const wire=fixture.wireReads.find(read=>read.route==='/admin/source/preview')!;assert.equal(wire.bytes,bytes);assert(fixture.wireReads.every(read=>read.bytes<=262144));
+      // The unrelated full canonical preview interface still returns URLs and validates them.
+      const canonical=expected[0]!,raw={product_id:'p',variant_id:'v',title:canonical.title,price:'150000',currency:'VND',stock:'available',product_url:canonical.product_url,image_url:canonical.image_url,revision:1};
+      const unchanged=await fixture.apiCall('/admin/mappings/preview',{mapping:englishMapping,items:[raw,{...raw,product_url:'http://unsafe.example'}]});
+      assert.equal(unchanged.body[0].item.url,raw.product_url);assert.equal(unchanged.body[1].issue,'invalid_source_item');
+      measurements.push({fixture:maximum?'maximum text/escaping + 2048-character URLs':'exact QC 100-row long-URL fixture',actualApiBytes:bytes,actualPortalWireBytes:wire.bytes,cap:262144,validRows:100,accepted:100,quarantined:0,urlsComplete:true,transport:'Actual portal/API/adapter HTTP and PostgreSQL/worker; synthetic login; loopback bridge mirrors production JSON decoder and byte cap, not production HTTPS/DNS'});
+    }finally{await fixture.close();}
+  }
+  await mkdir('output/r2-fix1',{recursive:true});await writeFile('output/r2-fix1/wire-measurements.json',JSON.stringify(measurements,null,2));
+});
+
 test('production portal login requests catalog scopes, isolated PKCE cookie and managed callback',async()=>{
   const app=await retailerPortal({origin:'https://operator.example',middlewareOrigin:'https://api.example',journalPath:path.resolve('.cache/r2',randomUUID()+'.sqlite'),login:{issuer:'https://identity.example/',clientId:'operator-client',clientSecret:'private-client-secret',audience:'https://api.example/mcp'}});
   try{
@@ -57,6 +110,16 @@ test('production portal login requests catalog scopes, isolated PKCE cookie and 
     assert.match(String(response.headers['set-cookie']),/^__Host-smo_operator_login=.*Secure; HttpOnly/);assert(!response.body.includes('private-client-secret'));
     assert.equal((await app.inject({url:'/auth/callback?code=x&state='+'a'.repeat(43),headers:{host:'operator.example'}})).statusCode,502);
   }finally{await app.close();}
+});
+
+test('source preview validates unsafe URLs before projection and keeps invalid row issues',{timeout:120000},async()=>{
+  const fixture=await portalFixture();
+  try{
+    await fixture.admin.query("UPDATE portal_rows SET product_url='http://unsafe.example' WHERE variant_id='v1'");
+    const response=await fixture.apiCall('/admin/source/preview',{mapping:englishMapping});
+    assert.equal(response.status,200);assert.equal(response.body.total,2);assert.equal(response.body.sampled,2);
+    assert.deepEqual(response.body.rows,[{item:null,issue:'invalid_source_item'},{item:null,issue:'invalid_source_item'}]);
+  }finally{await fixture.close();}
 });
 
 test('real HTTP adapter/API and PostgreSQL worker: preview, approval, pending, activation, quarantine and foreign IDs', {timeout:120000},async()=>{
