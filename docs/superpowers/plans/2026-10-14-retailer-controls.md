@@ -74,4 +74,3 @@ Checkout policy: retailer checkout-policy.ts + retailer migration, hosted.ts/com
 - [ ] Implement shared policy gate in trusted channel paths/root shared code; don't scatter a UI-only toggle. Preserve grant checks/read recovery and distinguish new dispatch versus recovery. Implement portal persistent switches and synthetic overview cards/day chart/channel table. Future platforms disabled Coming soon. Label no payment collected and ShowMeOut-confirmed subset.
 - [ ] Run focused tests, `pnpm check`, `pnpm contracts:check`, `pnpm test`; pass. Browser save/toggle/reload and compare real UCP/MCP traffic; complete one unpaid synthetic order and verify dashboard exactly once.
 - [ ] Update current handoff/ownership docs to remove superseded assignments and describe actual boundaries/check evidence. Commit/report R4; wait QC/QF. Never auto-deploy.
-

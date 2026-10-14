@@ -45,4 +45,3 @@ AC files: `docs/jarvis/ac/<ID>.md`. Reports: `docs/jarvis/reports/<ID>-coder.md`
 ## Autonomy boundaries
 
 Use the spec's documented MVP defaults; do not reopen reversible implementation choices with the human. New authentication/payment providers, native payment, public deployment and live merchant data are outside this packet. User-requested deployment must still pass the tool and release gates. Report material external blockers and keep independent work moving.
-

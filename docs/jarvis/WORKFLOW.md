@@ -30,4 +30,3 @@ At final acceptance, Jarvis reports accepted SHAs, test evidence and material re
 ## Recovery of the workflow itself
 
 Native waits are event based, use at most 60-second wait calls so Jarvis can communicate. No scheduled automation is installed. If the parent turn ends or the app cannot wake it from child messages, repo board/reports and thread IDs are the resume point; do not claim continuous unattended monitoring. Tool availability and permission decisions are checked fresh. Automatic approval rejection is reported plainly and never worked around with a disguised send.
-
