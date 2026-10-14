@@ -10,6 +10,18 @@ ShowMeOut connects a retailer's catalog and commerce capabilities to shopping ag
 
 **Demo platform**: Our simulation of an AI shopping platform's UCP integration flows. It is distinct from the retailer website.
 
+**Web shopping agent**: The demo platform's conversation and interactive shopping experience for a guest shopper. Its product and commercial facts come from the retailer's confirmed responses.
+
+**Retailer portal**: The retailer operator's place to manage catalog onboarding, checkout requirements, channel exposure and selling information. It is distinct from the shopper experience and the retailer storefront.
+
+**Catalog adapter**: The retailer-owned translation of source catalog records into the catalog facts ShowMeOut accepts. An adapter does not transfer authority over price, inventory or orders.
+
+**Checkout policy**: The retailer's requirements for recipient information and storefront identity before a buyer can confirm an order.
+
+**Sales channel**: A shopping-platform entry point on which a retailer permits its products to be discovered and new commerce to begin. Closing a channel does not remove existing orders or prevent recovery of an uncertain effect.
+
+**Confirmed synthetic sales**: Orders a synthetic retailer has confirmed as placed through ShowMeOut. Their amount is an order value, not evidence of collected revenue.
+
 **Product selection**: Current variant IDs and quantities selected in the shopping UI. Selection alone does not create a retailer cart or an order; an explicit add action updates the retailer cart.
 
 **Retailer cart**: The retailer's persisted basket with its own authoritative commercial state. Both UCP checkout modes use retailer-authoritative cart/checkout state.
