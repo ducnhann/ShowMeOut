@@ -10,7 +10,7 @@ Created 2026-10-14. Product baseline: `3a5b71ac97168d2ac1a5e3c505fe39062db4bf74`
 | Coder | 01a13836-8b57-7693-a88b-276c7c42e8c1 | C:/Users/Admin/.codex/worktrees/f017/ShowMeOut; gpt-6.1-sol, medium; one GOAL per assigned task |
 | QC | 01a13836-8b57-7693-a88b-27491dba35d7 | C:/Users/Admin/.codex/worktrees/488c/ShowMeOut; independent review; no product fixes |
 
-The human requested autonomous Jarvis → coder → QC → Jarvis delivery, no scheduled monitoring and no product code in Jarvis. The human explicitly authorized task/report messages around this loop. Child-origin messaging was nevertheless rejected by automatic approval review. Do not repeat rejected sends or ask the human to authorize each report. Supported fallback: coder/QC publish a repository report and final answer; Jarvis uses native wait_threads/read_thread and sends the next packet from the parent chat. No cron/heartbeat/polling service.
+The human requested autonomous Jarvis → coder → QC → Jarvis delivery, no scheduled monitoring and no product code in Jarvis. Initial child-origin messaging was rejected by automatic approval review. The human subsequently authorized reporting directly in the coder chat and its A1 report successfully arrived at Jarvis. Use native task/report messages where authorized; fallback is committed reports and final answers read by Jarvis. Do not repeat rejected sends or ask for authorization already given. No cron/heartbeat/polling service.
 
 Each task gets an immutable commit and its own QC verdict. QC reviews the exact commit in its worktree, never the coder's moving working directory. Jarvis accepts the task or sends a bounded correction before releasing the next task. Never mark a skipped required check PASS.
 
@@ -19,7 +19,7 @@ Each task gets an immutable commit and its own QC verdict. QC reviews the exact 
 | ID | Deliverable | Plan | AC | State |
 |---|---|---|---|---|
 | P0 | Runtime/dependency baseline and per-worktree graph readiness | tool setup | P0 | PASS; independent QC report 1bad4e0; both worktrees 97 tests passed |
-| A1 | Structured shopping instructions and bounded typed agent turn | ucp-agent, Task A1 | A1 | Dispatched to coder in GOAL mode; implementation running |
+| A1 | Structured shopping instructions and bounded typed agent turn | ucp-agent, Task A1 | A1 | Independent QC dispatched at 7eded432; coder checks 21 focused /112 full passed |
 | A2 | Chat shell and compact validated UCP catalog UI | ucp-agent, Task A2 | A2 | Wait A1 |
 | A3 | Direct cart/voucher/hosted checkout/recovery and shared chat state | ucp-agent, Task A3 | A3 | Wait A2 |
 | R1 | Read-only PostgreSQL catalog adapter and constrained mapping | retailer-onboarding, Task R1 | R1 | Wait A3 |
@@ -42,7 +42,7 @@ AC files: `docs/jarvis/ac/<ID>.md`. Reports: `docs/jarvis/reports/<ID>-coder.md`
 - QC preflight ran dependency-free view/search tests: 23 passed at pinned baseline. Full suite/live Gemini/real Claude not verified in this planning chat.
 - Tool installation: [verified setup](CODEBASE_MEMORY_SETUP.md).
 
-Planning packet: dbac368 plus whitespace correction f424246. QC plan-readiness PASS; independent P0 PASS report commit `1bad4e0707338b7b8577e53da7d525529022c00e`. Coder imported matching docs at `47e77ba3a74f027cdbd09bee0c6807d76e9aee7e`. Current native child-report sends are blocked by automatic approval and parent wait_threads fails; direct report/thread reads work while Jarvis is active. Unattended handoffs need app-level reporting authorization in the child chats; never claim they are functioning until a send succeeds.
+Planning packet: dbac368 plus whitespace correction f424246. QC plan-readiness PASS; independent P0 PASS report commit `1bad4e0707338b7b8577e53da7d525529022c00e`. Coder imported matching docs at `47e77ba3a74f027cdbd09bee0c6807d76e9aee7e`. A1 source is `13f7815d71cd46f7cf09a3d70b10fbb8a78924d0`, final/report `7eded4324679be6583067245f8530213bede9f59`; QC acceptance is pending. Coder-to-Jarvis report delivery now succeeded after direct human authorization. Parent wait_threads previously failed; native report messages and direct reads remain the coordination paths.
 
 ## Autonomy boundaries
 
