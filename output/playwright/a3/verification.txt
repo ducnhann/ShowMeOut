@@ -1,0 +1,20 @@
+A3 final verification, 2026-10-14 Asia/Bangkok, Node22.14.0/pnpm11.19.0.
+
+pnpm exec tsx --test tests/shopping-actions.test.ts tests/guest-shopping.test.ts tests/ucp-commerce.test.ts tests/ucp-browser-session.test.ts tests/mcp-single-cart.test.ts
+Exit0: tests31, pass31, fail0, cancelled0, skipped0, todo0; duration27904.5225ms.
+
+pnpm test
+Exit0: tests124, pass124, fail0, cancelled0, skipped0, todo0; duration19938.9147ms.
+
+pnpm check
+Exit0, tsc --noEmit.
+
+pnpm contracts:check
+Exit0: locked artifact hashes, hosted-checkout fixtures, discount composition, REST inventory and locked mutation projections passed.
+
+git diff --check
+Exit0; ordinary Windows LF/CRLF conversion notices only.
+
+pnpm exec tsx .cache/a3/browser.ts
+Exit0, pass:true; exact final service config and assertion results in notes.json.
+Current harness source retained as browser-harness.txt. No live provider or external merchant.

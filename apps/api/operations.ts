@@ -141,7 +141,8 @@ export async function recoverOperation(pool: Pool, scope: Scope, owner: Commerce
   }
 }
 
-export async function executeOperation(pool: Pool, scope: Scope, owner: CommerceOwner, id: string, retailer: RetailerOperations) {
+export async function executeOperation(pool: Pool, scope: Scope, owner: CommerceOwner, id: string, retailer: RetailerOperations,
+  options: { singleCart?: boolean } = {}) {
   if (retailer.guarantee !== 'durable_idempotency') throw new AppError('unsafe_retailer_guarantee', 503);
   const claimed = await scoped(pool, scope, async db => {
     await shoppingLock(db, scope);
@@ -160,6 +161,11 @@ export async function executeOperation(pool: Pool, scope: Scope, owner: Commerce
     if (new Date(row.valid_until) <= new Date()) {
       await db.query("UPDATE operation_intents SET state='expired',updated_at=now() WHERE id=$1", [id]);
       return { dispatch: false, terminal: true, row: { ...row, state: 'expired' } };
+    }
+    if (options.singleCart && row.kind === 'create_cart' && await activeCartId(db, owner)) {
+      const outcome = { status: 'failed_confirmed', error: 'active_cart_exists' } satisfies Outcome;
+      await db.query("UPDATE operation_intents SET state='failed_confirmed',outcome=$1,updated_at=now() WHERE id=$2", [outcome, id]);
+      return { dispatch: false, terminal: true, row: { ...row, state: 'failed_confirmed', outcome } };
     }
     await requireCommerceWrites(db, scope, row.kind.includes('checkout') ? 'checkout' : 'cart');
     if (Number((await db.query("SELECT count(*) FROM operation_intents WHERE state='executing' AND lease_until>now()")).rows[0].count) >= 12) throw new AppError('retailer_busy', 429);

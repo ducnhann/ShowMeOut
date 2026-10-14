@@ -24,7 +24,7 @@ async function safeTarget(address: string) {
 }
 async function requestJsonResponse(address: string, method: 'GET' | 'POST' | 'PUT', headers: Record<string, string>, encoded: Buffer | undefined, maxBytes: number) {
   const { url, selected } = await safeTarget(address);
-  return new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+  return new Promise<{ status: number; body: unknown; etag?: string }>((resolve, reject) => {
     const req = request(url, {
       method, timeout: 10000, headers: { accept: 'application/json', ...headers,
         ...(encoded ? { 'content-length': String(encoded.length) } : {}) },
@@ -44,7 +44,11 @@ async function requestJsonResponse(address: string, method: 'GET' | 'POST' | 'PU
         chunks.push(chunk);
       });
       response.on('end', () => {
-        try { resolve({ status: response.statusCode ?? 0, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) }); }
+        try {
+          const tag = response.headers.etag;
+          const etag = typeof tag === 'string' && /^"[1-9][0-9]{0,15}"$/.test(tag) && Number.isSafeInteger(Number(tag.slice(1,-1))) ? tag : undefined;
+          resolve({ status: response.statusCode ?? 0, body: JSON.parse(Buffer.concat(chunks).toString('utf8')), ...(etag ? { etag } : {}) });
+        }
         catch { reject(new Error('invalid_ucp_json')); }
       });
       response.on('error', reject);

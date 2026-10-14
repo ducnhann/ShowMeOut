@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import { readFile, mkdir, writeFile, rm, mkdtemp } from 'node:fs/promises';
+import { createServer } from 'node:https';
+import { request as httpRequest } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { localPostgres } from '../../scripts/local-postgres.ts';
+import { database } from '../../apps/api/db.ts';
+import { apiServer } from '../../apps/api/server.ts';
+import { retailerServer, seedRetailer } from '../../apps/mock-retailer/server.ts';
+import { retailerOperations } from '../../apps/api/retailer.ts';
+import { approveMapping } from '../../apps/api/catalog.ts';
+import { defaultMapping } from '../../packages/contracts/catalog.ts';
+import { enqueueImport, runImportJob } from '../../apps/worker/jobs.ts';
+import { platformProfile } from '../../apps/demo-client/ucp.ts';
+import { demoClient } from '../../apps/demo-client/main.ts';
+import { CommerceJournal } from '../../apps/demo-client/journal.ts';
+import { ucpValidator } from '../../packages/contracts/ucp/validate.ts';
+const { chromium } = await import('file:///C:/Users/Admin/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs');
+const tls={key:await readFile('.cache/a2/browser.key'),cert:await readFile('.cache/a2/browser.pem')};
+const front=createServer(tls), hosted=createServer(tls);
+for(const server of [front,hosted])await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+const origin='https://localhost:'+(front.address() as {port:number}).port;
+const retailerHosted='https://localhost:'+(hosted.address() as {port:number}).port;
+const pg=await localPostgres(), pool=database(pg.databaseUrl), retailerDb=database(pg.retailerUrl);
+const scope={tenant:randomUUID(),environment:'test' as const}, token=randomUUID();
+const retailer=retailerServer(retailerDb,token,{hostedOrigin:retailerHosted});
+const directory=await mkdtemp(path.join(tmpdir(),'a3-browser-'));
+let api:ReturnType<typeof apiServer>|undefined,client:Awaited<ReturnType<typeof demoClient>>|undefined,browser:any;
+const out='output/playwright/a3';await mkdir(out,{recursive:true});
+const notes:any[]=[];let drop=false;let laterContext='';let wireWrites=0;
+async function wire(address:string,method:string,headers:Record<string,string>={},body?:unknown){
+ return new Promise<{status:number;body:any;etag?:string}>((resolve,reject)=>{
+  const req=httpRequest(address,{method,headers:{'content-type':'application/json',...headers}},res=>{const chunks:Buffer[]=[];res.on('data',chunk=>chunks.push(chunk));res.on('end',()=>resolve({status:res.statusCode!,body:JSON.parse(Buffer.concat(chunks).toString()),...(res.headers.etag?{etag:res.headers.etag}:{})}));});req.on('error',reject);req.end(body===undefined?undefined:JSON.stringify(body));
+ });
+}
+try{
+ await seedRetailer(retailerDb);const retailerOrigin=await retailer.listen({host:'127.0.0.1',port:0});
+ const mapping=await approveMapping(pool,scope,defaultMapping,'a3-browser');await enqueueImport(pool,scope,mapping);await runImportJob(pool,scope,retailerOrigin,token,true);
+ const platformUrl=origin+'/.well-known/ucp';
+ const makeApi=()=>apiServer(pool,{origin:'https://business.example',issuer:'https://identity.example/',scope,guestShopping:true,authenticate:async()=>{throw new Error('no_operator');},
+  ucp:{platformProfileUrl:platformUrl,platformProfile:platformProfile(true)},ucpCommerce:{retailer:retailerOperations(retailerOrigin,token,true,retailerHosted),clients:[]}});
+ api=makeApi();const apiOrigin=await api.listen({host:'127.0.0.1',port:0});
+ client=await demoClient({origin,businessProfileUrl:'https://business.example/.well-known/ucp',guestShopping:true,journalPath:path.join(directory,'journal.sqlite'),
+  model:async contents=>{const context=contents.flatMap(row=>row.parts).findLast(part=>part.text?.startsWith('Current retailer-confirmed shopping state'))?.text;
+   if(contents.at(-1)?.parts[0]?.text?.includes('quantity now')){laterContext=context??'';return {candidates:[{content:{role:'model',parts:[{text:'The current confirmed cart is shown below. No payment collected.'}]}}]};}
+   return {candidates:[{content:{role:'model',parts:contents.at(-1)?.parts.some(part=>part.functionResponse)?[{text:'Choose an available catalog offer.'}]:[{functionCall:{name:'search_catalog',args:{query:'áo thun'}}}]} }]};},
+  remote:{loadProfile:async()=>{const response=await wire(apiOrigin+'/.well-known/ucp','GET',{host:'business.example'});assert.equal(response.status,200);assert((await ucpValidator()).getSchema('https://ucp.dev/schemas/ucp.json#/$defs/business_schema')!(response.body.ucp));return response.body;},
+   transport:async(address,method,headers={},body)=>{const uri=new URL(address).pathname;const response=await wire(apiOrigin+uri,method,{host:'business.example',...headers},body);
+    if(method!=='GET'&&!uri.includes('/catalog/')&&!uri.endsWith('/shopping-sessions'))wireWrites++;
+    if(drop&&method==='PUT'){drop=false;throw new Error('test_reply_lost_after_real_http_commit');}return response;}}});
+ front.on('request',async(req,res)=>{try{const chunks=[];for await(const chunk of req)chunks.push(chunk);const result=await client!.inject({method:req.method as 'GET'|'POST',url:req.url!,headers:req.headers,payload:Buffer.concat(chunks)});res.writeHead(result.statusCode,result.headers);res.end(result.rawPayload);}catch{res.writeHead(500);res.end('Test host error');}});
+ hosted.on('request',(req,res)=>{const sent=httpRequest(retailerOrigin+req.url,{method:req.method,headers:req.headers},response=>{res.writeHead(response.statusCode!,response.headers);response.pipe(res);});sent.on('error',()=>{res.writeHead(500);res.end('Test proxy error');});req.pipe(sent);});
+ browser=await chromium.launch({channel:'msedge',headless:true});
+ const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:320,height:1000}}),page=await context.newPage();
+ const checkOverflow=async()=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ const shot=async(name:string)=>{await checkOverflow();await page.screenshot({path:out+'/'+name+'.png',fullPage:true});};
+ const act=async(label:string)=>{const nav=page.waitForNavigation({waitUntil:'networkidle'});await page.getByRole('button',{name:label,exact:true}).focus();await page.getByRole('button',{name:label,exact:true}).press('Enter');await nav;};
+ await page.goto(origin);await shot('empty-320');
+ await page.getByLabel('What are you looking for?').fill('Find a shirt');let nav=page.waitForNavigation({waitUntil:'networkidle'});await page.getByLabel('What are you looking for?').press('Enter');await nav;
+ await page.getByRole('button',{name:'View options'}).first().press('Enter');await page.locator('.product-detail:not([hidden]) input[type=radio]:not(:disabled)').first().press('Space');await actSelection();
+ async function actSelection(){await page.getByRole('button',{name:'Select offer',exact:true}).press('Enter');assert((await page.locator('.product-detail:not([hidden]) .selection-status').textContent())!.includes('Not added'));}
+ await shot('selected-320');const beforeWrites=wireWrites;nav=page.waitForNavigation({waitUntil:'networkidle'});await page.getByRole('button',{name:'Add selected offer to cart'}).evaluate((button:HTMLButtonElement)=>{button.click();button.click();});await nav;assert.equal(wireWrites,beforeWrites+1);
+ assert.equal(await page.locator('.commerce-form[data-kind=cart] [name^=quantity_]').inputValue(),'1');await shot('added-320');
+ const stale=await context.newPage();await stale.goto(origin);assert.equal(await stale.locator('.commerce-form[data-kind=cart]').getAttribute('data-id'),await page.locator('.commerce-form[data-kind=cart]').getAttribute('data-id'));
+ await page.locator('.commerce-form[data-kind=cart] [name^=quantity_]').fill('2');await act('Update quantities and vouchers');
+ await stale.locator('.commerce-form[data-kind=cart] [name^=quantity_]').fill('9');nav=stale.waitForNavigation({waitUntil:'networkidle'});await stale.getByRole('button',{name:'Update quantities and vouchers'}).press('Enter');await nav;assert.equal(await stale.locator('.commerce-form[data-kind=cart] [name^=quantity_]').inputValue(),'2');assert((await stale.locator('#shopping-state').textContent()).includes('Request rejected'));await stale.close();
+ await page.getByLabel('What are you looking for?').fill('What is the quantity now?');nav=page.waitForNavigation({waitUntil:'networkidle'});await page.getByLabel('What are you looking for?').press('Enter');await nav;assert(laterContext.includes('"quantity":2'));assert(!laterContext.includes('continue_url')&&!laterContext.includes('token'));
+ await page.locator('.commerce-form[data-kind=cart] [name=codes]').fill('SAVE10');await act('Update quantities and vouchers');assert((await page.locator('#shopping-state').textContent()).includes('discount'));await shot('voucher-accepted-320');
+ await page.locator('.commerce-form[data-kind=cart] [name=codes]').fill('SALE10');await act('Update quantities and vouchers');assert((await page.locator('#shopping-state').textContent()).includes('Request rejected'));assert((await page.locator('#shopping-state').textContent()).includes('SALE10 was rejected'));await shot('voucher-rejected-320');
+ await act('Remove vouchers');assert.equal(await page.locator('.commerce-form[data-kind=cart] [name=codes]').inputValue(),'');
+ drop=true;await page.locator('.commerce-form[data-kind=cart] [name^=quantity_]').fill('3');await page.getByRole('button',{name:'Update quantities and vouchers'}).press('Enter');await page.getByText('Outcome pending. Recover the original request before another change.',{exact:true}).waitFor();
+ const effects=Number((await retailerDb.query('SELECT count(*) AS n FROM retailer_operations')).rows[0].n);assert(await page.getByRole('button',{name:'Create checkout'}).isDisabled());await shot('pending-320');await page.reload({waitUntil:'networkidle'});await act('Recover original request');assert.equal(Number((await retailerDb.query('SELECT count(*) AS n FROM retailer_operations')).rows[0].n),effects);assert.equal(await page.locator('.commerce-form[data-kind=cart] [name^=quantity_]').inputValue(),'3');
+ await act('Create checkout');assert.equal(await page.locator('.commerce-form[data-kind=cart]').count(),0);assert.equal(Number((await retailerDb.query('SELECT count(*) AS n FROM orders')).rows[0].n),0);await shot('checkout-320');
+ await page.getByRole('link',{name:'Open retailer page to confirm purchase'}).click();await page.waitForURL(retailerHosted+'/checkout/continue*');assert.equal(Number((await retailerDb.query('SELECT count(*) AS n FROM orders')).rows[0].n),0);await shot('hosted-guest-320');
+ await page.goto(origin);assert((await page.locator('#shopping-state').textContent()).includes('requires_escalation'));assert.equal(Number((await retailerDb.query('SELECT count(*) AS n FROM orders')).rows[0].n),0);
+ await page.getByRole('link',{name:'Open retailer page to confirm purchase'}).click();await page.locator('[name=name]').fill('Synthetic Buyer');await page.locator('[name=phone]').fill('0901234567');await page.locator('[name=address]').fill('Synthetic test address');await page.getByRole('button',{name:'Tiếp tục để xem lại đơn hàng'}).click();await page.getByRole('button',{name:'Xác nhận đặt hàng'}).waitFor();await shot('retailer-review-320');assert.equal(Number((await retailerDb.query('SELECT count(*) AS n FROM orders')).rows[0].n),0);
+ await page.getByRole('button',{name:'Xác nhận đặt hàng'}).press('Enter');await page.waitForURL(retailerHosted+'/orders/*');assert.equal(Number((await retailerDb.query('SELECT count(*) AS n FROM orders')).rows[0].n),1);
+ await page.goto(origin);assert((await page.locator('#shopping-state').textContent()).includes('Order placed'));assert((await page.locator('#shopping-state').textContent()).includes('No payment was collected'));await shot('order-unpaid-320');
+ for(const width of [768,1440]){await page.setViewportSize({width,height:1000});await shot('order-unpaid-'+width);}await page.setViewportSize({width:320,height:1000});
+ const foreign=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:320,height:1000}}),foreignPage=await foreign.newPage();await foreignPage.goto(origin);assert.equal(await foreignPage.locator('.commerce-form').count(),0);
+ const privateId=await page.locator('.commerce-form[data-kind=checkout]').getAttribute('data-id');const denied=await foreignPage.goto(origin+'/shopping/checkout/'+privateId);assert.equal(denied.status(),502);assert((await foreignPage.locator('main').textContent()).includes('ucp_commerce_read_failed:403'));await foreignPage.screenshot({path:out+'/foreign-resource-error-320.png',fullPage:true});await foreignPage.getByRole('link',{name:'Search',exact:true}).press('Enter');await foreignPage.waitForURL(origin+'/');await foreign.close();
+ const csrf=await page.locator('#shopping-state').getAttribute('data-csrf');const bad=await context.request.post(origin+'/commerce/action',{headers:{origin,'x-shopping-action':'json'},data:{csrf:'wrong',action:'cancel',kind:'checkout',id:privateId,key:randomUUID(),expectedRevision:1}});assert.equal(bad.status(),403);
+ const cross=await context.request.post(origin+'/commerce/action',{headers:{origin:'https://foreign.example','x-shopping-action':'json'},data:{csrf,action:'cancel',kind:'checkout',id:privateId,key:randomUUID(),expectedRevision:1}});assert.equal(cross.status(),403);
+ // Separate expiry/removal boundary phase: restart only the test API process limiter, retaining its database and every operation.
+ await api.close();api=makeApi();await api.listen({host:'127.0.0.1',port:Number(new URL(apiOrigin).port)});
+ const local=new CommerceJournal(path.join(directory,'journal.sqlite'));const retained=Number(local.db.prepare('SELECT count(*) AS n FROM requests').get()!.n);
+ await page.evaluate(()=>sessionStorage.setItem('shopping-request',JSON.stringify({csrf:document.getElementById('shopping-state')!.dataset.csrf,input:{action:'add',key:'11111111-1111-4111-8111-111111111111',items:[]}})));
+ local.db.prepare('UPDATE guests SET expires=?').run(Date.now()-1000);await page.goto(origin);assert.equal(await page.locator('.commerce-form').count(),0);assert(await page.locator('#recover-shopping').isHidden());assert.equal(Number(local.db.prepare('SELECT count(*) AS n FROM requests').get()!.n),retained);local.close();await shot('session-expiry-320');
+ async function addAgain(){if(!await page.getByRole('button',{name:'View options'}).count()){await page.getByLabel('What are you looking for?').fill('Find another shirt');const navigation=page.waitForNavigation({waitUntil:'networkidle'});await page.getByLabel('What are you looking for?').press('Enter');await navigation;}await page.getByRole('button',{name:'View options'}).first().press('Enter');await page.locator('.product-detail:not([hidden]) input[type=radio]:not(:disabled)').first().press('Space');await actSelection();await act('Add selected offer to cart');}
+ await addAgain();await act('Remove item');assert.equal(await page.locator('.commerce-form[data-kind=cart] [name^=quantity_]').count(),0);await shot('removed-empty-cart-320');await act('Cancel cart');assert.equal(await page.locator('.commerce-form[data-kind=cart]').count(),0);
+ await addAgain();await act('Create checkout');await act('Cancel checkout');assert((await page.locator('#shopping-state').textContent()).includes('canceled'));await shot('checkout-canceled-320');
+ console.log(JSON.stringify({phase:'independent expiry case waits for next existing limiter window'}));await new Promise(resolve=>setTimeout(resolve,Math.min(60000,60005-Date.now()%60000)));
+ await addAgain();await act('Create checkout');await retailerDb.query("UPDATE checkouts SET continuation_expires_at=now()-interval '1 minute' WHERE status='requires_buyer'");await page.goto(origin);await shot('checkout-expired-320');assert((await page.locator('#shopping-state').textContent()).includes('incomplete'),await page.locator('#shopping-state').textContent());assert((await page.locator('#shopping-state > [role=status]:not(#commerce-status)').textContent()).includes('expired'));assert.equal(await page.getByRole('link',{name:'Open retailer page to confirm purchase'}).count(),0);
+ notes.push({viewports:[320,768,1440],services:{client:origin,api:apiOrigin,retailer:retailerOrigin,hosted:retailerHosted},actualHttp:true,profileValidated:true,model:'injected only',keyboard:true,doubleClickWrites:1,staleTabQuantity:2,laterModelQuantity:2,pendingRecoveryEffectDelta:0,returnAloneOrderDelta:0,explicitReviewOrders:1,paymentCollected:false,twoGuestsIsolated:true,csrfAndOriginDenied:true,sessionExpiryRetainsRequests:true,removeAndCartCancel:true,checkoutCancelAndExpiry:true});
+ await context.close();
+ console.log(JSON.stringify({pass:true,notes}));await writeFile(out+'/notes.json',JSON.stringify({pass:true,notes},null,2));
+}finally{await browser?.close();await client?.close();await api?.close();await retailer.close();for(const server of [front,hosted])await new Promise<void>(resolve=>server.close(()=>resolve()));await pool.end();await retailerDb.end();await pg.postgres.stop();await rm(pg.directory,{recursive:true,force:true});await rm(directory,{recursive:true,force:true});}

@@ -24,6 +24,10 @@ test('chat is guest-bound, strict, isolated, expiring and preserves pending comm
   };
   const a = await guest(); const b = await guest();
   const headers = { host: 'platform.example', origin: 'https://platform.example', cookie: a.cookie };
+  const malformedAction = await app.inject({method:'POST',url:'/commerce/action',headers:{...headers,'x-shopping-action':'json'},payload:{csrf:a.csrf,action:'add',key:randomUUID(),items:[]}});
+  assert.equal(malformedAction.statusCode,400);assert.equal(malformedAction.json().state,'rejected');
+  const deniedAction = await app.inject({method:'POST',url:'/commerce/action',headers:{...headers,'x-shopping-action':'json'},payload:{csrf:'wrong',action:'cancel',key:randomUUID(),kind:'cart',id:randomUUID(),expectedRevision:1}});
+  assert.equal(deniedAction.statusCode,403);assert.equal(deniedAction.json().state,'rejected');
   for (const payload of [{ prompt: 'shirt', csrf: 'wrong' }, { prompt: 'x'.repeat(1001), csrf: a.csrf },
     { prompt: 'shirt', csrf: a.csrf, owner: 'foreign' }, { prompt: 'shirt', csrf: a.csrf, history: [] }]) {
     assert((await app.inject({ method: 'POST', url: '/chat', headers, payload })).statusCode >= 400);
@@ -41,6 +45,11 @@ test('chat is guest-bound, strict, isolated, expiring and preserves pending comm
   journal.db.prepare('UPDATE guests SET expires=0 WHERE id=?').run(owner);
   assert.deepEqual(journal.chat(owner), []); assert(journal.get(owner, key));
   assert.equal((await app.inject({ method: 'POST', url: '/chat', headers, payload: { prompt: 'shirt', csrf: a.csrf } })).statusCode, 401);
+  const renewed = await app.inject({ url: '/', headers });
+  const newCsrf = /name="csrf" value="([^"]+)"/.exec(renewed.body)?.[1];
+  assert(newCsrf && newCsrf !== a.csrf, 'expired cookie renews into a usable guest on the same GET');
+  assert.doesNotMatch(renewed.body, /id="prompt"[^>]*disabled/);
+  assert(journal.get(owner,key), 'expiry retains the original unresolved commercial request');
   assert.match(String(a.page.headers['content-security-policy']), /script-src 'self'/);
   assert.doesNotMatch(String(a.page.headers['content-security-policy']), /script-src[^;]*unsafe-inline/);
   assert.equal((await app.inject({ url: '/assets/shopping.js', headers: { host: 'platform.example' } })).statusCode, 200);

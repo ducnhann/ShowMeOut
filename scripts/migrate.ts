@@ -15,7 +15,7 @@ export async function migrate(adminUrl: string) {
       if (!(await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [dbName])).rowCount) await admin.query(`CREATE DATABASE ${dbName}`);
     }
   } finally { await admin.end(); }
-  for (const [dbName, files] of [['showmeout', ['001-catalog.sql','002-catalog-commerce.sql','003-ucp-requests.sql','004-commerce-controls.sql','005-guest-shopping.sql']], ['showmeout_retailer', ['001-retailer.sql','002-retailer-hosted.sql','003-retailer-guests.sql','004-retailer-promotions.sql']]] as const) {
+  for (const [dbName, files] of [['showmeout', ['001-catalog.sql','002-catalog-commerce.sql','003-ucp-requests.sql','004-commerce-controls.sql','005-guest-shopping.sql','006-ucp-revisions.sql']], ['showmeout_retailer', ['001-retailer.sql','002-retailer-hosted.sql','003-retailer-guests.sql','004-retailer-promotions.sql']]] as const) {
     const url = new URL(adminUrl); url.pathname = `/${dbName}`;
     const pool = new Pool({ connectionString: url.href });
     try {

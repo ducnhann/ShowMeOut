@@ -54,8 +54,16 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
     let api = make(); const second = make(); const proof = guestToken(); const other = guestToken();
     const headers = (token = proof, key: string = randomUUID()) => ({ host: 'business.example', 'content-type': 'application/json', 'ucp-agent': `profile="${platformUrl}"`,
       'x-shopping-session': token, 'request-id': randomUUID(), 'idempotency-key': key });
-    const call = async (method: 'GET' | 'POST' | 'PUT', url: string, payload?: unknown, token = proof, key?: string) =>
-      api.inject({ method, url: `/ucp${url}`, headers: headers(token, key), ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
+    const preconditions = new Map<string,string>();
+    const call = async (method: 'GET' | 'POST' | 'PUT', url: string, payload?: unknown, token = proof, key: string = randomUUID()) => {
+      const target = method !== 'GET' && (/^\/(carts|checkout-sessions)\//.test(url) ? url.replace(/\/(cancel|complete)$/, '') :
+        (payload as {cart_id?:string})?.cart_id ? '/carts/'+(payload as {cart_id:string}).cart_id : undefined);
+      if (target && !preconditions.has(key)) {
+        const current = await api.inject({ url:'/ucp'+target, headers:headers(token) });
+        if (current.headers.etag) preconditions.set(key,String(current.headers.etag));
+      }
+      return api.inject({ method, url: `/ucp${url}`, headers: {...headers(token,key),...(preconditions.has(key)?{'if-match':preconditions.get(key)}:{})}, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
+    };
     const lines = (quantity = 1) => [{ item: { id: variant.id }, quantity }];
     let cartId = ''; let checkoutId = ''; let continuation = '';
     await t.test('bootstrap is idempotent and anonymous admin access remains denied', async () => {
@@ -131,7 +139,7 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
         remote: { loadProfile: async () => businessProfile('https://business.example', true), transport: async (address: string, method: 'GET' | 'POST' | 'PUT', extra: Record<string, string> = {}, payload?: unknown) => {
           const result = await api.inject({ method, url: new URL(address).pathname, headers: { host: 'business.example', 'content-type': 'application/json', ...extra }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
           if (drop && new URL(address).pathname === '/ucp/carts') { drop = false; throw new Error('network_lost'); }
-          return { status: result.statusCode, body: result.json() };
+          return { status: result.statusCode, body: result.json(), ...(result.headers.etag ? {etag:String(result.headers.etag)} : {}) };
         } } };
       browser = await demoClient(options);
       const landing = await browser.inject({ url: '/', headers: { host: 'platform.example' } });

@@ -1,0 +1,34 @@
+{
+  "pass": true,
+  "notes": [
+    {
+      "viewports": [
+        320,
+        768,
+        1440
+      ],
+      "services": {
+        "client": "https://localhost:60114",
+        "api": "http://127.0.0.1:60126",
+        "retailer": "http://127.0.0.1:60123",
+        "hosted": "https://localhost:60115"
+      },
+      "actualHttp": true,
+      "profileValidated": true,
+      "model": "injected only",
+      "keyboard": true,
+      "doubleClickWrites": 1,
+      "staleTabQuantity": 2,
+      "laterModelQuantity": 2,
+      "pendingRecoveryEffectDelta": 0,
+      "returnAloneOrderDelta": 0,
+      "explicitReviewOrders": 1,
+      "paymentCollected": false,
+      "twoGuestsIsolated": true,
+      "csrfAndOriginDenied": true,
+      "sessionExpiryRetainsRequests": true,
+      "removeAndCartCancel": true,
+      "checkoutCancelAndExpiry": true
+    }
+  ]
+}

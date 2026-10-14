@@ -1,0 +1,11 @@
+# A3 browser evidence
+
+Final harness exit 0. `notes.json` records the actual service origins and assertions. Installed Edge used local HTTPS browser hosts, actual local API/retailer HTTP services and disposable PostgreSQL. The model alone was injected; business discovery and commerce responses were validated. No production network/address policy was relaxed.
+
+The 320px journey uses keyboard actions for prompt, selection, add, quantity/voucher edits, handoff, retailer review and status return. A deliberate double click generated one mutation. Two tabs shared one cart; a stale quantity 9 was rejected and refreshed to 2; a later model turn received current quantity 2. SAVE10 acceptance and SALE10 rejection follow retailer messages/totals. Lost committed PUT recovery produced zero additional retailer operations. Return alone created no order; explicit retailer review produced exactly one unpaid order. Completed-order views were also checked at 768/1440px.
+
+Independent 320px cases cover a second guest, foreign-resource denial, CSRF/origin denial, expired-cookie renewal without losing durable requests, removal to an empty cart, cart/checkout cancellation and checkout expiry with refreshed expired summary. Every screenshot assertion checks no horizontal overflow. The API restarts before independent expiry/removal cases, preserving its database and every operation. The last expiry case waits for the next real quota window; production quotas stay unchanged.
+
+To reproduce, copy `browser-harness.txt` to `.cache/a3/browser.ts` to retain relative imports, supply a disposable localhost test certificate at `.cache/a2/browser.key`/`.pem`, and run `pnpm exec tsx .cache/a3/browser.ts` with approval for disposable local services. Bundled Playwright and installed Edge are used; no added dependency. Tests close their own services and remove only their generated temporary database directories.
+
+Screenshots contain synthetic products/status only. Cookies, request headers, ownership proofs, buyer form values and continuation query strings were not exported. Temporary databases and keys remain ignored. This is local A3 evidence; independent QC and live external-provider acceptance are separate gates.

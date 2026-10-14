@@ -14,7 +14,7 @@ test('script handles already failed and late images with one fallback attempt', 
   const early = new Image(true, 0), late = new Image(false, 0), loaded = new Image(true, 160);
   const listeners = new Map<string, (event: { target: Image }) => void>();
   runInNewContext(shoppingScript, { HTMLImageElement: Image, document: {
-    getElementById: () => null, querySelectorAll: () => [early, late, loaded],
+    getElementById: () => null, querySelectorAll: (selector: string) => selector === 'img' ? [early, late, loaded] : [],
     addEventListener: (name: string, handler: (event: { target: Image }) => void) => listeners.set(name, handler),
   } });
   assert.deepEqual(early.assignments, ['/assets/product-placeholder.svg']);

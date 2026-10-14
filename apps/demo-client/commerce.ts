@@ -7,6 +7,22 @@ import { CommerceJournal, type JournalEntry } from './journal.ts';
 
 type Transport = typeof requestUcpJson;
 const credentials = (value: string): Record<string, string> => value.startsWith('Guest ') ? { 'x-shopping-session': value.slice(6) } : { authorization: `Bearer ${value}` };
+export function responseRevision(value: { etag?: string }) {
+  const tag = value.etag;
+  if (!tag || !/^"[1-9][0-9]{0,15}"$/.test(tag)) return;
+  const revision = Number(tag.slice(1,-1));
+  return Number.isSafeInteger(revision) ? revision : undefined;
+}
+export async function readActiveCommerce(config: { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport, accessToken: string) {
+  const profile = await (config.loadProfile ?? fetchUcpProfile)(config.businessProfileUrl, 'business') as Parameters<typeof negotiate>[0];
+  const endpoint = negotiate(profile, config.businessProfileUrl);
+  const response = await (config.transport ?? requestUcpJson)(`${endpoint}/active-cart`, 'GET', { ...credentials(accessToken),
+    'ucp-agent': `profile="${config.platformProfileUrl}"`, 'request-id': randomUUID() }, undefined, 262144);
+  if (response.status !== 200 || !response.body || typeof response.body !== 'object' || !('cart' in response.body)) throw new Error('ucp_active_cart_read_failed');
+  const cart = (response.body as {cart:unknown}).cart;
+  if (cart !== null) await validateCommerceResponse('cart', cart);
+  return { cart, ...(response.etag ? { etag: response.etag } : {}) };
+}
 export async function bootstrapGuest(config: { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport, value: string) {
   if (!value.startsWith('Guest ')) return;
   const profile = await (config.loadProfile ?? fetchUcpProfile)(config.businessProfileUrl, 'business') as Parameters<typeof negotiate>[0];
@@ -31,6 +47,7 @@ export async function dispatchCommerce(journal: CommerceJournal, entry: JournalE
   if (Date.now() - entry.created > 24 * 3600000) throw new Error('retry_window_expired_read_resource_or_contact_operator');
   const response = await transport(`${entry.endpoint}${entry.path}`, entry.method, {
     ...credentials(accessToken), 'ucp-agent': `profile="${platformProfileUrl}"`, 'request-id': randomUUID(), 'idempotency-key': entry.key,
+    ...(entry.expectedRevision === undefined ? {} : { 'if-match': `"${entry.expectedRevision}"` }),
   }, entry.body, 262144);
   if (response.status >= 200 && response.status < 300) {
     await validateCommerceResponse(entry.path.startsWith('/carts') ? 'cart' : 'checkout', response.body);
@@ -44,10 +61,10 @@ export async function dispatchCommerce(journal: CommerceJournal, entry: JournalE
   return response;
 }
 export async function prepareCommerce(journal: CommerceJournal, config: { businessProfileUrl: string } & ClientTransport, owner: string,
-  key: string, method: 'POST' | 'PUT', path: string, body: unknown) {
+  key: string, method: 'POST' | 'PUT', path: string, body: unknown, expectedRevision?: number, actionInput?: unknown) {
   if (!/^\/(carts|checkout-sessions)(\/[0-9a-f-]{36}(\/(cancel|complete))?)?$/.test(path)) throw new Error('invalid_commerce_path');
   const existing = journal.get(owner, key);
-  if (existing) return journal.prepare({ key, owner, endpoint: existing.endpoint, method, path, body });
+  if (existing) return journal.prepare({ key, owner, endpoint: existing.endpoint, method, path, body, expectedRevision, actionInput });
   const profile = await (config.loadProfile ?? fetchUcpProfile)(config.businessProfileUrl, 'business') as Parameters<typeof negotiate>[0];
   const endpoint = negotiate(profile, config.businessProfileUrl);
   const kind = path.startsWith('/carts') ? 'cart' : 'checkout';
@@ -58,7 +75,7 @@ export async function prepareCommerce(journal: CommerceJournal, config: { busine
     const ajv = await ucpValidator();
     if (!ajv.compile(requestSchema(ajv, kind, action, true))(body)) throw new Error('invalid_commerce_request');
   }
-  return journal.prepare({ key, owner, endpoint, method, path, body });
+  return journal.prepare({ key, owner, endpoint, method, path, body, expectedRevision, actionInput });
 }
 export async function readCommerce(config: { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport, accessToken: string, kind: 'cart' | 'checkout', id: string) {
   const profile = await (config.loadProfile ?? fetchUcpProfile)(config.businessProfileUrl, 'business') as Parameters<typeof negotiate>[0];

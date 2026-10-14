@@ -5,6 +5,7 @@ import { catalogCall, type ClientTransport } from './ucp.ts';
 import type { FastifyInstance } from 'fastify';
 import type { CommerceJournal } from './journal.ts';
 import { requireGuestClientSession } from './guest.ts';
+import type { ClientSession } from './auth.ts';
 
 export type AgentTurnResult = { answer: string; calls: number; results: { query: string; response: unknown }[] };
 const query = z.string().trim().min(1).max(200);
@@ -122,7 +123,8 @@ export async function runShoppingTurn(prompt: string, history: Content[],
 
 export function registerShoppingChat(app: FastifyInstance, journal: CommerceJournal,
   config: { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport,
-  model: (contents: Content[], forced: boolean) => Promise<ModelReply>, available: boolean) {
+  model: (contents: Content[], forced: boolean) => Promise<ModelReply>, available: boolean,
+  currentShopping?: (session: ClientSession) => Promise<string>) {
   const active = new Set<string>();
   app.post('/chat', async (request, reply) => {
     const body = z.object({ prompt: z.string().trim().min(1).max(1000), csrf: z.string().min(1).max(128) }).strict().parse(request.body);
@@ -138,6 +140,7 @@ export function registerShoppingChat(app: FastifyInstance, journal: CommerceJour
           name: row.response && typeof row.response === 'object' && 'product' in row.response ? 'get_product' : 'search_catalog', response: { result: row.response },
         } })) });
       }
+      if (currentShopping) history.push({ role: 'user', parts: [{ text: await currentShopping(session) }] });
       const result = await runShoppingTurn(body.prompt, history, model, async (path, value) => (await catalogCall(config, path, value)).result);
       journal.appendChat(session.owner, { role: 'user', text: body.prompt });
       journal.appendChat(session.owner, { role: 'model', text: result.answer, results: result.results });

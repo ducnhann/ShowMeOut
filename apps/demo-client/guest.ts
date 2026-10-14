@@ -26,12 +26,13 @@ export function registerGuestClient(app: FastifyInstance, journal: CommerceJourn
   app.addHook('onRequest', async (request, reply) => {
     if (request.method !== 'GET' || request.url.startsWith('/.well-known/') || request.url.startsWith('/assets/') || guestClientSession(journal, request)) return;
     journal.db.prepare('DELETE FROM chat_messages WHERE owner NOT IN (SELECT id FROM guests WHERE expires>?)').run(Date.now());
+    journal.db.prepare('DELETE FROM shopping_state WHERE owner NOT IN (SELECT id FROM guests WHERE expires>?)').run(Date.now());
     journal.db.prepare('DELETE FROM guests WHERE expires<?').run(Date.now());
     if (Number(journal.db.prepare('SELECT count(*) AS n FROM guests').get()!.n) >= 1000) return reply.code(503).send('shopping_capacity_reached');
     const raw = random(); const id = hash(raw);
     journal.db.prepare('INSERT INTO guests(id,csrf,expires) VALUES(?,?,?)').run(id, random(), Date.now() + 86400000);
     // The secret lives only in the HttpOnly browser cookie; SQLite retains a hash and CSRF metadata.
-    request.headers.cookie = `${request.headers.cookie ?? ''}; __Host-smo_guest=${raw}`;
+    request.headers.cookie = [...(request.headers.cookie ?? '').split(';').map(part => part.trim()).filter(part => part && !part.startsWith('__Host-smo_guest=')), `__Host-smo_guest=${raw}`].join('; ');
     reply.header('set-cookie', `__Host-smo_guest=${raw}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=86400`);
   });
 }
