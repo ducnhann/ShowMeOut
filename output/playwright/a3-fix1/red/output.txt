@@ -1,0 +1,17 @@
+(node:28884) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+{"reviewedSha":"6cbc8a44c86dd0a1c7c16d321dc47c0558a564d5","services":{"client":"https://localhost:64990","api":"http://127.0.0.1:65001","retailer":"http://127.0.0.1:64998","hosted":"https://localhost:64991"},"currentOrigin":"https://localhost:64991","originalShopOrigin":"https://localhost:64990","openBrowserPages":1,"controls":[],"orders":1,"scope":"Real retailer HTTP, explicit buyer confirmation, no direct URL navigation back to shop"}
+node:internal/modules/run_main:122
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: A3-08: handoff leaves no shop tab or in-page route back to shop
+    at <anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\.cache\a3-fix1\red.ts:79:1) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '=='
+}
+
+Node.js v22.14.0

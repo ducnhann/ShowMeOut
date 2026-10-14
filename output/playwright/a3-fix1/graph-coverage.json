@@ -1,0 +1,68 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"project\":\"showmeout-coder\",\"signal\":\"best_effort\",\"indexed_at\":\"2026-10-14T14:28:19Z\",\"metadata\":{\"generation\":\"2026-10-14T14:28:19Z\",\"index_mode\":\"full\",\"recorded_at\":\"2026-10-14T14:28:19Z\",\"recording_status\":\"complete\",\"ignored_files_stored\":61,\"ignored_files_total\":61,\"hash_records_complete\":true,\"coverage_version\":3,\"generation_matches\":true},\"paths\":[{\"requested_path\":\"apps/demo-client/main.ts\",\"path\":\"apps/demo-client/main.ts\",\"status\":\"no_recorded_issue\",\"freshness\":\"metadata_changed\",\"recommended_action\":\"read_source_and_reindex\",\"coverage\":[]},{\"requested_path\":\"apps/demo-client/shopping-view.ts\",\"path\":\"apps/demo-client/shopping-view.ts\",\"status\":\"no_recorded_issue\",\"freshness\":\"metadata_changed\",\"recommended_action\":\"read_source_and_reindex\",\"coverage\":[]},{\"requested_path\":\"tests/shopping-view.test.ts\",\"path\":\"tests/shopping-view.test.ts\",\"status\":\"no_recorded_issue\",\"freshness\":\"metadata_changed\",\"recommended_action\":\"read_source_and_reindex\",\"coverage\":[]},{\"requested_path\":\"docs/jarvis/ac/A3-fix1.md\",\"path\":\"docs/jarvis/ac/A3-fix1.md\",\"status\":\"no_recorded_issue\",\"freshness\":\"metadata_changed\",\"recommended_action\":\"read_source_and_reindex\",\"coverage\":[]}],\"path_total\":4,\"path_returned\":4,\"path_has_more\":false,\"scopes\":[],\"scope_total\":0,\"scope_returned\":0,\"scope_truncated\":false,\"has_more\":false,\"caveat\":\"Best-effort signal only. No recorded issue does not prove graph or source completeness; read flagged source and qualify claims when metadata is changed or unavailable.\"}"
+    }
+  ],
+  "structuredContent": {
+    "project": "showmeout-coder",
+    "signal": "best_effort",
+    "indexed_at": "2026-10-14T14:28:19Z",
+    "metadata": {
+      "generation": "2026-10-14T14:28:19Z",
+      "index_mode": "full",
+      "recorded_at": "2026-10-14T14:28:19Z",
+      "recording_status": "complete",
+      "ignored_files_stored": 61,
+      "ignored_files_total": 61,
+      "hash_records_complete": true,
+      "coverage_version": 3,
+      "generation_matches": true
+    },
+    "paths": [
+      {
+        "requested_path": "apps/demo-client/main.ts",
+        "path": "apps/demo-client/main.ts",
+        "status": "no_recorded_issue",
+        "freshness": "metadata_changed",
+        "recommended_action": "read_source_and_reindex",
+        "coverage": []
+      },
+      {
+        "requested_path": "apps/demo-client/shopping-view.ts",
+        "path": "apps/demo-client/shopping-view.ts",
+        "status": "no_recorded_issue",
+        "freshness": "metadata_changed",
+        "recommended_action": "read_source_and_reindex",
+        "coverage": []
+      },
+      {
+        "requested_path": "tests/shopping-view.test.ts",
+        "path": "tests/shopping-view.test.ts",
+        "status": "no_recorded_issue",
+        "freshness": "metadata_changed",
+        "recommended_action": "read_source_and_reindex",
+        "coverage": []
+      },
+      {
+        "requested_path": "docs/jarvis/ac/A3-fix1.md",
+        "path": "docs/jarvis/ac/A3-fix1.md",
+        "status": "no_recorded_issue",
+        "freshness": "metadata_changed",
+        "recommended_action": "read_source_and_reindex",
+        "coverage": []
+      }
+    ],
+    "path_total": 4,
+    "path_returned": 4,
+    "path_has_more": false,
+    "scopes": [],
+    "scope_total": 0,
+    "scope_returned": 0,
+    "scope_truncated": false,
+    "has_more": false,
+    "caveat": "Best-effort signal only. No recorded issue does not prove graph or source completeness; read flagged source and qualify claims when metadata is changed or unavailable."
+  },
+  "isError": false
+}

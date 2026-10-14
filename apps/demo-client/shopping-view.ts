@@ -90,7 +90,7 @@ function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'c
     '<form class="commerce-form" data-kind="' + kind + '" data-id="' + escape(body.id) + '" data-revision="' + escape(responseRevision(resource)) + '" data-key="' + randomUUID() + '"><fieldset' + (disabled || !editable ? ' disabled' : '') + '><legend>Retailer-confirmed items</legend>' + lines +
     (editable ? '<label>Voucher codes, separated by commas <input name="codes" maxlength="400" value="' + escape((body.discounts?.codes ?? []).join(',')) + '" placeholder="SAVE10"></label><div class="commerce-buttons"><button name="action" value="update">Update quantities and vouchers</button><button type="button" data-clear-vouchers>Remove vouchers</button><button name="action" value="cancel">Cancel ' + kind + '</button>' +
       (kind === 'cart' ? '<button name="action" value="checkout">Create checkout</button>' : '') + '</div>' : '') + '</fieldset></form>' +
-    (kind === 'checkout' && body.status === 'requires_escalation' && body.continue_url ? '<p><a href="/shopping/handoff/' + escape(body.id) + '">Open retailer page to confirm purchase</a></p>' : '') +
+    (kind === 'checkout' && body.status === 'requires_escalation' && body.continue_url ? '<p><a href="/shopping/handoff/' + escape(body.id) + '" target="_blank" rel="noopener noreferrer">Open retailer page to confirm purchase (new tab)</a><br><small>Close the retailer tab (Ctrl+W) to return here, then refresh retailer status.</small></p>' : '') +
     (body.status === 'completed' && body.order ? '<p role="status">Order placed: ' + escape(body.order.id) + '. No payment was collected.</p>' : '') +
     '<a href="/">Refresh retailer status / Back to shop</a></article>';
 }

@@ -1,0 +1,107 @@
+{
+  "pass": true,
+  "services": {
+    "client": "https://localhost:58446",
+    "api": "http://127.0.0.1:58456",
+    "retailer": "http://127.0.0.1:58453",
+    "hosted": "https://localhost:58447"
+  },
+  "cases": [
+    {
+      "entry": "root",
+      "width": 320,
+      "confirm": true,
+      "pagesBeforeReturn": {
+        "shop": {
+          "identity": "originating-page",
+          "url": "https://localhost:58446/",
+          "open": true
+        },
+        "retailer": {
+          "identity": "new-retailer-page",
+          "url": "https://localhost:58447/orders/09d8aafa-db21-4a0a-b4ad-b6e5114939e9",
+          "openerNull": true,
+          "referrerEmpty": true
+        }
+      },
+      "returnInteraction": "close retailer tab, activate originating page, Enter on existing status refresh",
+      "afterReturnUrl": "https://localhost:58446/",
+      "orderDelta": 1,
+      "commercialEffectDelta": 0,
+      "orderLinkVerified": false
+    },
+    {
+      "entry": "legacy",
+      "width": 320,
+      "confirm": true,
+      "pagesBeforeReturn": {
+        "shop": {
+          "identity": "originating-page",
+          "url": "https://localhost:58446/shopping/checkout/2ce985c1-521e-40e8-b1d5-f07e3418a7fe",
+          "open": true
+        },
+        "retailer": {
+          "identity": "new-retailer-page",
+          "url": "https://localhost:58447/orders/15d62881-613f-43ae-bffb-015de16dc3db",
+          "openerNull": true,
+          "referrerEmpty": true
+        }
+      },
+      "returnInteraction": "close retailer tab, activate originating page, Enter on existing status refresh",
+      "afterReturnUrl": "https://localhost:58446/shopping/checkout/2ce985c1-521e-40e8-b1d5-f07e3418a7fe",
+      "orderDelta": 1,
+      "commercialEffectDelta": 0,
+      "orderLinkVerified": true
+    },
+    {
+      "entry": "root",
+      "width": 768,
+      "confirm": false,
+      "pagesBeforeReturn": {
+        "shop": {
+          "identity": "originating-page",
+          "url": "https://localhost:58446/",
+          "open": true
+        },
+        "retailer": {
+          "identity": "new-retailer-page",
+          "url": "https://localhost:58447/checkout/continue",
+          "openerNull": true,
+          "referrerEmpty": true
+        }
+      },
+      "returnInteraction": "close retailer tab, activate originating page, Enter on existing status refresh",
+      "afterReturnUrl": "https://localhost:58446/",
+      "orderDelta": 0,
+      "commercialEffectDelta": 0,
+      "orderLinkVerified": false
+    },
+    {
+      "entry": "legacy",
+      "width": 1440,
+      "confirm": false,
+      "pagesBeforeReturn": {
+        "shop": {
+          "identity": "originating-page",
+          "url": "https://localhost:58446/shopping/checkout/1154a20a-d19e-44a7-8b30-872f30a01236",
+          "open": true
+        },
+        "retailer": {
+          "identity": "new-retailer-page",
+          "url": "https://localhost:58447/checkout/continue",
+          "openerNull": true,
+          "referrerEmpty": true
+        }
+      },
+      "returnInteraction": "close retailer tab, activate originating page, Enter on existing status refresh",
+      "afterReturnUrl": "https://localhost:58446/shopping/checkout/1154a20a-d19e-44a7-8b30-872f30a01236",
+      "orderDelta": 0,
+      "commercialEffectDelta": 0,
+      "orderLinkVerified": false
+    }
+  ],
+  "totalOrders": 2,
+  "model": "injected only",
+  "actualHttp": true,
+  "pageErrors": []
+}

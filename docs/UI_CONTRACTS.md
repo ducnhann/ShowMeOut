@@ -72,6 +72,8 @@ The browser disables mutations while a response is unknown, retains the original
 
 Retailer handoff uses an owned checkout read, validates its HTTPS URL and redirects through `/shopping/handoff/:id`; the root HTML exposes only that local link. Opening or returning from handoff never confirms an order. Explicit retailer review followed by an authoritative status read is required. Completed order text always states that no payment was collected. The view provides refresh/back-to-shop, recovery, cancellation, empty-cart and expired-checkout states at 320px.
 
+Hosted checkout links in both root and legacy views, and the legacy retailer-order link, open a new tab using `target="_blank" rel="noopener noreferrer"`. Visible wording announces that behavior and tells Windows keyboard users to close the retailer tab with Ctrl+W, then use the preserved shop's status refresh. The retailer tab has no opener or referrer; no custom return URL or token is added. Closing the tab alone still does not confirm an order.
+
 ## MCP Apps seam
 
 Current MCP tools retain JSON text fallback and supply schema-validated structured display results. `apps/api/mcp-app.ts` registers the ui:// HTML resource, metadata/CSP and display builders; `mcp-app-view.ts` implements the host bridge. The independent UCP web view reuses presentation facts and local artwork, not that bridge or private session transport.

@@ -1,0 +1,15 @@
+{
+  "reviewedSha": "6cbc8a44c86dd0a1c7c16d321dc47c0558a564d5",
+  "services": {
+    "client": "https://localhost:64990",
+    "api": "http://127.0.0.1:65001",
+    "retailer": "http://127.0.0.1:64998",
+    "hosted": "https://localhost:64991"
+  },
+  "currentOrigin": "https://localhost:64991",
+  "originalShopOrigin": "https://localhost:64990",
+  "openBrowserPages": 1,
+  "controls": [],
+  "orders": 1,
+  "scope": "Real retailer HTTP, explicit buyer confirmation, no direct URL navigation back to shop"
+}

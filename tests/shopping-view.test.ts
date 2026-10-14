@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { catalogGroups, renderShoppingPage, shoppingScript } from '../apps/demo-client/shopping-view.ts';
-import { catalogSearchResponseFixture as found } from '../packages/contracts/ucp/fixtures.ts';
+import { catalogSearchResponseFixture as found, handoff } from '../packages/contracts/ucp/fixtures.ts';
+
+test('hosted handoff preserves the shop with safe announced tab navigation', () => {
+  const page = renderShoppingPage([], 'csrf', false, true, {checkout:{body:handoff}});
+  const link = page.match(/<a href="\/shopping\/handoff\/[^\"]+"[^>]*>/)?.[0];
+  assert(link);assert.match(link,/target="_blank"/);assert.match(link,/rel="noopener noreferrer"/);
+  assert.match(page,/new tab/);assert.match(page,/Ctrl\+W/);assert.match(page,/then refresh retailer status/);
+  assert(!page.includes(handoff.continue_url));
+});
 
 test('script handles already failed and late images with one fallback attempt', () => {
   class Image {
