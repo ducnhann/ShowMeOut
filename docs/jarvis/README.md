@@ -20,8 +20,8 @@ Each task gets an immutable commit and its own QC verdict. QC reviews the exact 
 |---|---|---|---|---|
 | P0 | Runtime/dependency baseline and per-worktree graph readiness | tool setup | P0 | PASS; independent QC report 1bad4e0; both worktrees 97 tests passed |
 | A1 | Structured shopping instructions and bounded typed agent turn | ucp-agent, Task A1 | A1 | ACCEPTED at 36b6cc78; QC PASS 0567a552; independent focused24/full115 passed |
-| A2 | Chat shell and compact validated UCP catalog UI | ucp-agent, Task A2 | A2 | A2-fix1 under independent QC at 1a8dd931; coder focused14/browser early+late+guard checks passed |
-| A3 | Direct cart/voucher/hosted checkout/recovery and shared chat state | ucp-agent, Task A3 | A3 | Wait A2 |
+| A2 | Chat shell and compact validated UCP catalog UI | ucp-agent, Task A2 | A2 | ACCEPTED at 1a8dd931; QC PASS 7b656a8a; independent focused14/browser checks passed |
+| A3 | Direct cart/voucher/hosted checkout/recovery and shared chat state | ucp-agent, Task A3 | A3 | Released to coder from accepted 1a8dd931; GOAL task A3 |
 | R1 | Read-only PostgreSQL catalog adapter and constrained mapping | retailer-onboarding, Task R1 | R1 | Wait A3 |
 | R2 | Protected retailer portal and onboarding workflow | retailer-onboarding, Task R2 | R2 | Wait R1 |
 | R3 | Retailer-owned checkout requirements and mandatory storefront login | retailer-controls, Task R3 | R3 | Wait R2 |
@@ -42,7 +42,7 @@ AC files: `docs/jarvis/ac/<ID>.md`. Reports: `docs/jarvis/reports/<ID>-coder.md`
 - QC preflight ran dependency-free view/search tests: 23 passed at pinned baseline. Full suite/live Gemini/real Claude not verified in this planning chat.
 - Tool installation: [verified setup](CODEBASE_MEMORY_SETUP.md).
 
-Planning packet: dbac368 plus whitespace correction f424246. QC plan-readiness PASS; independent P0 PASS report commit `1bad4e0707338b7b8577e53da7d525529022c00e`. A1 was accepted at corrected final `36b6cc7804085cabf0fd5d0e5dde68ee53e0f085`, with QC PASS `0567a552967915813ddc6c9283a208802092a847`. A2 original final `c6ab90d645bdc1d3dc106d89b3dc24fac7ab4a33` failed image-fallback QC at `1448ada4a6498be60b65cd41f1adb30441f3d7ae`; correction source/evidence `f9b9374173c4a2ecbe82d3357f9507460d4490a2`, final/report `1a8dd931caa5f24453ee095e33b1b3a44bde690f` is now under independent review. Original FAIL evidence is preserved. Coder and QC report delivery to Jarvis now succeed after direct human authorization. Native report messages and direct reads coordinate the workflow; agent messages contain work/review reports, never receipt-only notices.
+Planning packet: dbac368 plus whitespace correction f424246. QC plan-readiness PASS; independent P0 PASS report commit `1bad4e0707338b7b8577e53da7d525529022c00e`. A1 was accepted at corrected final `36b6cc7804085cabf0fd5d0e5dde68ee53e0f085`, with QC PASS `0567a552967915813ddc6c9283a208802092a847`. A2 was accepted at corrected final `1a8dd931caa5f24453ee095e33b1b3a44bde690f`, with QC PASS `7b656a8aff598c671ce74851de76f34f8a36100f`; early/late fallback and one-attempt guard independently passed. Original FAIL evidence remains preserved at `1448ada4a6498be60b65cd41f1adb30441f3d7ae`. A3 starts from accepted A2; product implementation remains in the coder worktree. Native report messages and direct reads coordinate the workflow; agent messages contain work/review reports, never receipt-only notices.
 
 ## Autonomy boundaries
 
