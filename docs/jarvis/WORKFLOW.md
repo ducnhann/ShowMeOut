@@ -6,12 +6,14 @@ Jarvis sends exactly one task ID, base commit, plan/spec/AC paths, previous acce
 
 Coder follows executing-plans inline in its dedicated worktree. Skills must not create extra approval loops where the human already delegated the action; required environment/sandbox approval remains respected. Read every caller of a modified shared function. Preserve existing interfaces or update all callers/tests/fixtures in the same task. Use frontend-design for the requested UI implementation.
 
+Messages to agents must contain actual work or an actionable review report. Do not send receipt, acknowledgement or standby notices. Briefly summarize the previous result only inside the next task that requires action. Do not resend a review packet if the coder already sent it and QC is working on the same immutable commit.
+
 ## Handoff and immutable review
 
 1. Coder verifies the assigned scope, commits source/tests/docs, writes `docs/jarvis/reports/<ID>-coder.md` (can be a second report-only commit), and ends the task goal.
 2. Report includes base SHA, implementation SHA, final/report SHA, changed files, AC mapping, exact commands/results, browser evidence, known limitations and reproduction. No secrets or claim of a test never run.
 3. If native messaging is authorized in the child, coder sends the report to QC. If automatic review rejects it, stop retrying; final answer + committed report is sufficient for Jarvis relay.
-4. Jarvis waits for the coder completion event, reads final/report, and sends QC the immutable SHA plus plan/spec/AC.
+4. Jarvis reads the coder completion report and checks whether QC already received its review packet. If not, Jarvis sends QC the immutable SHA plus plan/spec/AC; otherwise let the existing review run.
 5. QC starts from a clean worktree. Fetch the coder commit from the local repository using git, not a remote push requirement. Check out its SHA detached in QC's own worktree. Never reset/drop unrelated changes. Install frozen dependencies if absent.
 6. QC independently inspects the full relevant code and diff from the accepted base, runs the AC checks, tests boundary failures, and examines UI in a real browser. Repository reports do not replace execution evidence.
 7. QC writes `docs/jarvis/reports/<ID>-qc.md` with reviewed SHA, PASS/FAIL/BLOCKED, an AC table, commands/results and findings with severity/path/line/repro. Commit the report separately from the reviewed source. Finish with verdict in final; send to Jarvis if child messaging is allowed.
