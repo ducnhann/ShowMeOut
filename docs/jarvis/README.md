@@ -19,7 +19,7 @@ Each task gets an immutable commit and its own QC verdict. QC reviews the exact 
 | ID | Deliverable | Plan | AC | State |
 |---|---|---|---|---|
 | P0 | Runtime/dependency baseline and per-worktree graph readiness | tool setup | P0 | PASS; independent QC report 1bad4e0; both worktrees 97 tests passed |
-| A1 | Structured shopping instructions and bounded typed agent turn | ucp-agent, Task A1 | A1 | QC FAIL at 98247b1; bounded A1-fix1 dispatched for continuation privacy and grouped-history bounds |
+| A1 | Structured shopping instructions and bounded typed agent turn | ucp-agent, Task A1 | A1 | A1-fix1 under independent QC at 36b6cc78; coder focused24/full115 passed; A2 gated |
 | A2 | Chat shell and compact validated UCP catalog UI | ucp-agent, Task A2 | A2 | Wait A1 |
 | A3 | Direct cart/voucher/hosted checkout/recovery and shared chat state | ucp-agent, Task A3 | A3 | Wait A2 |
 | R1 | Read-only PostgreSQL catalog adapter and constrained mapping | retailer-onboarding, Task R1 | R1 | Wait A3 |
