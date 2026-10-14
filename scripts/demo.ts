@@ -25,7 +25,7 @@ const issuer = 'https://local-test-issuer.example/';
 const token = await new SignJWT({ sub: 'synthetic-operator', azp: 'local-demo', scope: 'catalog:read catalog:write', permissions: ['catalog:read', 'catalog:write'] })
   .setProtectedHeader({ alg: 'RS256', kid: 'local-demo' }).setIssuer(issuer).setAudience(`${origin}/mcp`).setIssuedAt().setExpirationTime('5m').sign(keys.privateKey);
 const auth = authenticator({ issuer, audience: `${origin}/mcp`, clients: ['local-demo'] }, createLocalJWKSet({ keys: [jwk] }));
-const api = apiServer(pool, { origin, issuer, scope, authenticate: auth });
+const api = apiServer(pool, { origin, issuer, scope, operatorSubjects:['synthetic-operator'], authenticate: auth });
 const client = new Client({ name: 'showmeout-local-demo', version: '0.1.0' });
 try {
   // Bootstrap the tenant before the API's database-backed request limiter runs.

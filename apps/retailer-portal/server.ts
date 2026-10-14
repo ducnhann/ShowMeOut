@@ -1,0 +1,102 @@
+import Fastify from 'fastify';
+import path from 'node:path';
+import { z, ZodError } from 'zod';
+import { MappingSchema } from '../../packages/contracts/catalog.ts';
+import { AppError } from '../../packages/contracts/errors.ts';
+import { requestUcpJson } from '../../packages/contracts/ucp/remote.ts';
+import { CommerceJournal } from '../demo-client/journal.ts';
+import { clientSession, registerClientLogin, requireClientSession, type LoginConfig } from '../demo-client/auth.ts';
+import { portalPage, type PortalState } from './view.ts';
+
+const sourceSchema=z.object({state:z.enum(['connected','unavailable','not_configured']),origin:z.string().optional(),fields:z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/)).max(100),total:z.number().optional(),revision:z.number().optional(),checkedAt:z.string().optional()});
+const previewSchema=z.object({rows:z.array(z.object({item:z.object({title:z.string().max(200),variantId:z.string().max(120),priceMinor:z.number(),currency:z.literal('VND'),availability:z.enum(['in_stock','out_of_stock'])}).nullable(),issue:z.literal('invalid_source_item').nullable()})).max(100),total:z.number(),revision:z.number(),sampled:z.number()});
+const statusSchema=z.object({catalog:z.object({generation:z.number(),source_revision:z.union([z.string(),z.number()]),activated_at:z.string().nullable()}).nullable(),
+  imports:z.array(z.object({id:z.string().uuid(),accepted:z.number(),quarantined:z.number(),created_at:z.string(),generation:z.number()})).max(20),
+  jobs:z.array(z.object({id:z.string().uuid(),mapping_id:z.string().uuid(),state:z.enum(['pending','running','succeeded','dead']),attempts:z.number(),error_code:z.string().nullable()})).max(20),
+  quarantine:z.array(z.object({import_id:z.string().uuid(),source_id:z.string().max(120),reason:z.string().max(200)})).max(100)});
+export async function retailerPortal(options:{origin:string;middlewareOrigin:string;login:Omit<LoginConfig,'origin'|'scopes'|'returnPath'|'namespace'>;journalPath?:string;
+  registerLogin?:typeof registerClientLogin;remote?:(endpoint:URL,token:string,method:'GET'|'POST',body?:unknown)=>Promise<{status:number;body:unknown}>}) {
+  let origin:URL,middleware:URL;
+  try{origin=new URL(options.origin);middleware=new URL(options.middlewareOrigin);}catch{throw new Error('portal_https_origins_required');}
+  for(const url of [origin,middleware])if(url.protocol!=='https:'||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw new Error('portal_https_origins_required');
+  const journal=new CommerceJournal(options.journalPath??path.resolve('.cache/retailer-portal/journal.sqlite'));
+  journal.db.exec('CREATE TABLE IF NOT EXISTS portal_drafts(owner TEXT PRIMARY KEY,state TEXT NOT NULL)');
+  const app=Fastify({logger:false,bodyLimit:16384,requestTimeout:10000,trustProxy:false});
+  app.addHook('onClose',async()=>journal.close());
+  app.addContentTypeParser('application/x-www-form-urlencoded',{parseAs:'string'},(_request,body,done)=>{
+    const params=new URLSearchParams(String(body));
+    if(new Set(params.keys()).size!==[...params.keys()].length)return done(new Error('invalid_input'));
+    done(null,Object.fromEntries(params));
+  });
+  app.addHook('onRequest',async(request,reply)=>{
+    reply.header('cache-control','no-store').header('x-content-type-options','nosniff').header('referrer-policy','same-origin')
+      .header('content-security-policy',"default-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+      .header('strict-transport-security','max-age=31536000');
+    if(request.headers.host!==origin.host||request.headers.origin&&request.headers.origin!==origin.origin||request.method==='POST'&&request.headers.origin!==origin.origin)throw new AppError('origin_denied',403);
+  });
+  (options.registerLogin??registerClientLogin)(app,journal,{...options.login,origin:origin.origin,scopes:['catalog:read','catalog:write'],returnPath:'/catalog',namespace:'operator'});
+  const remote=options.remote??((endpoint,token,method,body)=>requestUcpJson(endpoint.href,method,{authorization:`Bearer ${token}`},body,262144));
+  const call=async(token:string,route:string,method:'GET'|'POST'='GET',body?:unknown)=>{
+    const result=await remote(new URL(route,middleware),token,method,body);
+    if(result.status<200||result.status>=300) {
+      const parsed=z.object({error:z.string().regex(/^[a-z_]{1,80}$/)}).safeParse(result.body);
+      throw new AppError(parsed.success?parsed.data.error:'middleware_request_failed',result.status===401?401:result.status===403?403:result.status===404?404:result.status>=500?502:400);
+    }
+    return result.body;
+  };
+  const load=(owner:string):PortalState=>{
+    const row=journal.db.prepare('SELECT state FROM portal_drafts WHERE owner=?').get(owner);
+    return row?JSON.parse(String(row.state)):{};
+  };
+  const save=(owner:string,state:PortalState)=>journal.db.prepare('INSERT INTO portal_drafts VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET state=excluded.state').run(owner,JSON.stringify(state));
+  const busy=new Set<string>();
+  for(const route of ['/','/catalog','/checkout','/channels'])app.get(route,async(request,reply)=>{
+    const session=clientSession(journal,request,'operator');
+    if(!session)return reply.redirect('/login');
+    // Backend authorization is checked even for placeholder pages.
+    const source=sourceSchema.parse(await call(session.accessToken,'/admin/source'));
+    const status=statusSchema.parse(await call(session.accessToken,'/admin/imports'));
+    const mappings=z.object({mappings:z.array(z.object({id:z.string().uuid(),definition:MappingSchema,approved_at:z.string()})).max(20)}).parse(await call(session.accessToken,'/admin/mappings'));
+    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings));
+  });
+  app.post('/actions/:action',async(request,reply)=>{
+    const body=z.record(z.string(),z.string().max(200)).parse(request.body);
+    const session=requireClientSession(journal,request,body.csrf,'operator');
+    const action=z.enum(['preview','approve','import']).parse((request.params as {action:string}).action);
+    if(busy.has(session.owner))throw new AppError('action_in_progress',409);
+    busy.add(session.owner);
+    try{
+      const state=load(session.owner);
+      if(action==='preview'){
+        const keys=['productId','variantId','title','price','currency','availability','url','imageUrl','sourceRevision'];
+        if(Object.keys(body).some(key=>!['csrf','inStock','outOfStock',...keys].includes(key)))throw new AppError('invalid_input',400);
+        const mapping=MappingSchema.parse({version:2,fields:Object.fromEntries(keys.map(key=>[key,body[key]])),availabilityValues:{inStock:body.inStock,outOfStock:body.outOfStock}});
+        save(session.owner,{mapping});
+        const result=previewSchema.parse(await call(session.accessToken,'/admin/source/preview','POST',{mapping}));
+        save(session.owner,{mapping,preview:result});
+      }else{
+        z.object({csrf:z.string()}).strict().parse(body);
+        if(!state.mapping||!state.preview)throw new AppError('preview_required',409);
+        if(action==='approve'){
+          if(state.preview.total>0&&!state.preview.rows.some(row=>row.item))throw new AppError('valid_preview_required',409);
+          const approved=z.object({id:z.string().uuid()}).parse(await call(session.accessToken,'/admin/mappings','POST',state.mapping));
+          save(session.owner,{...state,approvedId:approved.id,jobId:undefined});
+        }else{
+          if(!state.approvedId)throw new AppError('approval_required',409);
+          const approved=z.object({id:z.string().uuid(),definition:MappingSchema}).parse(await call(session.accessToken,'/admin/mappings/'+state.approvedId));
+          if(approved.id!==state.approvedId||JSON.stringify(approved.definition)!==JSON.stringify(state.mapping))throw new AppError('mapping_not_found',404);
+          const job=z.object({id:z.string().uuid()}).parse(await call(session.accessToken,'/admin/imports','POST',{mappingId:state.approvedId}));
+          save(session.owner,{...state,jobId:job.id});
+        }
+      }
+      return reply.redirect('/catalog');
+    }finally{busy.delete(session.owner);}
+  });
+  app.setErrorHandler((error,_request,reply)=>{
+    const message=error instanceof Error?error.message:'';
+    const code=error instanceof AppError?error.code:error instanceof ZodError?'invalid_input':message==='csrf_denied'?'csrf_denied':message==='sign_in_required'?'sign_in_required':'portal_request_failed';
+    const status=error instanceof AppError?error.status:code==='csrf_denied'?403:code==='sign_in_required'?401:code==='invalid_input'?400:502;
+    reply.code(status).type('text/html').send(portalPage('/error',undefined,{},{state:'unavailable',fields:[]},undefined,[],code));
+  });
+  return app;
+}

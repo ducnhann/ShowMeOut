@@ -1,0 +1,61 @@
+{
+  "fixture": "Synthetic login factory only; signed local RS256 API JWT; actual HTTPS browser proxy, HTTP BFF/API/adapter, PostgreSQL and worker; no real Auth0 login",
+  "services": {
+    "portal": "https://localhost:50651",
+    "api": "owned loopback dynamically allocated",
+    "adapter": "http://127.0.0.1:50674"
+  },
+  "notes": [
+    {
+      "width": 320,
+      "url": "https://localhost:50651/catalog",
+      "keyboard": "Tab/Home/ArrowDown/Control+A/type/Enter; refresh link reload via Tab/Enter; no pointer clicks or programmatic focus",
+      "invalidPreview": 2,
+      "validPreview": {
+        "accepted": 1,
+        "invalid": 1
+      },
+      "pendingObserved": true,
+      "workerConfirmed": true,
+      "reloadPreserved": true,
+      "documentOverflow": false,
+      "privateStorageEmpty": true,
+      "cookie": "Secure/HttpOnly/SameSite=Lax",
+      "errors": []
+    },
+    {
+      "width": 768,
+      "url": "https://localhost:50651/catalog",
+      "keyboard": "Tab/Home/ArrowDown/Control+A/type/Enter; refresh link reload via Tab/Enter; no pointer clicks or programmatic focus",
+      "invalidPreview": 2,
+      "validPreview": {
+        "accepted": 1,
+        "invalid": 1
+      },
+      "pendingObserved": true,
+      "workerConfirmed": true,
+      "reloadPreserved": true,
+      "documentOverflow": false,
+      "privateStorageEmpty": true,
+      "cookie": "Secure/HttpOnly/SameSite=Lax",
+      "errors": []
+    },
+    {
+      "width": 1440,
+      "url": "https://localhost:50651/catalog",
+      "keyboard": "Tab/Home/ArrowDown/Control+A/type/Enter; refresh link reload via Tab/Enter; no pointer clicks or programmatic focus",
+      "invalidPreview": 2,
+      "validPreview": {
+        "accepted": 1,
+        "invalid": 1
+      },
+      "pendingObserved": true,
+      "workerConfirmed": true,
+      "reloadPreserved": true,
+      "documentOverflow": false,
+      "privateStorageEmpty": true,
+      "cookie": "Secure/HttpOnly/SameSite=Lax",
+      "errors": []
+    }
+  ]
+}

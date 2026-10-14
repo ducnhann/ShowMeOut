@@ -8,6 +8,7 @@ import { fetchSnapshot } from '../api/retailer.ts';
 
 export async function enqueueImport(pool: Pool, scope: Scope, mappingId: string) {
   return scoped(pool, scope, async db => {
+    if (!(await db.query('SELECT id FROM mappings WHERE id=$1', [mappingId])).rowCount) throw new AppError('mapping_not_found',404);
     const job = await db.query(`INSERT INTO jobs(tenant_id,environment,mapping_id) VALUES($1,$2,$3)
       ON CONFLICT(tenant_id,environment,mapping_id) WHERE state IN ('pending','running') DO UPDATE SET mapping_id=excluded.mapping_id RETURNING id`, [scope.tenant, scope.environment, mappingId]);
     return job.rows[0].id as string;

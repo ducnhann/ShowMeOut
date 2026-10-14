@@ -64,7 +64,7 @@ test('release controls, two-instance limits and isolated cold restore with dispa
     } };
   };
   const makeApi = (connection: typeof pool, guestShopping = false) => own(apiServer(connection, { origin: 'https://business.example', issuer: 'https://identity.example/', scope, guestShopping,
-    authenticate: async (authorization, required) => {
+    operatorSubjects: [owner.subject], authenticate: async (authorization, required) => {
       if (required === 'catalog:write' && authorization !== 'Bearer operator') throw new AppError('insufficient_scope', 403);
       return { ...owner, scopes: [required] };
     }, ucp: { platformProfileUrl: platformUrl, platformProfile: platformProfile(true) },

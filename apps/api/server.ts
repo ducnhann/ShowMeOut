@@ -20,6 +20,7 @@ import { registerUcpCommerce } from './ucp-commerce.ts';
 import { commerceCapabilities } from '../../packages/contracts/ucp/commerce.ts';
 import { commerceControls, setCommerceControl } from './commerce-controls.ts';
 import type {CatalogSource} from './retailer.ts';
+import { registerRetailerAdmin } from './retailer-admin.ts';
 
 // One line per HTTP request, safe to keep: the route pattern (never the query or IDs), status, timing, error code and, for /mcp,
 // the JSON-RPC method and tool name. Arguments, shoppingSession, continuation URLs, Authorization, cookies and buyer data are
@@ -51,6 +52,7 @@ export type ApiConfig = {
   guestShopping?: boolean;
   origin: string; issuer: string; scope: Scope;
   authenticate: (authorization: string | undefined, scope: string) => Promise<Principal>;
+  operatorSubjects?: string[];
   ucp?: UcpConfig;
   catalogSource?: CatalogSource;
   commerce?: { retailer: RetailerCommerce; buyerSubject?: string };
@@ -60,6 +62,9 @@ export type ApiConfig = {
 export function apiServer(pool: Pool, config: ApiConfig) {
   ScopeSchema.parse(config.scope);
   const origin = new URL(config.origin);
+  const operators=new Set(z.array(z.string().trim().min(1).max(200)).max(100).parse(config.operatorSubjects??[]));
+  const verifiedAdmins=new WeakMap<FastifyRequest,Principal>();
+  const adminPrincipal=(request:FastifyRequest)=>{const principal=verifiedAdmins.get(request);if(!principal)throw new AppError('operator_not_bound',403);return principal;};
   const guestRoute = (url: string) => url.split('?')[0] === '/mcp' || Boolean(config.guestShopping && config.ucpCommerce && url.startsWith('/ucp/'));
   const app = Fastify({ logger: false, bodyLimit: 65536, requestTimeout: 10000, trustProxy: false, genReqId: () => randomUUID() });
   const errorCodes = new WeakMap<FastifyRequest, string>(); const loggedInHandler = new WeakSet<FastifyRequest>();
@@ -102,6 +107,14 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     const publicCatalog = Boolean(config.ucp && request.url.startsWith('/ucp/catalog/'));
     if (guestRoute(request.url)) { await admitShopping(pool, config.scope, request.ip, request.url.split('?')[0] === '/mcp' ? 'mcp' : ucpGuestClient(config.ucp!.platformProfileUrl), 'request'); return; }
     if (!publicCatalog && !request.headers.authorization) throw new AppError('unauthorized', 401);
+    const path=request.url.split('?')[0]!;
+    if(/^\/admin(?:\/|$)/.test(path)){
+      if(!operators.size)throw new AppError('operator_binding_required',403);
+      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings'].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
+      const principal=await config.authenticate(request.headers.authorization,read?'catalog:read':'catalog:write');
+      if(!operators.has(principal.subject))throw new AppError('operator_not_bound',403);
+      verifiedAdmins.set(request,principal);
+    }
     const client = createHash('sha256').update(request.ip).digest('hex');
     const allowed = await scoped(pool, config.scope, async db => {
       await db.query("DELETE FROM request_limits WHERE window_start<now()-interval '2 minutes'");
@@ -118,17 +131,17 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   app.get('/.well-known/oauth-protected-resource/admin', metadata);
   if (config.ucpCommerce && !config.guestShopping) app.get('/.well-known/oauth-protected-resource/ucp', () => ({ ...metadata(), resource: `${origin.origin}/ucp`, scopes_supported: ['commerce:write'] }));
   app.get('/admin/capabilities', async request => {
-    await config.authenticate(request.headers.authorization, 'catalog:read');
+    adminPrincipal(request);
     return { catalog: { state: 'enabled', backend:config.catalogSource?'snapshot_http':'synthetic',
       ...(config.catalogSource?{sourceOrigin:config.catalogSource.origin,commerceCompatibility:config.commerce||config.ucpCommerce?'retailer_validated_at_mutation':'catalog_only'}:{}) }, commerce: config.commerce ? { state: 'demo_enabled', backend: 'synthetic' } :
       { state: 'blocked', reason: 'commerce_demo_not_configured' }, commerceControls: await commerceControls(pool, config.scope), ucp: config.ucp ? { state: 'enabled', capabilities: ['dev.ucp.shopping.catalog.search', 'dev.ucp.shopping.catalog.lookup', ...(config.ucpCommerce ? commerceCapabilities : [])] } : { state: 'blocked', reason: 'platform_client_not_configured' } };
   });
   app.get('/admin/commerce-controls', async request => {
-    await config.authenticate(request.headers.authorization, 'catalog:write');
+    adminPrincipal(request);
     return { controls: await commerceControls(pool, config.scope) };
   });
   app.get('/admin/shopping-status', async request => {
-    await config.authenticate(request.headers.authorization, 'catalog:write');
+    adminPrincipal(request);
     return scoped(pool, config.scope, async db => ({
       sessions: (await db.query('SELECT count(*)::int AS retained,count(*) FILTER(WHERE expires_at>now())::int AS active FROM guest_sessions')).rows[0],
       operations: (await db.query('SELECT state,count(*)::int AS count FROM operation_intents GROUP BY state')).rows,
@@ -137,32 +150,35 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     }));
   });
   app.put('/admin/commerce-controls', async request => {
-    const principal = await config.authenticate(request.headers.authorization, 'catalog:write');
+    const principal = adminPrincipal(request);
     await setCommerceControl(pool, config.scope, request.body, `${principal.client}:${principal.subject}`);
     return { controls: await commerceControls(pool, config.scope) };
   });
   app.post('/admin/mappings/preview', async request => {
-    await config.authenticate(request.headers.authorization, 'catalog:write');
+    adminPrincipal(request);
     const body=z.object({ items:z.array(z.unknown()).max(100),mapping:MappingSchema.optional() }).strict().parse(request.body);
     return preview(body.items,body.mapping);
   });
   app.post('/admin/mappings', async request => {
-    const principal = await config.authenticate(request.headers.authorization, 'catalog:write');
+    const principal = adminPrincipal(request);
     return { id: await approveMapping(pool, config.scope, request.body, `${principal.client}:${principal.subject}`) };
   });
   app.post('/admin/imports', async request => {
-    await config.authenticate(request.headers.authorization, 'catalog:write');
+    adminPrincipal(request);
     const body = z.object({ mappingId: z.string().uuid() }).strict().parse(request.body);
     return { id: await enqueueImport(pool, config.scope, body.mappingId) };
   });
   app.get('/admin/imports', async request => {
-    await config.authenticate(request.headers.authorization, 'catalog:write');
-    return scoped(pool, config.scope, async db => ({ imports: (await db.query('SELECT * FROM imports ORDER BY created_at DESC LIMIT 20')).rows,
-      jobs: (await db.query('SELECT id,state,attempts,error_code FROM jobs ORDER BY available_at DESC LIMIT 20')).rows,
+    adminPrincipal(request);
+    z.object({}).strict().parse(request.query);
+    return scoped(pool, config.scope, async db => ({ catalog: (await db.query('SELECT generation,source_revision,activated_at FROM catalogs')).rows[0] ?? null,
+      imports: (await db.query('SELECT id,mapping_id,generation,source_revision,received,accepted,quarantined,created_at FROM imports ORDER BY created_at DESC LIMIT 20')).rows,
+      jobs: (await db.query('SELECT id,mapping_id,state,attempts,error_code FROM jobs ORDER BY available_at DESC LIMIT 20')).rows,
       quarantine: (await db.query(`SELECT q.import_id,q.source_id,q.reason FROM quarantine q
         JOIN imports i ON (i.tenant_id,i.environment,i.id)=(q.tenant_id,q.environment,q.import_id)
         ORDER BY i.created_at DESC LIMIT 100`)).rows }));
   });
+  registerRetailerAdmin(app,pool,config.scope,config.catalogSource);
   app.route({ method: ['GET','POST','DELETE'], url: '/mcp', handler: async (request, reply) => {
     const server = new McpServer({ name: 'showmeout', version: '0.1.0' }, { instructions: mcpInstructions(Boolean(config.commerce)) });
     const toolErrors: string[] = []; const onError = (code: string) => { toolErrors.push(code); };

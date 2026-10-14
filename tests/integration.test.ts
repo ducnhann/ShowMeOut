@@ -374,7 +374,7 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
     await t.test('official MCP SDK discovers and invokes real catalog tools over HTTP', async () => {
       const port = await availablePort();
       const origin = `http://127.0.0.1:${port}`;
-      api = apiServer(pool, { origin, issuer: 'https://identity.example/', scope,
+      api = apiServer(pool, { origin, issuer: 'https://identity.example/', scope, operatorSubjects: ['test'],
         authenticate: async header => { if (header !== 'Bearer local-test-only') throw new AppError('unauthorized', 401); return { subject: 'test', client: 'test-client', scopes: ['catalog:read'] }; } });
       await api.listen({ host: '127.0.0.1', port });
       const denied = await fetch(`${origin}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', connection: 'close' }, body: '{}' });

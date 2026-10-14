@@ -50,6 +50,7 @@ The following path is source-inspected; its Docker startup and complete HTTPS se
 | Import worker | `pnpm dev:worker` | No listener; middleware DB/scope/mapping and retailer HTTP credential |
 | Middleware API | `pnpm dev:api` | 3100; DB, HTTPS public origin, operator issuer/audience/client IDs; configured platform profile fetched at startup |
 | Independent UCP browser | `pnpm dev:ucp-client` | 3200; HTTPS client origin/business profile; start first for profile discovery |
+| Retailer operator portal | `pnpm dev:retailer-portal` | 3201; own configured HTTPS origin, middleware HTTPS origin and confidential Auth0 client |
 | Read-only agent CLI | `pnpm demo:agent -- "áo thun"` | Model key/config plus business/platform configuration; live provider execution unverified |
 
 Development entry points bind loopback and use fixed ports. Two complete live stacks cannot simply run on the same host with these defaults. Reserve the live stack for one developer; the presentation developer uses isolated fixtures/tests. Do not change another developer's tunnels, environment, databases or running services. Tests use isolated dynamically allocated local listeners. A proxy must preserve configured public Host; forwarded headers remain untrusted.
@@ -73,6 +74,8 @@ All concrete values in `.env.example` are synthetic/local or placeholders. Actua
 | `RETAILER_ORIGIN`, `RETAILER_TOKEN` | Trusted configured adapter endpoint and bearer; persistent API/worker/retailer need matching secret, at least 32 chars. Live stack generates its own |
 | `PUBLIC_ORIGIN` | Exact public API HTTPS origin; Host checks and metadata; required by API/live |
 | `AUTH_ISSUER`, `AUTH_AUDIENCE`, `AUTH_CLIENT_IDS` | Managed operator auth/startup; audience currently exact public origin plus `/mcp`; nonempty allowed clients. Does not require MCP shoppers to authenticate |
+| `AUTH_OPERATOR_SUBJECTS` | Comma-separated trusted Auth0 subjects bound to this deployment's `TENANT_ID` / `APP_ENVIRONMENT`. Required by API/live startup; every admin route fails closed without it |
+| `PORTAL_ORIGIN`, `PORTAL_CLIENT_ID`, `PORTAL_CLIENT_SECRET` | Separate operator HTTPS origin and confidential Auth0 application. Allow its callback at `PORTAL_ORIGIN/auth/callback`, include the client in `AUTH_CLIENT_IDS`, and grant the bound operator `catalog:read` and `catalog:write` permissions |
 | `UCP_PLATFORM_PROFILE_URL` | Public platform profile URL fetched at API startup; required for UCP guest commerce and catalog negotiation |
 | `CLIENT_ORIGIN`, `BUSINESS_PROFILE_URL` | Independent HTTPS browser origin and middleware business-profile URL; required by UCP browser |
 | `MCP_COMMERCE_DEMO`, `UCP_COMMERCE_DEMO` | Opt-in private guest commerce; default `disabled`; use exact `enabled`; UCP also needs platform profile |
@@ -82,6 +85,16 @@ All concrete values in `.env.example` are synthetic/local or placeholders. Actua
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional read-only model CLI; private server-side key. The existing example/default model availability was not verified; explicitly select a provider-verified model before live use |
 
 The API startup coupling to operator Auth0 remains current behavior. Removing shopper login does not remove admin authorization or startup config. Private carts use ShowMeOut guest capabilities, not public cart IDs. Google integration is outside current scope. Private-resource ownership remains required in both UCP checkout modes.
+
+## Retailer catalog onboarding
+
+Provision the read-only adapter using [the retailer contract](docs/RETAILER_CONTRACT.md), with database credentials retained in the retailer environment. Set the trusted `CATALOG_SOURCE_ORIGIN` / `CATALOG_SOURCE_TOKEN` in API and worker settings. Bootstrap the configured scope before starting protected admin traffic. Keep the API, worker and portal on the same deployed revision.
+
+Start the portal separately with `pnpm dev:retailer-portal` and route its configured HTTPS origin to loopback 3201, preserving Host. Production startup always uses the existing managed Auth0 PKCE/state/nonce flow. The portal requests catalog read/write, holds the access token in its private SQLite session store, uses an isolated Secure/HttpOnly operator cookie and requires same-origin POST plus CSRF. Restrict `.cache/retailer-portal` to the service account; do not publish or copy its private journal into evidence.
+
+Sign in, verify source status, select fields, review up to 100 validated rows, explicitly approve the immutable mapping, then start an import. Refresh to see the worker-confirmed result. Enqueue means pending; a dead or incomplete import preserves the last accepted catalog. Source discovery/preview shares one complete snapshot cached for one minute; preview is a sample, and the worker re-reads and validates the complete current source. An empty source has no discoverable column names: retain an existing approved mapping or provision rows before initial mapping. Checkout and AI channels remain pending R3/R4.
+
+Deterministic tests inject synthetic login only in the test factory. They still validate signed API JWTs and use actual HTTP adapter/API, PostgreSQL and worker activation. This evidence does not verify a real Auth0 tenant login; record that smoke separately.
 
 ## Checks for a scoped contribution
 

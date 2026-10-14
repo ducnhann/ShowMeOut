@@ -1,0 +1,58 @@
+import type { FastifyInstance } from 'fastify';
+import type { Pool } from 'pg';
+import { z } from 'zod';
+import { MappingSchema, type Scope } from '../../packages/contracts/catalog.ts';
+import { AppError } from '../../packages/contracts/errors.ts';
+import { preview, type CompleteSnapshot } from './catalog.ts';
+import { scoped } from './db.ts';
+import { fetchSnapshot, type CatalogSource } from './retailer.ts';
+
+export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: Scope, source?: CatalogSource) {
+  let cached: { snapshot: CompleteSnapshot; checkedAt: number } | undefined;
+  let pending: Promise<CompleteSnapshot> | undefined;
+  const snapshot = async () => {
+    if (!source) throw new AppError('source_not_configured',409);
+    if (cached && Date.now()-cached.checkedAt<60000) return cached.snapshot;
+    pending ??= fetchSnapshot(source.origin,source.token,scope.environment!=='production').then(value=>{
+      cached={snapshot:value,checkedAt:Date.now()}; return value;
+    }).finally(()=>{pending=undefined;});
+    return pending;
+  };
+  app.get('/admin/source',async request=>{
+    z.object({}).strict().parse(request.query);
+    if(!source)return {state:'not_configured',fields:[]};
+    try {
+      const data=await snapshot();
+      const fields=[...new Set(data.items.slice(0,100).flatMap(row=>row&&typeof row==='object'&&!Array.isArray(row)?Object.keys(row):[]))]
+        .filter(key=>/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(key)).sort().slice(0,100);
+      return {state:'connected',origin:source.origin,fields,total:data.total,revision:data.revision,checkedAt:new Date(cached!.checkedAt).toISOString()};
+    }catch {return {state:'unavailable',origin:source.origin,fields:[],error:'source_snapshot_unavailable'};}
+  });
+  app.post('/admin/source/preview',async request=>{
+    const body=z.object({mapping:MappingSchema}).strict().parse(request.body);
+    const data=await snapshot();
+    const fields=new Set(data.items.slice(0,100).flatMap(row=>row&&typeof row==='object'?Object.keys(row):[]));
+    if(Object.values(body.mapping.fields).some(key=>!fields.has(key)))throw new AppError('source_field_not_found',400);
+    return {rows:preview(data.items.slice(0,100),body.mapping),total:data.total,revision:data.revision,sampled:Math.min(data.items.length,100)};
+  });
+  app.get('/admin/mappings',async request=>{
+    z.object({}).strict().parse(request.query);
+    return scoped(pool,scope,async db=>({mappings:(await db.query('SELECT id,definition,approved_at FROM mappings ORDER BY approved_at DESC LIMIT 20')).rows}));
+  });
+  app.get('/admin/mappings/:id',async request=>{
+    const {id}=z.object({id:z.string().uuid()}).parse(request.params);
+    return scoped(pool,scope,async db=>{
+      const mapping=(await db.query('SELECT id,definition,approved_at FROM mappings WHERE id=$1',[id])).rows[0];
+      if(!mapping)throw new AppError('mapping_not_found',404);
+      return mapping;
+    });
+  });
+  app.get('/admin/imports/:id',async request=>{
+    const {id}=z.object({id:z.string().uuid()}).parse(request.params);
+    return scoped(pool,scope,async db=>{
+      const job=(await db.query('SELECT id,mapping_id,state,attempts,error_code FROM jobs WHERE id=$1',[id])).rows[0];
+      if(!job)throw new AppError('import_not_found',404);
+      return job;
+    });
+  });
+}

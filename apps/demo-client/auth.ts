@@ -5,7 +5,8 @@ import { z } from 'zod';
 import { requestFormJson } from '../../packages/contracts/ucp/remote.ts';
 import { CommerceJournal } from './journal.ts';
 
-export type LoginConfig = { issuer: string; clientId: string; clientSecret: string; audience: string; origin: string };
+export type LoginConfig = { issuer: string; clientId: string; clientSecret: string; audience: string; origin: string;
+  scopes?: ('catalog:read' | 'catalog:write' | 'commerce:write')[]; returnPath?: '/shopping' | '/catalog'; namespace?: 'operator' };
 export type ClientSession = { id: string; owner: string; accessToken: string; csrf: string; account: string };
 const random = () => randomBytes(32).toString('base64url');
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -17,20 +18,24 @@ export function auth0TokenExchangeFailure(status: number, body: unknown) {
 const cookie = (request: FastifyRequest, name: string) => request.headers.cookie?.split(';').map(part => part.trim().split('='))
   .find(([key]) => key === name)?.[1];
 
-export function clientSession(journal: CommerceJournal, request: FastifyRequest): ClientSession | undefined {
-  const raw = cookie(request, '__Host-smo_ucp');
+export function clientSession(journal: CommerceJournal, request: FastifyRequest, namespace?: 'operator'): ClientSession | undefined {
+  const raw = cookie(request, namespace ? '__Host-smo_operator' : '__Host-smo_ucp');
   if (!raw || !/^[\w-]{43}$/.test(raw)) return;
   const row = journal.db.prepare('SELECT * FROM sessions WHERE id=? AND expires>?').get(digest(raw), Date.now());
   if (!row) return;
   return { id: String(row.id), owner: String(row.owner), accessToken: String(row.access_token), csrf: String(row.csrf), account: String(row.account) };
 }
-export function requireClientSession(journal: CommerceJournal, request: FastifyRequest, csrf?: string) {
-  const session = clientSession(journal, request);
+export function requireClientSession(journal: CommerceJournal, request: FastifyRequest, csrf?: string, namespace?: 'operator') {
+  const session = clientSession(journal, request, namespace);
   if (!session) throw new Error('sign_in_required');
   if (request.method !== 'GET' && (!csrf || csrf !== session.csrf)) throw new Error('csrf_denied');
   return session;
 }
 export function registerClientLogin(app: FastifyInstance, journal: CommerceJournal, config: LoginConfig) {
+  const sessionCookie = config.namespace ? '__Host-smo_operator' : '__Host-smo_ucp';
+  const loginCookie = config.namespace ? '__Host-smo_operator_login' : '__Host-smo_login';
+  const scopes = z.array(z.enum(['catalog:read','catalog:write','commerce:write'])).min(1).parse(config.scopes ?? ['catalog:read','commerce:write']);
+  const returnPath = z.enum(['/shopping','/catalog']).parse(config.returnPath ?? '/shopping');
   const issuer = new URL(config.issuer);
   if (issuer.protocol !== 'https:' || issuer.username || issuer.password || issuer.search || issuer.hash || issuer.pathname !== '/') throw new Error('invalid_login_issuer');
   const jwks = createRemoteJWKSet(new URL('.well-known/jwks.json', issuer));
@@ -41,14 +46,14 @@ export function registerClientLogin(app: FastifyInstance, journal: CommerceJourn
     journal.db.prepare('INSERT INTO logins(id,verifier,nonce,expires) VALUES(?,?,?,?)').run(digest(state), verifier, nonce, Date.now() + 600000);
     const url = new URL('authorize', issuer);
     url.search = new URLSearchParams({ response_type: 'code', client_id: config.clientId, redirect_uri: redirectUri,
-      audience: config.audience, scope: 'openid profile email catalog:read commerce:write', prompt: 'login', state, nonce,
+      audience: config.audience, scope: ['openid','profile','email',...scopes].join(' '), prompt: 'login', state, nonce,
       code_challenge_method: 'S256', code_challenge: createHash('sha256').update(verifier).digest('base64url') }).toString();
-    return reply.header('set-cookie', `__Host-smo_login=${state}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600`)
+    return reply.header('set-cookie', `${loginCookie}=${state}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600`)
       .redirect(url.href);
   });
   app.get('/auth/callback', async (request, reply) => {
     const query = z.object({ code: z.string().min(1).max(4096), state: z.string().regex(/^[\w-]{43}$/) }).parse(request.query);
-    if (cookie(request, '__Host-smo_login') !== query.state) throw new Error('login_state_denied');
+    if (cookie(request, loginCookie) !== query.state) throw new Error('login_state_denied');
     const loginRow = journal.db.prepare('DELETE FROM logins WHERE id=? AND expires>? RETURNING verifier,nonce').get(digest(query.state), Date.now());
     if (!loginRow) throw new Error('login_expired');
     const login = z.object({ verifier: z.string(), nonce: z.string() }).parse(loginRow);
@@ -67,13 +72,13 @@ export function registerClientLogin(app: FastifyInstance, journal: CommerceJourn
     journal.db.prepare('DELETE FROM sessions WHERE expires<?').run(Date.now());
     journal.db.prepare('INSERT INTO sessions(id,owner,access_token,csrf,expires,account) VALUES(?,?,?,?,?,?)')
       .run(digest(session), owner, tokens.data.access_token, csrf, expires, account);
-    return reply.header('set-cookie', [`__Host-smo_login=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`,
-      `__Host-smo_ucp=${session}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`]).redirect('/shopping');
+    return reply.header('set-cookie', [`${loginCookie}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`,
+      `${sessionCookie}=${session}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`]).redirect(returnPath);
   });
   app.post('/logout', async (request, reply) => {
     const body = z.object({ csrf: z.string() }).strict().parse(request.body);
-    const session = requireClientSession(journal, request, body.csrf);
+    const session = requireClientSession(journal, request, body.csrf, config.namespace);
     journal.db.prepare('DELETE FROM sessions WHERE id=?').run(session.id);
-    return reply.header('set-cookie', '__Host-smo_ucp=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0').redirect('/');
+    return reply.header('set-cookie', `${sessionCookie}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`).redirect('/');
   });
 }

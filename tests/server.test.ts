@@ -48,7 +48,8 @@ test('request log records route patterns, status and error codes but never query
   const app = apiServer(pool, {
     origin: 'https://showmeout.example', issuer: 'https://identity.example/',
     scope: { tenant: '00000000-0000-4000-8000-000000000001', environment: 'test' },
-    authenticate: async () => { throw new AppError('unauthorized', 401); }, requestLog: entry => { entries.push(entry); },
+    operatorSubjects: ['operator'],
+    authenticate: async header => { if(header !== 'Bearer operator-secret') throw new AppError('unauthorized',401); return {subject:'operator',client:'test',scopes:['catalog:write']}; }, requestLog: entry => { entries.push(entry); },
   });
   try {
     const headers = { host: 'showmeout.example' };

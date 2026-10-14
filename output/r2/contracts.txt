@@ -1,0 +1,3 @@
+$ tsx scripts/check-contracts.ts
+UCP artifact hashes, hosted-checkout response fixtures, discount composition and REST inventory passed.
+Locked mutation request projections compile. Behavioral tests and actual guest UCP browser acceptance are separate checks.
