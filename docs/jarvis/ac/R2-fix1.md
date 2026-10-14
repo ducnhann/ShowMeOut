@@ -1,0 +1,16 @@
+# R2-fix1 acceptance — bounded source preview on the wire
+
+Parent requirement: [R2-04](R2.md), preserving R2-02/05/06/07/08/09/10. Base: `089ed29a46466d3a67ef306b574c155c17762bf2`. Independent FAIL/report/evidence: `eed5920f104ed11bcb166163b24a3335dd9c8f89:docs/jarvis/reports/R2-qc.md`, especially `output/qc-r2/preview-budget/`.
+
+## Correction
+
+The source-preview HTTP endpoint returns canonical fields the portal never consumes, including two URLs of up to 2048 characters per row. A valid 100-row preview can exceed the portal's 262144-byte response budget. Project each validated preview item to the existing portal fields (title, variantId, priceMinor, currency, availability) at the responsible response boundary. Keep invalid rows/issues and total/revision/sample counts accurate. Full canonical validation and import retain every canonical fact, including complete URLs. Check all callers before changing a response shape; preserve unrelated preview interfaces.
+
+- [ ] **R2-F1-01** Reproduce the retained QC failure on the unchanged base: valid 100-row long-URL preview exceeds the actual transport budget and blocks the portal. Preserve the original FAIL and evidence.
+- [ ] **R2-F1-02** The corrected source-preview response contains all 100 valid projected rows and accurate metadata, fits the unchanged 262144-byte cap, and omits unused canonical fields. Exercise maximum valid field lengths and byte/JSON escaping bounds as well as the original long-URL fixture. Invalid rows retain their existing issue semantics. Validation still rejects unsafe/invalid URLs before projection.
+- [ ] **R2-F1-03** A real PostgreSQL/adapter/API/portal HTTP regression enforces the production wire-byte ceiling, completes preview, explicitly approves the exact mapping, enqueues pending, runs the actual worker and reads confirmed imported state. Imported canonical URLs/facts remain complete and correct. A remote stub returning decoded objects or an increased byte budget cannot establish this row. A local transport bridge is acceptable if it enforces the same decoder/cap and is labeled; do not claim a live production HTTPS transport test.
+- [ ] **R2-F1-04** Actual browser evidence shows the large valid preview and keyboard approval/import/status at 320px through the bounded transport. Preserve responsive 768/1440 behavior and existing invalid-map correction/status/escaping. No optimistic completed status or private credential exposure.
+- [ ] **R2-F1-05** Required R2 focused tests, typecheck, contracts and diff checks pass. Keep ownership/subject binding, scopes, CSRF/Origin, source safeguards and shopper compatibility. Broaden testing only for changed shared behavior, a new failure or unresolved risk. Prior full135 is evidence for the original SHA.
+- [ ] **R2-F1-06** Coder writes `docs/jarvis/reports/R2-fix1-coder.md`; QC independently executes the failure/correction probe and writes `R2-fix1-qc.md`. Include immutable base/source/final/report SHAs, AC verdicts, actual serialized byte counts, transport configuration and precise evidence pointers. Real Auth0 login/callback/logout remains a separate external BLOCKED gate.
+
+Scope: bounded HTTP preview projection and meaningful wire/browser regressions. Keep response/sample limits and security safeguards. No new dependency, provider, migration, R3 or deployment.
