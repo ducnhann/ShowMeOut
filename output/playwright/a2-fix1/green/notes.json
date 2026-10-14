@@ -1,0 +1,227 @@
+{
+  "scope": "Real Edge browser on local HTTPS Fastify test host; injected synthetic model/UCP responses, no live provider or merchant",
+  "notes": [
+    {
+      "viewport": 320,
+      "url": "https://localhost:63454",
+      "selection": {
+        "variantId": "22222222-2222-4222-8222-222222222222",
+        "quantity": 2
+      },
+      "overflow": false,
+      "selectionNetworkRequests": 0,
+      "backFocusRestored": true,
+      "keyboardOnlyActions": true,
+      "loadingAnnounced": true
+    },
+    {
+      "viewport": 768,
+      "url": "https://localhost:63454",
+      "selection": {
+        "variantId": "22222222-2222-4222-8222-222222222222",
+        "quantity": 2
+      },
+      "overflow": false,
+      "selectionNetworkRequests": 0,
+      "backFocusRestored": true,
+      "keyboardOnlyActions": true,
+      "loadingAnnounced": true
+    },
+    {
+      "viewport": 1440,
+      "url": "https://localhost:63454",
+      "selection": {
+        "variantId": "22222222-2222-4222-8222-222222222222",
+        "quantity": 2
+      },
+      "overflow": false,
+      "selectionNetworkRequests": 0,
+      "backFocusRestored": true,
+      "keyboardOnlyActions": true,
+      "loadingAnnounced": true
+    },
+    {
+      "scenario": "early-404",
+      "pass": true,
+      "timing": true,
+      "noLoop": true,
+      "placeholderRequests": 1,
+      "requestsBeforeWait": 1,
+      "state": {
+        "executed": false,
+        "errors": [
+          {
+            "time": 22.899999998509884,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          },
+          {
+            "time": 23,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          },
+          {
+            "time": 23,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          }
+        ],
+        "scriptResponseEnd": 270.8999999985099,
+        "images": [
+          {
+            "src": "/assets/product-placeholder.svg",
+            "complete": true,
+            "naturalWidth": 150,
+            "fallback": "true"
+          },
+          {
+            "src": "/assets/product-placeholder.svg",
+            "complete": true,
+            "naturalWidth": 150,
+            "fallback": "true"
+          },
+          {
+            "src": "/assets/product-placeholder.svg",
+            "complete": true,
+            "naturalWidth": 150,
+            "fallback": "true"
+          }
+        ]
+      }
+    },
+    {
+      "scenario": "ordinary-abort",
+      "pass": true,
+      "timing": true,
+      "noLoop": true,
+      "placeholderRequests": 1,
+      "requestsBeforeWait": 1,
+      "state": {
+        "executed": false,
+        "errors": [],
+        "scriptResponseEnd": 21.699999999254942,
+        "images": [
+          {
+            "src": "/assets/product-placeholder.svg",
+            "complete": true,
+            "naturalWidth": 150,
+            "fallback": "true"
+          },
+          {
+            "src": "/assets/product-placeholder.svg",
+            "complete": true,
+            "naturalWidth": 150,
+            "fallback": "true"
+          },
+          {
+            "src": "/assets/product-placeholder.svg",
+            "complete": true,
+            "naturalWidth": 150,
+            "fallback": "true"
+          }
+        ]
+      }
+    },
+    {
+      "scenario": "late-404",
+      "pass": true,
+      "timing": true,
+      "noLoop": true,
+      "placeholderRequests": 1,
+      "requestsBeforeWait": 1,
+      "state": {
+        "executed": false,
+        "errors": [
+          {
+            "time": 523.3000000007451,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          },
+          {
+            "time": 523.5999999977648,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          },
+          {
+            "time": 523.5999999977648,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          }
+        ],
+        "scriptResponseEnd": 16.300000000745058,
+        "images": [
+          {
+            "src": "/assets/product-placeholder.svg",
+            "complete": true,
+            "naturalWidth": 150,
+            "fallback": "true"
+          },
+          {
+            "src": "/assets/product-placeholder.svg",
+            "complete": true,
+            "naturalWidth": 150,
+            "fallback": "true"
+          },
+          {
+            "src": "/assets/product-placeholder.svg",
+            "complete": true,
+            "naturalWidth": 150,
+            "fallback": "true"
+          }
+        ]
+      }
+    },
+    {
+      "scenario": "broken-placeholder",
+      "pass": true,
+      "timing": true,
+      "noLoop": true,
+      "placeholderRequests": 1,
+      "requestsBeforeWait": 1,
+      "state": {
+        "executed": false,
+        "errors": [
+          {
+            "time": 22.900000002235174,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          },
+          {
+            "time": 22.900000002235174,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          },
+          {
+            "time": 22.900000002235174,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          },
+          {
+            "time": 272.4000000022352,
+            "src": "/assets/product-placeholder.svg"
+          },
+          {
+            "time": 272.5,
+            "src": "/assets/product-placeholder.svg"
+          },
+          {
+            "time": 272.5,
+            "src": "/assets/product-placeholder.svg"
+          }
+        ],
+        "scriptResponseEnd": 269.30000000074506,
+        "images": [
+          {
+            "src": "/assets/product-placeholder.svg",
+            "complete": true,
+            "naturalWidth": 0,
+            "fallback": "true"
+          },
+          {
+            "src": "/assets/product-placeholder.svg",
+            "complete": true,
+            "naturalWidth": 0,
+            "fallback": "true"
+          },
+          {
+            "src": "/assets/product-placeholder.svg",
+            "complete": true,
+            "naturalWidth": 0,
+            "fallback": "true"
+          }
+        ]
+      }
+    }
+  ]
+}

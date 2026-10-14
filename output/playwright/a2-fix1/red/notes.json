@@ -1,0 +1,228 @@
+{
+  "scope": "Real Edge browser on local HTTPS Fastify test host; injected synthetic model/UCP responses, no live provider or merchant",
+  "notes": [
+    {
+      "viewport": 320,
+      "url": "https://localhost:56883",
+      "selection": {
+        "variantId": "22222222-2222-4222-8222-222222222222",
+        "quantity": 2
+      },
+      "overflow": false,
+      "selectionNetworkRequests": 0,
+      "backFocusRestored": true,
+      "keyboardOnlyActions": true,
+      "loadingAnnounced": true
+    },
+    {
+      "viewport": 768,
+      "url": "https://localhost:56883",
+      "selection": {
+        "variantId": "22222222-2222-4222-8222-222222222222",
+        "quantity": 2
+      },
+      "overflow": false,
+      "selectionNetworkRequests": 0,
+      "backFocusRestored": true,
+      "keyboardOnlyActions": true,
+      "loadingAnnounced": true
+    },
+    {
+      "viewport": 1440,
+      "url": "https://localhost:56883",
+      "selection": {
+        "variantId": "22222222-2222-4222-8222-222222222222",
+        "quantity": 2
+      },
+      "overflow": false,
+      "selectionNetworkRequests": 0,
+      "backFocusRestored": true,
+      "keyboardOnlyActions": true,
+      "loadingAnnounced": true
+    },
+    {
+      "scenario": "early-404",
+      "pass": false,
+      "timing": true,
+      "noLoop": true,
+      "placeholderRequests": 0,
+      "requestsBeforeWait": 0,
+      "state": {
+        "executed": false,
+        "errors": [
+          {
+            "time": 23.5,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          },
+          {
+            "time": 23.5,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          },
+          {
+            "time": 23.5,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          }
+        ],
+        "scriptResponseEnd": 280.69999999925494,
+        "images": [
+          {
+            "src": "/assets/product-art.svg?category=ao&color=xanh",
+            "complete": true,
+            "naturalWidth": 0,
+            "fallback": null
+          },
+          {
+            "src": "/assets/product-art.svg?category=ao&color=xanh",
+            "complete": true,
+            "naturalWidth": 0,
+            "fallback": null
+          },
+          {
+            "src": "/assets/product-art.svg?category=ao&color=xanh",
+            "complete": true,
+            "naturalWidth": 0,
+            "fallback": null
+          }
+        ]
+      }
+    },
+    {
+      "scenario": "ordinary-abort",
+      "pass": true,
+      "timing": true,
+      "noLoop": true,
+      "placeholderRequests": 1,
+      "requestsBeforeWait": 1,
+      "state": {
+        "executed": false,
+        "errors": [
+          {
+            "time": 22.799999997019768,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          },
+          {
+            "time": 23,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          },
+          {
+            "time": 23,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          }
+        ],
+        "scriptResponseEnd": 16.199999999254942,
+        "images": [
+          {
+            "src": "/assets/product-placeholder.svg",
+            "complete": true,
+            "naturalWidth": 150,
+            "fallback": "true"
+          },
+          {
+            "src": "/assets/product-placeholder.svg",
+            "complete": true,
+            "naturalWidth": 150,
+            "fallback": "true"
+          },
+          {
+            "src": "/assets/product-placeholder.svg",
+            "complete": true,
+            "naturalWidth": 150,
+            "fallback": "true"
+          }
+        ]
+      }
+    },
+    {
+      "scenario": "late-404",
+      "pass": true,
+      "timing": true,
+      "noLoop": true,
+      "placeholderRequests": 1,
+      "requestsBeforeWait": 1,
+      "state": {
+        "executed": false,
+        "errors": [
+          {
+            "time": 520.8000000007451,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          },
+          {
+            "time": 521.1000000014901,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          },
+          {
+            "time": 521.1000000014901,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          }
+        ],
+        "scriptResponseEnd": 17.800000000745058,
+        "images": [
+          {
+            "src": "/assets/product-placeholder.svg",
+            "complete": true,
+            "naturalWidth": 150,
+            "fallback": "true"
+          },
+          {
+            "src": "/assets/product-placeholder.svg",
+            "complete": true,
+            "naturalWidth": 150,
+            "fallback": "true"
+          },
+          {
+            "src": "/assets/product-placeholder.svg",
+            "complete": true,
+            "naturalWidth": 150,
+            "fallback": "true"
+          }
+        ]
+      }
+    },
+    {
+      "scenario": "broken-placeholder",
+      "pass": false,
+      "timing": true,
+      "noLoop": true,
+      "placeholderRequests": 0,
+      "requestsBeforeWait": 0,
+      "state": {
+        "executed": false,
+        "errors": [
+          {
+            "time": 25.800000000745058,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          },
+          {
+            "time": 25.900000002235174,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          },
+          {
+            "time": 25.900000002235174,
+            "src": "/assets/product-art.svg?category=ao&color=xanh"
+          }
+        ],
+        "scriptResponseEnd": 269.1000000014901,
+        "images": [
+          {
+            "src": "/assets/product-art.svg?category=ao&color=xanh",
+            "complete": true,
+            "naturalWidth": 0,
+            "fallback": null
+          },
+          {
+            "src": "/assets/product-art.svg?category=ao&color=xanh",
+            "complete": true,
+            "naturalWidth": 0,
+            "fallback": null
+          },
+          {
+            "src": "/assets/product-art.svg?category=ao&color=xanh",
+            "complete": true,
+            "naturalWidth": 0,
+            "fallback": null
+          }
+        ]
+      }
+    }
+  ]
+}

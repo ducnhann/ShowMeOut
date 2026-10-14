@@ -1,7 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { catalogGroups, renderShoppingPage, shoppingScript } from '../apps/demo-client/shopping-view.ts';
 import { catalogSearchResponseFixture as found } from '../packages/contracts/ucp/fixtures.ts';
+
+test('script handles already failed and late images with one fallback attempt', () => {
+  class Image {
+    dataset: Record<string, string> = {};
+    assignments: string[] = [];
+    constructor(public complete: boolean, public naturalWidth: number) {}
+    set src(value: string) { this.assignments.push(value); }
+  }
+  const early = new Image(true, 0), late = new Image(false, 0), loaded = new Image(true, 160);
+  const listeners = new Map<string, (event: { target: Image }) => void>();
+  runInNewContext(shoppingScript, { HTMLImageElement: Image, document: {
+    getElementById: () => null, querySelectorAll: () => [early, late, loaded],
+    addEventListener: (name: string, handler: (event: { target: Image }) => void) => listeners.set(name, handler),
+  } });
+  assert.deepEqual(early.assignments, ['/assets/product-placeholder.svg']);
+  assert.deepEqual(late.assignments, []); assert.deepEqual(loaded.assignments, []);
+  listeners.get('error')!({ target: late });
+  assert.deepEqual(late.assignments, ['/assets/product-placeholder.svg']);
+  listeners.get('error')!({ target: early }); listeners.get('error')!({ target: late });
+  assert.equal(early.assignments.length, 1); assert.equal(late.assignments.length, 1);
+});
 
 export const presentationFixture = () => {
   const product = structuredClone(found.products[0]!);

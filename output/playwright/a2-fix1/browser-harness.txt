@@ -1,0 +1,75 @@
+import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:https';
+import { demoClient } from '../../apps/demo-client/main.ts';
+import { businessProfile } from '../../apps/api/ucp.ts';
+import { catalogSearchResponseFixture } from '../../packages/contracts/ucp/fixtures.ts';
+const { chromium } = await import('file:///C:/Users/Admin/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs');
+const server = createServer({ key: await readFile('.cache/a2/browser.key'), cert: await readFile('.cache/a2/browser.pem') });
+await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+const port = (server.address() as { port: number }).port;
+const origin = 'https://localhost:' + port;
+let reads=0;
+const result = structuredClone(catalogSearchResponseFixture);
+result.products[0]!.id='11111111-1111-4111-8111-111111111111';
+const first=result.products[0]!.variants[0]!;
+Object.assign(first,{id:'22222222-2222-4222-8222-222222222222',options:[{name:'size',label:'M'},{name:'color',label:'xanh'}],
+ seller:{name:'ShowMeOut Official'},metadata:{showmeout:{category:'ao',snapshotFresh:true,delivery:{feeMinor:20000,minDays:2,maxDays:4}}}});
+result.products[0]!.variants.push({...first,id:'33333333-3333-4333-8333-333333333333',title:'Black shirt L',options:[{name:'size',label:'L'},{name:'color',label:'đen'}],seller:{name:'Tiệm Áo Phố'},availability:{available:false,status:'out_of_stock'}});
+const app=await demoClient({origin,businessProfileUrl:'https://business.example/.well-known/ucp',guestShopping:true,journalPath:'.cache/a2-fix1/browser.sqlite',
+ model:async contents=>{await new Promise(resolve=>setTimeout(resolve,100));return {candidates:[{content:{role:'model',parts:contents.at(-1)?.parts.some(part=>part.functionResponse)
+ ?[{text:'Here are the catalog offers. Choose a known size and seller.'}]:[{functionCall:{name:'search_catalog',args:{queries:['shirt','coat']}}}]} }]};},
+ remote:{loadProfile:async()=>businessProfile('https://business.example'),transport:async()=>{reads++;return{status:200,body:result};}}});
+server.on('request',async(req,res)=>{try{const chunks=[];for await(const chunk of req)chunks.push(chunk);const response=await app.inject({method:req.method as 'GET'|'POST',url:req.url!,headers:req.headers,payload:Buffer.concat(chunks)});res.writeHead(response.statusCode,response.headers);res.end(response.rawPayload);}catch{res.writeHead(500);res.end('Test host error');}});
+await mkdir('output/playwright',{recursive:true});
+const browser=await chromium.launch({channel:'msedge',headless:true});
+const notes=[];let failed=false;const phase=process.argv[2]??'green';const out='output/playwright/a2-fix1/'+phase;await mkdir(out,{recursive:true});
+try{
+ for(const width of [320,768,1440]){
+  const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:1000}});
+  const page=await context.newPage();const requests:string[]=[];page.on('request',request=>requests.push(new URL(request.url()).pathname));
+  await page.goto(origin);await page.getByLabel('What are you looking for?').fill('A blue shirt and a coat');const loading=page.waitForFunction(()=>document.getElementById('chat-status')?.textContent?.includes('Working on your message'));await page.getByLabel('What are you looking for?').press('Enter');await loading;
+  await page.waitForLoadState('networkidle');await page.getByRole('heading',{name:'From the catalog'}).waitFor();
+  if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw new Error('horizontal overflow '+width);
+  await page.screenshot({path:out+'/chat-'+width+'.png',fullPage:true});
+  await page.getByRole('button',{name:'View options'}).first().focus();await page.getByRole('button',{name:'View options'}).first().press('Enter');
+  await page.locator('.product-detail:not([hidden]) input[type=radio]:not(:disabled)').first().focus();await page.locator('.product-detail:not([hidden]) input[type=radio]:not(:disabled)').first().press('Space');
+  await page.evaluate(()=>{(window as any).invalidSelections=0;document.addEventListener('shopping:selection',()=>{(window as any).invalidSelections++;});});
+  await page.locator('.product-detail:not([hidden]) [name=quantity]').fill('');await page.getByRole('button',{name:'Select offer'}).focus();await page.getByRole('button',{name:'Select offer'}).press('Enter');
+  if(await page.evaluate(()=>(window as any).invalidSelections)!==0)throw new Error('empty quantity selected');
+  await page.locator('.product-detail:not([hidden]) [name=quantity]').fill('2');
+  const before=requests.length;
+  await page.evaluate(()=>document.addEventListener('shopping:selection',event=>{(window as any).selection=(event as CustomEvent).detail;},{once:true}));
+  await page.getByRole('button',{name:'Select offer'}).focus();await page.getByRole('button',{name:'Select offer'}).press('Enter');
+  const selected=await page.evaluate(()=>(window as any).selection);
+  if(selected.variantId!==first.id||selected.quantity!==2||requests.length!==before)throw new Error('selection boundary');
+  if(await page.locator('.product-detail:not([hidden]) input[type=radio]:disabled').count()!==1)throw new Error('unavailable offer');
+  await page.screenshot({path:out+'/detail-'+width+'.png',fullPage:true});
+  await page.getByRole('button',{name:'Back to shop'}).focus();await page.getByRole('button',{name:'Back to shop'}).press('Enter');
+  if(!await page.getByRole('button',{name:'View options'}).first().evaluate(node=>node===document.activeElement))throw new Error('focus not restored');
+  notes.push({viewport:width,url:origin,selection:selected,overflow:false,selectionNetworkRequests:0,backFocusRestored:true,keyboardOnlyActions:true,loadingAnnounced:true});
+  await context.close();
+ }
+ for(const scenario of [{name:'early-404',scriptDelay:250,artDelay:0,abort:false,broken:false},{name:'ordinary-abort',scriptDelay:0,artDelay:0,abort:true,broken:false},{name:'late-404',scriptDelay:0,artDelay:500,abort:false,broken:false},{name:'broken-placeholder',scriptDelay:250,artDelay:0,abort:false,broken:true}]){
+  const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:768,height:1000}});
+  await context.addInitScript(()=>{(window as any).imageErrors=[];document.addEventListener('error',event=>{if(event.target instanceof HTMLImageElement)(window as any).imageErrors.push({time:performance.now(),src:event.target.getAttribute('src')});},true);});
+  const page=await context.newPage();let placeholderRequests=0;
+  if(scenario.scriptDelay)await page.route('**/assets/shopping.js',async route=>{await new Promise(resolve=>setTimeout(resolve,scenario.scriptDelay));await route.continue();});
+  await page.route('**/assets/product-art.svg*',async route=>{if(scenario.artDelay)await new Promise(resolve=>setTimeout(resolve,scenario.artDelay));if(scenario.abort)await route.abort();else await route.fulfill({status:404,contentType:'text/plain',body:'Synthetic artwork unavailable'});});
+  await page.route('**/assets/product-placeholder.svg',async route=>{placeholderRequests++;if(scenario.broken)await route.fulfill({status:404,contentType:'text/plain',body:'Synthetic placeholder unavailable'});else await route.continue();});
+  result.products[0]!.title='<script>window.catalogExecuted=true</script>';
+  await page.goto(origin);await page.getByLabel('What are you looking for?').fill(scenario.name);
+  const navigation=page.waitForNavigation({waitUntil:'networkidle'});await page.getByLabel('What are you looking for?').press('Enter');await navigation;
+  await page.getByRole('button',{name:'View options'}).first().press('Enter');await page.getByRole('button',{name:'Back to shop'}).waitFor();
+  const state=await page.evaluate(()=>({executed:Boolean((window as any).catalogExecuted),errors:(window as any).imageErrors,scriptResponseEnd:(performance.getEntriesByType('resource').find(entry=>entry.name.endsWith('/assets/shopping.js')) as PerformanceResourceTiming)?.responseEnd,
+    images:[...document.querySelectorAll('#shop-block img')].map(img=>({src:img.getAttribute('src'),complete:(img as HTMLImageElement).complete,naturalWidth:(img as HTMLImageElement).naturalWidth,fallback:(img as HTMLElement).dataset.fallback??null}))}));
+  const requestsBeforeWait=placeholderRequests;await page.waitForTimeout(500);
+  const timing=scenario.name==='early-404'?state.errors.some((event:any)=>event.src?.includes('product-art')&&event.time<state.scriptResponseEnd):scenario.name==='late-404'?state.errors.some((event:any)=>event.src?.includes('product-art')&&event.time>state.scriptResponseEnd):true;
+  const correct=state.images.every(img=>img.src?.endsWith('/assets/product-placeholder.svg')&&img.complete&&img.fallback==='true'&&(scenario.broken?img.naturalWidth===0:img.naturalWidth>0));
+  const noLoop=requestsBeforeWait===placeholderRequests&&placeholderRequests<=state.images.length;
+  const pass=correct&&timing&&noLoop&&!state.executed;failed ||= !pass;
+  notes.push({scenario:scenario.name,pass,timing,noLoop,placeholderRequests,requestsBeforeWait,state});
+  await page.screenshot({path:out+'/'+scenario.name+'.png',fullPage:true});await context.close();
+ }
+ await writeFile(out+'/notes.json',JSON.stringify({scope:'Real Edge browser on local HTTPS Fastify test host; injected synthetic model/UCP responses, no live provider or merchant',notes},null,2));
+ console.log(JSON.stringify({pass:!failed,phase,viewports:[320,768,1440],imageCases:notes.filter(row=>row.scenario),reads}));if(failed)throw new Error('image fallback regression');
+}finally{await browser.close();await app.close();await new Promise<void>(resolve=>server.close(()=>resolve()));}
