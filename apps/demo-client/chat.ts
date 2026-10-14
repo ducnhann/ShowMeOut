@@ -14,12 +14,19 @@ const contentSchema = z.object({ role: z.literal('model'), parts: z.array(z.obje
   functionCall: z.object({ id: z.string().max(120).optional(), name: z.string().max(120), args: z.unknown().optional() }).optional(),
 })).min(1).max(20) });
 const readHistory = z.object({ name: z.enum(['search_catalog', 'get_product']), response: z.object({ result: z.unknown() }) });
-const privateKey = /authorization|token|secret|cookie|shopping.?session|api.?key|buyer|recipient|payment|continuation/i;
+const privateKey = /authorization|token|secret|cookie|shopping.?session|api.?key|buyer|recipient|payment|continuation|^continue_?url$/i;
+const responseLimit = 262144;
 function publicData(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(publicData);
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value)
     .filter(([key]) => !privateKey.test(key)).map(([key, entry]) => [key, publicData(entry)]));
   return value;
+}
+async function validatedRead(path: 'search' | 'product', value: unknown) {
+  if (JSON.stringify(value)?.length > responseLimit) throw new Error('ucp_response_too_large');
+  const response = await validateCatalogResponse(path, publicData(value));
+  if ((response.ucp as { status?: string })?.status !== 'success') throw new Error('ucp_invalid_response');
+  return response;
 }
 
 export async function runShoppingTurn(prompt: string, history: Content[],
@@ -37,21 +44,25 @@ export async function runShoppingTurn(prompt: string, history: Content[],
     return products;
   };
   const contents: Content[] = [];
+  let historyReads = 0;
   for (const content of history.slice(-40)) {
     const parts: Content['parts'] = [];
+    let messageReads = 0;
     for (const part of content.parts) {
       if (typeof part.text === 'string') parts.push({ text: part.text.slice(0, 10000) });
       // Only server tool-response history establishes IDs; model history cannot mint read evidence.
       const parsed = content.role === 'user' ? readHistory.safeParse(part.functionResponse) : undefined;
       if (!parsed?.success) continue;
       const { name, response: { result } } = parsed.data;
-      if (JSON.stringify(result)?.length > 262144) throw new Error('ucp_response_too_large');
       const batch = Array.isArray(result) ? result : [result];
+      if (!batch.length || batch.length > (name === 'search_catalog' ? 5 : 1)) throw new Error('agent_history_group_limit');
+      historyReads += batch.length;
+      messageReads += batch.length;
+      if (messageReads > 6 || historyReads > 40 * 6) throw new Error('agent_history_limit');
       const responses = [];
       for (const value of batch) {
         const path = name === 'search_catalog' ? 'search' : 'product';
-        const response = await validateCatalogResponse(path, publicData(value));
-        if ((response.ucp as { status?: string })?.status !== 'success') throw new Error('ucp_invalid_response');
+        const response = await validatedRead(path, value);
         remember(response, path); responses.push(response);
       }
       parts.push({ functionResponse: { name, response: { result: Array.isArray(result) ? responses : responses[0] } } });
@@ -89,9 +100,7 @@ export async function runShoppingTurn(prompt: string, history: Content[],
       for (const body of bodies) {
         if ('id' in body && !known.has(body.id)) throw new Error('unknown_agent_product');
         const rawResult = await catalog(path, body);
-        if (JSON.stringify(rawResult)?.length > 262144) throw new Error('ucp_response_too_large');
-        const response = await validateCatalogResponse(path, publicData(rawResult));
-        if ((response.ucp as { status?: string })?.status !== 'success') throw new Error('ucp_invalid_response');
+        const response = await validatedRead(path, rawResult);
         const products = remember(response, path);
         if ('id' in body && !products.some(product => product.id === body.id || product.variants?.some(variant => variant.id === body.id)))
           throw new Error('ucp_product_mismatch');

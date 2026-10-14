@@ -11,6 +11,43 @@ const search = (args: unknown = { query: 'shirt' }) => reply([{ functionCall: { 
 const text = (value = 'See the returned products.') => reply([{ text: value }]);
 const script = (...replies: ModelReply[]) => async () => replies.shift()!;
 
+test('continuation URLs are excluded recursively from current evidence and server read history', async () => {
+  const injected = { ...found, continue_url: 'https://retailer.example/checkout?token=CURRENT_TOKEN',
+    metadata: { continueUrl: 'https://retailer.example/checkout?token=NESTED_TOKEN',
+      rows: [{ continue_url: 'https://retailer.example/checkout?token=ARRAY_TOKEN' }] } };
+  let captured: Content[] = [];
+  const models = script(search(), text());
+  const current = await runShoppingTurn('Find', [], async contents => { captured = contents; return models(); }, async () => injected);
+  assert.doesNotMatch(JSON.stringify([captured, current]), /CURRENT_TOKEN|NESTED_TOKEN|ARRAY_TOKEN|continue_url|continueUrl/);
+  const history: Content[] = [{ role: 'user', parts: [{ functionResponse: { name: 'search_catalog', response: { result: injected } } }] }];
+  await runShoppingTurn('Hello', history, async contents => { captured = contents; return text('Hello!'); }, async () => found);
+  assert.doesNotMatch(JSON.stringify(captured), /CURRENT_TOKEN|NESTED_TOKEN|ARRAY_TOKEN|continue_url|continueUrl/);
+});
+
+test('two accepted large responses round-trip grouped server history into a known detail read', async () => {
+  const large = structuredClone(found);
+  large.products[0]!.description.plain = 'x'.repeat(145000);
+  let captured: Content[] = [];
+  const models = script(search({ queries: ['shirt', 'coat'] }), text());
+  const first = await runShoppingTurn('Shirt and coat', [], async contents => { captured = contents; return models(); }, async () => large);
+  assert.equal(first.calls, 2);
+  const second = await runShoppingTurn('Detail', captured,
+    script(reply([{ functionCall: { name: 'get_product', args: { id: found.products[0]!.id } } }]), text()), async () => detail);
+  assert.equal(second.calls, 1);
+});
+
+test('replayed per-response oversize and finite group/aggregate limits reject before model use', async () => {
+  const entry = (result: unknown): Content => ({ role: 'user', parts: [{ functionResponse: { name: 'search_catalog', response: { result } } }] });
+  const oversized = { ...found, extra: 'x'.repeat(262145) };
+  for (const [history, code] of [
+    [[entry([oversized])], /ucp_response_too_large/],
+    [[entry(Array(6).fill(found))], /agent_history_group_limit/],
+    [Array(40).fill({ role: 'user', parts: Array(2).fill(entry(Array(5).fill(found)).parts[0]) }), /agent_history_limit/],
+  ] as const) {
+    await assert.rejects(runShoppingTurn('Hello', [...history], async () => { throw new Error('model_must_not_run'); }, async () => found), code);
+  }
+});
+
 test('general conversation takes zero tools; legacy CLI still requires catalog evidence', async () => {
   const greeting = await runShoppingTurn('Hello', [], script(text('Hello!')), async () => { throw new Error('unexpected_read'); });
   assert.deepEqual(greeting, { answer: 'Hello!', calls: 0, results: [] });
