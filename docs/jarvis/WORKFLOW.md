@@ -6,6 +6,10 @@ Jarvis sends exactly one task ID, base commit, plan/spec/AC paths, previous acce
 
 Coder follows executing-plans inline in its dedicated worktree. Skills must not create extra approval loops where the human already delegated the action; required environment/sandbox approval remains respected. Read every caller of a modified shared function. Preserve existing interfaces or update all callers/tests/fixtures in the same task. Use frontend-design for the requested UI implementation.
 
+## Caveman and repository evidence
+
+Use Caveman for oversized tool output and uniform tabular data: compress long outputs, retain the returned recovery handle with task evidence, and retrieve the exact original whenever a finding depends on dropped detail. Use lossless TOON encode/decode for uniform JSON rows when useful. Preserve exact Git SHAs, paths, commands and observed results in reports; compression is not evidence. For code navigation, use Caveman repository evidence tools when exposed and ready. Until then, use the active Codebase Memory MCP graph-first (symbols, callers, snippets, coverage), then verify findings against source/Git and executed checks. Report coverage limits; never infer that a path was indexed merely from its name.
+
 Messages to agents must contain actual work or an actionable review report. Do not send receipt, acknowledgement or standby notices. Briefly summarize the previous result only inside the next task that requires action. Do not resend a review packet if the coder already sent it and QC is working on the same immutable commit.
 
 ## Handoff and immutable review
