@@ -20,6 +20,7 @@ import { fetchSnapshot, retailerOperations } from '../apps/api/retailer.ts';
 import { executeRetailerOperation, lookupRetailerOperation } from '../apps/mock-retailer/commerce.ts';
 import { executeOperation, getOperation, listRecentOperations, prepareOperation, recoverOperation, setCommerceGrant, syncCheckout } from '../apps/api/operations.ts';
 import { seedBuyer } from '../apps/mock-retailer/hosted.ts';
+import {reviewWithRecipient} from './fixtures/checkout-policy.ts';
 
 test('real PostgreSQL + retailer HTTP + durable import + official MCP client', { timeout: 120000 }, async t => {
   const pg = await localPostgres();
@@ -116,7 +117,7 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
       assert.equal((await retailer.inject({ method: 'GET', url: `${continuation.pathname}${continuation.search}` })).statusCode, 404);
       assert.equal((await retailer.inject({ method: 'GET', url: `/checkout/${hostedCheckout.id}` })).statusCode, 401);
 
-      const checkout = await retailer.inject({ method: 'GET', url: `/checkout/${hostedCheckout.id}`, headers: { cookie: `__Host-smo_session=${sessionCookie}` } });
+      const checkout = await reviewWithRecipient(retailer,hostedCheckout.id,`__Host-smo_session=${sessionCookie}`);
       assert.equal(checkout.statusCode, 200);
       const confirmCsrf = checkout.body.match(/name="csrf" value="([^"]+)"/)![1]!;
       assert.equal((await retailer.inject({ method: 'POST', url: `/checkout/${hostedCheckout.id}/confirm`, headers: {
@@ -298,7 +299,7 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
         }, payload: new URLSearchParams({ token: continueUrl.searchParams.get('token')!, csrf, buyer: 'mcp-buyer', secret }).toString() });
         assert.equal(login.statusCode, 303);
         const session = String(login.headers['set-cookie']).match(/__Host-smo_session=([^;]+)/)![1]!;
-        const page = await retailer.inject({ method: 'GET', url: `/checkout/${checkout.id}`, headers: { cookie: `__Host-smo_session=${session}` } });
+        const page = await reviewWithRecipient(retailer,checkout.id,`__Host-smo_session=${session}`);
         const confirmation = await retailer.inject({ method: 'POST', url: `/checkout/${checkout.id}/confirm`, headers: {
           cookie: `__Host-smo_session=${session}`, 'content-type': 'application/x-www-form-urlencoded',
         }, payload: new URLSearchParams({ csrf: page.body.match(/name="csrf" value="([^"]+)"/)![1]! }).toString() });

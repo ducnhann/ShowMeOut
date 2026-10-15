@@ -6,7 +6,7 @@ import { apiServer } from '../apps/api/server.ts';
 import { approveMapping } from '../apps/api/catalog.ts';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
 import { seedBuyer } from '../apps/mock-retailer/hosted.ts';
-import { retailerOperations, catalogSource } from '../apps/api/retailer.ts';
+import { retailerOperations, catalogSource,retailerCheckoutPolicy } from '../apps/api/retailer.ts';
 import { enqueueImport, runImportJob } from '../apps/worker/jobs.ts';
 import { defaultMapping, MappingSchema, ScopeSchema } from '../packages/contracts/catalog.ts';
 import { marketplaceRetailerItems } from '../packages/contracts/retailer-fixture.ts';
@@ -68,6 +68,7 @@ try {
     clients: AUTH_CLIENT_IDS.split(',').map(value => value.trim()).filter(Boolean) });
   const commerceRetailer = anyCommerce ? retailerOperations(retailerOrigin, retailerToken, true, hostedOrigin!) : undefined;
   api = apiServer(pool, { origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, scope, operatorSubjects, authenticate, ucp, catalogSource:source, guestShopping: anyCommerce,
+    checkoutPolicy:retailerCheckoutPolicy(retailerOrigin,retailerToken,true),
     commerce: commerceEnabled ? { retailer: commerceRetailer! } : undefined,
     ucpCommerce: ucpCommerceEnabled ? { retailer: commerceRetailer!, clients: [] } : undefined,
     requestLog: entry => console.log(JSON.stringify(entry)) });

@@ -1,156 +1,161 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { Pool } from 'pg';
-import { z } from 'zod';
-import { AppError } from '../../packages/contracts/errors.ts';
-import { priceLines } from './commerce.ts';
+import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
+import type {FastifyInstance,FastifyRequest} from 'fastify';
+import type {Pool,PoolClient} from 'pg';
+import {z} from 'zod';
+import {AppError} from '../../packages/contracts/errors.ts';
+import {RecipientInputSchema,recipientFields,type CheckoutPolicy} from '../../packages/contracts/retailer-policy.ts';
+import {checkoutPolicy,storedRecipient,validateRecipient} from './checkout-policy.ts';
+import {priceLines} from './commerce.ts';
 
-const hash = (value: string) => createHash('sha256').update(value).digest('hex');
-const token = () => randomBytes(32).toString('base64url');
-const equal = (left: string, right: string) => {
-  const a = Buffer.from(left); const b = Buffer.from(right);
-  return a.length === b.length && timingSafeEqual(a, b);
+const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
+const token=()=>randomBytes(32).toString('base64url');
+const equal=(left:string,right:string)=>{const a=Buffer.from(left),b=Buffer.from(right);return a.length===b.length&&timingSafeEqual(a,b);};
+const cookie=(request:FastifyRequest,name:string)=>request.headers.cookie?.split(';').map(value=>value.trim().split('=')).find(([key])=>key===name)?.slice(1).join('=');
+const escape=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
+const page=(title:string,body:string)=>`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)} · ShowMeOut retailer</title><style>body{font:16px system-ui;max-width:40rem;margin:3rem auto;padding:0 1rem;line-height:1.5}label,input,textarea,button{font:inherit}input,textarea,button{display:block;margin:.4rem 0 1rem;padding:.5rem;width:100%;box-sizing:border-box}:focus-visible{outline:3px solid #176441;outline-offset:3px}.muted{color:#59655e}</style><h1>${escape(title)}</h1>${body}</html>`;
+export const secure=(reply:{header(name:string,value:string):unknown})=>{
+  reply.header('cache-control','no-store');reply.header('referrer-policy','same-origin');
+  reply.header('content-security-policy',"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 };
-const cookie = (request: FastifyRequest, name: string) => request.headers.cookie?.split(';').map(value => value.trim().split('='))
-  .find(([key]) => key === name)?.slice(1).join('=');
-const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
-const page = (title: string, body: string) => `<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)} · ShowMeOut retailer</title><style>body{font:16px system-ui;max-width:40rem;margin:3rem auto;padding:0 1rem;line-height:1.5}label,input,button{font:inherit}input,button{display:block;margin:.4rem 0 1rem;padding:.5rem;width:100%;box-sizing:border-box}</style><h1>${escape(title)}</h1>${body}</html>`;
-const secure = (reply: { header(name: string, value: string): unknown }) => {
-  reply.header('cache-control', 'no-store'); reply.header('referrer-policy', 'same-origin');
-  reply.header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
-};
-
-export async function seedBuyer(pool: Pool, subject: string, secret: string) {
-  if (!subject || subject.length > 200 || secret.length < 32) throw new AppError('invalid_buyer');
-  await pool.query('INSERT INTO buyers(subject,secret_hash) VALUES($1,$2) ON CONFLICT(subject) DO UPDATE SET secret_hash=excluded.secret_hash', [subject, hash(secret)]);
+export const hostedFailure=(code:string,id?:string)=>page('Checkout needs attention',`<p role="alert">${escape(code)}</p><p>No new order is confirmed by this response. Refresh the checkout to review the current requirements.</p>${id?`<a href="/checkout/${escape(id)}/requirements">Review requirements or sign in on this checkout</a>`:''}`);
+export async function seedBuyer(pool:Pool,subject:string,secret:string){
+  if(!subject||subject.length>200||secret.length<32)throw new AppError('invalid_buyer');
+  await pool.query('INSERT INTO buyers(subject,secret_hash) VALUES($1,$2) ON CONFLICT(subject) DO UPDATE SET secret_hash=excluded.secret_hash',[subject,hash(secret)]);
 }
-
-async function session(pool: Pool, request: FastifyRequest, checkoutId?: string) {
-  const raw = cookie(request, '__Host-smo_session');
-  if (!raw) throw new AppError('buyer_session_required', 401);
-  const row = (await pool.query(`SELECT s.id AS session_id,s.subject,s.csrf_hash,s.reviewed_revision,c.* FROM checkout_sessions s
-    JOIN checkouts c ON c.id=s.checkout_id WHERE s.token_hash=$1 AND s.expires_at>now() AND ($2::uuid IS NULL OR c.id=$2)`,
-  [hash(raw), checkoutId ?? null])).rows[0];
-  if (!row) throw new AppError('buyer_session_required', 401);
-  return row;
+async function session(db:Pool|PoolClient,request:FastifyRequest,checkoutId?:string){
+  const raw=cookie(request,'__Host-smo_session');if(!raw||!/^[-\w]{43}$/.test(raw))throw new AppError('buyer_session_required',401);
+  const row=(await db.query(`SELECT s.id AS session_id,s.subject,s.csrf_hash,s.reviewed_revision,s.reviewed_policy_revision,b.is_guest,c.* FROM checkout_sessions s
+    JOIN checkouts c ON c.id=s.checkout_id JOIN buyers b ON b.subject=s.subject
+    WHERE s.token_hash=$1 AND s.expires_at>now() AND c.buyer_subject=s.subject AND ($2::uuid IS NULL OR c.id=$2)`,[hash(raw),checkoutId??null])).rows[0];
+  if(!row)throw new AppError('buyer_session_required',401);return row;
 }
+async function ownedCheckout<T>(pool:Pool,request:FastifyRequest,id:string,csrf:string|undefined,work:(db:PoolClient,active:any,policy:CheckoutPolicy)=>Promise<T>){
+  await session(pool,request,id);
+  const db=await pool.connect();
+  try{
+    await db.query('BEGIN');const policy=await checkoutPolicy(db,true);
+    await db.query('SELECT id FROM checkouts WHERE id=$1 FOR UPDATE',[id]);
+    const active=await session(db,request,id);
+    if(csrf!==undefined&&(!active.csrf_hash||!equal(active.csrf_hash,hash(csrf))))throw new AppError('csrf_denied',403);
+    const result=await work(db,active,policy);await db.query('COMMIT');return result;
+  }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
+}
+const pending=(checkout:any)=>{if(checkout.status!=='requires_buyer')throw new AppError('checkout_not_active',409);if(new Date(checkout.continuation_expires_at)<=new Date())throw new AppError('checkout_expired',409);};
+const identity=(policy:CheckoutPolicy,checkout:any)=>{if(policy.mode==='storefront_login_required'&&checkout.is_guest)throw new AppError('storefront_login_required',403);};
+async function newSession(db:PoolClient,id:string,subject:string){
+  const raw=token();await db.query('DELETE FROM checkout_sessions WHERE checkout_id=$1',[id]);
+  await db.query("INSERT INTO checkout_sessions(checkout_id,subject,token_hash,expires_at) VALUES($1,$2,$3,now()+interval '30 minutes')",[id,subject,hash(raw)]);return raw;
+}
+const sessionCookie=(raw:string)=>`__Host-smo_session=${raw}; Path=/; Secure; HttpOnly; SameSite=Lax`;
+const labels={name:'Recipient name',phone:'Phone',address:'Shipping address',email:'Email',deliveryNote:'Delivery note'};
+const bounds={name:[2,100],phone:[7,20],address:[5,300],email:[0,254],deliveryNote:[0,500]} as const;
+const recipientInputs=(policy:CheckoutPolicy,values:Record<string,string>={})=>recipientFields.filter(field=>policy.fields[field]!=='off').map(field=>{
+  const attrs=`id="recipient_${field}" name="${field}" ${policy.fields[field]==='required'?'required':''} minlength="${bounds[field][0]}" maxlength="${bounds[field][1]}"`;
+  return `<label for="recipient_${field}">${labels[field]} (${policy.fields[field]})</label>`+(field==='deliveryNote'?`<textarea ${attrs} rows="3">${escape(values[field])}</textarea>`:`<input ${attrs} type="${field==='email'?'email':'text'}" value="${escape(values[field])}">`);
+}).join('');
+const loginInputs='<label for="buyer">Existing retailer account</label><input id="buyer" name="buyer" required maxlength="200" autocomplete="username"><label for="secret">Synthetic retailer password</label><input id="secret" name="secret" type="password" required minlength="32" maxlength="500" autocomplete="current-password">';
+const csrfInput=(csrf:string)=>`<input type="hidden" name="csrf" value="${escape(csrf)}">`;
+const recovery=(id:string,active:any,policy:CheckoutPolicy,csrf:string)=>`<p role="status">Review current checkout requirements (policy ${policy.revision}). No payment is collected.</p>`+
+  (policy.mode==='storefront_login_required'&&active.is_guest?`<h2>Storefront login required</h2><p>Use your existing retailer account. AI-platform identity does not authorize this checkout.</p><form method="post" action="/checkout/${id}/login">${csrfInput(csrf)}${loginInputs}<button>Sign in on this checkout</button></form>`:
+    `<form method="post" action="/checkout/${id}/requirements">${csrfInput(csrf)}${recipientInputs(policy,active.recipient_information)}<button>Save information and review</button></form>`);
 
-export function registerHostedCheckout(app: FastifyInstance, pool: Pool) {
-  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => {
-    try { done(null, Object.fromEntries(new URLSearchParams(String(body)))); } catch (error) { done(error as Error); }
+export function registerHostedCheckout(app:FastifyInstance,pool:Pool){
+  app.addContentTypeParser('application/x-www-form-urlencoded',{parseAs:'string'},(_request,body,done)=>{
+    const params=new URLSearchParams(String(body));if(new Set(params.keys()).size!==[...params.keys()].length)return done(new Error('invalid_input'));done(null,Object.fromEntries(params));
   });
-  app.get('/checkout/continue', async (request, reply) => {
-    const reference = z.object({ token: z.string().min(20).max(200) }).strict().parse(request.query).token;
-    const csrf = token();
-    const result = await pool.query(`UPDATE checkouts SET preauth_hash=$1 WHERE continuation_hash=$2 AND continuation_redeemed_at IS NULL
-      AND continuation_expires_at>now() AND status='requires_buyer' RETURNING id`, [hash(csrf), hash(reference)]);
-    if (!result.rowCount) throw new AppError('continuation_invalid', 404);
-    secure(reply); reply.header('set-cookie', `__Host-smo_pre=${csrf}; Path=/; Secure; HttpOnly; SameSite=Lax`);
-    const checkout = (await pool.query('SELECT buyer_subject FROM checkouts WHERE id=$1', [result.rows[0].id])).rows[0];
-    const guestForm = checkout.buyer_subject ? '' : `<h2>Thanh toán không cần tài khoản</h2><p>Use synthetic information only. No payment is collected.</p><form method="post" action="/checkout/guest">
-      <input type="hidden" name="token" value="${escape(reference)}"><input type="hidden" name="csrf" value="${escape(csrf)}">
-      <label for="name">Tên người nhận</label><input id="name" name="name" required maxlength="100" autocomplete="name">
-      <label for="phone">Số điện thoại</label><input id="phone" name="phone" required maxlength="20" autocomplete="tel">
-      <label for="address">Địa chỉ giao hàng</label><input id="address" name="address" required minlength="5" maxlength="300" autocomplete="street-address">
-      <button>Tiếp tục để xem lại đơn hàng</button></form><h2>Hoặc đăng nhập tài khoản nhà bán lẻ</h2>`;
-    return reply.type('text/html').send(page('Tiếp tục thanh toán', `${guestForm}<form method="post" action="/checkout/continue">
-      <input type="hidden" name="token" value="${escape(reference)}"><input type="hidden" name="csrf" value="${escape(csrf)}">
-      <label for="buyer">Tài khoản người mua</label><input id="buyer" name="buyer" required maxlength="200" autocomplete="username">
-      <label for="secret">Mật khẩu thử nghiệm</label><input id="secret" name="secret" type="password" required minlength="32" autocomplete="current-password">
-      <button type="submit">Tiếp tục thanh toán</button></form>`));
+  app.get('/checkout/continue',async(request,reply)=>{
+    const reference=z.object({token:z.string().min(20).max(200)}).strict().parse(request.query).token,csrf=token(),db=await pool.connect();
+    let checkout:any,policy:CheckoutPolicy;
+    try{
+      await db.query('BEGIN');policy=await checkoutPolicy(db,true);
+      checkout=(await db.query(`UPDATE checkouts SET preauth_hash=$1 WHERE continuation_hash=$2 AND continuation_redeemed_at IS NULL AND continuation_expires_at>now() AND status='requires_buyer' RETURNING id,buyer_subject`,[hash(csrf),hash(reference)])).rows[0];
+      if(!checkout)throw new AppError('continuation_invalid',404);await db.query('COMMIT');
+    }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
+    secure(reply);reply.header('set-cookie',`__Host-smo_pre=${csrf}; Path=/; Secure; HttpOnly; SameSite=Lax`);
+    const hidden=`<input type="hidden" name="token" value="${escape(reference)}">${csrfInput(csrf)}`;
+    const guestForm=!checkout.buyer_subject&&policy.mode==='guest_allowed'?`<h2>Checkout without an account</h2><form method="post" action="/checkout/guest">${hidden}${recipientInputs(policy)}<button>Continue to review</button></form><h2>Or sign in to the retailer</h2>`:'<h2>Existing retailer login required</h2>';
+    return reply.type('text/html').send(page('Continue checkout',`<p>Use synthetic information only. No payment is collected.</p>${guestForm}<form method="post" action="/checkout/continue">${hidden}${loginInputs}<button>Sign in and continue</button></form>`));
   });
-  app.post('/checkout/continue', { bodyLimit: 16384 }, async (request, reply) => {
-    const body = z.object({ token: z.string().min(20).max(200), csrf: z.string().min(20).max(200),
-      buyer: z.string().min(1).max(200), secret: z.string().min(32).max(500) }).strict().parse(request.body);
-    const pre = cookie(request, '__Host-smo_pre');
-    if (!pre || !equal(pre, body.csrf)) throw new AppError('csrf_denied', 403);
-    const db = await pool.connect();
-    try {
-      await db.query('BEGIN');
-      const checkout = (await db.query(`SELECT * FROM checkouts WHERE continuation_hash=$1 AND continuation_redeemed_at IS NULL
-        AND continuation_expires_at>now() AND status='requires_buyer' FOR UPDATE`, [hash(body.token)])).rows[0];
-      const buyer = (await db.query('SELECT secret_hash FROM buyers WHERE subject=$1', [body.buyer])).rows[0];
-      if (!checkout || !buyer || (checkout.buyer_subject && checkout.buyer_subject !== body.buyer) || !equal(checkout.preauth_hash ?? '', hash(body.csrf)) || !equal(buyer.secret_hash, hash(body.secret))) {
-        throw new AppError('buyer_authorization_denied', 403);
+  const redeem=async(request:FastifyRequest,reply:any,guest:boolean)=>{
+    const base=z.object({token:z.string().min(20).max(200),csrf:z.string().min(20).max(200)});
+    const body=(guest?base.extend(RecipientInputSchema.shape):base.extend({buyer:z.string().min(1).max(200),secret:z.string().min(32).max(500)})).strict().parse(request.body) as any;
+    const pre=cookie(request,'__Host-smo_pre');if(!pre||!equal(pre,body.csrf))throw new AppError('csrf_denied',403);
+    const db=await pool.connect();let id:string,raw:string;
+    try{
+      await db.query('BEGIN');const policy=await checkoutPolicy(db,true);
+      const checkout=(await db.query(`SELECT * FROM checkouts WHERE continuation_hash=$1 AND continuation_redeemed_at IS NULL AND continuation_expires_at>now() AND status='requires_buyer' FOR UPDATE`,[hash(body.token)])).rows[0];
+      if(!checkout||!equal(checkout.preauth_hash??'',hash(body.csrf)))throw new AppError('continuation_invalid',403);
+      let subject:string,information=checkout.recipient_information;
+      if(guest){
+        if(policy.mode!=='guest_allowed')throw new AppError('storefront_login_required',403);
+        if(checkout.buyer_subject)throw new AppError('buyer_authorization_denied',403);
+        const {token:_reference,csrf:_csrf,...recipient}=body;information=validateRecipient(policy,recipient);subject='retailer-guest:'+randomUUID();
+        await db.query('INSERT INTO buyers(subject,secret_hash,is_guest) VALUES($1,$2,true)',[subject,hash(token())]);
+      }else{
+        const buyer=(await db.query('SELECT secret_hash FROM buyers WHERE subject=$1 AND NOT is_guest',[body.buyer])).rows[0];
+        if(!buyer||(checkout.buyer_subject&&checkout.buyer_subject!==body.buyer)||!equal(buyer.secret_hash,hash(body.secret)))throw new AppError('buyer_authorization_denied',403);subject=body.buyer;
       }
-      const sessionToken = token();
-      await db.query(`INSERT INTO checkout_sessions(checkout_id,subject,token_hash,expires_at) VALUES($1,$2,$3,now()+interval '30 minutes')`,
-      [checkout.id, body.buyer, hash(sessionToken)]);
-      await db.query('UPDATE checkouts SET buyer_subject=$2,continuation_redeemed_at=now(),preauth_hash=NULL WHERE id=$1', [checkout.id, body.buyer]);
+      id=checkout.id;raw=await newSession(db,id,subject);
+      await db.query('UPDATE checkouts SET buyer_subject=$2,recipient_information=$3,continuation_redeemed_at=now(),preauth_hash=NULL WHERE id=$1',[id,subject,information]);
       await db.query('COMMIT');
-      secure(reply); reply.header('set-cookie', `__Host-smo_session=${sessionToken}; Path=/; Secure; HttpOnly; SameSite=Lax`);
-      return reply.code(303).header('location', `/checkout/${checkout.id}`).send();
-    } catch (error) { await db.query('ROLLBACK'); throw error; }
-    finally { db.release(); }
-  });
-  app.post('/checkout/guest', { bodyLimit: 16384 }, async (request, reply) => {
-    const body = z.object({ token: z.string().min(20).max(200), csrf: z.string().min(20).max(200),
-      name: z.string().trim().min(2).max(100), phone: z.string().trim().regex(/^\+?[0-9 ()-]{7,20}$/),
-      address: z.string().trim().min(5).max(300) }).strict().parse(request.body);
-    const pre = cookie(request, '__Host-smo_pre');
-    if (!pre || !equal(pre, body.csrf)) throw new AppError('csrf_denied', 403);
-    const db = await pool.connect();
-    try {
-      await db.query('BEGIN');
-      const checkout = (await db.query(`SELECT * FROM checkouts WHERE continuation_hash=$1 AND continuation_redeemed_at IS NULL
-        AND continuation_expires_at>now() AND status='requires_buyer' AND buyer_subject IS NULL FOR UPDATE`, [hash(body.token)])).rows[0];
-      if (!checkout || !equal(checkout.preauth_hash ?? '', hash(body.csrf))) throw new AppError('continuation_invalid', 403);
-      const subject = `retailer-guest:${randomUUID()}`; const sessionToken = token();
-      // This is a shipping recipient, not a verified account. Credentials and information stay on the retailer.
-      await db.query('INSERT INTO buyers(subject,secret_hash,guest_information) VALUES($1,$2,$3)',
-        [subject, hash(token()), { name: body.name, phone: body.phone, address: body.address }]);
-      await db.query(`INSERT INTO checkout_sessions(checkout_id,subject,token_hash,expires_at) VALUES($1,$2,$3,now()+interval '30 minutes')`,
-        [checkout.id, subject, hash(sessionToken)]);
-      await db.query('UPDATE checkouts SET buyer_subject=$2,continuation_redeemed_at=now(),preauth_hash=NULL WHERE id=$1', [checkout.id, subject]);
-      await db.query('COMMIT');
-      secure(reply); reply.header('set-cookie', `__Host-smo_session=${sessionToken}; Path=/; Secure; HttpOnly; SameSite=Lax`);
-      return reply.code(303).header('location', `/checkout/${checkout.id}`).send();
-    } catch (error) { await db.query('ROLLBACK'); throw error; }
-    finally { db.release(); }
-  });
-  app.get('/checkout/:id', async (request, reply) => {
-    const id = z.string().uuid().parse((request.params as { id: string }).id); const checkout = await session(pool, request, id); const csrf = token();
-    await pool.query('UPDATE checkout_sessions SET csrf_hash=$1,reviewed_revision=$3 WHERE id=$2', [hash(csrf), checkout.session_id, checkout.revision]);
-    secure(reply);
-    return reply.type('text/html').send(page('Xác nhận đơn hàng', `<p>Synthetic order placement only. No payment is collected or processed.</p><p>Tổng cộng: ${Number(checkout.total).toLocaleString('vi-VN')} ${escape(checkout.currency)}</p>
-      <p>Trạng thái: ${escape(checkout.status)}</p><form method="post" action="/checkout/${id}/confirm"><input type="hidden" name="csrf" value="${csrf}"><button type="submit">Xác nhận đặt hàng</button></form>`));
-  });
-  app.post('/checkout/:id/confirm', { bodyLimit: 16384 }, async (request, reply) => {
-    const id = z.string().uuid().parse((request.params as { id: string }).id);
-    const body = z.object({ csrf: z.string().min(20).max(200) }).strict().parse(request.body);
-    const active = await session(pool, request, id);
-    if (!active.csrf_hash || !equal(active.csrf_hash, hash(body.csrf))) throw new AppError('csrf_denied', 403);
-    const db = await pool.connect();
-    try {
-      await db.query('BEGIN');
-      const checkout = (await db.query('SELECT * FROM checkouts WHERE id=$1 AND buyer_subject=$2 FOR UPDATE', [id, active.subject])).rows[0];
-      if (!checkout || !['requires_buyer','completed'].includes(checkout.status)) throw new AppError('checkout_not_active', 409);
-      let order = (await db.query('SELECT * FROM orders WHERE checkout_id=$1', [id])).rows[0];
-      if (!order) {
-        if (new Date(checkout.continuation_expires_at) <= new Date()) throw new AppError('checkout_expired', 409);
-        if (active.reviewed_revision !== checkout.revision) throw new AppError('buyer_review_required', 409);
-        const cart = (await db.query('SELECT items,subtotal FROM carts WHERE id=$1', [checkout.cart_id])).rows[0];
-        const priced = await priceLines(db, cart.items);
-        if ('error' in priced) throw new AppError(priced.error, 409);
-        if (priced.subtotal !== Number(cart.subtotal)) throw new AppError('price_changed', 409);
-        order = (await db.query(`INSERT INTO orders(checkout_id,owner_key,status,currency,total)
-          VALUES($1,$2,'placed',$3,$4) RETURNING *`, [id, checkout.owner_key, checkout.currency, checkout.total])).rows[0];
-        await db.query("UPDATE checkouts SET status='completed',revision=revision+1,updated_at=now() WHERE id=$1", [id]);
+    }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
+    secure(reply);return reply.header('set-cookie',sessionCookie(raw)).code(303).header('location','/checkout/'+id).send();
+  };
+  app.post('/checkout/continue',{bodyLimit:16384},(request,reply)=>redeem(request,reply,false));
+  app.post('/checkout/guest',{bodyLimit:16384},(request,reply)=>redeem(request,reply,true));
+  for(const route of ['/checkout/:id','/checkout/:id/requirements'])app.get(route,async(request,reply)=>{
+    const id=z.string().uuid().parse((request.params as {id:string}).id);
+    const html=await ownedCheckout(pool,request,id,undefined,async(db,active,policy)=>{
+      const csrf=token();let review=route==='/checkout/:id'&&active.status==='requires_buyer';
+      if(active.status==='completed'){
+        const order=(await db.query('SELECT id FROM orders WHERE checkout_id=$1',[id])).rows[0];return page('Order already placed',`<p>No payment collected.</p><a href="/orders/${order.id}">Read this order</a>`);
       }
-      await db.query('COMMIT'); secure(reply);
-      return reply.code(303).header('location', `/orders/${order.id}`).send();
-    } catch (error) { await db.query('ROLLBACK'); throw error; }
-    finally { db.release(); }
+      pending(active);try{identity(policy,active);storedRecipient(policy,active.recipient_information);}catch{review=false;}
+      await db.query('UPDATE checkout_sessions SET csrf_hash=$1,reviewed_revision=$2,reviewed_policy_revision=$3 WHERE id=$4',[hash(csrf),review?active.revision:null,review?policy.revision:null,active.session_id]);
+      if(!review)return page('Checkout requirements',recovery(id,active,policy,csrf));
+      const recipient=storedRecipient(policy,active.recipient_information);
+      return page('Review and confirm order',`<p>Synthetic order placement only. No payment is collected or processed.</p><p>Policy revision ${policy.revision}</p><p>Total: ${Number(active.total).toLocaleString('vi-VN')} ${escape(active.currency)}</p><div class="recipient-facts">${Object.entries(recipient).map(([name,value])=>`<p>${escape(labels[name as keyof typeof labels])}: ${escape(value)}</p>`).join('')}</div><form method="post" action="/checkout/${id}/confirm">${csrfInput(csrf)}<button>Confirm order</button></form><a href="/checkout/${id}/requirements">Change recipient information</a>`);
+    });secure(reply);return reply.type('text/html').send(html);
   });
-  app.get('/orders/:id', async (request, reply) => {
-    const id = z.string().uuid().parse((request.params as { id: string }).id); const active = await session(pool, request);
-    const order = (await pool.query(`SELECT o.* FROM orders o JOIN checkouts c ON c.id=o.checkout_id
-      WHERE o.id=$1 AND c.buyer_subject=$2`, [id, active.subject])).rows[0];
-    if (!order) throw new AppError('order_not_found', 404);
-    secure(reply); return reply.type('text/html').send(page('Đơn hàng đã được đặt', `<p>Synthetic order placed. No payment was collected or processed.</p><p>Mã đơn: ${escape(order.id)}</p><p>Trạng thái: ${escape(order.status)}</p>`));
+  app.post('/checkout/:id/requirements',{bodyLimit:16384},async(request,reply)=>{
+    const id=z.string().uuid().parse((request.params as {id:string}).id),body=RecipientInputSchema.extend({csrf:z.string().min(20).max(200)}).strict().parse(request.body);
+    await ownedCheckout(pool,request,id,body.csrf,async(db,active,policy)=>{
+      pending(active);identity(policy,active);const {csrf:_csrf,...values}=body,information=validateRecipient(policy,values);
+      await db.query('UPDATE checkouts SET recipient_information=$2,revision=revision+1,updated_at=now() WHERE id=$1',[id,information]);
+      await db.query('UPDATE checkout_sessions SET reviewed_revision=NULL,reviewed_policy_revision=NULL WHERE checkout_id=$1',[id]);
+    });secure(reply);return reply.code(303).header('location','/checkout/'+id).send();
   });
-  for (const name of ['privacy', 'terms']) app.get(`/policies/${name}`, async (_request, reply) => {
-    secure(reply); return reply.type('text/html').send(page(name === 'privacy' ? 'Synthetic demo privacy' : 'Synthetic demo terms',
-      '<p>This demonstration stores synthetic carts and orders. No payment is collected. Use test credentials only.</p>'));
+  app.post('/checkout/:id/login',{bodyLimit:16384},async(request,reply)=>{
+    const id=z.string().uuid().parse((request.params as {id:string}).id),body=z.object({csrf:z.string().min(20).max(200),buyer:z.string().min(1).max(200),secret:z.string().min(32).max(500)}).strict().parse(request.body);
+    const raw=await ownedCheckout(pool,request,id,body.csrf,async(db,active)=>{
+      pending(active);if(!active.is_guest)throw new AppError('buyer_already_bound',409);
+      const buyer=(await db.query('SELECT secret_hash FROM buyers WHERE subject=$1 AND NOT is_guest',[body.buyer])).rows[0];
+      if(!buyer||!equal(buyer.secret_hash,hash(body.secret)))throw new AppError('buyer_authorization_denied',403);
+      await db.query('UPDATE checkouts SET buyer_subject=$2,revision=revision+1,updated_at=now() WHERE id=$1',[id,body.buyer]);
+      return newSession(db,id,body.buyer);
+    });secure(reply);return reply.header('set-cookie',sessionCookie(raw)).code(303).header('location','/checkout/'+id).send();
   });
+  app.post('/checkout/:id/confirm',{bodyLimit:16384},async(request,reply)=>{
+    const id=z.string().uuid().parse((request.params as {id:string}).id),body=z.object({csrf:z.string().min(20).max(200)}).strict().parse(request.body);
+    const orderId=await ownedCheckout(pool,request,id,body.csrf,async(db,active,policy)=>{
+      if(!['requires_buyer','completed'].includes(active.status))throw new AppError('checkout_not_active',409);
+      let order=(await db.query('SELECT * FROM orders WHERE checkout_id=$1',[id])).rows[0];
+      if(!order){
+        pending(active);identity(policy,active);
+        if(Number(active.reviewed_policy_revision)!==policy.revision)throw new AppError('checkout_policy_changed',409);
+        if(active.reviewed_revision!==active.revision)throw new AppError('buyer_review_required',409);
+        storedRecipient(policy,active.recipient_information);
+        const cart=(await db.query('SELECT items,subtotal FROM carts WHERE id=$1',[active.cart_id])).rows[0],priced=await priceLines(db,cart.items);
+        if('error' in priced)throw new AppError(priced.error,409);if(priced.subtotal!==Number(cart.subtotal))throw new AppError('price_changed',409);
+        order=(await db.query("INSERT INTO orders(checkout_id,owner_key,status,currency,total) VALUES($1,$2,'placed',$3,$4) RETURNING *",[id,active.owner_key,active.currency,active.total])).rows[0];
+        await db.query("UPDATE checkouts SET status='completed',revision=revision+1,updated_at=now() WHERE id=$1",[id]);
+      }return order.id;
+    });secure(reply);return reply.code(303).header('location','/orders/'+orderId).send();
+  });
+  app.get('/orders/:id',async(request,reply)=>{
+    const id=z.string().uuid().parse((request.params as {id:string}).id),active=await session(pool,request);
+    const order=(await pool.query('SELECT o.* FROM orders o JOIN checkouts c ON c.id=o.checkout_id WHERE o.id=$1 AND c.buyer_subject=$2',[id,active.subject])).rows[0];
+    if(!order)throw new AppError('order_not_found',404);secure(reply);return reply.type('text/html').send(page('Order placed',`<p>Synthetic order placed. No payment was collected or processed.</p><p>Order: ${escape(order.id)}</p><p>Status: ${escape(order.status)}</p>`));
+  });
+  for(const name of ['privacy','terms'])app.get('/policies/'+name,async(_request,reply)=>{secure(reply);return reply.type('text/html').send(page('Synthetic demo '+name,'<p>This demonstration stores synthetic carts and orders. No payment is collected. Use test credentials only.</p>'));});
 }

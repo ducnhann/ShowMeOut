@@ -6,9 +6,10 @@ import { z } from 'zod';
 import { retailerItems } from '../../packages/contracts/retailer-fixture.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { registerRetailerCommerce } from './commerce.ts';
-import { registerHostedCheckout } from './hosted.ts';
+import { registerHostedCheckout,hostedFailure,secure } from './hosted.ts';
 import { admitHosted } from './admission.ts';
 import { productArt } from '../../packages/contracts/product-art.ts';
+import {registerCheckoutPolicy} from './checkout-policy.ts';
 
 export async function seedRetailer(pool: Pool, items = retailerItems, revision = 1) {
   await pool.query('INSERT INTO snapshots(revision,items) VALUES ($1,$2) ON CONFLICT(revision) DO NOTHING', [revision, JSON.stringify(items)]);
@@ -16,9 +17,10 @@ export async function seedRetailer(pool: Pool, items = retailerItems, revision =
 export function retailerServer(pool: Pool, token: string, options: { allowTestFaults?: boolean; hostedOrigin?: string } = {}) {
   if (token.length < 32) throw new Error('RETAILER_TOKEN must have at least 32 characters');
   const app = Fastify({ logger: false, bodyLimit: 65536, requestTimeout: 10000, trustProxy: false });
-  app.setErrorHandler((error, _request, reply) => {
+  app.setErrorHandler((error, request, reply) => {
     const code = error instanceof AppError ? error.code : 'invalid_request';
     if (error instanceof AppError && error.status === 429) reply.header('retry-after', '60');
+    if(request.url.startsWith('/checkout/')&&request.headers.accept?.includes('text/html')){secure(reply);return reply.code(error instanceof AppError?error.status:400).type('text/html').send(hostedFailure(code,request.url.match(/^\/checkout\/([0-9a-f-]{36})(?:\/|$)/i)?.[1]));}
     void reply.code(error instanceof AppError ? error.status : 400).send({ error: code });
   });
   boundHttpWork(app, () => true, 1200);
@@ -71,6 +73,7 @@ export function retailerServer(pool: Pool, token: string, options: { allowTestFa
     throw new Error('Retailer hosted origin must be an HTTPS origin');
   }
   registerRetailerCommerce(app, pool, options.allowTestFaults, hostedOrigin);
+  registerCheckoutPolicy(app,pool);
   registerHostedCheckout(app, pool);
   return app;
 }

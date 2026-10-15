@@ -13,6 +13,7 @@ import { approveMapping, searchCatalog } from '../apps/api/catalog.ts';
 import { defaultMapping, type Scope } from '../packages/contracts/catalog.ts';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
 import { seedBuyer } from '../apps/mock-retailer/hosted.ts';
+import {reviewWithRecipient} from './fixtures/checkout-policy.ts';
 import { retailerOperations } from '../apps/api/retailer.ts';
 import { enqueueImport, runImportJob } from '../apps/worker/jobs.ts';
 import { platformProfile } from '../apps/demo-client/ucp.ts';
@@ -230,7 +231,7 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
           payload: { token: field(page.body, 'token'), csrf: field(page.body, 'csrf'), buyer: 'separate-retailer-account', secret } });
         assert.equal(bound.statusCode, 303, bound.body);
         const buyerHeaders = { cookie: cookie(bound.headers['set-cookie']), origin: 'https://retailer.example' };
-        const review = await retailer.inject({ url: `/checkout/${checkout.id}`, headers: buyerHeaders });
+        const review = await reviewWithRecipient(retailer,checkout.id,buyerHeaders.cookie);
         const placed = await retailer.inject({ method: 'POST', url: `/checkout/${checkout.id}/confirm`, headers: buyerHeaders, payload: { csrf: field(review.body, 'csrf') } });
         assert.equal(placed.statusCode, 303);
         const finished = await run('get_checkout', { shoppingSession, id: checkout.id }); const outcome = finished.value;

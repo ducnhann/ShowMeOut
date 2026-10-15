@@ -27,6 +27,7 @@ test('portal keeps tokens private, separates cookies and enforces session, Origi
       if(endpoint.pathname==='/admin/source')return {status:200,body:{state:'not_configured',fields:[]}};
       if(endpoint.pathname==='/admin/imports')return {status:200,body:{catalog:null,imports:[],jobs:[],quarantine:[]}};
       if(endpoint.pathname==='/admin/mappings')return {status:200,body:{mappings:[]}};
+      if(endpoint.pathname==='/admin/checkout-policy')return {status:200,body:{state:'not_configured'}};
       return {status:403,body:{error:'insufficient_scope'}};
     }});
   try{

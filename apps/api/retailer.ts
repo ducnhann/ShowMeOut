@@ -9,6 +9,7 @@ import type { CompleteSnapshot } from './catalog.ts';
 import { RetailerOperationSchema, RetailerOutcomeSchema, RetailerCartSchema, RetailerCheckoutSchema,
   RetailerOrderSchema, type RetailerOperation } from '../../packages/contracts/commerce.ts';
 import type { RetailerCommerce } from './operations.ts';
+import {CheckoutPolicySchema,CheckoutPolicyWriteSchema} from '../../packages/contracts/retailer-policy.ts';
 
 const blocked = new BlockList();
 export type CatalogSource = {origin:string;token:string};
@@ -29,7 +30,7 @@ function parseRetailer<T>(schema: ZodType<T>, raw: unknown): T {
 for (const [address, prefix] of [['0.0.0.0',8],['10.0.0.0',8],['100.64.0.0',10],['127.0.0.0',8],['169.254.0.0',16],['172.16.0.0',12],['192.0.0.0',24],['192.168.0.0',16],['198.18.0.0',15],['224.0.0.0',4],['240.0.0.0',4]] as const) blocked.addSubnet(address,prefix,'ipv4');
 for (const [address, prefix] of [['::',128],['::1',128],['::ffff:0:0',96],['fc00::',7],['fe80::',10],['ff00::',8]] as const) blocked.addSubnet(address,prefix,'ipv6');
 
-async function requestJson(url: URL, token: string, allowLocal = false, method: 'GET' | 'POST' = 'GET', body?: unknown) {
+async function requestJson(url: URL, token: string, allowLocal = false, method: 'GET' | 'POST' | 'PUT' = 'GET', body?: unknown) {
   if (url.username || url.password || url.hash || !['https:', 'http:'].includes(url.protocol)) throw new AppError('unsafe_source_url');
   const local = allowLocal && url.hostname === '127.0.0.1';
   if (!local && url.protocol !== 'https:') throw new AppError('https_required');
@@ -65,6 +66,16 @@ export async function readJson(url: URL, token: string, allowLocal = false): Pro
   const response = await requestJson(url, token, allowLocal) as { status: number; body: unknown };
   if (response.status !== 200) throw new AppError('source_response_rejected', 502);
   return response.body;
+}
+
+export function retailerCheckoutPolicy(origin:string,token:string,allowLocal=false){
+  const base=catalogSource({CATALOG_SOURCE_ORIGIN:origin,CATALOG_SOURCE_TOKEN:token})!;
+  const call=async(method:'GET'|'PUT',body?:unknown)=>{
+    const response=await requestJson(new URL('/commerce/checkout-policy',base.origin),base.token,allowLocal,method,body) as {status:number;body:unknown};
+    if(response.status!==200)throw new AppError(response.status===409?'checkout_policy_conflict':'checkout_policy_unavailable',response.status===409?409:502);
+    return parseRetailer(CheckoutPolicySchema,response.body);
+  };
+  return {read:()=>call('GET'),write:(body:unknown)=>call('PUT',CheckoutPolicyWriteSchema.parse(body))};
 }
 
 export function retailerOperations(origin: string, token: string, allowLocal = false, hostedOrigin = 'https://retailer.example'): RetailerCommerce {

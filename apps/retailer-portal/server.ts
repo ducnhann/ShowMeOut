@@ -7,6 +7,7 @@ import { requestUcpJson } from '../../packages/contracts/ucp/remote.ts';
 import { CommerceJournal } from '../demo-client/journal.ts';
 import { clientSession, registerClientLogin, requireClientSession, type LoginConfig } from '../demo-client/auth.ts';
 import { portalPage, type PortalState } from './view.ts';
+import {CheckoutPolicySchema,CheckoutPolicyWriteSchema,recipientFields} from '../../packages/contracts/retailer-policy.ts';
 
 const sourceSchema=z.object({state:z.enum(['connected','unavailable','not_configured']),origin:z.string().optional(),fields:z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/)).max(100),total:z.number().optional(),revision:z.number().optional(),checkedAt:z.string().optional()});
 const previewSchema=z.object({rows:z.array(z.object({item:z.object({title:z.string().max(200),variantId:z.string().max(120),priceMinor:z.number(),currency:z.literal('VND'),availability:z.enum(['in_stock','out_of_stock'])}).nullable(),issue:z.literal('invalid_source_item').nullable()})).max(100),total:z.number(),revision:z.number(),sampled:z.number()});
@@ -15,7 +16,7 @@ const statusSchema=z.object({catalog:z.object({generation:z.number(),source_revi
   jobs:z.array(z.object({id:z.string().uuid(),mapping_id:z.string().uuid(),state:z.enum(['pending','running','succeeded','dead']),attempts:z.number(),error_code:z.string().nullable()})).max(20),
   quarantine:z.array(z.object({import_id:z.string().uuid(),source_id:z.string().max(120),reason:z.string().max(200)})).max(100)});
 export async function retailerPortal(options:{origin:string;middlewareOrigin:string;login:Omit<LoginConfig,'origin'|'scopes'|'returnPath'|'namespace'>;journalPath?:string;
-  registerLogin?:typeof registerClientLogin;remote?:(endpoint:URL,token:string,method:'GET'|'POST',body?:unknown)=>Promise<{status:number;body:unknown}>}) {
+  registerLogin?:typeof registerClientLogin;remote?:(endpoint:URL,token:string,method:'GET'|'POST'|'PUT',body?:unknown)=>Promise<{status:number;body:unknown}>}) {
   let origin:URL,middleware:URL;
   try{origin=new URL(options.origin);middleware=new URL(options.middlewareOrigin);}catch{throw new Error('portal_https_origins_required');}
   for(const url of [origin,middleware])if(url.protocol!=='https:'||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw new Error('portal_https_origins_required');
@@ -36,11 +37,11 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   });
   (options.registerLogin??registerClientLogin)(app,journal,{...options.login,origin:origin.origin,scopes:['catalog:read','catalog:write'],returnPath:'/catalog',namespace:'operator'});
   const remote=options.remote??((endpoint,token,method,body)=>requestUcpJson(endpoint.href,method,{authorization:`Bearer ${token}`},body,262144));
-  const call=async(token:string,route:string,method:'GET'|'POST'='GET',body?:unknown)=>{
+  const call=async(token:string,route:string,method:'GET'|'POST'|'PUT'='GET',body?:unknown)=>{
     const result=await remote(new URL(route,middleware),token,method,body);
     if(result.status<200||result.status>=300) {
       const parsed=z.object({error:z.string().regex(/^[a-z_]{1,80}$/)}).safeParse(result.body);
-      throw new AppError(parsed.success?parsed.data.error:'middleware_request_failed',result.status===401?401:result.status===403?403:result.status===404?404:result.status>=500?502:400);
+      throw new AppError(parsed.success?parsed.data.error:'middleware_request_failed',result.status===401?401:result.status===403?403:result.status===404?404:result.status===409?409:result.status>=500?502:400);
     }
     return result.body;
   };
@@ -57,15 +58,22 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const source=sourceSchema.parse(await call(session.accessToken,'/admin/source'));
     const status=statusSchema.parse(await call(session.accessToken,'/admin/imports'));
     const mappings=z.object({mappings:z.array(z.object({id:z.string().uuid(),definition:MappingSchema,approved_at:z.string()})).max(20)}).parse(await call(session.accessToken,'/admin/mappings'));
-    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings));
+    const policy=route==='/checkout'?z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policy:CheckoutPolicySchema}),z.object({state:z.literal('not_configured')})]).parse(await call(session.accessToken,'/admin/checkout-policy')):undefined;
+    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy));
   });
   app.post('/actions/:action',async(request,reply)=>{
     const body=z.record(z.string(),z.string().max(200)).parse(request.body);
     const session=requireClientSession(journal,request,body.csrf,'operator');
-    const action=z.enum(['preview','approve','import']).parse((request.params as {action:string}).action);
+    const action=z.enum(['preview','approve','import','checkout-policy']).parse((request.params as {action:string}).action);
     if(busy.has(session.owner))throw new AppError('action_in_progress',409);
     busy.add(session.owner);
     try{
+      if(action==='checkout-policy'){
+        if(Object.keys(body).some(key=>!['csrf','expectedRevision','mode',...recipientFields].includes(key)))throw new AppError('invalid_input',400);
+        const policy=CheckoutPolicyWriteSchema.parse({expectedRevision:Number(body.expectedRevision),mode:body.mode,fields:Object.fromEntries(recipientFields.map(field=>[field,body[field]]))});
+        z.object({state:z.literal('connected'),policy:CheckoutPolicySchema}).parse(await call(session.accessToken,'/admin/checkout-policy','PUT',policy));
+        return reply.redirect('/checkout');
+      }
       const state=load(session.owner);
       if(action==='preview'){
         const keys=['productId','variantId','title','price','currency','availability','url','imageUrl','sourceRevision'];
@@ -92,11 +100,11 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       return reply.redirect('/catalog');
     }finally{busy.delete(session.owner);}
   });
-  app.setErrorHandler((error,_request,reply)=>{
+  app.setErrorHandler((error,request,reply)=>{
     const message=error instanceof Error?error.message:'';
     const code=error instanceof AppError?error.code:error instanceof ZodError?'invalid_input':message==='csrf_denied'?'csrf_denied':message==='sign_in_required'?'sign_in_required':'portal_request_failed';
     const status=error instanceof AppError?error.status:code==='csrf_denied'?403:code==='sign_in_required'?401:code==='invalid_input'?400:502;
-    reply.code(status).type('text/html').send(portalPage('/error',undefined,{},{state:'unavailable',fields:[]},undefined,[],code));
+    reply.code(status).type('text/html').send(portalPage(request.url==='/actions/checkout-policy'?'/checkout':'/error',undefined,{},{state:'unavailable',fields:[]},undefined,[],code));
   });
   return app;
 }

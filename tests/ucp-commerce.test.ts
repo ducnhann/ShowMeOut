@@ -15,6 +15,7 @@ import { defaultMapping, type Scope } from '../packages/contracts/catalog.ts';
 import { retailerItems } from '../packages/contracts/retailer-fixture.ts';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
 import { seedBuyer } from '../apps/mock-retailer/hosted.ts';
+import {reviewWithRecipient} from './fixtures/checkout-policy.ts';
 import { retailerOperations } from '../apps/api/retailer.ts';
 import { enqueueImport, runImportJob } from '../apps/worker/jobs.ts';
 import { platformProfile } from '../apps/demo-client/ucp.ts';
@@ -198,7 +199,7 @@ test('UCP HTTP commerce, hosted confirmation, ownership and durable lost-respons
       const login = await retailer.inject({ method: 'POST', url: '/checkout/continue', headers: { cookie: pre },
         payload: { token: url.searchParams.get('token'), csrf, buyer: subject, secret } });
       const cookie = String(login.headers['set-cookie']).split(';')[0]!;
-      const review = await retailer.inject({ url: `/checkout/${checkoutId}`, headers: { cookie } });
+      const review = await reviewWithRecipient(retailer,checkoutId,cookie);
       const reviewCsrf = /name="csrf" value="([^"]+)"/.exec(review.body)![1]!;
       await call('PUT', `/checkout-sessions/${checkoutId}`, { line_items: lines(), discounts: { codes: ['SAVE10'] } });
       assert.equal((await retailer.inject({ method: 'POST', url: `/checkout/${checkoutId}/confirm`, headers: { cookie }, payload: { csrf: reviewCsrf } })).statusCode, 409);
@@ -263,7 +264,7 @@ test('UCP HTTP commerce, hosted confirmation, ownership and durable lost-respons
         const login = await retailer.inject({ method: 'POST', url: '/checkout/continue', headers: { cookie: String(begin.headers['set-cookie']).split(';')[0]! },
           payload: { token: url.searchParams.get('token'), csrf: /name="csrf" value="([^"]+)"/.exec(begin.body)![1], buyer: subject, secret } });
         const cookie = String(login.headers['set-cookie']).split(';')[0]!;
-        const review = await retailer.inject({ url: `/checkout/${checkout.id}`, headers: { cookie } });
+        const review = await reviewWithRecipient(retailer,checkout.id,cookie);
         assert.equal((await retailer.inject({ method: 'POST', url: `/checkout/${checkout.id}/confirm`, headers: { cookie },
           payload: { csrf: /name="csrf" value="([^"]+)"/.exec(review.body)![1] } })).statusCode, 303);
         const mcp = await tool('get_checkout', { id: checkout.id }); const ucp = (await call('GET', `/checkout-sessions/${checkoutId}`)).body;

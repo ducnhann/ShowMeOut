@@ -20,6 +20,7 @@ test('every admin route binds an otherwise valid operator subject to the configu
       const response=await app.inject({method,url,headers:{host:'api.example',authorization:'Bearer '+foreign},...(payload===undefined?{}:{payload})});assert.equal(response.statusCode,403,url);
     }
     for(const url of ['/admin/imports/00000000-0000-4000-8000-000000000003','/admin/mappings/00000000-0000-4000-8000-000000000003','/admin/future'])assert.equal((await app.inject({url,headers:{host:'api.example',authorization:'Bearer '+foreign}})).statusCode,403,url);
+    for(const method of ['GET','PUT'] as const)assert.equal((await app.inject({method,url:'/admin/checkout-policy',headers:{host:'api.example',authorization:'Bearer '+foreign},...(method==='PUT'?{payload:{}}:{})})).statusCode,403);
     assert.equal(databaseWork,0);
   }finally{await app.close();}
   const unbound=apiServer(pool,{...config,operatorSubjects:undefined});

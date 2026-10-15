@@ -1,0 +1,66 @@
+{
+  "fixture": "Synthetic operator login seam, signed local API JWT, actual HTTPS browser proxies and HTTP portal/API/retailer, real PostgreSQL; existing retailer account auth; recipient/secret values excluded from notes and redacted in screenshots; no live Auth0",
+  "services": {
+    "operatorOrigin": "https://localhost:63046",
+    "retailerOrigin": "https://localhost:63047"
+  },
+  "viewport": {
+    "shopper": 320,
+    "operator": [
+      320,
+      768,
+      1440
+    ]
+  },
+  "transport": "Existing bounded loopback BFF bridge; production HTTPS/DNS unchanged",
+  "notes": [
+    {
+      "journey": "default guest",
+      "orders": 1,
+      "unpaid": true
+    },
+    {
+      "journey": "required email",
+      "blankRejectedByForm": true,
+      "orders": 2
+    },
+    {
+      "journey": "optional email and note",
+      "blankOptionalEmailAccepted": true,
+      "noteEscaped": true,
+      "orders": 3
+    },
+    {
+      "journey": "off fields",
+      "offInputsAbsent": true,
+      "orders": 4
+    },
+    {
+      "journey": "mandatory existing storefront account",
+      "guestAffordanceAbsent": true,
+      "recipientCollectedAfterAccountAuth": true,
+      "orders": 5
+    },
+    {
+      "journey": "policy changed after review",
+      "unauthorizedOrderEffects": 0,
+      "freshInformationAndReview": true,
+      "orders": 6
+    },
+    {
+      "journey": "same checkout guest to account recovery",
+      "sameCheckout": true,
+      "noRedeemedContinuation": true,
+      "staleSessionStatus": 401,
+      "unauthorizedOrderEffects": 0,
+      "freshReview": true,
+      "orders": 7
+    }
+  ],
+  "orders": 7,
+  "unauthorizedOrderEffects": 0,
+  "storage": {
+    "local": [],
+    "session": []
+  }
+}

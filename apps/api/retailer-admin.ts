@@ -5,9 +5,19 @@ import { MappingSchema, type Scope } from '../../packages/contracts/catalog.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { preview, type CompleteSnapshot } from './catalog.ts';
 import { scoped } from './db.ts';
-import { fetchSnapshot, type CatalogSource } from './retailer.ts';
+import { fetchSnapshot, type CatalogSource,type retailerCheckoutPolicy } from './retailer.ts';
+import {CheckoutPolicyWriteSchema} from '../../packages/contracts/retailer-policy.ts';
 
-export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: Scope, source?: CatalogSource) {
+export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: Scope, source?: CatalogSource,policy?:ReturnType<typeof retailerCheckoutPolicy>) {
+  app.get('/admin/checkout-policy',async request=>{
+    z.object({}).strict().parse(request.query);
+    return policy?{state:'connected',policy:await policy.read()}:{state:'not_configured'};
+  });
+  app.put('/admin/checkout-policy',async request=>{
+    const body=CheckoutPolicyWriteSchema.parse(request.body);
+    if(!policy)throw new AppError('checkout_policy_not_configured',409);
+    return {state:'connected',policy:await policy.write(body)};
+  });
   let cached: { snapshot: CompleteSnapshot; checkedAt: number } | undefined;
   let pending: Promise<CompleteSnapshot> | undefined;
   const snapshot = async () => {

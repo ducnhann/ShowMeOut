@@ -19,7 +19,7 @@ import type { RetailerCommerce } from './operations.ts';
 import { registerUcpCommerce } from './ucp-commerce.ts';
 import { commerceCapabilities } from '../../packages/contracts/ucp/commerce.ts';
 import { commerceControls, setCommerceControl } from './commerce-controls.ts';
-import type {CatalogSource} from './retailer.ts';
+import type {CatalogSource,retailerCheckoutPolicy} from './retailer.ts';
 import { registerRetailerAdmin } from './retailer-admin.ts';
 
 // One line per HTTP request, safe to keep: the route pattern (never the query or IDs), status, timing, error code and, for /mcp,
@@ -55,6 +55,7 @@ export type ApiConfig = {
   operatorSubjects?: string[];
   ucp?: UcpConfig;
   catalogSource?: CatalogSource;
+  checkoutPolicy?:ReturnType<typeof retailerCheckoutPolicy>;
   commerce?: { retailer: RetailerCommerce; buyerSubject?: string };
   ucpCommerce?: { retailer: RetailerCommerce; buyerSubject?: string; clients?: string[] };
   requestLog?: (entry: RequestLogEntry) => void;
@@ -110,7 +111,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     const path=request.url.split('?')[0]!;
     if(/^\/admin(?:\/|$)/.test(path)){
       if(!operators.size)throw new AppError('operator_binding_required',403);
-      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings'].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
+      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy'].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
       const principal=await config.authenticate(request.headers.authorization,read?'catalog:read':'catalog:write');
       if(!operators.has(principal.subject))throw new AppError('operator_not_bound',403);
       verifiedAdmins.set(request,principal);
@@ -178,7 +179,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
         JOIN imports i ON (i.tenant_id,i.environment,i.id)=(q.tenant_id,q.environment,q.import_id)
         ORDER BY i.created_at DESC LIMIT 100`)).rows }));
   });
-  registerRetailerAdmin(app,pool,config.scope,config.catalogSource);
+  registerRetailerAdmin(app,pool,config.scope,config.catalogSource,config.checkoutPolicy);
   app.route({ method: ['GET','POST','DELETE'], url: '/mcp', handler: async (request, reply) => {
     const server = new McpServer({ name: 'showmeout', version: '0.1.0' }, { instructions: mcpInstructions(Boolean(config.commerce)) });
     const toolErrors: string[] = []; const onError = (code: string) => { toolErrors.push(code); };

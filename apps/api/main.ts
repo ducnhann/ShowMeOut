@@ -3,7 +3,7 @@ import { authenticator } from './auth.ts';
 import { apiServer } from './server.ts';
 import { ScopeSchema } from '../../packages/contracts/catalog.ts';
 import { fetchUcpProfile } from '../../packages/contracts/ucp/remote.ts';
-import { retailerOperations, catalogSource } from './retailer.ts';
+import { retailerOperations, catalogSource,retailerCheckoutPolicy } from './retailer.ts';
 
 const { DATABASE_URL, PUBLIC_ORIGIN, AUTH_ISSUER, AUTH_AUDIENCE, AUTH_CLIENT_IDS } = process.env;
 if (!DATABASE_URL || !PUBLIC_ORIGIN || !AUTH_ISSUER || !AUTH_AUDIENCE || !AUTH_CLIENT_IDS) throw new Error('Managed auth/database configuration is required; no public demo-auth fallback');
@@ -20,12 +20,14 @@ if ((commerceEnabled || ucpCommerceEnabled) && (!process.env.RETAILER_ORIGIN || 
 const retailer = commerceEnabled || ucpCommerceEnabled ? retailerOperations(process.env.RETAILER_ORIGIN!, process.env.RETAILER_TOKEN!, true,
   process.env.RETAILER_HOSTED_ORIGIN!.trim()) : undefined;
 const pool = database(DATABASE_URL);
+const policySource=catalogSource({RETAILER_ORIGIN:process.env.RETAILER_ORIGIN,RETAILER_TOKEN:process.env.RETAILER_TOKEN});
 const platformProfileUrl = process.env.UCP_PLATFORM_PROFILE_URL?.trim();
 const ucp = platformProfileUrl ? {
   platformProfileUrl,
   platformProfile: await fetchUcpProfile(platformProfileUrl) } : undefined;
 if (ucpCommerceEnabled && !ucp) throw new Error('UCP_COMMERCE_DEMO requires a platform profile');
 const app = apiServer(pool, { scope, operatorSubjects, origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, catalogSource:catalogSource(process.env), guestShopping: commerceEnabled || ucpCommerceEnabled,
+  checkoutPolicy:policySource?retailerCheckoutPolicy(policySource.origin,policySource.token,true):undefined,
   authenticate: authenticator({ issuer: AUTH_ISSUER, audience: AUTH_AUDIENCE, clients: AUTH_CLIENT_IDS.split(',').map(value => value.trim()).filter(Boolean) }), ucp,
   commerce: commerceEnabled ? { retailer: retailer! } : undefined,
   ucpCommerce: ucpCommerceEnabled ? { retailer: retailer!,
