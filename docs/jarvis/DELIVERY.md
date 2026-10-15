@@ -2,7 +2,7 @@
 
 Accepted by Jarvis on 2026-10-15 after independent final QC. No remaining local finding; external release gates remain blocked.
 
-Latest accepted UI follow-up: `4e25b98f3ed3cdcbdc2f794a5487dcab7f244cc3` (UI1), independent QC `20c9c3fc320e9d1fdb770fd3982e7b4f4730554f`. Catalog activity is grouped in native disclosures closed by default, with final answers/products visible. Fresh focused27/check/contracts and browser320/768/1440 passed. Reviewed catalog images are in QC's `output/playwright/qc-ui1/`. Horizontal product scrolling is queued separately; original MVP provenance below remains unchanged.
+Latest accepted UI follow-up: `7d0ffed3f04ba51496f351c2faa59d91a1353f06` (UI2), independent QC `4ca8100dc078264ef0f5f50965065e2e7c56bf43`. Each query group now has one native horizontal product row; collapsed UI1 activity is preserved. Fresh focused29/check/contracts and browser320/768/1440 passed, including keyboard/scrollbar/wheel and emulated touch, independent rows and product actions. Reviewed initial/scrolled desktop/mobile images are in QC's `output/playwright/qc-ui2/`. Physical-device and live-provider checks were not run; original MVP provenance below remains unchanged.
 
 ## Immutable delivery
 
