@@ -1,0 +1,1 @@
+PASS: root/catalog prior-success and initial unavailable fixtures at320/768/1440;12screenshots; source df9f7c8073004efa642cc627babcf809fc434ded

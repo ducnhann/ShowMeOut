@@ -1,0 +1,127 @@
+{
+  "sourceSha": "df9f7c8073004efa642cc627babcf809fc434ded",
+  "mode": "Focused renderer fixture in local HTTP/Edge; shared retained QC status values; no auth/database/order pipeline rerun",
+  "notes": [
+    {
+      "route": "/",
+      "fixture": "unavailable, generation1, accepted1, quarantined2",
+      "width": 320,
+      "unavailableWarning": true,
+      "historyAccurate": true,
+      "noFalseImportClaim": true,
+      "noPageOverflow": true,
+      "keyboardSkipLink": true
+    },
+    {
+      "route": "/",
+      "fixture": "unavailable, generation1, accepted1, quarantined2",
+      "width": 768,
+      "unavailableWarning": true,
+      "historyAccurate": true,
+      "noFalseImportClaim": true,
+      "noPageOverflow": true,
+      "keyboardSkipLink": true
+    },
+    {
+      "route": "/",
+      "fixture": "unavailable, generation1, accepted1, quarantined2",
+      "width": 1440,
+      "unavailableWarning": true,
+      "historyAccurate": true,
+      "noFalseImportClaim": true,
+      "noPageOverflow": true,
+      "keyboardSkipLink": true
+    },
+    {
+      "route": "/",
+      "fixture": "initial unavailable, no accepted catalog",
+      "width": 320,
+      "unavailableWarning": true,
+      "historyAccurate": true,
+      "noFalseImportClaim": true,
+      "noPageOverflow": true,
+      "keyboardSkipLink": true
+    },
+    {
+      "route": "/",
+      "fixture": "initial unavailable, no accepted catalog",
+      "width": 768,
+      "unavailableWarning": true,
+      "historyAccurate": true,
+      "noFalseImportClaim": true,
+      "noPageOverflow": true,
+      "keyboardSkipLink": true
+    },
+    {
+      "route": "/",
+      "fixture": "initial unavailable, no accepted catalog",
+      "width": 1440,
+      "unavailableWarning": true,
+      "historyAccurate": true,
+      "noFalseImportClaim": true,
+      "noPageOverflow": true,
+      "keyboardSkipLink": true
+    },
+    {
+      "route": "/catalog",
+      "fixture": "unavailable, generation1, accepted1, quarantined2",
+      "width": 320,
+      "unavailableWarning": true,
+      "historyAccurate": true,
+      "noFalseImportClaim": true,
+      "noPageOverflow": true,
+      "keyboardSkipLink": true
+    },
+    {
+      "route": "/catalog",
+      "fixture": "unavailable, generation1, accepted1, quarantined2",
+      "width": 768,
+      "unavailableWarning": true,
+      "historyAccurate": true,
+      "noFalseImportClaim": true,
+      "noPageOverflow": true,
+      "keyboardSkipLink": true
+    },
+    {
+      "route": "/catalog",
+      "fixture": "unavailable, generation1, accepted1, quarantined2",
+      "width": 1440,
+      "unavailableWarning": true,
+      "historyAccurate": true,
+      "noFalseImportClaim": true,
+      "noPageOverflow": true,
+      "keyboardSkipLink": true
+    },
+    {
+      "route": "/catalog",
+      "fixture": "initial unavailable, no accepted catalog",
+      "width": 320,
+      "unavailableWarning": true,
+      "historyAccurate": true,
+      "noFalseImportClaim": true,
+      "noPageOverflow": true,
+      "keyboardSkipLink": true
+    },
+    {
+      "route": "/catalog",
+      "fixture": "initial unavailable, no accepted catalog",
+      "width": 768,
+      "unavailableWarning": true,
+      "historyAccurate": true,
+      "noFalseImportClaim": true,
+      "noPageOverflow": true,
+      "keyboardSkipLink": true
+    },
+    {
+      "route": "/catalog",
+      "fixture": "initial unavailable, no accepted catalog",
+      "width": 1440,
+      "unavailableWarning": true,
+      "historyAccurate": true,
+      "noFalseImportClaim": true,
+      "noPageOverflow": true,
+      "keyboardSkipLink": true
+    }
+  ],
+  "pass": true
+}

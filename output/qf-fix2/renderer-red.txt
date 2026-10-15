@@ -1,0 +1,108 @@
+TAP version 13
+# Subtest: / unavailable source retains truthful prior import history
+not ok 1 - / unavailable source retains truthful prior import history
+  ---
+  duration_ms: 8.7116
+  location: 'C:\\Users\\Admin\\.codex\\worktrees\\f017\\ShowMeOut\\tests\\retailer-portal-view.test.ts:7:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    The expression evaluated to a falsy value:
+
+      assert.match(html,/1 accepted · 2 quarantined in last import/)
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\retailer-portal-view.test.ts:11:5)
+    Test.runInAsyncScope (node:async_hooks:211:14)
+    Test.run (node:internal/test_runner/test:979:25)
+    Test.start (node:internal/test_runner/test:877:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: / initial unavailable source leaves empty history with the accepted-catalog section
+not ok 2 - / initial unavailable source leaves empty history with the accepted-catalog section
+  ---
+  duration_ms: 6.4455
+  location: 'C:\\Users\\Admin\\.codex\\worktrees\\f017\\ShowMeOut\\tests\\retailer-portal-view.test.ts:14:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    The expression evaluated to a falsy value:
+
+      assert.match(html,/The provisioned source is not ready/)
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\retailer-portal-view.test.ts:18:7)
+    Test.runInAsyncScope (node:async_hooks:211:14)
+    Test.run (node:internal/test_runner/test:979:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:677:18)
+    Test.postRun (node:internal/test_runner/test:1090:19)
+    Test.run (node:internal/test_runner/test:1018:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: /catalog unavailable source retains truthful prior import history
+not ok 3 - /catalog unavailable source retains truthful prior import history
+  ---
+  duration_ms: 0.2852
+  location: 'C:\\Users\\Admin\\.codex\\worktrees\\f017\\ShowMeOut\\tests\\retailer-portal-view.test.ts:7:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    The expression evaluated to a falsy value:
+
+      assert.match(html,/1 accepted · 2 quarantined in last import/)
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\retailer-portal-view.test.ts:11:5)
+    Test.runInAsyncScope (node:async_hooks:211:14)
+    Test.run (node:internal/test_runner/test:979:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:677:18)
+    Test.postRun (node:internal/test_runner/test:1090:19)
+    Test.run (node:internal/test_runner/test:1018:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:677:7)
+  ...
+# Subtest: /catalog initial unavailable source leaves empty history with the accepted-catalog section
+not ok 4 - /catalog initial unavailable source leaves empty history with the accepted-catalog section
+  ---
+  duration_ms: 0.1014
+  location: 'C:\\Users\\Admin\\.codex\\worktrees\\f017\\ShowMeOut\\tests\\retailer-portal-view.test.ts:14:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    The expression evaluated to a falsy value:
+
+      assert.match(html,/The provisioned source is not ready/)
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\retailer-portal-view.test.ts:18:7)
+    Test.runInAsyncScope (node:async_hooks:211:14)
+    Test.run (node:internal/test_runner/test:979:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:677:18)
+    Test.postRun (node:internal/test_runner/test:1090:19)
+    Test.run (node:internal/test_runner/test:1018:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:677:7)
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 0
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 249.3459

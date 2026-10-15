@@ -1,0 +1,10 @@
+{
+  "base": "1d7566024247a1427a86eb461090e3f9a4bfac96",
+  "source": "df9f7c8073004efa642cc627babcf809fc434ded",
+  "productionDelta": "apps/retailer-portal/view.ts",
+  "exactChange": "Remove one false history sentence only",
+  "exactGitBlobByteReplacementVerified": true,
+  "apiClientAdapterContractsMigrationsDependenciesUnchanged": true,
+  "priorIndependentF1AndIntegratedEvidence": "9b3108bb9bee21258018181927684b016bc794de on1d7566024247a1427a86eb461090e3f9a4bfac96; not freshly executed",
+  "externalLiveGates": "separate BLOCKED"
+}
