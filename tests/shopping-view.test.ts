@@ -4,6 +4,16 @@ import { runInNewContext } from 'node:vm';
 import { catalogGroups, renderShoppingPage, shoppingScript } from '../apps/demo-client/shopping-view.ts';
 import { catalogSearchResponseFixture as found, handoff } from '../packages/contracts/ucp/fixtures.ts';
 
+test('each query has a labelled keyboard scroll region, including single and empty results',()=>{
+  const page=renderShoppingPage([{role:'model',text:'Visible answer.',results:[{query:'shirt <script>label</script>',response:found},{query:'empty',response:{products:[]}}]}],'csrf',false,true);
+  const regions=[...page.matchAll(/<div class="product-rail"[^>]*>/g)].map(match=>match[0]);
+  assert.equal(regions.length,2);assert(regions.every(region=>region.includes('tabindex="0"')&&region.includes('role="region"')));
+  assert.match(regions[0]!,/aria-label="Products for shirt &lt;script&gt;label&lt;\/script&gt;"/);
+  assert.match(regions[1]!,/aria-label="Products for empty"/);
+  assert.match(page,/No products returned/);assert.match(page,/View options/);
+  assert.equal((page.match(/<details class="catalog-activity"/g)??[]).length,1);
+});
+
 test('one closed activity disclosure per assistant turn counts underlying search, detail and empty reads',()=>{
   const detail={product:{...found.products[0]!,title:'Detail <script>label</script>'},buyer:'PRIVATE_BUYER',continue_url:'PRIVATE_CAPABILITY'};
   const page=renderShoppingPage([
@@ -108,4 +118,15 @@ test('missing data stays absent and unknown extension metadata is not trusted', 
   const variant = catalogGroups([{ query: 'shirt', response }])[0]!.products[0]!.variants[0]!;
   assert.equal(variant.selectable, false); assert.equal(variant.delivery, undefined);
   assert.equal(variant.seller, undefined); assert.deepEqual(variant.options, []);
+});
+
+test('offscreen catalog actions request nearest native visibility without moving unrelated or stale focus',()=>{
+  const listeners=new Map<string,(event:any)=>void>(),requests:unknown[]=[],frames:(()=>void)[]=[];
+  const document={activeElement:null as unknown,getElementById:()=>null,querySelectorAll:()=>[],addEventListener:(name:string,handler:(event:any)=>void)=>listeners.set(name,handler)};
+  runInNewContext(shoppingScript,{requestAnimationFrame:(callback:()=>void)=>frames.push(callback),document});
+  listeners.get('focusin')!({target:{matches:()=>false,scrollIntoView:()=>assert.fail('Unrelated focus must not scroll')}});assert.equal(frames.length,0);
+  const target={matches:(selector:string)=>selector==='.product-rail .detail-button',scrollIntoView:(options:unknown)=>requests.push(options)};
+  document.activeElement=target;listeners.get('focusin')!({target});frames.shift()!();
+  assert.equal(JSON.stringify(requests),JSON.stringify([{block:'nearest',inline:'nearest',behavior:'instant'}]));
+  listeners.get('focusin')!({target});document.activeElement=null;frames.shift()!();assert.equal(requests.length,1,'Focus that moved before the frame must not scroll an old card');
 });
