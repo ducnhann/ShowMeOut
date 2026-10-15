@@ -1,0 +1,27 @@
+{
+  "fixtureClock": "retained fixed adapter clock with worker advance",
+  "note": "Existing four-snapshot capacity, unchanged by QF-fix1. Long paced browser run reports unavailable after exhausted capacity, retaining accepted import and metrics.",
+  "statuses": [
+    {
+      "request": 1,
+      "status": 200
+    },
+    {
+      "request": 2,
+      "status": 200
+    },
+    {
+      "request": 3,
+      "status": 200
+    },
+    {
+      "request": 4,
+      "status": 200
+    },
+    {
+      "request": 5,
+      "status": 503,
+      "error": "snapshot_capacity_reached"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "correctedSource": "0432f382af4bf53d4e35bff3c605b43e111d51fb",
+  "rootEnvPresent": false,
+  "geminiKeyPresent": false,
+  "geminiModelPresent": false,
+  "auth0Smoke": "not configured or executed by this corrective task",
+  "claudeHostSmoke": "not configured or executed by this corrective task",
+  "frozenInstall": "existing dependency directory, lockfile up to date; not a fresh-machine install",
+  "codebaseMemory": "same showmeout-coder project; graph-first dispatchCommerce lead, direct source/rg production-caller coverage; no configuration change or exhaustive/fresh graph claim"
+}

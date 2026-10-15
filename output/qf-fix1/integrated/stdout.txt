@@ -1,0 +1,10 @@
+(node:4884) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+{"step":"retailer onboarding","phase":"normal minute-boundary pacing"}
+{"step":"prompt and known selection","phase":"normal minute-boundary pacing"}
+{"step":"stale commercial facts","phase":"normal minute-boundary pacing"}
+{"step":"channel rejection reload cancellation 320","phase":"normal minute-boundary pacing"}
+{"step":"channel rejection reload cancellation 768","phase":"normal minute-boundary pacing"}
+{"step":"channel rejection reload cancellation 1440","phase":"normal minute-boundary pacing"}
+{"step":"persisted settings and confirmed subset","phase":"normal minute-boundary pacing"}
+{"probeComplete":true,"localVerdict":"PASS","findingCount":0,"orders":1,"summaryRows":1,"accepted":1,"quarantined":2}

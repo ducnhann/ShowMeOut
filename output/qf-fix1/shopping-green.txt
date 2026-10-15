@@ -1,0 +1,134 @@
+TAP version 13
+# (node:30420) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: real client HTTP rejects disabled checkout then cancels while disabled; retained unfinished denial recovers its original key
+ok 1 - real client HTTP rejects disabled checkout then cancels while disabled; retained unfinished denial recovers its original key
+  ---
+  duration_ms: 6610.2021
+  ...
+# Subtest: only the authoritative channel-disabled rejection finishes a forbidden request; uncertainty keeps its original identity
+    # Subtest: exact checkout denial
+    ok 1 - exact checkout denial
+      ---
+      duration_ms: 8.3878
+      ...
+    # Subtest: exact cart denial
+    ok 2 - exact cart denial
+      ---
+      duration_ms: 8.655
+      ...
+    # Subtest: bare status
+    ok 3 - bare status
+      ---
+      duration_ms: 8.2633
+      ...
+    # Subtest: bare code
+    ok 4 - bare code
+      ---
+      duration_ms: 6.9103
+      ...
+    # Subtest: null
+    ok 5 - null
+      ---
+      duration_ms: 6.1737
+      ...
+    # Subtest: malformed messages
+    ok 6 - malformed messages
+      ---
+      duration_ms: 6.7854
+      ...
+    # Subtest: wrong capability
+    ok 7 - wrong capability
+      ---
+      duration_ms: 6.3651
+      ...
+    # Subtest: wrong version
+    ok 8 - wrong version
+      ---
+      duration_ms: 6.6153
+      ...
+    # Subtest: missing envelope
+    ok 9 - missing envelope
+      ---
+      duration_ms: 6.6457
+      ...
+    # Subtest: contradictory status
+    ok 10 - contradictory status
+      ---
+      duration_ms: 6.8258
+      ...
+    # Subtest: conflicting messages
+    ok 11 - conflicting messages
+      ---
+      duration_ms: 6.7507
+      ...
+    # Subtest: other forbidden
+    ok 12 - other forbidden
+      ---
+      duration_ms: 7.1358
+      ...
+    # Subtest: uncertain HTTP 401
+    ok 13 - uncertain HTTP 401
+      ---
+      duration_ms: 6.2396
+      ...
+    # Subtest: uncertain HTTP 429
+    ok 14 - uncertain HTTP 429
+      ---
+      duration_ms: 6.5615
+      ...
+    # Subtest: uncertain HTTP 500
+    ok 15 - uncertain HTTP 500
+      ---
+      duration_ms: 6.7037
+      ...
+    # Subtest: uncertain HTTP 503
+    ok 16 - uncertain HTTP 503
+      ---
+      duration_ms: 6.3943
+      ...
+    # Subtest: in-flight conflict
+    ok 17 - in-flight conflict
+      ---
+      duration_ms: 6.201
+      ...
+    # Subtest: network loss
+    ok 18 - network loss
+      ---
+      duration_ms: 6.8365
+      ...
+    # Subtest: malformed success
+    ok 19 - malformed success
+      ---
+      duration_ms: 69.5584
+      ...
+    1..19
+ok 2 - only the authoritative channel-disabled rejection finishes a forbidden request; uncertainty keeps its original identity
+  ---
+  duration_ms: 198.9558
+  ...
+# Subtest: journal identity, restart, backup and dispatch preserve the reviewed revision
+ok 3 - journal identity, restart, backup and dispatch preserve the reviewed revision
+  ---
+  duration_ms: 17.3868
+  ...
+# Subtest: real UCP HTTP active cart, preconditions, replay and one-cart admission
+    # Subtest: controller merges one cart, fences stale tabs and recovers lost replies by original key
+    ok 1 - controller merges one cart, fences stale tabs and recovers lost replies by original key
+      ---
+      duration_ms: 4579.3999
+      ...
+    1..1
+ok 4 - real UCP HTTP active cart, preconditions, replay and one-cart admission
+  ---
+  duration_ms: 10253.6826
+  ...
+1..4
+# tests 24
+# suites 0
+# pass 24
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 17661.8932

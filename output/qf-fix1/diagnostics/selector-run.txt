@@ -1,0 +1,28 @@
+(node:23764) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+{"step":"retailer onboarding","phase":"normal minute-boundary pacing"}
+{"step":"prompt and known selection","phase":"normal minute-boundary pacing"}
+{"step":"stale commercial facts","phase":"normal minute-boundary pacing"}
+QF step: channel rejection reload cancellation 320
+node:internal/modules/run_main:122
+    triggerUncaughtException(
+    ^
+
+locator.waitFor: Error: strict mode violation: getByText('Request rejected. channel_disabled', { exact: true }) resolved to 2 elements:
+    1) <p>Request rejected. channel_disabled</p> aka getByLabel('Conversation').getByText('Request rejected. channel_disabled')
+    2) <p role="status">Request rejected. channel_disabled</p> aka locator('#shopping-state').getByText('Request rejected.')
+
+Call log:
+  - waiting for getByText('Request rejected. channel_disabled', { exact: true }) to be visible
+    - waiting for "https://localhost:59311/" navigation to finish...
+    - navigated to "https://localhost:59311/"
+
+    at <anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\output\qf-fix1\integrated.ts:69:265) {
+  log: [
+    "  - waiting for getByText('Request rejected. channel_disabled', { exact: true }) to be visible",
+    '    - waiting for "https://localhost:59311/" navigation to finish...',
+    '    - navigated to "https://localhost:59311/"'
+  ]
+}
+
+Node.js v22.14.0

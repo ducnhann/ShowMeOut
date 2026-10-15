@@ -1,0 +1,4 @@
+{
+  "step": "channel rejection reload cancellation 320",
+  "error": "Error: locator.waitFor: Error: strict mode violation: getByText('Request rejected. channel_disabled', { exact: true }) resolved to 2 elements:\n    1) <p>Request rejected. channel_disabled</p> aka getByLabel('Conversation').getByText('Request rejected. channel_disabled')\n    2) <p role=\"status\">Request rejected. channel_disabled</p> aka locator('#shopping-state').getByText('Request rejected.')\n\nCall log:\n\u001b[2m  - waiting for getByText('Request rejected. channel_disabled', { exact: true }) to be visible\u001b[22m\n\u001b[2m    - waiting for \"https://localhost:59311/\" navigation to finish...\u001b[22m\n\u001b[2m    - navigated to \"https://localhost:59311/\"\u001b[22m\n"
+}

@@ -1,0 +1,153 @@
+TAP version 13
+# (node:28148) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: only the authoritative channel-disabled rejection finishes a forbidden request; uncertainty keeps its original identity
+    # Subtest: exact checkout denial
+    not ok 1 - exact checkout denial
+      ---
+      duration_ms: 9.0785
+      location: 'C:\\Users\\Admin\\.codex\\worktrees\\f017\\ShowMeOut\\tests\\shopping-actions.test.ts:45:35'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly equal:
+
+        false !== true
+
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: 'strictEqual'
+      stack: |-
+        TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\shopping-actions.test.ts:50:56)
+        async Test.run (node:internal/test_runner/test:980:9)
+        async TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\shopping-actions.test.ts:45:27)
+        async Test.run (node:internal/test_runner/test:980:9)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+    # Subtest: exact cart denial
+    not ok 2 - exact cart denial
+      ---
+      duration_ms: 7.2268
+      location: 'C:\\Users\\Admin\\.codex\\worktrees\\f017\\ShowMeOut\\tests\\shopping-actions.test.ts:45:35'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly equal:
+
+        false !== true
+
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: 'strictEqual'
+      stack: |-
+        TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\shopping-actions.test.ts:50:56)
+        async Test.run (node:internal/test_runner/test:980:9)
+        async TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\shopping-actions.test.ts:45:27)
+        async Test.run (node:internal/test_runner/test:980:9)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+    # Subtest: bare status
+    ok 3 - bare status
+      ---
+      duration_ms: 7.196
+      ...
+    # Subtest: bare code
+    ok 4 - bare code
+      ---
+      duration_ms: 7.1216
+      ...
+    # Subtest: null
+    ok 5 - null
+      ---
+      duration_ms: 7.133
+      ...
+    # Subtest: malformed messages
+    ok 6 - malformed messages
+      ---
+      duration_ms: 6.3622
+      ...
+    # Subtest: wrong capability
+    ok 7 - wrong capability
+      ---
+      duration_ms: 7.3387
+      ...
+    # Subtest: wrong version
+    ok 8 - wrong version
+      ---
+      duration_ms: 7.0714
+      ...
+    # Subtest: missing envelope
+    ok 9 - missing envelope
+      ---
+      duration_ms: 6.7678
+      ...
+    # Subtest: contradictory status
+    ok 10 - contradictory status
+      ---
+      duration_ms: 7.1917
+      ...
+    # Subtest: conflicting messages
+    ok 11 - conflicting messages
+      ---
+      duration_ms: 7.4277
+      ...
+    # Subtest: other forbidden
+    ok 12 - other forbidden
+      ---
+      duration_ms: 6.5459
+      ...
+    # Subtest: uncertain HTTP 401
+    ok 13 - uncertain HTTP 401
+      ---
+      duration_ms: 6.4669
+      ...
+    # Subtest: uncertain HTTP 429
+    ok 14 - uncertain HTTP 429
+      ---
+      duration_ms: 6.7023
+      ...
+    # Subtest: uncertain HTTP 500
+    ok 15 - uncertain HTTP 500
+      ---
+      duration_ms: 6.9161
+      ...
+    # Subtest: uncertain HTTP 503
+    ok 16 - uncertain HTTP 503
+      ---
+      duration_ms: 6.7118
+      ...
+    # Subtest: in-flight conflict
+    ok 17 - in-flight conflict
+      ---
+      duration_ms: 6.7501
+      ...
+    # Subtest: network loss
+    ok 18 - network loss
+      ---
+      duration_ms: 8.5674
+      ...
+    # Subtest: malformed success
+    ok 19 - malformed success
+      ---
+      duration_ms: 114.3981
+      ...
+    1..19
+not ok 1 - only the authoritative channel-disabled rejection finishes a forbidden request; uncertainty keeps its original identity
+  ---
+  duration_ms: 249.1771
+  location: 'C:\\Users\\Admin\\.codex\\worktrees\\f017\\ShowMeOut\\tests\\shopping-actions.test.ts:26:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..1
+# tests 20
+# suites 0
+# pass 17
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 772.5152

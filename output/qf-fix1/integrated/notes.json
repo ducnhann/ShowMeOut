@@ -1,0 +1,83 @@
+{
+  "reviewedSha": "0432f382af4bf53d4e35bff3c605b43e111d51fb",
+  "scope": "Single integrated local DB/API/adapter/worker/portal/shopper/retailer run; actual browser/HTTP; synthetic model/operator seams and bounded origin bridge only",
+  "services": {
+    "operator": "https://localhost:49213",
+    "shopper": "https://localhost:49214",
+    "retailer": "https://localhost:49215",
+    "api": "http://127.0.0.1:49223"
+  },
+  "notes": [
+    {
+      "phase": "adapter-preview-approval-import",
+      "accepted": 1,
+      "quarantined": 2,
+      "invalidMapRejected": true,
+      "actualReadOnlyAdapter": true
+    },
+    {
+      "regression": "QF-F1",
+      "width": 320,
+      "upstreamStatus": 403,
+      "upstreamCode": "channel_disabled",
+      "newCheckoutEffects": 0,
+      "uiOutcome": "rejected",
+      "pendingAfterReload": false,
+      "keyboardCancelWhileDisabled": true,
+      "cancelEffects": 1
+    },
+    {
+      "regression": "QF-F1",
+      "width": 768,
+      "upstreamStatus": 403,
+      "upstreamCode": "channel_disabled",
+      "newCheckoutEffects": 0,
+      "uiOutcome": "rejected",
+      "pendingAfterReload": false,
+      "keyboardCancelWhileDisabled": true,
+      "cancelEffects": 1
+    },
+    {
+      "regression": "QF-F1",
+      "width": 1440,
+      "upstreamStatus": 403,
+      "upstreamCode": "channel_disabled",
+      "newCheckoutEffects": 0,
+      "uiOutcome": "rejected",
+      "pendingAfterReload": false,
+      "keyboardCancelWhileDisabled": true,
+      "cancelEffects": 1
+    }
+  ],
+  "keyboardCriticalInteractions": true,
+  "widths": [
+    320,
+    768,
+    1440
+  ],
+  "maliciousFieldsEscaped": true,
+  "acceptedRows": 1,
+  "quarantinedRows": 2,
+  "currentTranscriptQuantity": 2,
+  "duplicateAddEffects": 1,
+  "staleCartEffects": 0,
+  "lostReplyExtraEffects": 0,
+  "originalKeyAndRevisionReplayed": true,
+  "stalePriceAndStockOrders": 0,
+  "twoGuestIsolation": true,
+  "twoScopeIsolation": true,
+  "channelDisabledEffects": 0,
+  "policyStaleOrders": 0,
+  "sameCheckoutAccountRecovery": true,
+  "originalShopTabRetained": true,
+  "confirmedUnpaidOrders": 1,
+  "summaryRows": 1,
+  "trustedChannel": "web_agent",
+  "amountMatchesRetailer": true,
+  "migrationRerunPreservedState": true,
+  "pageErrors": [],
+  "completedRemainingChecks": true,
+  "localVerdict": "PASS",
+  "findingCount": 0,
+  "pass": true
+}

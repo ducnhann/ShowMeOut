@@ -1,0 +1,59 @@
+{
+  "reviewedSha": "a92a381a58d4dfc209acd38622d37e792d03ed96",
+  "scope": "Single integrated local DB/API/adapter/worker/portal/shopper/retailer run; actual browser/HTTP; synthetic model/operator seams and bounded origin bridge only",
+  "services": {
+    "operator": "https://localhost:56238",
+    "shopper": "https://localhost:56239",
+    "retailer": "https://localhost:56240",
+    "api": "http://127.0.0.1:56248"
+  },
+  "notes": [
+    {
+      "phase": "adapter-preview-approval-import",
+      "accepted": 1,
+      "quarantined": 2,
+      "invalidMapRejected": true,
+      "actualReadOnlyAdapter": true
+    },
+    {
+      "finding": "QF-F1",
+      "upstreamStatus": 403,
+      "upstreamCode": "channel_disabled",
+      "newRetailerEffects": 0,
+      "uiOutcome": "pending",
+      "cancelDisabledAcrossReload": true,
+      "explicitCancelResult": "pending"
+    }
+  ],
+  "keyboardCriticalInteractions": true,
+  "widths": [
+    320,
+    768,
+    1440
+  ],
+  "maliciousFieldsEscaped": true,
+  "acceptedRows": 1,
+  "quarantinedRows": 2,
+  "currentTranscriptQuantity": 2,
+  "duplicateAddEffects": 1,
+  "staleCartEffects": 0,
+  "lostReplyExtraEffects": 0,
+  "originalKeyAndRevisionReplayed": true,
+  "stalePriceAndStockOrders": 0,
+  "twoGuestIsolation": true,
+  "twoScopeIsolation": true,
+  "channelDisabledEffects": 0,
+  "policyStaleOrders": 0,
+  "sameCheckoutAccountRecovery": true,
+  "originalShopTabRetained": true,
+  "confirmedUnpaidOrders": 1,
+  "summaryRows": 1,
+  "trustedChannel": "web_agent",
+  "amountMatchesRetailer": true,
+  "migrationRerunPreservedState": true,
+  "pageErrors": [],
+  "completedRemainingChecks": true,
+  "localVerdict": "FAIL",
+  "findingCount": 1,
+  "pass": false
+}
