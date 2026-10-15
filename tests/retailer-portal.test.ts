@@ -27,6 +27,7 @@ test('portal keeps tokens private, separates cookies and enforces session, Origi
       if(endpoint.pathname==='/admin/source')return {status:200,body:{state:'not_configured',fields:[]}};
       if(endpoint.pathname==='/admin/imports')return {status:200,body:{catalog:null,imports:[],jobs:[],quarantine:[]}};
       if(endpoint.pathname==='/admin/mappings')return {status:200,body:{mappings:[]}};
+      if(endpoint.pathname==='/admin/channels')return {status:200,body:{revision:1,channels:{claude:false,web_agent:false}}};
       if(endpoint.pathname==='/admin/checkout-policy')return {status:200,body:{state:'not_configured'}};
       return {status:403,body:{error:'insufficient_scope'}};
     }});
@@ -47,7 +48,7 @@ test('portal keeps tokens private, separates cookies and enforces session, Origi
     assert.equal((await app.inject({...form,headers:{...form.headers,origin:'https://evil.example'}})).statusCode,403);
     assert.equal((await app.inject({...form,headers:{host:'operator.example',cookie,'content-type':'application/x-www-form-urlencoded'}})).statusCode,403);
     assert.equal((await app.inject({url:'/checkout',headers:{...headers,cookie}})).statusCode,200);
-    assert.match((await app.inject({url:'/channels',headers:{...headers,cookie}})).body,/Pending R4/);
+    assert.match((await app.inject({url:'/channels',headers:{...headers,cookie}})).body,/Coming soon/);
   }finally{await app.close();}
 });
 

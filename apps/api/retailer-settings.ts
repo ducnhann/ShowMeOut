@@ -1,0 +1,53 @@
+import {createHash} from 'node:crypto';
+import type {Pool,PoolClient} from 'pg';
+import {z} from 'zod';
+import type {Scope} from '../../packages/contracts/catalog.ts';
+import {RetailerOrderSchema} from '../../packages/contracts/commerce.ts';
+import {AppError} from '../../packages/contracts/errors.ts';
+import {scoped} from './db.ts';
+import {shoppingLock} from './guest-shopping.ts';
+import {ChannelSchema,ChannelPolicySchema,type Channel} from '../../packages/contracts/retailer-settings.ts';
+export {ChannelSchema,ChannelPolicySchema,type Channel} from '../../packages/contracts/retailer-settings.ts';
+const writeSchema=ChannelPolicySchema.omit({revision:true}).extend({expectedRevision:ChannelPolicySchema.shape.revision});
+export async function channelPolicy(pool:Pool,scope:Scope){
+  return scoped(pool,scope,async db=>{const row=(await db.query('SELECT revision,claude,web_agent FROM retailer_settings')).rows[0];
+    return ChannelPolicySchema.parse({revision:row?Number(row.revision):1,channels:{claude:row?.claude??false,web_agent:row?.web_agent??false}});});
+}
+export async function channelEnabled(db:PoolClient,channel:Channel){
+  const row=(await db.query('SELECT claude,web_agent FROM retailer_settings FOR SHARE')).rows[0];return row?.[channel]===true;
+}
+export async function requireChannel(db:PoolClient,channel:unknown){
+  const parsed=ChannelSchema.safeParse(channel);if(!parsed.success||!await channelEnabled(db,parsed.data))throw new AppError('channel_disabled',403);
+}
+export async function setChannelPolicy(pool:Pool,scope:Scope,input:unknown,actor:string){
+  const body=writeSchema.parse(input);if(!actor||actor.length>401)throw new AppError('invalid_operator');
+  return scoped(pool,scope,async db=>{
+    await shoppingLock(db,scope);const row=(await db.query('SELECT revision FROM retailer_settings FOR UPDATE')).rows[0];
+    if(!row||Number(row.revision)!==body.expectedRevision||body.expectedRevision===Number.MAX_SAFE_INTEGER)throw new AppError('channel_policy_conflict',409);
+    const revision=body.expectedRevision+1;
+    await db.query('UPDATE retailer_settings SET revision=$1,claude=$2,web_agent=$3',[revision,body.channels.claude,body.channels.web_agent]);
+    await db.query('INSERT INTO retailer_setting_events(tenant_id,environment,revision,claude,web_agent,actor_hash) VALUES($1,$2,$3,$4,$5,$6)',[scope.tenant,scope.environment,revision,body.channels.claude,body.channels.web_agent,createHash('sha256').update(actor).digest('hex')]);
+    return {revision,channels:body.channels};
+  });
+}
+export async function recordConfirmedOrder(db:PoolClient,scope:Scope,input:unknown,channel:unknown){
+  const order=RetailerOrderSchema.parse(input),provenance=ChannelSchema.safeParse(channel);
+  await db.query(`INSERT INTO retailer_order_summaries(tenant_id,environment,order_id,status,currency,amount,placed_at,channel) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+    ON CONFLICT(tenant_id,environment,order_id) DO UPDATE SET status=excluded.status,amount=excluded.amount,placed_at=excluded.placed_at`,
+    [scope.tenant,scope.environment,order.id,order.status,order.currency,order.total,order.created_at,provenance.success?provenance.data:null]);
+}
+const safeNumber=(value:unknown)=>{const number=Number(value);if(!Number.isSafeInteger(number)||number<0)throw new AppError('sales_amount_out_of_range',503);return number;};
+export async function sales(pool:Pool,scope:Scope,days:7|30|90,now=new Date()){
+  if(![7,30,90].includes(days)||!Number.isFinite(now.getTime()))throw new AppError('invalid_sales_window');
+  const start=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()-days+1));
+  return scoped(pool,scope,async db=>{
+    const rows=(await db.query("SELECT (placed_at AT TIME ZONE 'UTC')::date::text AS day,COALESCE(channel,'unknown') AS channel,count(*)::int AS count,sum(amount)::text AS amount FROM retailer_order_summaries WHERE status='placed' AND placed_at>=$1 AND placed_at<=$2 GROUP BY 1,2",[start,now])).rows;
+    const byDay=Array.from({length:days},(_,index)=>({day:new Date(start.getTime()+index*86400000).toISOString().slice(0,10),orderCount:0,orderAmountMinor:0}));
+    const byChannel=(['claude','web_agent','unknown'] as const).map(channel=>({channel,orderCount:0,orderAmountMinor:0}));
+    let orderAmountMinor=0,orderCount=0;
+    for(const row of rows){const amount=safeNumber(row.amount),day=byDay.find(day=>day.day===row.day)!,channel=byChannel.find(channel=>channel.channel===row.channel)!;
+      day.orderCount+=row.count;day.orderAmountMinor=safeNumber(day.orderAmountMinor+amount);channel.orderCount+=row.count;channel.orderAmountMinor=safeNumber(channel.orderAmountMinor+amount);orderCount+=row.count;orderAmountMinor=safeNumber(orderAmountMinor+amount);}
+    const pendingCount=Number((await db.query("SELECT count(*)::int AS n FROM operation_intents WHERE kind='create_checkout' AND state IN ('executing','unknown_outcome') AND dispatched_at>=$1 AND dispatched_at<=$2",[start,now])).rows[0].n);
+    return {currency:'VND' as const,synthetic:true as const,days,from:start.toISOString(),to:now.toISOString(),orderCount,orderAmountMinor,pendingCount,byDay,byChannel};
+  });
+}

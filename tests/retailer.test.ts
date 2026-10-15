@@ -1,3 +1,5 @@
+import {prepareFixtureOperation as prepareOperation} from './fixtures/channels.ts';
+import {approveFixtureMapping as approveMapping} from './fixtures/channels.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -7,12 +9,11 @@ import { retailerOperations } from '../apps/api/retailer.ts';
 import { AppError } from '../packages/contracts/errors.ts';
 import { localPostgres } from '../scripts/local-postgres.ts';
 import { database, scoped } from '../apps/api/db.ts';
-import { approveMapping } from '../apps/api/catalog.ts';
 import { defaultMapping } from '../packages/contracts/catalog.ts';
 import { executeRetailerOperation, lookupRetailerOperation } from '../apps/mock-retailer/commerce.ts';
 import { seedRetailer } from '../apps/mock-retailer/server.ts';
 import { retailerItems } from '../packages/contracts/retailer-fixture.ts';
-import { executeOperation, prepareOperation, recoverOperation, setCommerceGrant } from '../apps/api/operations.ts';
+import { executeOperation, recoverOperation, setCommerceGrant } from '../apps/api/operations.ts';
 import { shoppingLock } from '../apps/api/guest-shopping.ts';
 import type { RetailerOperation } from '../packages/contracts/commerce.ts';
 

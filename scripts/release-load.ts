@@ -1,3 +1,4 @@
+import {channelPolicy,setChannelPolicy} from '../apps/api/retailer-settings.ts';
 import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
@@ -45,6 +46,8 @@ try {
   await seedRetailer(retailerDb, expandedRetailerItems, 2);
   const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: 0 });
   const mapping = await approveMapping(pool, scope, defaultMapping, 'release-load');
+  const policy=await channelPolicy(pool,scope);
+  await setChannelPolicy(pool,scope,{expectedRevision:policy.revision,channels:{claude:true,web_agent:true}},'synthetic-release-load-opt-in');
   const refresh = async () => { await enqueueImport(pool, scope, mapping); await runImportJob(pool, scope, retailerOrigin, token, true); refreshes++; };
   await refresh();
   const variant = (await searchCatalog(pool, scope, 'ao thun xanh'))[0]!;

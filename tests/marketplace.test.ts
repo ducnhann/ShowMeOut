@@ -1,3 +1,4 @@
+import {approveFixtureMapping as approveMapping} from './fixtures/channels.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -5,7 +6,7 @@ import { rm } from 'node:fs/promises';
 import { localPostgres } from '../scripts/local-postgres.ts';
 import { database } from '../apps/api/db.ts';
 import { apiServer } from '../apps/api/server.ts';
-import { approveMapping, searchCatalog } from '../apps/api/catalog.ts';
+import { searchCatalog } from '../apps/api/catalog.ts';
 import { defaultMapping, mapItem, type Scope } from '../packages/contracts/catalog.ts';
 import { marketplaceRetailerItems, retailerItems } from '../packages/contracts/retailer-fixture.ts';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';

@@ -13,7 +13,8 @@ import {retailerPortal} from '../../apps/retailer-portal/server.ts';
 import {runImportJob} from '../../apps/worker/jobs.ts';
 import {englishMapping} from './retailer-adapter.ts';
 import {retailerServer,seedRetailer} from '../../apps/mock-retailer/server.ts';
-import {retailerCheckoutPolicy} from '../../apps/api/retailer.ts';
+import {platformProfile} from '../../apps/demo-client/ucp.ts';
+import {retailerOperations,retailerCheckoutPolicy} from '../../apps/api/retailer.ts';
 
 // Synthetic login only: actual API JWT validation, HTTP adapter, worker and PostgreSQL remain in use.
 export async function portalFixture(portalOrigin='https://operator.example',checkoutHostedOrigin?:string){
@@ -42,7 +43,8 @@ export async function portalFixture(portalOrigin='https://operator.example',chec
     const apiOrigin='http://127.0.0.1:'+await availablePort();
     const checkoutProof=randomUUID();
     if(checkoutHostedOrigin){checkoutDb=database(pg.retailerUrl);await seedRetailer(checkoutDb);checkoutRetailer=retailerServer(checkoutDb,checkoutProof,{hostedOrigin:checkoutHostedOrigin});checkoutOrigin=await checkoutRetailer.listen({host:'127.0.0.1',port:0});}
-    api=apiServer(pool,{origin:apiOrigin,issuer:'https://identity.example/',scope,operatorSubjects:['operator'],authenticate,catalogSource:{origin:sourceOrigin,token:sourceToken},checkoutPolicy:checkoutOrigin?retailerCheckoutPolicy(checkoutOrigin,checkoutProof,true):undefined});
+    api=apiServer(pool,{origin:apiOrigin,issuer:'https://identity.example/',scope,operatorSubjects:['operator'],authenticate,catalogSource:{origin:sourceOrigin,token:sourceToken},checkoutPolicy:checkoutOrigin?retailerCheckoutPolicy(checkoutOrigin,checkoutProof,true):undefined,
+      ...(checkoutOrigin?{guestShopping:true,commerce:{retailer:retailerOperations(checkoutOrigin,checkoutProof,true,checkoutHostedOrigin)},ucp:{platformProfileUrl:'https://platform.example/.well-known/ucp',platformProfile:platformProfile(true)},ucpCommerce:{retailer:retailerOperations(checkoutOrigin,checkoutProof,true,checkoutHostedOrigin)}}:{})});
     await api.listen({host:'127.0.0.1',port:Number(new URL(apiOrigin).port)});
     const apiCall=async(route:string,body?:unknown,proof=token)=>{
       const response=await fetch(new URL(route,apiOrigin),{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+proof,...(body===undefined?{}:{'content-type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -53,7 +55,7 @@ export async function portalFixture(portalOrigin='https://operator.example',chec
     // Loopback bridge mirrors production JSON decoding and its unchanged 262144-byte ceiling; not production HTTPS/DNS.
     const boundedRemote=async(endpoint:URL,proof:string,method:'GET'|'POST'|'PUT',body?:unknown)=>new Promise<{status:number;body:unknown}>((resolve,reject)=>{
       const encoded=body===undefined?undefined:Buffer.from(JSON.stringify(body));
-      const sent=request(new URL(endpoint.pathname,apiOrigin),{method,timeout:10000,headers:{authorization:'Bearer '+proof,accept:'application/json',...(encoded?{'content-type':'application/json','content-length':String(encoded.length)}:{})}},response=>{
+      const sent=request(new URL(endpoint.pathname+endpoint.search,apiOrigin),{method,timeout:10000,headers:{authorization:'Bearer '+proof,accept:'application/json',...(encoded?{'content-type':'application/json','content-length':String(encoded.length)}:{})}},response=>{
         const status=response.statusCode??0;
         if(status>=300&&status<400||!String(response.headers['content-type']).startsWith('application/json')){response.resume();reject(new Error('ucp_profile_response_rejected'));return;}
         let size=0;const chunks:Buffer[]=[];
@@ -70,7 +72,7 @@ export async function portalFixture(portalOrigin='https://operator.example',chec
         return reply.header('set-cookie',`__Host-smo_operator=${raw}; Path=/; Secure; HttpOnly; SameSite=Lax`).redirect('/catalog');
       });},
       remote:boundedRemote});
-    return {portal,api,pool,scope,admin,apiCall,token,foreignToken,readToken,sourceToken,csrf,sourceOrigin,journalPath,close,wireReads,checkoutRetailer,checkoutDb,checkoutOrigin,checkoutProof,
+    return {portal,api,pool,scope,admin,apiCall,token,foreignToken,readToken,sourceToken,csrf,sourceOrigin,journalPath,close,wireReads,checkoutRetailer,checkoutDb,checkoutOrigin,checkoutProof,apiOrigin,pg,
       worker:async()=>{now+=300001;return runImportJob(pool,scope,sourceOrigin,sourceToken,true);}};
   }catch(error){await close();throw error;}
 }

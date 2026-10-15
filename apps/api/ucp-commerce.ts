@@ -44,7 +44,7 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
       !negotiated(`dev.ucp.shopping.${kind}`)) throw new AppError('unsupported_platform');
     uuid.parse(request.headers['request-id']);
     if (!(await validators).getSchema('https://ucp.dev/schemas/ucp.json#/$defs/platform_schema')!(platform.ucp)) throw new AppError('unsupported_platform');
-    return owner;
+    return { ...owner, channel: 'web_agent' as const };
   };
   const render = async (kind: 'cart' | 'checkout', owner: CommerceOwner, resource: Row, messages: Row[] = []) => {
     const ajv = await validators;
@@ -167,7 +167,7 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
           for (const line of raw) {
             if (line.quantity > 20 || line.parent_id || (line.item.quantity_unit &&
               (line.item.quantity_unit.unit !== 'C62' || (line.item.quantity_unit.scale ?? 0) !== 0))) throw new AppError('unsupported_quantity');
-            const variant = await getCatalogItem(pool, scope, uuid.parse(line.item.id));
+            const variant = await getCatalogItem(pool, scope, uuid.parse(line.item.id), 'web_agent');
             result.push({ variantId: variant.retailerVariantId, quantity: line.quantity });
           }
           return result;

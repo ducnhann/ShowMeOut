@@ -111,7 +111,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     const path=request.url.split('?')[0]!;
     if(/^\/admin(?:\/|$)/.test(path)){
       if(!operators.size)throw new AppError('operator_binding_required',403);
-      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy'].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
+      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/channels','/admin/sales'].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
       const principal=await config.authenticate(request.headers.authorization,read?'catalog:read':'catalog:write');
       if(!operators.has(principal.subject))throw new AppError('operator_not_bound',403);
       verifiedAdmins.set(request,principal);
@@ -179,7 +179,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
         JOIN imports i ON (i.tenant_id,i.environment,i.id)=(q.tenant_id,q.environment,q.import_id)
         ORDER BY i.created_at DESC LIMIT 100`)).rows }));
   });
-  registerRetailerAdmin(app,pool,config.scope,config.catalogSource,config.checkoutPolicy);
+  registerRetailerAdmin(app,pool,config.scope,adminPrincipal,config.catalogSource,config.checkoutPolicy);
   app.route({ method: ['GET','POST','DELETE'], url: '/mcp', handler: async (request, reply) => {
     const server = new McpServer({ name: 'showmeout', version: '0.1.0' }, { instructions: mcpInstructions(Boolean(config.commerce)) });
     const toolErrors: string[] = []; const onError = (code: string) => { toolErrors.push(code); };
@@ -199,18 +199,23 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       await checkSession((args as { shoppingSession?: string }).shoppingSession);
       const { query, queries, limit } = args;
       if ((query === undefined) === (queries === undefined)) throw new AppError('invalid_search');
-      if (query !== undefined) return searchCatalog(pool, config.scope, query, limit);
+      try {
+      if (query !== undefined) return await searchCatalog(pool, config.scope, query, limit, 'claude');
       const groups = [];
-      for (const each of queries!) groups.push({ query: each, items: await searchCatalog(pool, config.scope, each, limit) });
+      for (const each of queries!) groups.push({ query: each, items: await searchCatalog(pool, config.scope, each, limit, 'claude') });
       return { groups };
-    }, productsView, value => ('groups' in value ? value.groups.every(group => group.items.length === 0) : value.length === 0) ? NO_MATCH_NOTICE : undefined));
+      } catch (error) {
+        if (!(error instanceof AppError) || error.code !== 'channel_disabled') throw error;
+        return { groups: (queries ?? [query!]).map(query => ({query,items:[]})), notice: 'channel_disabled: Retailer disabled MCP discovery. Products are hidden until the retailer enables this channel.' };
+      }
+    }, productsView, value => 'notice' in value ? value.notice : ('groups' in value ? value.groups.every(group => group.items.length === 0) : value.length === 0) ? NO_MATCH_NOTICE : undefined));
     server.registerTool('get_product', {
       title: 'Product details', description: 'Retrieve a canonical sellable variant by the ID returned by search_products. Stale commercial values are suppressed.' +
         (config.commerce ? ' Pass the shoppingSession from start_shopping_session when you have one.' : ''),
       inputSchema: z.object({ id: z.string().uuid(), ...sessionArg }).strict(), annotations: { readOnlyHint: true, openWorldHint: false }, ...viewTool,
     }, args => result(async () => {
       await checkSession((args as { shoppingSession?: string }).shoppingSession);
-      return getCatalogItem(pool, config.scope, args.id);
+      return getCatalogItem(pool, config.scope, args.id, 'claude');
     }, productView));
     if (config.commerce) registerMcpCommerce(server, pool, config.scope, config.commerce.retailer, request.ip, onError);
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });

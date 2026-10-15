@@ -1,3 +1,4 @@
+import {ChannelPolicySchema,SalesSchema} from '../../packages/contracts/retailer-settings.ts';
 import Fastify from 'fastify';
 import path from 'node:path';
 import { z, ZodError } from 'zod';
@@ -54,20 +55,28 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   for(const route of ['/','/catalog','/checkout','/channels'])app.get(route,async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
     if(!session)return reply.redirect('/login');
-    // Backend authorization is checked even for placeholder pages.
+    // Every page verifies backend operator authorization.
     const source=sourceSchema.parse(await call(session.accessToken,'/admin/source'));
     const status=statusSchema.parse(await call(session.accessToken,'/admin/imports'));
     const mappings=z.object({mappings:z.array(z.object({id:z.string().uuid(),definition:MappingSchema,approved_at:z.string()})).max(20)}).parse(await call(session.accessToken,'/admin/mappings'));
     const policy=route==='/checkout'?z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policy:CheckoutPolicySchema}),z.object({state:z.literal('not_configured')})]).parse(await call(session.accessToken,'/admin/checkout-policy')):undefined;
-    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy));
+    const channels=route==='/channels'?ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels')):undefined;
+    const query=z.object({days:z.enum(['7','30','90']).optional()}).strict().parse(request.query);
+    const sales=route==='/'?SalesSchema.parse(await call(session.accessToken,'/admin/sales?days='+(query.days??'7'))):undefined;
+    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy,channels,sales));
   });
   app.post('/actions/:action',async(request,reply)=>{
     const body=z.record(z.string(),z.string().max(200)).parse(request.body);
     const session=requireClientSession(journal,request,body.csrf,'operator');
-    const action=z.enum(['preview','approve','import','checkout-policy']).parse((request.params as {action:string}).action);
+    const action=z.enum(['preview','approve','import','checkout-policy','channels']).parse((request.params as {action:string}).action);
     if(busy.has(session.owner))throw new AppError('action_in_progress',409);
     busy.add(session.owner);
     try{
+      if(action==='channels'){
+        if(Object.keys(body).some(key=>!['csrf','expectedRevision','claude','web_agent'].includes(key))||['claude','web_agent'].some(key=>body[key]!==undefined&&body[key]!=='on'))throw new AppError('invalid_input');
+        ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels','PUT',{expectedRevision:Number(body.expectedRevision),channels:{claude:body.claude==='on',web_agent:body.web_agent==='on'}}));
+        return reply.redirect('/channels');
+      }
       if(action==='checkout-policy'){
         if(Object.keys(body).some(key=>!['csrf','expectedRevision','mode',...recipientFields].includes(key)))throw new AppError('invalid_input',400);
         const policy=CheckoutPolicyWriteSchema.parse({expectedRevision:Number(body.expectedRevision),mode:body.mode,fields:Object.fromEntries(recipientFields.map(field=>[field,body[field]]))});
@@ -104,7 +113,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const message=error instanceof Error?error.message:'';
     const code=error instanceof AppError?error.code:error instanceof ZodError?'invalid_input':message==='csrf_denied'?'csrf_denied':message==='sign_in_required'?'sign_in_required':'portal_request_failed';
     const status=error instanceof AppError?error.status:code==='csrf_denied'?403:code==='sign_in_required'?401:code==='invalid_input'?400:502;
-    reply.code(status).type('text/html').send(portalPage(request.url==='/actions/checkout-policy'?'/checkout':'/error',undefined,{},{state:'unavailable',fields:[]},undefined,[],code));
+    reply.code(status).type('text/html').send(portalPage(request.url==='/actions/checkout-policy'?'/checkout':request.url==='/actions/channels'?'/channels':'/error',undefined,{},{state:'unavailable',fields:[]},undefined,[],code));
   });
   return app;
 }

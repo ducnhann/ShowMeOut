@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { MappingSchema, mapItem, sourceIdentity, normalizeSearch, defaultMapping, type Mapping, type Scope, type CatalogItem } from '../../packages/contracts/catalog.ts';
 import { searchTerms, wordStartPattern } from '../../packages/contracts/search.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
+import { requireChannel, type Channel } from './retailer-settings.ts';
 import { scoped } from './db.ts';
 
 export async function approveMapping(pool: Pool, scope: Scope, input: unknown, approver: string) {
@@ -115,10 +116,11 @@ export async function activate(pool: Pool, scope: Scope, mappingId: string, expe
 
 // limit counts products, not rows: every matching offer (size, colour, seller) of the first `limit` products is returned, so a
 // product card can offer all of its variants and sellers. Rows of one product stay together, in source order.
-export async function searchCatalog(pool: Pool, scope: Scope, query: string, limit = 10) {
+export async function searchCatalog(pool: Pool, scope: Scope, query: string, limit = 10, channel?: Channel) {
   if (query.length > 200 || !Number.isInteger(limit) || limit < 1 || limit > 50) throw new AppError('invalid_search');
   const terms = searchTerms(normalizeSearch(query)).map(wordStartPattern);
   return scoped(pool, scope, async db => {
+    if (channel) await requireChannel(db, channel);
     const result = await db.query(`WITH matched AS (SELECT canonical_id AS id, product_id, source_id, item, mapping_id, generation, observed_at,
         commercial_expires_at, commercial_expires_at>now() AS fresh
         FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND (' ' || search_text) LIKE ALL($1::text[])),
@@ -138,8 +140,9 @@ function publicItem(row: { item: CatalogItem; id: string; product_id: string; fr
     ...(item.options ? { options: item.options } : {}), ...(item.seller ? { seller: item.seller } : {}),
     ...(item.delivery ? { delivery: { ...item.delivery, feeMinor: row.fresh ? item.delivery.feeMinor : null } } : {}) };
 }
-export async function getCatalogItem(pool: Pool, scope: Scope, id: string) {
+export async function getCatalogItem(pool: Pool, scope: Scope, id: string, channel?: Channel) {
   return scoped(pool, scope, async db => {
+    if (channel) await requireChannel(db, channel);
     const result = await db.query(`SELECT canonical_id AS id,product_id,item,mapping_id,generation,observed_at,commercial_expires_at,
       commercial_expires_at>now() AS fresh FROM variants WHERE canonical_id=$1 AND tombstone_revision IS NULL AND descriptive_expires_at>now()`, [id]);
     if (!result.rowCount) throw new AppError('not_found', 404);
@@ -180,8 +183,9 @@ export async function catalogImageOrigins(pool: Pool, scope: Scope) {
   });
 }
 
-export async function listCatalogItems(pool: Pool, scope: Scope) {
+export async function listCatalogItems(pool: Pool, scope: Scope, channel?: Channel) {
   return scoped(pool, scope, async db => {
+    if (channel) await requireChannel(db, channel);
     // ponytail: bounded full scan serves the 60-variant demo; use product-key pagination when the catalog grows.
     const result = await db.query(`SELECT canonical_id AS id, product_id, item, mapping_id, generation, observed_at,
       commercial_expires_at, commercial_expires_at>now() AS fresh

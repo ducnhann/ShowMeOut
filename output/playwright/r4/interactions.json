@@ -1,0 +1,42 @@
+{
+  "environment": "Windows Node22 / Edge headless; loopback HTTPS proxies; real PostgreSQL, middleware, MCP SDK, UCP HTTP, retailer; synthetic operator login, local signed JWT (not Auth0 smoke)",
+  "urls": [
+    "https://localhost:<operator-port>/channels",
+    "https://localhost:<operator-port>/?days=7|30|90"
+  ],
+  "notes": [
+    {
+      "viewport": 320,
+      "keyboard": "focus + Space toggles, Enter saves; reload persisted",
+      "mcpDisabled": true,
+      "ucpDisabled": true,
+      "noPageOverflow": true
+    },
+    {
+      "viewport": 768,
+      "keyboard": "focus + Space toggles, Enter saves; reload persisted",
+      "mcpDisabled": true,
+      "ucpDisabled": true,
+      "noPageOverflow": true
+    },
+    {
+      "viewport": 1440,
+      "keyboard": "focus + Space toggles, Enter saves; reload persisted",
+      "mcpDisabled": true,
+      "ucpDisabled": true,
+      "noPageOverflow": true
+    },
+    {
+      "journey": "MCP cart → checkout → actual retailer browser review and confirmation → two MCP polls → one dashboard order",
+      "orders": 1,
+      "amountMatchesRetailer": true,
+      "unpaid": true,
+      "ucpCartAddsNoOrder": true,
+      "windows": [
+        7,
+        30,
+        90
+      ]
+    }
+  ]
+}

@@ -28,7 +28,7 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
   const ownerFor = async (args: { shoppingSession?: string }, write = false) => {
     const owner = await guestOwner(pool, scope, 'mcp', args.shoppingSession);
     await admitShopping(pool, scope, guestIp, 'mcp', write ? 'write' : 'request', owner);
-    return owner;
+    return { ...owner, channel: 'claude' as const };
   };
   const result = toolResult('commerce_unavailable', onError);
   const { cartView, operationView } = enrichedViews(ids => catalogLinesByRetailerVariant(pool, scope, ids));
@@ -44,7 +44,7 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
       if (!raw.items?.length) throw new AppError('items_required');
       const mapped = [];
       for (const item of raw.items) {
-        const variant = await getCatalogItem(pool, scope, item.variantId);
+        const variant = await getCatalogItem(pool, scope, item.variantId, 'claude');
         if (!variant.snapshotFresh || variant.availability !== 'in_stock') throw new AppError('variant_unavailable', 409);
         mapped.push({ variantId: variant.retailerVariantId, quantity: item.quantity });
       }

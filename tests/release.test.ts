@@ -1,3 +1,5 @@
+import {prepareFixtureOperation as prepareOperation} from './fixtures/channels.ts';
+import {approveFixtureMapping as approveMapping} from './fixtures/channels.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
@@ -6,9 +8,9 @@ import path from 'node:path';
 import { localPostgres } from '../scripts/local-postgres.ts';
 import { database, scoped } from '../apps/api/db.ts';
 import { apiServer } from '../apps/api/server.ts';
-import { approveMapping, searchCatalog } from '../apps/api/catalog.ts';
+import { searchCatalog } from '../apps/api/catalog.ts';
 import { commerceControls, setCommerceControl } from '../apps/api/commerce-controls.ts';
-import { executeOperation, prepareOperation, recoverOperation, setCommerceGrant, readCart } from '../apps/api/operations.ts';
+import { executeOperation, recoverOperation, setCommerceGrant, readCart } from '../apps/api/operations.ts';
 import { retailerOperations } from '../apps/api/retailer.ts';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
 import { enqueueImport, runImportJob } from '../apps/worker/jobs.ts';

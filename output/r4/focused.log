@@ -1,0 +1,169 @@
+TAP version 13
+# Subtest: one MCP shopping session keeps one cart: grouped search, active cart, refused second cart
+ok 1 - one MCP shopping session keeps one cart: grouped search, active cart, refused second cart
+  ---
+  duration_ms: 7477.8406
+  ...
+# (node:8396) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: new scopes start disabled and protected channel writes use an expected revision
+ok 2 - new scopes start disabled and protected channel writes use an expected revision
+  ---
+  duration_ms: 7013.3989
+  ...
+# Subtest: actual MCP/UCP routes enforce trusted channel across discovery, mutations, owned reads and re-enable
+ok 3 - actual MCP/UCP routes enforce trusted channel across discovery, mutations, owned reads and re-enable
+  ---
+  duration_ms: 8439.4681
+  ...
+# Subtest: disable commits before queued dispatch admission; prior unknown dispatch recovers without a new execute
+ok 4 - disable commits before queued dispatch admission; prior unknown dispatch recovers without a new execute
+  ---
+  duration_ms: 14025.3897
+  ...
+# Subtest: 007 is idempotent, preserves migrated baseline, defaults future scopes off and forces scoped RLS
+ok 5 - 007 is idempotent, preserves migrated baseline, defaults future scopes off and forces scoped RLS
+  ---
+  duration_ms: 9940.0172
+  ...
+# (node:30356) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: authoritative checkout sync counts a confirmed unpaid retailer order exactly once
+ok 6 - authoritative checkout sync counts a confirmed unpaid retailer order exactly once
+  ---
+  duration_ms: 6845.3543
+  ...
+# Subtest: UTC windows use retailer timestamps, unknown provenance stays explicit, summaries are scoped and private
+ok 7 - UTC windows use retailer timestamps, unknown provenance stays explicit, summaries are scoped and private
+  ---
+  duration_ms: 7604.5196
+  ...
+# Subtest: uncertain requests count only unresolved dispatched checkout creation by original dispatch time
+ok 8 - uncertain requests count only unresolved dispatched checkout creation by original dispatch time
+  ---
+  duration_ms: 14122.4192
+  ...
+# (node:29176) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: portal keeps tokens private, separates cookies and enforces session, Origin and CSRF
+ok 9 - portal keeps tokens private, separates cookies and enforces session, Origin and CSRF
+  ---
+  duration_ms: 117.8301
+  ...
+# Subtest: wire-bounded 100-row preview reaches explicit approval and real worker import with full URLs
+ok 10 - wire-bounded 100-row preview reaches explicit approval and real worker import with full URLs
+  ---
+  duration_ms: 15973.4272
+  ...
+# Subtest: production portal login requests catalog scopes, isolated PKCE cookie and managed callback
+ok 11 - production portal login requests catalog scopes, isolated PKCE cookie and managed callback
+  ---
+  duration_ms: 19.1757
+  ...
+# Subtest: source preview validates unsafe URLs before projection and keeps invalid row issues
+ok 12 - source preview validates unsafe URLs before projection and keeps invalid row issues
+  ---
+  duration_ms: 13062.2194
+  ...
+# Subtest: real HTTP adapter/API and PostgreSQL worker: preview, approval, pending, activation, quarantine and foreign IDs
+ok 13 - real HTTP adapter/API and PostgreSQL worker: preview, approval, pending, activation, quarantine and foreign IDs
+  ---
+  duration_ms: 10218.1378
+  ...
+# Subtest: admin retains its OAuth challenge even when the database is unavailable
+ok 14 - admin retains its OAuth challenge even when the database is unavailable
+  ---
+  duration_ms: 88.7845
+  ...
+# Subtest: public MCP never advertises OAuth or challenges callers, including catalog-only mode and query strings
+ok 15 - public MCP never advertises OAuth or challenges callers, including catalog-only mode and query strings
+  ---
+  duration_ms: 10.6
+  ...
+# Subtest: request log records route patterns, status and error codes but never query strings or credentials
+ok 16 - request log records route patterns, status and error codes but never query strings or credentials
+  ---
+  duration_ms: 9.9837
+  ...
+# (node:28608) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: locked UCP mutation projections, independent fixtures and opt-in profiles
+ok 17 - locked UCP mutation projections, independent fixtures and opt-in profiles
+  ---
+  duration_ms: 639.7699
+  ...
+# Subtest: independent commerce journal survives restart and rejects changed keys, foreign owners and uncertain replacements
+ok 18 - independent commerce journal survives restart and rejects changed keys, foreign owners and uncertain replacements
+  ---
+  duration_ms: 15.4997
+  ...
+# Subtest: UCP browser profile/login remains public; private shopping and unsafe form origins fail closed
+ok 19 - UCP browser profile/login remains public; private shopping and unsafe form origins fail closed
+  ---
+  duration_ms: 80.0668
+  ...
+# Subtest: UCP HTTP commerce, hosted confirmation, ownership and durable lost-response recovery
+    # Subtest: headers, schemas and credentials reject writes before effects
+    ok 1 - headers, schemas and credentials reject writes before effects
+      ---
+      duration_ms: 127.4317
+      ...
+    # Subtest: create/replay, full cart edits, voucher feedback and cross-client ownership
+    ok 2 - create/replay, full cart edits, voucher feedback and cross-client ownership
+      ---
+      duration_ms: 188.301
+      ...
+    # Subtest: checkout ignores overlapping cart payload; update and pre-review complete cannot place orders
+    ok 3 - checkout ignores overlapping cart payload; update and pre-review complete cannot place orders
+      ---
+      duration_ms: 221.7944
+      ...
+    # Subtest: hosted review fences changed revisions; confirmation produces one minimal order
+    ok 4 - hosted review fences changed revisions; confirmation produces one minimal order
+      ---
+      duration_ms: 151.2477
+      ...
+    # Subtest: retailer commit with a lost response is reconciled with the same UCP key
+    ok 5 - retailer commit with a lost response is reconciled with the same UCP key
+      ---
+      duration_ms: 64.8591
+      ...
+    # Subtest: all enabled UCP retailer writes recover a committed effect without redispatch
+    ok 6 - all enabled UCP retailer writes recover a committed effect without redispatch
+      ---
+      duration_ms: 286.0693
+      ...
+    # Subtest: official MCP and UCP yield equivalent retailer totals and completed orders with separate ownership
+    ok 7 - official MCP and UCP yield equivalent retailer totals and completed orders with separate ownership
+      ---
+      duration_ms: 186.4145
+      ...
+    # Subtest: client and middleware restart after wire-response loss recover one committed effect
+    ok 8 - client and middleware restart after wire-response loss recover one committed effect
+      ---
+      duration_ms: 255.2623
+      ...
+    # Subtest: retailer price and stock changes are surfaced; cancellation and expiry are authoritative
+    ok 9 - retailer price and stock changes are surfaced; cancellation and expiry are authoritative
+      ---
+      duration_ms: 252.2417
+      ...
+    # Subtest: revoked grants reject cached responses and cannot be auto-provisioned active again
+    ok 10 - revoked grants reject cached responses and cannot be auto-provisioned active again
+      ---
+      duration_ms: 9.8675
+      ...
+    1..10
+ok 20 - UCP HTTP commerce, hosted confirmation, ownership and durable lost-response recovery
+  ---
+  duration_ms: 9241.3533
+  ...
+1..20
+# tests 30
+# suites 0
+# pass 30
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 40320.9115

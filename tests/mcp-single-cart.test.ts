@@ -1,3 +1,4 @@
+import {approveFixtureMapping as approveMapping} from './fixtures/channels.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -7,7 +8,6 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { localPostgres, availablePort } from '../scripts/local-postgres.ts';
 import { database } from '../apps/api/db.ts';
 import { apiServer, type RequestLogEntry } from '../apps/api/server.ts';
-import { approveMapping } from '../apps/api/catalog.ts';
 import { defaultMapping, type Scope } from '../packages/contracts/catalog.ts';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
 import { retailerOperations } from '../apps/api/retailer.ts';

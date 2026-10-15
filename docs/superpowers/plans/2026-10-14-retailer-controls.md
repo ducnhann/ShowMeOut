@@ -56,7 +56,7 @@ Checkout policy: retailer checkout-policy.ts + retailer migration, hosted.ts/com
 ### Task R4: Exposure controls and confirmed synthetic sales
 
 **Files**
-- Create: `apps/api/retailer-settings.ts`, `migrations/006-retailer-settings.sql`, `tests/retailer-channels.test.ts`, `tests/retailer-metrics.test.ts`.
+- Create: `apps/api/retailer-settings.ts`, `migrations/007-retailer-settings.sql`, `tests/retailer-channels.test.ts`, `tests/retailer-metrics.test.ts`. A3 consumes middleware migration 006 for UCP revisions; preserve it and use 007 for these settings.
 - Modify: `apps/api/retailer-admin.ts`, `server.ts`, `catalog.ts`, `operations.ts`, `mcp-commerce.ts`, `ucp.ts`, `ucp-commerce.ts`; `apps/retailer-portal/server.ts`, `view.ts`; `scripts/migrate.ts`, affected DB setup/tests, `HANDOFF.md`, `README.md`, `docs/DEVELOPER_OWNERSHIP.md`.
 - AC: `docs/jarvis/ac/R4.md`.
 

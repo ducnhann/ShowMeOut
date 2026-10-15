@@ -1,3 +1,4 @@
+import {channelPolicy,setChannelPolicy} from '../apps/api/retailer-settings.ts';
 import { randomUUID } from 'node:crypto';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -34,6 +35,8 @@ try {
     await db.query('INSERT INTO tenants VALUES($1,$2)', [scope.tenant, scope.environment]);
     await db.query('INSERT INTO catalogs(tenant_id,environment) VALUES($1,$2)', [scope.tenant, scope.environment]);
   });
+  const policy=await channelPolicy(pool,scope);
+  await setChannelPolicy(pool,scope,{expectedRevision:policy.revision,channels:{claude:true,web_agent:true}},'synthetic-demo-opt-in');
   await api.listen({ host: '127.0.0.1', port });
   const admin = async (endpoint: string, body: unknown) => {
     const response = await fetch(`${origin}${endpoint}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });

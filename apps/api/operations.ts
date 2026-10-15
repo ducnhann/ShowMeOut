@@ -6,9 +6,10 @@ import type { RetailerOperation } from '../../packages/contracts/commerce.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { scoped } from './db.ts';
 import { requireGuestLifetime, shoppingLock } from './guest-shopping.ts';
+import { requireChannel, recordConfirmedOrder, type Channel } from './retailer-settings.ts';
 import { requireCommerceWrites } from './commerce-controls.ts';
 
-export type CommerceOwner = { subject: string; client: string };
+export type CommerceOwner = { subject: string; client: string; channel?: Channel };
 export type RetailerIntent = RetailerOperation extends infer Operation ? Operation extends RetailerOperation ? Omit<Operation, 'operationId' | 'ownerKey' | 'buyerSubject'> : never : never;
 type Outcome = Record<string, unknown> & { status: 'succeeded' | 'failed_confirmed' };
 export type RetailerOperations = {
@@ -74,6 +75,7 @@ export async function prepareOperation(pool: Pool, scope: Scope, owner: Commerce
         return { id: existing.id as string, state: existing.state as string };
       }
     }
+    if (!intent.type.startsWith('cancel_')) await requireChannel(db, owner.channel);
     if (Number((await db.query('SELECT count(*) FROM operation_intents')).rows[0].count) >= 50000) throw new AppError('shopping_capacity_reached', 503);
     if (options.singleCart && intent.type === 'create_cart' && await activeCartId(db, owner)) throw new AppError('active_cart_exists', 409);
     await requireCommerceWrites(db, scope, intent.type.includes('checkout') ? 'checkout' : 'cart');
@@ -86,9 +88,9 @@ export async function prepareOperation(pool: Pool, scope: Scope, owner: Commerce
     await db.query(`UPDATE operation_intents SET state='expired',updated_at=now()
       WHERE subject=$1 AND client_id=$2 AND slot=$3 AND state='prepared' AND valid_until<=now()`,
     [owner.subject, owner.client, operationSlot]);
-    const inserted = await db.query(`INSERT INTO operation_intents(tenant_id,environment,subject,client_id,slot,kind,request_hash,input,state,id)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,'prepared',COALESCE($9::uuid,gen_random_uuid())) ON CONFLICT DO NOTHING RETURNING id,state`,
-    [scope.tenant, scope.environment, owner.subject, owner.client, operationSlot, intent.type, hash, intent, requestedId ?? null]);
+    const inserted = await db.query(`INSERT INTO operation_intents(tenant_id,environment,subject,client_id,slot,kind,request_hash,input,state,id,channel)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,'prepared',COALESCE($9::uuid,gen_random_uuid()),$10) ON CONFLICT DO NOTHING RETURNING id,state`,
+    [scope.tenant, scope.environment, owner.subject, owner.client, operationSlot, intent.type, hash, intent, requestedId ?? null, owner.channel ?? null]);
     if (inserted.rowCount) return inserted.rows[0] as { id: string; state: string };
     if (requestedId) {
       const raced = (await db.query('SELECT id,state,request_hash FROM operation_intents WHERE id=$1 AND subject=$2 AND client_id=$3',
@@ -103,20 +105,20 @@ export async function prepareOperation(pool: Pool, scope: Scope, owner: Commerce
   });
 }
 
-async function recordResources(db: PoolClient, scope: Scope, operation: { id: string; subject: string; client_id: string }, outcome: Outcome) {
+async function recordResources(db: PoolClient, scope: Scope, operation: { id: string; subject: string; client_id: string; channel: Channel | null }, outcome: Outcome) {
   for (const [kind, ttl] of [['cart', '24 hours'], ['checkout', '30 minutes']] as const) {
     const value = outcome[kind]; const id = value && typeof value === 'object' ? (value as Record<string, unknown>).id : undefined;
     if (!z.string().uuid().safeParse(id).success) continue;
-    await db.query(`INSERT INTO owned_resources(tenant_id,environment,subject,client_id,kind,retailer_id,operation_id,expires_at,state)
-      VALUES($1,$2,$3,$4,$5,$6,$7,now()+$8::interval,$9) ON CONFLICT(tenant_id,environment,kind,retailer_id)
+    await db.query(`INSERT INTO owned_resources(tenant_id,environment,subject,client_id,kind,retailer_id,operation_id,expires_at,state,channel)
+      VALUES($1,$2,$3,$4,$5,$6,$7,now()+$8::interval,$9,$10) ON CONFLICT(tenant_id,environment,kind,retailer_id)
       DO UPDATE SET state=excluded.state`,
-    [scope.tenant, scope.environment, operation.subject, operation.client_id, kind, id, operation.id, ttl, value]);
+    [scope.tenant, scope.environment, operation.subject, operation.client_id, kind, id, operation.id, ttl, value, operation.channel]);
   }
 }
 
 async function saveOutcome(pool: Pool, scope: Scope, id: string, outcome: Outcome) {
   return scoped(pool, scope, async db => {
-    const operation = (await db.query('SELECT id,subject,client_id FROM operation_intents WHERE id=$1 FOR UPDATE', [id])).rows[0];
+    const operation = (await db.query('SELECT id,subject,client_id,channel FROM operation_intents WHERE id=$1 FOR UPDATE', [id])).rows[0];
     if (!operation) throw new AppError('operation_not_found', 404);
     await db.query('UPDATE operation_intents SET state=$1,outcome=$2,lease=NULL,lease_until=NULL,updated_at=now() WHERE id=$3', [stateFor(outcome), outcome, id]);
     if (outcome.status === 'succeeded') await recordResources(db, scope, operation, outcome);
@@ -128,6 +130,10 @@ export async function recoverOperation(pool: Pool, scope: Scope, owner: Commerce
   const operation = await scoped(pool, scope, async db => {
     const row = (await db.query('SELECT * FROM operation_intents WHERE id=$1 AND subject=$2 AND client_id=$3', [id, owner.subject, owner.client])).rows[0];
     if (!row) throw new AppError('operation_not_found', 404);
+    if (row.state === 'prepared') {
+      if (!row.kind.startsWith('cancel_')) await requireChannel(db, row.channel);
+      return { terminal: true, row };
+    }
     if (['succeeded','failed_confirmed','expired'].includes(row.state)) return { terminal: true, row };
     await db.query('UPDATE operation_intents SET state=$1,last_recovery_at=now(),updated_at=now() WHERE id=$2', ['unknown_outcome', id]);
     return { terminal: false, row };
@@ -167,10 +173,11 @@ export async function executeOperation(pool: Pool, scope: Scope, owner: Commerce
       await db.query("UPDATE operation_intents SET state='failed_confirmed',outcome=$1,updated_at=now() WHERE id=$2", [outcome, id]);
       return { dispatch: false, terminal: true, row: { ...row, state: 'failed_confirmed', outcome } };
     }
+    if (!row.kind.startsWith('cancel_')) await requireChannel(db, row.channel);
     await requireCommerceWrites(db, scope, row.kind.includes('checkout') ? 'checkout' : 'cart');
     if (Number((await db.query("SELECT count(*) FROM operation_intents WHERE state='executing' AND lease_until>now()")).rows[0].count) >= 12) throw new AppError('retailer_busy', 429);
     const lease = randomUUID();
-    await db.query("UPDATE operation_intents SET state='executing',lease=$1,lease_until=now()+interval '1 minute',updated_at=now() WHERE id=$2", [lease, id]);
+    await db.query("UPDATE operation_intents SET state='executing',dispatched_at=COALESCE(dispatched_at,now()),lease=$1,lease_until=now()+interval '1 minute',updated_at=now() WHERE id=$2", [lease, id]);
     return { dispatch: true, terminal: false, row };
   });
   if (claimed.terminal) return { id, state: claimed.row.state, outcome: claimed.row.outcome };
@@ -242,7 +249,7 @@ export async function syncCheckout(pool: Pool, scope: Scope, owner: CommerceOwne
     await requireGuestLifetime(db, owner);
     const grant = (await db.query('SELECT status FROM commerce_grants WHERE subject=$1 AND client_id=$2', [owner.subject, owner.client])).rows[0];
     if (grant?.status !== 'active') throw new AppError('grant_inactive', 403);
-    return (await db.query(`SELECT operation_id,state FROM owned_resources
+    return (await db.query(`SELECT operation_id,state,channel FROM owned_resources
       WHERE subject=$1 AND client_id=$2 AND kind='checkout' AND retailer_id=$3 AND expires_at>now()-interval '7 days'`, [owner.subject, owner.client, checkoutId])).rows[0];
   });
   if (!owned) throw new AppError('ownership_denied', 403);
@@ -255,9 +262,10 @@ export async function syncCheckout(pool: Pool, scope: Scope, owner: CommerceOwne
   await scoped(pool, scope, async db => {
     await db.query(`UPDATE owned_resources SET state=$1 WHERE subject=$2 AND client_id=$3 AND kind='checkout' AND retailer_id=$4`,
     [checkout, owner.subject, owner.client, checkoutId]);
-    if (orderId && order) await db.query(`INSERT INTO owned_resources(tenant_id,environment,subject,client_id,kind,retailer_id,operation_id,expires_at,state)
-      VALUES($1,$2,$3,$4,'order',$5,$6,now()+interval '7 days',$7) ON CONFLICT(tenant_id,environment,kind,retailer_id)
-      DO UPDATE SET state=excluded.state`, [scope.tenant, scope.environment, owner.subject, owner.client, orderId, owned.operation_id, order]);
+    if (orderId && order) await db.query(`INSERT INTO owned_resources(tenant_id,environment,subject,client_id,kind,retailer_id,operation_id,expires_at,state,channel)
+      VALUES($1,$2,$3,$4,'order',$5,$6,now()+interval '7 days',$7,$8) ON CONFLICT(tenant_id,environment,kind,retailer_id)
+      DO UPDATE SET state=excluded.state`, [scope.tenant, scope.environment, owner.subject, owner.client, orderId, owned.operation_id, order, owned.channel]);
+    if (checkout.status === 'completed' && order) await recordConfirmedOrder(db, scope, order, owned.channel);
   });
   return { checkout, ...(order ? { order } : {}) };
 }

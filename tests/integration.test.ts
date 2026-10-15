@@ -1,3 +1,5 @@
+import {prepareFixtureOperation as prepareOperation} from './fixtures/channels.ts';
+import {approveFixtureMapping as approveMapping} from './fixtures/channels.ts';
 import { guestOwner } from '../apps/api/guest-shopping.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +9,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { localPostgres, availablePort } from '../scripts/local-postgres.ts';
 import { database, scoped } from '../apps/api/db.ts';
-import { activate, approveMapping, searchCatalog, getCatalogItem } from '../apps/api/catalog.ts';
+import { activate, searchCatalog, getCatalogItem } from '../apps/api/catalog.ts';
 import { defaultMapping, type Scope } from '../packages/contracts/catalog.ts';
 import { retailerItems } from '../packages/contracts/retailer-fixture.ts';
 import { expandedRetailerItems } from '../packages/contracts/retailer-fixture.ts';
@@ -18,7 +20,7 @@ import { apiServer } from '../apps/api/server.ts';
 import { AppError } from '../packages/contracts/errors.ts';
 import { fetchSnapshot, retailerOperations } from '../apps/api/retailer.ts';
 import { executeRetailerOperation, lookupRetailerOperation } from '../apps/mock-retailer/commerce.ts';
-import { executeOperation, getOperation, listRecentOperations, prepareOperation, recoverOperation, setCommerceGrant, syncCheckout } from '../apps/api/operations.ts';
+import { executeOperation, getOperation, listRecentOperations, recoverOperation, setCommerceGrant, syncCheckout } from '../apps/api/operations.ts';
 import { seedBuyer } from '../apps/mock-retailer/hosted.ts';
 import {reviewWithRecipient} from './fixtures/checkout-policy.ts';
 

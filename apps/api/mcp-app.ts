@@ -108,12 +108,12 @@ const cart = (value: CartLike, lines?: ReadonlyMap<string, LineInfo>) => ({ id: 
 
 // After a search that finds nothing the model must report it, not retry: every retry would add another card to the chat.
 export const NO_MATCH_NOTICE = 'No product matched. This shop does not sell it. Tell the shopper that and stop: do not search again with other words or synonyms and do not suggest other products unless the shopper asks. The shopping card has its own search box.';
-export const productsView = (value: readonly ItemLike[] | { groups: { query: string; items: ItemLike[] }[] }): View => {
+export const productsView = (value: readonly ItemLike[] | { groups: { query: string; items: ItemLike[] }[]; notice?: string }): View => {
   if (!('groups' in value)) return { v: 1, kind: 'products', items: value.map(item), ...(value.length ? {} : { notice: NO_MATCH_NOTICE }) };
   const unique = new Map<string, ItemLike>();
   const groups = value.groups.map(group => ({ query: group.query,
     itemIds: group.items.map(entry => { if (!unique.has(entry.id)) unique.set(entry.id, entry); return entry.id; }) }));
-  return { v: 1, kind: 'products', items: [...unique.values()].map(item), groups, ...(unique.size ? {} : { notice: NO_MATCH_NOTICE }) };
+  return { v: 1, kind: 'products', items: [...unique.values()].map(item), groups, ...(unique.size ? {} : { notice: value.notice ?? NO_MATCH_NOTICE }) };
 };
 export const productView = (value: ItemLike): View => ({ v: 1, kind: 'product', item: item(value) });
 // The core returns validated retailer records typed as plain objects; these builders narrow them (and copy only the shown fields).

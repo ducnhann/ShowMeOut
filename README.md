@@ -2,7 +2,7 @@
 
 ShowMeOut connects one independent retailer HTTP API to MCP and UCP using an approved catalog mapping, PostgreSQL import and shared commerce core.
 
-**Current:** public catalog; opt-in privately owned guest cart/vouchers; retailer-hosted guest/account checkout, explicit confirmation and status polling; an MCP Apps view (product cards, cart, retailer checkout handoff) for hosts that render `ui://` resources. Checkout completion means synthetic order placement with no payment collected. Auth0 protects operators, not shoppers.
+**Current:** operator portal for scoped channel controls, catalog onboarding, retailer checkout requirements and synthetic order metrics; public catalog when its channel is enabled; opt-in privately owned guest cart/vouchers; retailer-hosted guest/account checkout, explicit confirmation and status polling; an MCP Apps view (product cards, cart, retailer checkout handoff) for hosts that render `ui://` resources. Checkout completion means synthetic order placement with no payment collected. Auth0 protects operators, not shoppers.
 
 **Planned:** stable hosting for the Claude connector; integrated UCP shopping UI with hosted handoff or native sandbox checkout. Native payment is not implemented. Google-reference basket transfer is outside scope.
 
@@ -21,7 +21,9 @@ Read [HANDOFF.md](HANDOFF.md) for current status/next work. Load other documents
 | Commerce adapter | [retailer contract](docs/RETAILER_CONTRACT.md) |
 | Release/restore/shutdown | [runbook](docs/RELEASE_RUNBOOK.md) |
 
-Baseline commit f43032a records the earlier 66-test snapshot. Subsequent uncommitted code cleanup corrected checkout reuse, retailer validation, guest metadata and payment/model claims; the full suite passed 68 tests, with final edits followed by 20 passing affected tests. See [current audit](docs/IMPLEMENTATION_AUDIT_2026-10-03.md). Fresh install/remote CI and current real-host/browser acceptance remain unverified. Historical reports are [archived](docs/history/README.md).
+R1–R3 are accepted; R4 is submitted for independent review. See the [R4 coder packet](docs/jarvis/reports/R4-coder.md) for source SHA, exact checks and local browser evidence. Older audit snapshots are historical. Real Auth0/provider/host smoke and remote CI remain separate external checks.
+
+New tenant/environment scopes start with MCP and UCP disabled. An authorized operator explicitly enables them at `/channels`; migration007 preserves existing scopes enabled. Channel disable blocks discovery and new dispatch while retaining owned reads, cancellation and lookup recovery. The overview shows only ShowMeOut-confirmed synthetic orders, with no payment collected, UTC 7/30/90-day windows and uncertain checkout requests separate. Missing provenance is explicit Unknown.
 
 ## Account-free local demo
 

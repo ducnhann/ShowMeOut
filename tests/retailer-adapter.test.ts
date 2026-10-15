@@ -1,10 +1,11 @@
+import {approveFixtureMapping as approveMapping} from './fixtures/channels.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {randomUUID} from 'node:crypto';
 import {rm} from 'node:fs/promises';
 import {localPostgres} from '../scripts/local-postgres.ts';
 import {database,scoped} from '../apps/api/db.ts';
-import {activate,approveMapping,preview,searchCatalog} from '../apps/api/catalog.ts';
+import {activate,preview,searchCatalog} from '../apps/api/catalog.ts';
 import {defaultMapping,MappingSchema} from '../packages/contracts/catalog.ts';
 import {retailerItems} from '../packages/contracts/retailer-fixture.ts';
 import {englishMapping,englishItem} from './fixtures/retailer-adapter.ts';

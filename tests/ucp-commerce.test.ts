@@ -1,3 +1,4 @@
+import {approveFixtureMapping as approveMapping} from './fixtures/channels.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -10,7 +11,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { database, scoped } from '../apps/api/db.ts';
 import { apiServer } from '../apps/api/server.ts';
-import { approveMapping, searchCatalog } from '../apps/api/catalog.ts';
+import { searchCatalog } from '../apps/api/catalog.ts';
 import { defaultMapping, type Scope } from '../packages/contracts/catalog.ts';
 import { retailerItems } from '../packages/contracts/retailer-fixture.ts';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';

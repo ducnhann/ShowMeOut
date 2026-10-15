@@ -1,0 +1,789 @@
+$ tsx --test tests/*.test.ts
+TAP version 13
+# Subtest: every admin route binds an otherwise valid operator subject to the configured retailer before DB work
+ok 1 - every admin route binds an otherwise valid operator subject to the configured retailer before DB work
+  ---
+  duration_ms: 440.9141
+  ...
+# Subtest: JWT auth verifies issuer, audience, client, expiry, scope and user permission
+ok 2 - JWT auth verifies issuer, audience, client, expiry, scope and user permission
+  ---
+  duration_ms: 713.9794
+  ...
+# Subtest: v2 flat mapping and preview preserve v1 canonical facts and reject ambiguous transforms
+ok 3 - v2 flat mapping and preview preserve v1 canonical facts and reject ambiguous transforms
+  ---
+  duration_ms: 20.6667
+  ...
+# Subtest: VND mapping rejects rounding, coercion and unsafe URLs; Vietnamese search preserves display separately
+ok 4 - VND mapping rejects rounding, coercion and unsafe URLs; Vietnamese search preserves display separately
+  ---
+  duration_ms: 2.589
+  ...
+# Subtest: retailer fetch refuses private targets and insecure nonlocal URLs
+ok 5 - retailer fetch refuses private targets and insecure nonlocal URLs
+  ---
+  duration_ms: 1.2529
+  ...
+# Subtest: UCP profile discovery refuses private or insecure addresses
+ok 6 - UCP profile discovery refuses private or insecure addresses
+  ---
+  duration_ms: 0.683
+  ...
+# Subtest: catalog source selects its own complete credential pair and preserves legacy fallback
+ok 7 - catalog source selects its own complete credential pair and preserves legacy fallback
+  ---
+  duration_ms: 4.8996
+  ...
+# Subtest: retailer adapter startup errors never echo a database credential
+ok 8 - retailer adapter startup errors never echo a database credential
+  ---
+  duration_ms: 2143.6896
+  ...
+# (node:14268) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: five recipient field modes enforce exact supported bounds without custom fields
+ok 9 - five recipient field modes enforce exact supported bounds without custom fields
+  ---
+  duration_ms: 5.368
+  ...
+# Subtest: retailer owns a persistent revisioned checkout policy behind its bearer boundary
+ok 10 - retailer owns a persistent revisioned checkout policy behind its bearer boundary
+  ---
+  duration_ms: 13277.8869
+  ...
+# Subtest: redeemed guest checkout recovers new information and storefront login on the same ID with old sessions revoked
+ok 11 - redeemed guest checkout recovers new information and storefront login on the same ID with old sessions revoked
+  ---
+  duration_ms: 10824.1152
+  ...
+# Subtest: operator portal saves only retailer policy over fixed authenticated HTTP with scope, CSRF and revision guards
+ok 12 - operator portal saves only retailer policy over fixed authenticated HTTP with scope, CSRF and revision guards
+  ---
+  duration_ms: 8113.1862
+  ...
+# Subtest: policy update and guest-session replacement fence concurrent confirmation under the shared lock order
+ok 13 - policy update and guest-session replacement fence concurrent confirmation under the shared lock order
+  ---
+  duration_ms: 7293.228
+  ...
+# Subtest: mandatory retailer login rejects crafted guest entry and already-issued guest confirmation
+ok 14 - mandatory retailer login rejects crafted guest entry and already-issued guest confirmation
+  ---
+  duration_ms: 4867.6642
+  ...
+# (node:30988) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: guest UCP and MCP shopping, browser recovery, late retailer identity and admission
+    # Subtest: bootstrap is idempotent and anonymous admin access remains denied
+    ok 1 - bootstrap is idempotent and anonymous admin access remains denied
+      ---
+      duration_ms: 438.6221
+      ...
+    # Subtest: anonymous cart, replay, foreign proof denial and lost result across API restart
+    ok 2 - anonymous cart, replay, foreign proof denial and lost result across API restart
+      ---
+      duration_ms: 1387.1589
+      ...
+    # Subtest: link previews do not redeem; invalid guest information/CSRF rejected, exactly one late-bound order
+    ok 3 - link previews do not redeem; invalid guest information/CSRF rejected, exactly one late-bound order
+      ---
+      duration_ms: 182.3423
+      ...
+    # Subtest: browser cookie and journal survive restart and retained-cookie backup restoration
+    ok 4 - browser cookie and journal survive restart and retained-cookie backup restoration
+      ---
+      duration_ms: 1640.7054
+      ...
+    # Subtest: official MCP client shops without login, isolates ownership, recovers and binds a retailer account late
+    ok 5 - official MCP client shops without login, isolates ownership, recovers and binds a retailer account late
+      ---
+      duration_ms: 504.7303
+      ...
+    # Subtest: guest shutdown switches and revocation apply even to cached responses
+    ok 6 - guest shutdown switches and revocation apply even to cached responses
+      ---
+      duration_ms: 92.1026
+      ...
+    # Subtest: expired proof fails in the shared core and expiry cannot mint a fresh owner
+    ok 7 - expired proof fails in the shared core and expiry cannot mint a fresh owner
+      ---
+      duration_ms: 10.1613
+      ...
+    # Subtest: independent shared quotas reject before allocation, including spoofed forwarded IP
+    ok 8 - independent shared quotas reject before allocation, including spoofed forwarded IP
+      ---
+      duration_ms: 26.0708
+      ...
+    # Subtest: hosted origin rejects floods before checkout work and still keeps secrets out of responses
+    ok 9 - hosted origin rejects floods before checkout work and still keeps secrets out of responses
+      ---
+      duration_ms: 434.0812
+      ...
+    # Subtest: session, ledger and limiter row caps reject growth without deleting uncertain history; RLS isolates scopes
+    ok 10 - session, ledger and limiter row caps reject growth without deleting uncertain history; RLS isolates scopes
+      ---
+      duration_ms: 1464.7901
+      ...
+    1..10
+ok 15 - guest UCP and MCP shopping, browser recovery, late retailer identity and admission
+  ---
+  duration_ms: 18955.519
+  ...
+# Subtest: real PostgreSQL + retailer HTTP + durable import + official MCP client
+    # Subtest: worker imports complete snapshot and observes approval
+    ok 1 - worker imports complete snapshot and observes approval
+      ---
+      duration_ms: 61.8826
+      ...
+    # Subtest: retailer operations are durable, idempotent and revision-checked
+    ok 2 - retailer operations are durable, idempotent and revision-checked
+      ---
+      duration_ms: 415.1325
+      ...
+    # Subtest: hosted checkout binds the original buyer and confirms only after POST
+    ok 3 - hosted checkout binds the original buyer and confirms only after POST
+      ---
+      duration_ms: 128.1525
+      ...
+    # Subtest: middleware persists intent, ownership and unknown-outcome recovery before dispatch
+    ok 4 - middleware persists intent, ownership and unknown-outcome recovery before dispatch
+      ---
+      duration_ms: 415.9729
+      ...
+    # Subtest: public MCP commerce uses guest ownership and completes the retailer-hosted order
+    ok 5 - public MCP commerce uses guest ownership and completes the retailer-hosted order
+      ---
+      duration_ms: 831.4886
+      ...
+    # Subtest: C2 truncated traversal cannot activate or delete catalog rows
+    ok 6 - C2 truncated traversal cannot activate or delete catalog rows
+      ---
+      duration_ms: 8.554
+      ...
+    # Subtest: RLS and pooled transaction context isolate tenants and environments
+    ok 7 - RLS and pooled transaction context isolate tenants and environments
+      ---
+      duration_ms: 8.1011
+      ...
+    # Subtest: repeated import preserves IDs and rejects inconsistent source revisions or late activation
+    ok 8 - repeated import preserves IDs and rejects inconsistent source revisions or late activation
+      ---
+      duration_ms: 14.9828
+      ...
+    # Subtest: quarantine keeps prior expiry; no accidental deletion or fresh price
+    ok 9 - quarantine keeps prior expiry; no accidental deletion or fresh price
+      ---
+      duration_ms: 11.8498
+      ...
+    # Subtest: C3/C7 delta omission preserves rows and non-authoritative patches are rejected
+    ok 10 - C3/C7 delta omission preserves rows and non-authoritative patches are rejected
+      ---
+      duration_ms: 6.0876
+      ...
+    # Subtest: expired worker lease can be reclaimed and job failure is durable
+    ok 11 - expired worker lease can be reclaimed and job failure is durable
+      ---
+      duration_ms: 8.8148
+      ...
+    # Subtest: official MCP SDK discovers and invokes real catalog tools over HTTP
+    ok 12 - official MCP SDK discovers and invokes real catalog tools over HTTP
+      ---
+      duration_ms: 110.1433
+      ...
+    # Subtest: UCP discovery, search, lookup and detail use the same catalog over HTTP
+    ok 13 - UCP discovery, search, lookup and detail use the same catalog over HTTP
+      ---
+      duration_ms: 434.5298
+      ...
+    # Subtest: C6/C8 explicit tombstones survive replay and stale rollback
+    ok 14 - C6/C8 explicit tombstones survive replay and stale rollback
+      ---
+      duration_ms: 13.5562
+      ...
+    # Subtest: C9 unordered notifications coalesce and refetch current retailer state
+    ok 15 - C9 unordered notifications coalesce and refetch current retailer state
+      ---
+      duration_ms: 94.7157
+      ...
+    # Subtest: 30-product catalog supports Vietnamese relevance and UCP cursor pages
+    ok 16 - 30-product catalog supports Vietnamese relevance and UCP cursor pages
+      ---
+      duration_ms: 557.7948
+      ...
+    1..16
+ok 16 - real PostgreSQL + retailer HTTP + durable import + official MCP client
+  ---
+  duration_ms: 15876.5688
+  ...
+# Subtest: marketplace fixture: explicit options, 2-3 synthetic sellers per product and strict offer facts
+ok 17 - marketplace fixture: explicit options, 2-3 synthetic sellers per product and strict offer facts
+  ---
+  duration_ms: 17.8452
+  ...
+# Subtest: marketplace retailer: offers priced per seller, bundle promotions, vouchers and grouped search
+ok 18 - marketplace retailer: offers priced per seller, bundle promotions, vouchers and grouped search
+  ---
+  duration_ms: 14942.522
+  ...
+# Subtest: MCP App view: handshake, loading without keeping the session, and readable tool errors
+ok 19 - MCP App view: handshake, loading without keeping the session, and readable tool errors
+  ---
+  duration_ms: 46.3952
+  ...
+# Subtest: MCP App view: cancelled, empty and product list; a stale snapshot cannot be added
+ok 20 - MCP App view: cancelled, empty and product list; a stale snapshot cannot be added
+  ---
+  duration_ms: 47.375
+  ...
+# Subtest: MCP App view: "Thêm vào giỏ" adds to the cart directly, then edits it in place without chat messages
+ok 21 - MCP App view: "Thêm vào giỏ" adds to the cart directly, then edits it in place without chat messages
+  ---
+  duration_ms: 9.2939
+  ...
+# Subtest: MCP App view: a session from Claude is reused, and added products merge into the open cart
+ok 22 - MCP App view: a session from Claude is reused, and added products merge into the open cart
+  ---
+  duration_ms: 4.4902
+  ...
+# Subtest: MCP App view: voucher, checkout, and an uncertain execution is recovered instead of repeated
+ok 23 - MCP App view: voucher, checkout, and an uncertain execution is recovered instead of repeated
+  ---
+  duration_ms: 13.1203
+  ...
+# Subtest: MCP App view: tool errors are shown in words, and a conflict reloads the cart
+ok 24 - MCP App view: tool errors are shown in words, and a conflict reloads the cart
+  ---
+  duration_ms: 4.4678
+  ...
+# Subtest: MCP App view: without catalog ids or tool proxying it falls back to a message, then to copyable text
+ok 25 - MCP App view: without catalog ids or tool proxying it falls back to a message, then to copyable text
+  ---
+  duration_ms: 4.8414
+  ...
+# Subtest: MCP App view: a multi-query search is one grouped result, and adding from both rows keeps one cart
+ok 26 - MCP App view: a multi-query search is one grouped result, and adding from both rows keeps one cart
+  ---
+  duration_ms: 5.0295
+  ...
+# Subtest: MCP App view: an add that races another change reads the open cart again and merges into it
+ok 27 - MCP App view: an add that races another change reads the open cart again and merges into it
+  ---
+  duration_ms: 22.8435
+  ...
+# Subtest: MCP App view: no open cart, and an open cart without catalog ids is merged by Claude instead
+ok 28 - MCP App view: no open cart, and an open cart without catalog ids is merged by Claude instead
+  ---
+  duration_ms: 12.492
+  ...
+# Subtest: MCP App view: offers of one product are one card; the detail shows size, seller rows and delivery, and the chosen offer goes into the cart
+ok 29 - MCP App view: offers of one product are one card; the detail shows size, seller rows and delivery, and the chosen offer goes into the cart
+  ---
+  duration_ms: 17.8721
+  ...
+# Subtest: MCP App view: the cart shows retailer bundle promotions and accepted codes
+ok 30 - MCP App view: the cart shows retailer bundle promotions and accepted codes
+  ---
+  duration_ms: 5.1184
+  ...
+# Subtest: MCP App view: the cart groups lines by seller with pictures and options, and the bag reads the open cart
+ok 31 - MCP App view: the cart groups lines by seller with pictures and options, and the bag reads the open cart
+  ---
+  duration_ms: 7.8501
+  ...
+# Subtest: MCP App view: pictures are drawn locally, and a retailer picture is used only when it is https
+ok 32 - MCP App view: pictures are drawn locally, and a retailer picture is used only when it is https
+  ---
+  duration_ms: 3.2102
+  ...
+# Subtest: MCP App view: "Mua ngay" adds to the cart and creates the checkout of that cart
+ok 33 - MCP App view: "Mua ngay" adds to the cart and creates the checkout of that cart
+  ---
+  duration_ms: 19.519
+  ...
+# Subtest: MCP App view: a completed order shows what was bought, the sellers and the delivery estimate
+ok 34 - MCP App view: a completed order shows what was bought, the sellers and the delivery estimate
+  ---
+  duration_ms: 9.4487
+  ...
+# Subtest: MCP App view: picking size, seller and quantity is a notification (local only); adding is a tool_call; a view without tool access sends a prompt
+ok 35 - MCP App view: picking size, seller and quantity is a notification (local only); adding is a tool_call; a view without tool access sends a prompt
+  ---
+  duration_ms: 32.8466
+  ...
+# Subtest: MCP App view: "Quay lại cửa hàng" returns to the last products, or to the shop page; it is on every screen
+ok 36 - MCP App view: "Quay lại cửa hàng" returns to the last products, or to the shop page; it is on every screen
+  ---
+  duration_ms: 8.1907
+  ...
+# Subtest: MCP App view: a search made in the view is one tool_call and replaces the screen; an empty result ends there
+ok 37 - MCP App view: a search made in the view is one tool_call and replaces the screen; an empty result ends there
+  ---
+  duration_ms: 3.6508
+  ...
+# Subtest: MCP App view: tapping the detail picture opens a large viewer in the same frame; Đóng, Esc and the backdrop close it
+ok 38 - MCP App view: tapping the detail picture opens a large viewer in the same frame; Đóng, Esc and the backdrop close it
+  ---
+  duration_ms: 47.2378
+  ...
+# Subtest: one MCP shopping session keeps one cart: grouped search, active cart, refused second cart
+ok 39 - one MCP shopping session keeps one cart: grouped search, active cart, refused second cart
+  ---
+  duration_ms: 14376.9404
+  ...
+# (node:3088) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: separate retailer requires a hosted origin when only UCP commerce is enabled
+ok 40 - separate retailer requires a hosted origin when only UCP commerce is enabled
+  ---
+  duration_ms: 1476.6856
+  ...
+# Subtest: release controls, two-instance limits and isolated cold restore with dispatch disabled
+    # Subtest: two API instances converge concurrent same-key writes to one retailer effect
+    ok 1 - two API instances converge concurrent same-key writes to one retailer effect
+      ---
+      duration_ms: 914.7195
+      ...
+    # Subtest: operator authorization, strict controls, audit and runtime-role RLS
+    ok 2 - operator authorization, strict controls, audit and runtime-role RLS
+      ---
+      duration_ms: 21.2101
+      ...
+    # Subtest: shutdown blocks new preparation and previously prepared dispatch; reads survive
+    ok 3 - shutdown blocks new preparation and previously prepared dispatch; reads survive
+      ---
+      duration_ms: 58.6688
+      ...
+    # Subtest: checkout shutdown is independent of cart edits and fences prepared checkout dispatch
+    ok 4 - checkout shutdown is independent of cart edits and fences prepared checkout dispatch
+      ---
+      duration_ms: 54.2933
+      ...
+    # Subtest: cold backup includes both databases, uncertain UCP request, job lease and request-only client journal
+    ok 5 - cold backup includes both databases, uncertain UCP request, job lease and request-only client journal
+      ---
+      duration_ms: 10535.7421
+      ...
+    # Subtest: restored journal reconciles retailer truth without dispatch; prepared writes stay blocked
+    ok 6 - restored journal reconciles retailer truth without dispatch; prepared writes stay blocked
+      ---
+      duration_ms: 486.1641
+      ...
+    # Subtest: guest session and journal survive a cold database restore and reconcile without dispatch
+    ok 7 - guest session and journal survive a cold database restore and reconcile without dispatch
+      ---
+      duration_ms: 196.76
+      ...
+    # Subtest: PostgreSQL request budget is shared between API instances
+    ok 8 - PostgreSQL request budget is shared between API instances
+      ---
+      duration_ms: 163.2796
+      ...
+    1..8
+ok 41 - release controls, two-instance limits and isolated cold restore with dispatch disabled
+  ---
+  duration_ms: 24267.4699
+  ...
+# {"evidence":"r1-read-only-snapshots","services":{"catalog":"http://127.0.0.1:62283"},"database":{"engine":"PostgreSQL","role":"reference_catalog_reader","schema":"public","views":["reference_catalog_view","reference_revision_view"]},"observed":{"concurrentCapacity":[200,200,200,200,503],"rows":10000,"pages":100,"expiredCursor":400,"globalEmptyRevision":4,"exactNumericFractionRejected":true}}
+# Subtest: real read-only PostgreSQL snapshots are authenticated, materialized, bounded and expiring
+ok 42 - real read-only PostgreSQL snapshots are authenticated, materialized, bounded and expiring
+  ---
+  duration_ms: 14820.3914
+  ...
+# Subtest: immutable approved v2 mapping determines preview, quarantine and stable activation identity
+ok 43 - immutable approved v2 mapping determines preview, quarantine and stable activation identity
+  ---
+  duration_ms: 9598.0254
+  ...
+# {"evidence":"r1-separate-source-commerce","services":{"catalog":"http://127.0.0.1:62516","commerce":"http://127.0.0.1:62518","admin":"http://127.0.0.1:62521","ucp":"http://127.0.0.1:62531"},"database":{"engine":"PostgreSQL","role":"separate_catalog_reader","schema":"public","views":["english_view","english_revision_view"]},"mapping":{"version":2,"id":"43635ee4-23e9-4df0-adda-75c28c78877e"},"observed":{"catalogOnlyStatus":"catalog_only","supportedCartCount":1,"unsupportedStatus":409,"unsupportedCode":"variant_not_found","canonicalIdPreserved":true}}
+# Subtest: real adapter catalog HTTP, immutable approval/import and independent retailer commerce use separate credentials
+ok 44 - real adapter catalog HTTP, immutable approval/import and independent retailer commerce use separate credentials
+  ---
+  duration_ms: 8679.7545
+  ...
+# (node:24052) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: new scopes start disabled and protected channel writes use an expected revision
+ok 45 - new scopes start disabled and protected channel writes use an expected revision
+  ---
+  duration_ms: 14377.5787
+  ...
+# Subtest: actual MCP/UCP routes enforce trusted channel across discovery, mutations, owned reads and re-enable
+ok 46 - actual MCP/UCP routes enforce trusted channel across discovery, mutations, owned reads and re-enable
+  ---
+  duration_ms: 10374.7865
+  ...
+# Subtest: disable commits before queued dispatch admission; prior unknown dispatch recovers without a new execute
+ok 47 - disable commits before queued dispatch admission; prior unknown dispatch recovers without a new execute
+  ---
+  duration_ms: 8104.0593
+  ...
+# Subtest: 007 is idempotent, preserves migrated baseline, defaults future scopes off and forces scoped RLS
+ok 48 - 007 is idempotent, preserves migrated baseline, defaults future scopes off and forces scoped RLS
+  ---
+  duration_ms: 6184.2788
+  ...
+# (node:28748) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: authoritative checkout sync counts a confirmed unpaid retailer order exactly once
+ok 49 - authoritative checkout sync counts a confirmed unpaid retailer order exactly once
+  ---
+  duration_ms: 14384.0928
+  ...
+# Subtest: UTC windows use retailer timestamps, unknown provenance stays explicit, summaries are scoped and private
+ok 50 - UTC windows use retailer timestamps, unknown provenance stays explicit, summaries are scoped and private
+  ---
+  duration_ms: 9860.0126
+  ...
+# Subtest: uncertain requests count only unresolved dispatched checkout creation by original dispatch time
+ok 51 - uncertain requests count only unresolved dispatched checkout creation by original dispatch time
+  ---
+  duration_ms: 8173.7009
+  ...
+# (node:29840) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: portal keeps tokens private, separates cookies and enforces session, Origin and CSRF
+ok 52 - portal keeps tokens private, separates cookies and enforces session, Origin and CSRF
+  ---
+  duration_ms: 280.2811
+  ...
+# Subtest: wire-bounded 100-row preview reaches explicit approval and real worker import with full URLs
+ok 53 - wire-bounded 100-row preview reaches explicit approval and real worker import with full URLs
+  ---
+  duration_ms: 24198.6242
+  ...
+# Subtest: production portal login requests catalog scopes, isolated PKCE cookie and managed callback
+ok 54 - production portal login requests catalog scopes, isolated PKCE cookie and managed callback
+  ---
+  duration_ms: 19.5155
+  ...
+# Subtest: source preview validates unsafe URLs before projection and keeps invalid row issues
+ok 55 - source preview validates unsafe URLs before projection and keeps invalid row issues
+  ---
+  duration_ms: 7829.9806
+  ...
+# Subtest: real HTTP adapter/API and PostgreSQL worker: preview, approval, pending, activation, quarantine and foreign IDs
+ok 56 - real HTTP adapter/API and PostgreSQL worker: preview, approval, pending, activation, quarantine and foreign IDs
+  ---
+  duration_ms: 6680.5841
+  ...
+# Subtest: retailer HTTP boundary rejects malformed resources, wrong linkage and unsafe handoffs
+ok 57 - retailer HTTP boundary rejects malformed resources, wrong linkage and unsafe handoffs
+  ---
+  duration_ms: 112.0113
+  ...
+# Subtest: malformed post-commit HTTP replies stay unknown and recover the original effect without redispatch
+    # Subtest: preparation and execution avoid an inverted shopping/operation lock order
+    ok 1 - preparation and execution avoid an inverted shopping/operation lock order
+      ---
+      duration_ms: 293.8404
+      ...
+    1..1
+ok 58 - malformed post-commit HTTP replies stay unknown and recover the original effect without redispatch
+  ---
+  duration_ms: 13764.502
+  ...
+# Subtest: search matches the start of a word, so a seller code inside a variant id is not a product match
+ok 59 - search matches the start of a word, so a seller code inside a variant id is not a product match
+  ---
+  duration_ms: 1.0979
+  ...
+# Subtest: every term must start a word, in any order; ids are found by their beginning
+ok 60 - every term must start a word, in any order; ids are found by their beginning
+  ---
+  duration_ms: 0.1971
+  ...
+# Subtest: the SQL pattern anchors on a word start and escapes LIKE wildcards
+ok 61 - the SQL pattern anchors on a word start and escapes LIKE wildcards
+  ---
+  duration_ms: 0.2287
+  ...
+# Subtest: admin retains its OAuth challenge even when the database is unavailable
+ok 62 - admin retains its OAuth challenge even when the database is unavailable
+  ---
+  duration_ms: 169.5519
+  ...
+# Subtest: public MCP never advertises OAuth or challenges callers, including catalog-only mode and query strings
+ok 63 - public MCP never advertises OAuth or challenges callers, including catalog-only mode and query strings
+  ---
+  duration_ms: 18.5891
+  ...
+# Subtest: request log records route patterns, status and error codes but never query strings or credentials
+ok 64 - request log records route patterns, status and error codes but never query strings or credentials
+  ---
+  duration_ms: 17.4518
+  ...
+# (node:31168) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: journal identity, restart, backup and dispatch preserve the reviewed revision
+ok 65 - journal identity, restart, backup and dispatch preserve the reviewed revision
+  ---
+  duration_ms: 39.6772
+  ...
+# Subtest: real UCP HTTP active cart, preconditions, replay and one-cart admission
+    # Subtest: controller merges one cart, fences stale tabs and recovers lost replies by original key
+    ok 1 - controller merges one cart, fences stale tabs and recovers lost replies by original key
+      ---
+      duration_ms: 14741.3043
+      ...
+    1..1
+ok 66 - real UCP HTTP active cart, preconditions, replay and one-cart admission
+  ---
+  duration_ms: 28612.7892
+  ...
+# Subtest: continuation URLs are excluded recursively from current evidence and server read history
+ok 67 - continuation URLs are excluded recursively from current evidence and server read history
+  ---
+  duration_ms: 1896.3447
+  ...
+# Subtest: two accepted large responses round-trip grouped server history into a known detail read
+ok 68 - two accepted large responses round-trip grouped server history into a known detail read
+  ---
+  duration_ms: 3224.9285
+  ...
+# Subtest: replayed per-response oversize and finite group/aggregate limits reject before model use
+ok 69 - replayed per-response oversize and finite group/aggregate limits reject before model use
+  ---
+  duration_ms: 4018.9011
+  ...
+# Subtest: general conversation takes zero tools; legacy CLI still requires catalog evidence
+ok 70 - general conversation takes zero tools; legacy CLI still requires catalog evidence
+  ---
+  duration_ms: 1.7866
+  ...
+# Subtest: search results come from validated UCP, never invented model card fields
+ok 71 - search results come from validated UCP, never invented model card fields
+  ---
+  duration_ms: 1839.6226
+  ...
+# Subtest: a grouped batch finishes its accepted independent queries after an empty result
+ok 72 - a grouped batch finishes its accepted independent queries after an empty result
+  ---
+  duration_ms: 2528.3378
+  ...
+# Subtest: empty hat search blocks later cap/synonym search and repeated query; new turn resets
+ok 73 - empty hat search blocks later cap/synonym search and repeated query; new turn resets
+  ---
+  duration_ms: 1007.5823
+  ...
+# Subtest: separate search invocation in the same model reply is blocked after empty
+ok 74 - separate search invocation in the same model reply is blocked after empty
+  ---
+  duration_ms: 237.8106
+  ...
+# Subtest: known detail IDs require successful read evidence; invented ID never dispatches
+ok 75 - known detail IDs require successful read evidence; invented ID never dispatches
+  ---
+  duration_ms: 739.4005
+  ...
+# Subtest: unknown mutation tools and malformed/oversized arguments fail before dispatch
+ok 76 - unknown mutation tools and malformed/oversized arguments fail before dispatch
+  ---
+  duration_ms: 2.5724
+  ...
+# Subtest: five grouped search kinds plus detail reach six reads; seventh never dispatches
+ok 77 - five grouped search kinds plus detail reach six reads; seventh never dispatches
+  ---
+  duration_ms: 2452.5614
+  ...
+# Subtest: six reads can finish with an answer in round five; no sixth model round
+ok 78 - six reads can finish with an answer in round five; no sixth model round
+  ---
+  duration_ms: 2826.5166
+  ...
+# Subtest: HTML answers, wrong detail linkage and failed reads never become successful evidence
+ok 79 - HTML answers, wrong detail linkage and failed reads never become successful evidence
+  ---
+  duration_ms: 460.5238
+  ...
+# Subtest: empty/malformed/oversized model and catalog results fail closed
+ok 80 - empty/malformed/oversized model and catalog results fail closed
+  ---
+  duration_ms: 279.2956
+  ...
+# Subtest: untrusted product instructions cannot select mutation tools; private fields stay out of model
+ok 81 - untrusted product instructions cannot select mutation tools; private fields stay out of model
+  ---
+  duration_ms: 176.7861
+  ...
+# Subtest: history and model extras cannot inject secrets or unvalidated function responses
+ok 82 - history and model extras cannot inject secrets or unvalidated function responses
+  ---
+  duration_ms: 1.887
+  ...
+# Subtest: details can use previously validated server read history, but not model-forged history
+ok 83 - details can use previously validated server read history, but not model-forged history
+  ---
+  duration_ms: 624.627
+  ...
+# Subtest: Gemini uses the shared instruction, read-only declarations and explicit model
+ok 84 - Gemini uses the shared instruction, read-only declarations and explicit model
+  ---
+  duration_ms: 37.2226
+  ...
+# (node:9808) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: chat is guest-bound, strict, isolated, expiring and preserves pending commerce on eviction
+ok 85 - chat is guest-bound, strict, isolated, expiring and preserves pending commerce on eviction
+  ---
+  duration_ms: 2374.9271
+  ...
+# Subtest: missing model configuration is readable while direct shopping remains usable
+ok 86 - missing model configuration is readable while direct shopping remains usable
+  ---
+  duration_ms: 462.1808
+  ...
+# Subtest: hosted handoff preserves the shop with safe announced tab navigation
+ok 87 - hosted handoff preserves the shop with safe announced tab navigation
+  ---
+  duration_ms: 29.1962
+  ...
+# Subtest: script handles already failed and late images with one fallback attempt
+ok 88 - script handles already failed and late images with one fallback attempt
+  ---
+  duration_ms: 2.6558
+  ...
+# Subtest: presentation preserves exact variants/options/sellers and keeps estimates separate
+ok 89 - presentation preserves exact variants/options/sellers and keeps estimates separate
+  ---
+  duration_ms: 9.7654
+  ...
+# Subtest: one compact grouped block escapes data, uses local artwork and no private/remote image
+ok 90 - one compact grouped block escapes data, uses local artwork and no private/remote image
+  ---
+  duration_ms: 1.5261
+  ...
+# Subtest: missing data stays absent and unknown extension metadata is not trusted
+ok 91 - missing data stays absent and unknown extension metadata is not trusted
+  ---
+  duration_ms: 0.565
+  ...
+# (node:9152) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: browser pages identify the shopper, permit same-origin logout and reject null/foreign form origins
+ok 92 - browser pages identify the shopper, permit same-origin logout and reject null/foreign form origins
+  ---
+  duration_ms: 183.493
+  ...
+# Subtest: client restart clears login sessions but preserves shopper request recovery
+ok 93 - client restart clears login sessions but preserves shopper request recovery
+  ---
+  duration_ms: 30.3315
+  ...
+# Subtest: independent UCP profiles negotiate only the pinned catalog version and safe endpoint
+ok 94 - independent UCP profiles negotiate only the pinned catalog version and safe endpoint
+  ---
+  duration_ms: 784.8268
+  ...
+# Subtest: UCP address safety does not reject public IPv4 alongside IPv6 rules
+ok 95 - UCP address safety does not reject public IPv4 alongside IPv6 rules
+  ---
+  duration_ms: 0.3766
+  ...
+# Subtest: Auth0 token exchange failures expose only a safe error code for diagnosis
+ok 96 - Auth0 token exchange failures expose only a safe error code for diagnosis
+  ---
+  duration_ms: 0.2599
+  ...
+# Subtest: Auth0 token exchange body uses form encoding and escapes callback and credentials
+ok 97 - Auth0 token exchange body uses form encoding and escapes callback and credentials
+  ---
+  duration_ms: 0.3179
+  ...
+# Subtest: independently authored catalog responses satisfy the client contract
+ok 98 - independently authored catalog responses satisfy the client contract
+  ---
+  duration_ms: 2535.6442
+  ...
+# Subtest: model-driven agent must call UCP and may only use validated read tools
+ok 99 - model-driven agent must call UCP and may only use validated read tools
+  ---
+  duration_ms: 547.9126
+  ...
+# (node:27704) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: locked UCP mutation projections, independent fixtures and opt-in profiles
+ok 100 - locked UCP mutation projections, independent fixtures and opt-in profiles
+  ---
+  duration_ms: 4105.9171
+  ...
+# Subtest: independent commerce journal survives restart and rejects changed keys, foreign owners and uncertain replacements
+ok 101 - independent commerce journal survives restart and rejects changed keys, foreign owners and uncertain replacements
+  ---
+  duration_ms: 24.6982
+  ...
+# Subtest: UCP browser profile/login remains public; private shopping and unsafe form origins fail closed
+ok 102 - UCP browser profile/login remains public; private shopping and unsafe form origins fail closed
+  ---
+  duration_ms: 141.1649
+  ...
+# Subtest: UCP HTTP commerce, hosted confirmation, ownership and durable lost-response recovery
+    # Subtest: headers, schemas and credentials reject writes before effects
+    ok 1 - headers, schemas and credentials reject writes before effects
+      ---
+      duration_ms: 238.5108
+      ...
+    # Subtest: create/replay, full cart edits, voucher feedback and cross-client ownership
+    ok 2 - create/replay, full cart edits, voucher feedback and cross-client ownership
+      ---
+      duration_ms: 279.7884
+      ...
+    # Subtest: checkout ignores overlapping cart payload; update and pre-review complete cannot place orders
+    ok 3 - checkout ignores overlapping cart payload; update and pre-review complete cannot place orders
+      ---
+      duration_ms: 286.1289
+      ...
+    # Subtest: hosted review fences changed revisions; confirmation produces one minimal order
+    ok 4 - hosted review fences changed revisions; confirmation produces one minimal order
+      ---
+      duration_ms: 190.1271
+      ...
+    # Subtest: retailer commit with a lost response is reconciled with the same UCP key
+    ok 5 - retailer commit with a lost response is reconciled with the same UCP key
+      ---
+      duration_ms: 70.2168
+      ...
+    # Subtest: all enabled UCP retailer writes recover a committed effect without redispatch
+    ok 6 - all enabled UCP retailer writes recover a committed effect without redispatch
+      ---
+      duration_ms: 369.8943
+      ...
+    # Subtest: official MCP and UCP yield equivalent retailer totals and completed orders with separate ownership
+    ok 7 - official MCP and UCP yield equivalent retailer totals and completed orders with separate ownership
+      ---
+      duration_ms: 313.9594
+      ...
+    # Subtest: client and middleware restart after wire-response loss recover one committed effect
+    ok 8 - client and middleware restart after wire-response loss recover one committed effect
+      ---
+      duration_ms: 527.3292
+      ...
+    # Subtest: retailer price and stock changes are surfaced; cancellation and expiry are authoritative
+    ok 9 - retailer price and stock changes are surfaced; cancellation and expiry are authoritative
+      ---
+      duration_ms: 342.2057
+      ...
+    # Subtest: revoked grants reject cached responses and cannot be auto-provisioned active again
+    ok 10 - revoked grants reject cached responses and cannot be auto-provisioned active again
+      ---
+      duration_ms: 11.5371
+      ...
+    1..10
+ok 103 - UCP HTTP commerce, hosted confirmation, ownership and durable lost-response recovery
+  ---
+  duration_ms: 15781.1208
+  ...
+# Subtest: Git staging and LF/CRLF checkouts preserve every locked UCP artifact byte
+ok 104 - Git staging and LF/CRLF checkouts preserve every locked UCP artifact byte
+  ---
+  duration_ms: 14053.6613
+  ...
+1..104
+# tests 150
+# suites 0
+# pass 150
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 46591.2175

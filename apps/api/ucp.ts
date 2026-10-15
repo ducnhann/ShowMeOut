@@ -1,3 +1,4 @@
+import {AppError} from '../../packages/contracts/errors.ts';
 import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
@@ -111,7 +112,10 @@ export function registerUcp(app: FastifyInstance, pool: Pool, scope: Scope, orig
       const matchesPrice = (item: Item) =>
         (price.min === undefined || (item.priceMinor as number) >= Number(price.min)) &&
         (price.max === undefined || (item.priceMinor as number) <= Number(price.max));
-      const all = groups(await listCatalogItems(pool, scope));
+      let disabled=false;let items:Item[];
+      try { items=await listCatalogItems(pool, scope, 'web_agent'); }
+      catch(error){if(path!=='search'||!(error instanceof AppError)||error.code!=='channel_disabled')throw error;disabled=true;items=[];}
+      const all = groups(items);
       let result: Record<string, unknown>;
       if (path === 'search') {
         const query = typeof body.query === 'string' ? body.query : '';
@@ -142,7 +146,7 @@ export function registerUcp(app: FastifyInstance, pool: Pool, scope: Scope, orig
           }
         }
         const next = offset + limit;
-        result = { ucp: metadata(capability), products: matching.slice(offset, next).map(group => product(group)),
+        result = { ucp: metadata(capability), ...(disabled?{messages:[{type:'info',content:'channel_disabled: Retailer disabled UCP discovery. Products are hidden until this channel is enabled.'}]}:{}), products: matching.slice(offset, next).map(group => product(group)),
           pagination: { has_next_page: next < matching.length, total_count: matching.length,
             ...(next < matching.length ? { cursor: Buffer.from(JSON.stringify({ g: generation, f: fingerprint, o: next })).toString('base64url') } : {}) } };
       } else if (path === 'lookup') {
