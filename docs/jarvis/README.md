@@ -27,8 +27,10 @@ Each task gets an immutable commit and its own QC verdict. QC reviews the exact 
 | R3 | Retailer-owned checkout requirements and mandatory storefront login | retailer-controls, Task R3 | R3 | ACCEPTED locally at 1909a9c4; independent QC PASS 72557133; focused39/full143/browser passed |
 | R4 | Enforced channel controls and synthetic sales dashboard | retailer-controls, Task R4 | R4 | ACCEPTED locally at a92a381a; independent QC PASS 5c5f520e; focused30/full150/browser passed; middleware007 required |
 | QF | Whole-MVP regression and UI acceptance | acceptance run | QF + fixes | ACCEPTED locally at 1122cef1; independent QC PASS 851d2296; fresh175tests/check/contracts/frozen install; external live release BLOCKED |
-| UI1 | Collapsed grouped web-agent activity and reviewed catalog screenshots | web-agent-activity | UI1 | Dispatched from accepted MVP 1122cef1; actual desktop/mobile images required |
+| UI1 | Collapsed grouped web-agent activity and reviewed catalog screenshots | web-agent-activity | UI1 | Independent QC active at 4e25b98f; source c80e612e; coder focused27/browser passed; reviewed images pending |
 | UI2 | Horizontal catalog product scrolling | next UI request | Pending UI1 review | Queued by human; not dispatched in grouping-first task |
+
+UI1 source/tests/browser harness: `c80e612eea8c326dc34d5e36c9ac80305989c89f`; final/report/evidence: `4e25b98f3ed3cdcbdc2f794a5487dcab7f244cc3`, base accepted MVP `1122cef1a8fac212d9b71d3d4a5d5e8805e206a0`. Coder reports renderer-only disclosure grouping, focused27/check/contracts and real local UCP/retailer browser checks at320/768/1440. QC is active and must independently supply desktop collapsed/expanded and mobile collapsed catalog screenshots before Jarvis reports images. Existing vertical/grid product layout is intentionally retained for this first task.
 
 Plans: [UCP agent](../superpowers/plans/2026-10-14-ucp-agent.md), [retailer onboarding](../superpowers/plans/2026-10-14-retailer-onboarding.md), [retailer controls](../superpowers/plans/2026-10-14-retailer-controls.md).
 Spec: [MVP design](../superpowers/specs/2026-10-14-agent-retailer-mvp-design.md).
