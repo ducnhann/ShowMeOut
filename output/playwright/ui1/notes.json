@@ -1,0 +1,64 @@
+{
+  "sourceSha": "c80e612eea8c326dc34d5e36c9ac80305989c89f",
+  "configuration": "Windows/Edge headless; owned loopback HTTPS; actual PostgreSQL/UCP/retailer HTTP and validated catalog. Injected deterministic model and paused-model barrier; scoped four-product synthetic catalog; local origin transport bridge. API shutdown verifies genuine unavailable state. No live provider/auth/Claude smoke.",
+  "notes": [
+    {
+      "width": 1440,
+      "height": 1100,
+      "prompt": "Find shirts and jeans, with available sizes and prices.",
+      "groupedReads": 2,
+      "productGroups": 2,
+      "products": 4,
+      "defaultClosed": true,
+      "keyboard": "Enter expands, Space collapses; keyboard detail/back/select/add",
+      "workingStatus": "one truthful status; no fabricated live activity",
+      "zeroReadNoGroup": true,
+      "zeroReadCaseSeparateGuest": true,
+      "mobileCapture": "page top",
+      "errorVisible": true,
+      "selectionEffects": 0,
+      "addEffects": 1
+    },
+    {
+      "width": 768,
+      "height": 1100,
+      "prompt": "Find shirts and jeans, with available sizes and prices.",
+      "groupedReads": 2,
+      "productGroups": 2,
+      "products": 4,
+      "defaultClosed": true,
+      "keyboard": "Enter expands, Space collapses; keyboard detail/back/select/add",
+      "workingStatus": "one truthful status; no fabricated live activity",
+      "zeroReadNoGroup": true,
+      "zeroReadCaseSeparateGuest": true,
+      "mobileCapture": "page top",
+      "errorVisible": true,
+      "selectionEffects": 0,
+      "addEffects": 1
+    },
+    {
+      "width": 320,
+      "height": 1100,
+      "prompt": "Find shirts and jeans, with available sizes and prices.",
+      "groupedReads": 2,
+      "productGroups": 2,
+      "products": 4,
+      "defaultClosed": true,
+      "keyboard": "Enter expands, Space collapses; keyboard detail/back/select/add",
+      "workingStatus": "one truthful status; no fabricated live activity",
+      "zeroReadNoGroup": true,
+      "zeroReadCaseSeparateGuest": true,
+      "mobileCapture": "scrolled to assistant activity to show both product groups",
+      "errorVisible": true,
+      "selectionEffects": 0,
+      "addEffects": 1
+    }
+  ],
+  "requiredImages": [
+    "catalog-collapsed-1440.png",
+    "catalog-expanded-1440.png",
+    "catalog-collapsed-320.png"
+  ],
+  "horizontalScrollingChanged": false,
+  "pass": true
+}

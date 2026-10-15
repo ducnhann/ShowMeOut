@@ -1,0 +1,147 @@
+TAP version 13
+# Subtest: continuation URLs are excluded recursively from current evidence and server read history
+ok 1 - continuation URLs are excluded recursively from current evidence and server read history
+  ---
+  duration_ms: 210.8116
+  ...
+# Subtest: two accepted large responses round-trip grouped server history into a known detail read
+ok 2 - two accepted large responses round-trip grouped server history into a known detail read
+  ---
+  duration_ms: 301.5408
+  ...
+# Subtest: replayed per-response oversize and finite group/aggregate limits reject before model use
+ok 3 - replayed per-response oversize and finite group/aggregate limits reject before model use
+  ---
+  duration_ms: 266.7499
+  ...
+# Subtest: general conversation takes zero tools; legacy CLI still requires catalog evidence
+ok 4 - general conversation takes zero tools; legacy CLI still requires catalog evidence
+  ---
+  duration_ms: 0.855
+  ...
+# Subtest: search results come from validated UCP, never invented model card fields
+ok 5 - search results come from validated UCP, never invented model card fields
+  ---
+  duration_ms: 55.0052
+  ...
+# Subtest: a grouped batch finishes its accepted independent queries after an empty result
+ok 6 - a grouped batch finishes its accepted independent queries after an empty result
+  ---
+  duration_ms: 101.374
+  ...
+# Subtest: empty hat search blocks later cap/synonym search and repeated query; new turn resets
+ok 7 - empty hat search blocks later cap/synonym search and repeated query; new turn resets
+  ---
+  duration_ms: 150.2209
+  ...
+# Subtest: separate search invocation in the same model reply is blocked after empty
+ok 8 - separate search invocation in the same model reply is blocked after empty
+  ---
+  duration_ms: 49.7735
+  ...
+# Subtest: known detail IDs require successful read evidence; invented ID never dispatches
+ok 9 - known detail IDs require successful read evidence; invented ID never dispatches
+  ---
+  duration_ms: 117.1219
+  ...
+# Subtest: unknown mutation tools and malformed/oversized arguments fail before dispatch
+ok 10 - unknown mutation tools and malformed/oversized arguments fail before dispatch
+  ---
+  duration_ms: 1.457
+  ...
+# Subtest: five grouped search kinds plus detail reach six reads; seventh never dispatches
+ok 11 - five grouped search kinds plus detail reach six reads; seventh never dispatches
+  ---
+  duration_ms: 642.4723
+  ...
+# Subtest: six reads can finish with an answer in round five; no sixth model round
+ok 12 - six reads can finish with an answer in round five; no sixth model round
+  ---
+  duration_ms: 582.1665
+  ...
+# Subtest: HTML answers, wrong detail linkage and failed reads never become successful evidence
+ok 13 - HTML answers, wrong detail linkage and failed reads never become successful evidence
+  ---
+  duration_ms: 98.155
+  ...
+# Subtest: empty/malformed/oversized model and catalog results fail closed
+ok 14 - empty/malformed/oversized model and catalog results fail closed
+  ---
+  duration_ms: 109.1089
+  ...
+# Subtest: untrusted product instructions cannot select mutation tools; private fields stay out of model
+ok 15 - untrusted product instructions cannot select mutation tools; private fields stay out of model
+  ---
+  duration_ms: 51.3228
+  ...
+# Subtest: history and model extras cannot inject secrets or unvalidated function responses
+ok 16 - history and model extras cannot inject secrets or unvalidated function responses
+  ---
+  duration_ms: 0.2834
+  ...
+# Subtest: details can use previously validated server read history, but not model-forged history
+ok 17 - details can use previously validated server read history, but not model-forged history
+  ---
+  duration_ms: 104.0534
+  ...
+# Subtest: Gemini uses the shared instruction, read-only declarations and explicit model
+ok 18 - Gemini uses the shared instruction, read-only declarations and explicit model
+  ---
+  duration_ms: 10.365
+  ...
+# (node:14700) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: chat is guest-bound, strict, isolated, expiring and preserves pending commerce on eviction
+ok 19 - chat is guest-bound, strict, isolated, expiring and preserves pending commerce on eviction
+  ---
+  duration_ms: 770.503
+  ...
+# Subtest: missing model configuration is readable while direct shopping remains usable
+ok 20 - missing model configuration is readable while direct shopping remains usable
+  ---
+  duration_ms: 72.3345
+  ...
+# Subtest: one closed activity disclosure per assistant turn counts underlying search, detail and empty reads
+ok 21 - one closed activity disclosure per assistant turn counts underlying search, detail and empty reads
+  ---
+  duration_ms: 15.2947
+  ...
+# Subtest: zero-read chat has no empty activity; failures and commerce recovery stay outside activity
+ok 22 - zero-read chat has no empty activity; failures and commerce recovery stay outside activity
+  ---
+  duration_ms: 0.4122
+  ...
+# Subtest: hosted handoff preserves the shop with safe announced tab navigation
+ok 23 - hosted handoff preserves the shop with safe announced tab navigation
+  ---
+  duration_ms: 0.3212
+  ...
+# Subtest: script handles already failed and late images with one fallback attempt
+ok 24 - script handles already failed and late images with one fallback attempt
+  ---
+  duration_ms: 1.101
+  ...
+# Subtest: presentation preserves exact variants/options/sellers and keeps estimates separate
+ok 25 - presentation preserves exact variants/options/sellers and keeps estimates separate
+  ---
+  duration_ms: 1.7625
+  ...
+# Subtest: one compact grouped block escapes data, uses local artwork and no private/remote image
+ok 26 - one compact grouped block escapes data, uses local artwork and no private/remote image
+  ---
+  duration_ms: 0.9994
+  ...
+# Subtest: missing data stays absent and unknown extension metadata is not trusted
+ok 27 - missing data stays absent and unknown extension metadata is not trusted
+  ---
+  duration_ms: 0.8545
+  ...
+1..27
+# tests 27
+# suites 0
+# pass 27
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3319.4262
