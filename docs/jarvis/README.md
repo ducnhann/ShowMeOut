@@ -27,6 +27,8 @@ Each task gets an immutable commit and its own QC verdict. QC reviews the exact 
 | R3 | Retailer-owned checkout requirements and mandatory storefront login | retailer-controls, Task R3 | R3 | ACCEPTED locally at 1909a9c4; independent QC PASS 72557133; focused39/full143/browser passed |
 | R4 | Enforced channel controls and synthetic sales dashboard | retailer-controls, Task R4 | R4 | ACCEPTED locally at a92a381a; independent QC PASS 5c5f520e; focused30/full150/browser passed; middleware007 required |
 | QF | Whole-MVP regression and UI acceptance | acceptance run | QF + fixes | ACCEPTED locally at 1122cef1; independent QC PASS 851d2296; fresh175tests/check/contracts/frozen install; external live release BLOCKED |
+| UI1 | Collapsed grouped web-agent activity and reviewed catalog screenshots | web-agent-activity | UI1 | Dispatched from accepted MVP 1122cef1; actual desktop/mobile images required |
+| UI2 | Horizontal catalog product scrolling | next UI request | Pending UI1 review | Queued by human; not dispatched in grouping-first task |
 
 Plans: [UCP agent](../superpowers/plans/2026-10-14-ucp-agent.md), [retailer onboarding](../superpowers/plans/2026-10-14-retailer-onboarding.md), [retailer controls](../superpowers/plans/2026-10-14-retailer-controls.md).
 Spec: [MVP design](../superpowers/specs/2026-10-14-agent-retailer-mvp-design.md).
