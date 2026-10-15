@@ -1,0 +1,13 @@
+# QF-fix2 acceptance — source availability does not erase import history
+
+Parent criteria: [QF-04/QF-07](QF.md). Base: `1d7566024247a1427a86eb461090e3f9a4bfac96`. Independent report/evidence: `9b3108bb9bee21258018181927684b016bc794de:docs/jarvis/reports/QF-qc.md` and `output/qc-qf-fix1/`. QF-F1 is independently verified resolved and must remain intact.
+
+An unavailable/not-configured source card currently says no import has been reported successful, contradicting persisted accepted catalog state. Remove the import-history assertion from the source availability copy. The existing accepted-catalog section already owns that history. Keep source unavailability truthful and the accepted generation/import/quarantine details visible. No adapter capacity, TTL, database or status logic change is needed.
+
+- [ ] **QF-F2-01** A renderer regression reproduces unavailable source plus a successful accepted catalog: source remains unavailable, generation/accepted/quarantined history stays accurate, and copy makes no false assertion that imports never succeeded. The initial unavailable/no-accepted-catalog state still honestly shows no accepted catalog.
+- [ ] **QF-F2-02** Change only the erroneous presentation copy and its focused regression/evidence. Preserve source safeguards, status facts, limits and verified F1 cancellation/uncertainty behavior. Check affected root/catalog callers; avoid duplicated history logic.
+- [ ] **QF-F2-03** Independent browser/view evidence at320/768/1440 shows unavailable source alongside a previously successful catalog without contradiction, preserving readable status and history. Reuse existing status fixture/harness; the unchanged order/onboarding pipeline need not be repeated solely for a removed sentence. Label fixture state and recorded source SHA.
+- [ ] **QF-F2-04** Coder runs focused renderer/portal checks and diff/typecheck as appropriate. QC reviews exact corrected final, runs final frozen install/check/contracts/full tests once and verifies the affected status scenario. Carry forward prior immutable integrated/F1 evidence only after confirming production delta is copy-only; clearly attribute each result to its SHA rather than claiming old execution is fresh.
+- [ ] **QF-F2-05** Reports `QF-fix2-coder.md`, independent `QF-fix2-qc.md` and updated `QF-qc.md` map evidence/verdicts and retain original F1/F2 provenance. Any new required gap blocks local acceptance. External Gemini/Auth0/Claude-host gates remain separately BLOCKED if unavailable. Jarvis owns final acceptance.
+
+Scope: one truthful source-status sentence and meaningful regression proof. No dependency, schema/migration, adapter change, provider, push/merge or deployment.
