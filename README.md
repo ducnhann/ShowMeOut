@@ -21,7 +21,7 @@ Read [HANDOFF.md](HANDOFF.md) for current status/next work. Load other documents
 | Commerce adapter | [retailer contract](docs/RETAILER_CONTRACT.md) |
 | Release/restore/shutdown | [runbook](docs/RELEASE_RUNBOOK.md) |
 
-R1–R3 are accepted; R4 is submitted for independent review. See the [R4 coder packet](docs/jarvis/reports/R4-coder.md) for source SHA, exact checks and local browser evidence. Older audit snapshots are historical. Real Auth0/provider/host smoke and remote CI remain separate external checks.
+R1–R4 are accepted. Whole-MVP review found QF-F1 (a denied checkout incorrectly remained pending); QF-fix1 awaits independent correction and whole-MVP acceptance. See the [R4 coder packet](docs/jarvis/reports/R4-coder.md) for source SHA, exact checks and local browser evidence. Older audit snapshots are historical. Real Auth0/provider/host smoke and remote CI remain separate external checks.
 
 New tenant/environment scopes start with MCP and UCP disabled. An authorized operator explicitly enables them at `/channels`; migration007 preserves existing scopes enabled. Channel disable blocks discovery and new dispatch while retaining owned reads, cancellation and lookup recovery. The overview shows only ShowMeOut-confirmed synthetic orders, with no payment collected, UTC 7/30/90-day windows and uncertain checkout requests separate. Missing provenance is explicit Unknown.
 

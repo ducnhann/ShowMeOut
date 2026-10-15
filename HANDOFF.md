@@ -6,7 +6,7 @@ Updated 2026-10-15. This is the current MVP handoff. Older milestone assignments
 
 One synthetic retailer, public MCP/UCP discovery, privately owned guest carts and vouchers, and retailer-hosted checkout with explicit buyer confirmation. Checkout places an unpaid synthetic order. Auth0 protects operators; shoppers do not need Auth0. Native payments, stable hosting and deployment remain outside this change.
 
-R1 established operator subject binding and retailer source boundaries; R2 added the retailer adapter/catalog onboarding portal and bounded previews; R3 added retailer-owned checkout requirements and existing-storefront-login policy. R4 adds persisted middleware channel controls and a safe synthetic order dashboard. R4 is submitted for independent QC; it is not self-accepted. Jarvis alone assigns the next task.
+R1 established operator subject binding and retailer source boundaries; R2 added the retailer adapter/catalog onboarding portal and bounded previews; R3 added retailer-owned checkout requirements and existing-storefront-login policy. R4 adds persisted middleware channel controls and a safe synthetic order dashboard. R4 was accepted by independent QC. Whole-MVP acceptance then found QF-F1: a definitive channel denial left the shopper journal pending and blocked cancellation. QF-fix1 corrects only shared client response classification and is submitted for corrective and repeated whole-MVP review. Jarvis alone assigns the next task.
 
 ## Current behavior and ownership
 

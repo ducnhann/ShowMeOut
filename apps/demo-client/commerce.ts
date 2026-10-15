@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import { commerceResponseValidator, requestSchema } from '../../packages/contracts/ucp/commerce.ts';
 import { ucpValidator } from '../../packages/contracts/ucp/validate.ts';
 import { fetchUcpProfile, requestUcpJson } from '../../packages/contracts/ucp/remote.ts';
@@ -55,7 +56,14 @@ export async function dispatchCommerce(journal: CommerceJournal, entry: JournalE
   } else {
     // Network/5xx, auth expiry and in-flight slot conflicts retain the original request for recovery.
     const messages = (response.body as { messages?: { code?: string }[] })?.messages;
-    const pending = response.status >= 500 || [401,403,429].includes(response.status) || messages?.some(message => message.code === 'operation_slot_conflict');
+    const capability = entry.path.startsWith('/carts') ? 'dev.ucp.shopping.cart' : 'dev.ucp.shopping.checkout';
+    // Only the server's complete no-dispatch denial makes a forbidden response certain.
+    const channelRejected = response.status === 403 && z.object({
+      ucp: z.object({ version: z.literal('2026-08-25'), status: z.literal('error'),
+        capabilities: z.object({ [capability]: z.tuple([z.object({version:z.literal('2026-08-25')}).strict()]) }).strict() }).strict(),
+      messages: z.tuple([z.object({type:z.literal('error'),code:z.literal('channel_disabled'),content:z.literal('channel_disabled'),severity:z.literal('unrecoverable')}).strict()]),
+    }).strict().safeParse(response.body).success;
+    const pending = response.status >= 500 || [401,429].includes(response.status) || response.status === 403 && !channelRejected || messages?.some(message => message.code === 'operation_slot_conflict');
     if (!pending) journal.finish(entry.owner, entry.key, response);
   }
   return response;

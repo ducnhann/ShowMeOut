@@ -22,6 +22,84 @@ import { defaultMapping } from '../packages/contracts/catalog.ts';
 import { enqueueImport, runImportJob } from '../apps/worker/jobs.ts';
 import { CommerceJournal } from '../apps/demo-client/journal.ts';
 import { dispatchCommerce } from '../apps/demo-client/commerce.ts';
+import {portalFixture} from './fixtures/retailer-portal.ts';
+import {activate} from '../apps/api/catalog.ts';
+import {setChannelPolicy} from '../apps/api/retailer-settings.ts';
+import {demoClient} from '../apps/demo-client/main.ts';
+
+test('real client HTTP rejects disabled checkout then cancels while disabled; retained unfinished denial recovers its original key',{timeout:120000},async()=>{
+  const f=await portalFixture('https://operator.example','https://retailer.example');let client:Awaited<ReturnType<typeof demoClient>>|undefined;
+  const directory=await mkdtemp(path.join(tmpdir(),'channel-client-')),journalPath=path.join(directory,'journal.sqlite');
+  try{
+    const mapping=await approveMapping(f.pool,f.scope,defaultMapping,'client-denial-test');await activate(f.pool,f.scope,mapping,0,{revision:1,items:retailerItems,complete:true,total:retailerItems.length});const variant=(await searchCatalog(f.pool,f.scope,''))[0]!;
+    const wire=async(origin:string,uri:string,method:string,headers:Record<string,string>={},body?:unknown)=>new Promise<{status:number;body:any;etag?:string;cookie?:string}>((resolve,reject)=>{
+      const bytes=body===undefined?undefined:Buffer.from(JSON.stringify(body));const sent=httpRequest(origin+uri,{method,headers:{...headers,...(bytes?{'content-type':'application/json','content-length':String(bytes.length)}:{})}},response=>{
+        const chunks:Buffer[]=[];let size=0;response.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>262144)sent.destroy(new Error('wire_budget'));else chunks.push(chunk);});response.on('end',()=>{try{const text=Buffer.concat(chunks).toString();resolve({status:response.statusCode!,body:String(response.headers['content-type']).includes('application/json')?JSON.parse(text):text,...(response.headers.etag?{etag:String(response.headers.etag)}:{}),...(response.headers['set-cookie']?{cookie:response.headers['set-cookie'][0]!.split(';')[0]}:{})});}catch(error){reject(error);}});response.on('error',reject);});sent.on('error',reject);sent.end(bytes);
+    });
+    const audit:{key?:string;body:unknown;revision?:string;status:number}[]=[];let loseDenial=false;
+    const options={origin:'https://platform.example',businessProfileUrl:'https://business.example/.well-known/ucp',guestShopping:true,journalPath,remote:{loadProfile:async()=>businessProfile('https://business.example',true),transport:async(address:string,method:'GET'|'POST'|'PUT',headers:Record<string,string>={},body?:unknown)=>{
+      const url=new URL(address),response=await wire(f.apiOrigin,url.pathname+url.search,method,headers,body);
+      if(method==='POST'&&url.pathname==='/ucp/checkout-sessions'){audit.push({key:headers['idempotency-key'],body,revision:headers['if-match'],status:response.status});if(loseDenial){loseDenial=false;throw new Error('denial_reply_lost_retains_original_unfinished_entry');}}
+      return response;
+    }}};
+    client=await demoClient(options);let origin=await client.listen({host:'127.0.0.1',port:0});
+    const landing=await wire(origin,'/','GET',{host:'platform.example'}),cookie=landing.cookie!,csrf=(landing.body as string).match(/data-csrf="([^"]+)"/)![1]!;
+    const headers={host:'platform.example',origin:'https://platform.example',cookie,'x-shopping-action':'json'};
+    const action=(input:object)=>wire(origin,'/commerce/action','POST',headers,{csrf,...input});
+    const counts=async()=>({effects:(await f.checkoutDb!.query('SELECT count(*)::int AS n FROM retailer_operations')).rows[0].n,orders:(await f.checkoutDb!.query('SELECT count(*)::int AS n FROM orders')).rows[0].n});
+    const policy=async(enabled:boolean)=>{const current=(await f.apiCall('/admin/channels')).body;await setChannelPolicy(f.pool,f.scope,{expectedRevision:current.revision,channels:{claude:enabled,web_agent:enabled}},'client-denial-test');};
+    for(const retained of [false,true]){
+      await policy(true);assert.equal((await action({action:'create',key:randomUUID(),items:[{variantId:variant.id,quantity:1}]})).body.state,'confirmed');
+      let state=(await wire(origin,'/','GET',headers)).body as string;const id=state.match(/data-kind="cart" data-id="([^"]+)"/)![1]!,revision=Number(state.match(/data-kind="cart"[^>]+data-revision="(\d+)"/)![1]);
+      await policy(false);const before=await counts(),key=randomUUID();loseDenial=retained;
+      const rejected=await action({action:'checkout',kind:'cart',id,key,expectedRevision:revision});assert.deepEqual(await counts(),before);
+      if(retained){assert.equal(rejected.body.state,'pending');await client.close();client=await demoClient(options);origin=await client.listen({host:'127.0.0.1',port:0});const recovered=await wire(origin,'/commerce/recover','POST',headers,{csrf,key});assert.equal(recovered.body.state,'rejected');const replay=audit.filter(row=>row.key===key);assert.equal(replay.length,2);assert.deepEqual(replay[0],replay[1]);}
+      else{assert.equal(rejected.status,403);assert.equal(rejected.body.state,'rejected');}
+      state=(await wire(origin,'/','GET',headers)).body as string;assert(!state.includes('A shopping request is pending'));assert(!state.includes('<fieldset disabled'));assert(state.includes('Request rejected'));assert(state.includes(id));
+      const saved=new CommerceJournal(journalPath);try{const entry=saved.db.prepare('SELECT response FROM requests WHERE key=?').get(key)!;assert.equal(JSON.parse(String(entry.response)).status,403);}finally{saved.close();}
+      assert.deepEqual((await f.apiCall('/admin/channels')).body.channels,{claude:false,web_agent:false});
+      const canceled=await action({action:'cancel',kind:'cart',id,key:randomUUID(),expectedRevision:revision});assert.equal(canceled.body.state,'confirmed',JSON.stringify(canceled.body));assert.equal((await counts()).effects,before.effects+1);assert.equal((await counts()).orders,0);assert.equal((await f.checkoutDb!.query('SELECT status FROM carts WHERE id=$1',[id])).rows[0].status,'canceled');
+    }
+  }finally{await client?.close();await f.close();await rm(directory,{recursive:true,force:true});}
+});
+
+test('only the authoritative channel-disabled rejection finishes a forbidden request; uncertainty keeps its original identity',async t=>{
+  const directory=await mkdtemp(path.join(tmpdir(),'channel-rejection-'));t.after(()=>rm(directory,{recursive:true,force:true}));
+  const denial=(capability='checkout')=>({ucp:{version:'2026-08-25',status:'error',capabilities:{['dev.ucp.shopping.'+capability]:[{version:'2026-08-25'}]}},messages:[{type:'error',code:'channel_disabled',content:'channel_disabled',severity:'unrecoverable'}]});
+  const cases=[
+    {name:'exact checkout denial',status:403,body:denial(),finished:true},
+    {name:'exact cart denial',status:403,body:denial('cart'),path:'/carts',finished:true},
+    {name:'bare status',status:403,body:{},finished:false},
+    {name:'bare code',status:403,body:{messages:[{code:'channel_disabled'}]},finished:false},
+    {name:'null',status:403,body:null,finished:false},
+    {name:'malformed messages',status:403,body:{...denial(),messages:{code:'channel_disabled'}},finished:false},
+    {name:'wrong capability',status:403,body:denial('cart'),finished:false},
+    {name:'wrong version',status:403,body:{...denial(),ucp:{...denial().ucp,version:'future'}},finished:false},
+    {name:'missing envelope',status:403,body:{messages:denial().messages},finished:false},
+    {name:'contradictory status',status:403,body:{...denial(),ucp:{...denial().ucp,status:'success'}},finished:false},
+    {name:'conflicting messages',status:403,body:{...denial(),messages:[...denial().messages,{type:'error',code:'operation_slot_conflict',content:'pending',severity:'recoverable'}]},finished:false},
+    {name:'other forbidden',status:403,body:{...denial(),messages:[{...denial().messages[0],code:'grant_inactive'}]},finished:false},
+    ...[401,429,500,503].map(status=>({name:'uncertain HTTP '+status,status,body:denial(),finished:false})),
+    {name:'in-flight conflict',status:409,body:{messages:[{code:'operation_slot_conflict'}]},finished:false},
+  ];
+  for(const item of cases)await t.test(item.name,async()=>{
+    const journal=new CommerceJournal(path.join(directory,randomUUID()+'.sqlite'));
+    try{
+      const entry=journal.prepare({owner:'owner',key:randomUUID(),endpoint:'https://business.example/ucp',method:'POST',path:item.path??'/checkout-sessions',body:{cart_id:randomUUID(),line_items:[]},expectedRevision:7});
+      const response=await dispatchCommerce(journal,entry,'https://platform.example/.well-known/ucp','Guest synthetic',async(_url,_method,headers,body)=>{assert.equal(headers!['idempotency-key'],entry.key);assert.equal(headers!['if-match'],'"7"');assert.deepEqual(body,entry.body);return{status:item.status,body:item.body};});
+      assert.equal(response.status,item.status);assert.equal(Boolean(journal.get('owner',entry.key)!.response),item.finished);
+      if(!item.finished)assert.throws(()=>journal.prepare({...entry,key:randomUUID()}),/pending_request_recover_first/);
+      else{const saved=journal.get('owner',entry.key)!;assert.deepEqual(saved.response,{status:item.status,body:item.body});assert.equal(saved.key,entry.key);assert.equal(saved.expectedRevision,7);journal.prepare({...entry,key:randomUUID()});}
+    }finally{journal.close();}
+  });
+  for(const [name,transport] of [
+    ['network loss',async()=>{throw new Error('lost_reply');}],
+    ['malformed success',async()=>({status:201,body:{ucp:{status:'success'}}})],
+  ] as const)await t.test(name,async()=>{
+    const journal=new CommerceJournal(path.join(directory,randomUUID()+'.sqlite'));
+    try{const entry=journal.prepare({owner:'owner',key:randomUUID(),endpoint:'https://business.example/ucp',method:'POST',path:'/checkout-sessions',body:{}});await assert.rejects(dispatchCommerce(journal,entry,'https://platform.example/.well-known/ucp','Guest synthetic',transport));assert.equal(journal.get('owner',entry.key)!.response,undefined);}finally{journal.close();}
+  });
+});
 
 test('journal identity, restart, backup and dispatch preserve the reviewed revision', async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'shopping-revision-')); const file = path.join(directory, 'journal.sqlite');
