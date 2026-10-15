@@ -4,6 +4,36 @@ import { runInNewContext } from 'node:vm';
 import { catalogGroups, renderShoppingPage, shoppingScript } from '../apps/demo-client/shopping-view.ts';
 import { catalogSearchResponseFixture as found, handoff } from '../packages/contracts/ucp/fixtures.ts';
 
+test('one closed activity disclosure per assistant turn counts underlying search, detail and empty reads',()=>{
+  const detail={product:{...found.products[0]!,title:'Detail <script>label</script>'},buyer:'PRIVATE_BUYER',continue_url:'PRIVATE_CAPABILITY'};
+  const page=renderShoppingPage([
+    {role:'user',text:'Find clothes'},
+    {role:'model',text:'Final answer stays visible.',results:[{query:'shirt <img onerror=evil()>',response:found},{query:'jeans',response:found},{query:'private-id',response:detail},{query:'nothing',response:{products:[]}}]},
+    {role:'model',text:'Hello without a read.'},
+    {role:'model',text:'Second final answer.',results:[{query:'shirt',response:found}]},
+  ],'csrf',false,true);
+  const disclosures=[...page.matchAll(/<details class="catalog-activity"[^>]*>[\s\S]*?<\/details>/g)].map(match=>match[0]);
+  assert.equal(disclosures.length,2);assert(disclosures.every(html=>!/<details[^>]*\bopen(?:\s|>|=)/.test(html)));
+  assert.match(disclosures[0]!,/4 reads/);assert.match(disclosures[1]!,/1 read</);
+  assert.equal((disclosures[0]!.match(/class="activity-row"/g)??[]).length,4);
+  assert.match(disclosures[0]!,/Search/);assert.match(disclosures[0]!,/Product lookup/);assert.match(disclosures[0]!,/0 products/);
+  assert.match(disclosures[0]!,/shirt &lt;img/);assert.match(disclosures[0]!,/Detail &lt;script&gt;label/);
+  for(const html of disclosures)for(const forbidden of ['Final answer','Second final','product-card','PRIVATE_BUYER','PRIVATE_CAPABILITY','private-id','<script>'])assert(!html.includes(forbidden));
+  assert(page.indexOf('Final answer stays visible.')>page.indexOf('</details>'));
+  assert(page.indexOf('id="shop-block"')>page.lastIndexOf('</details>'));
+  assert.match(page,/class="product-card"/);
+});
+
+test('zero-read chat has no empty activity; failures and commerce recovery stay outside activity',()=>{
+  const greeting=renderShoppingPage([{role:'model',text:'Hello!',results:[]}],'csrf',false,true);
+  assert(!greeting.includes('<details class="catalog-activity"'));assert.match(greeting,/Hello!/);
+  const unavailable=renderShoppingPage([{role:'model',text:'Found products.',results:[{query:'shirt',response:found}]}],'csrf',true,false,{unavailable:true,summary:'Request rejected. channel_disabled',pending:{key:'original-key'}});
+  const disclosure=unavailable.match(/<details class="catalog-activity"[\s\S]*?<\/details>/)![0];
+  assert(!disclosure.includes('Request rejected'));assert(!disclosure.includes('Recover original'));
+  assert.match(unavailable,/Current shopping state is unavailable/);assert.match(unavailable,/Request rejected\. channel_disabled/);assert.match(unavailable,/Outcome pending/);assert.match(unavailable,/Recover original request/);assert.match(unavailable,/Chat is unavailable/);
+  assert.equal((shoppingScript.match(/Working on your message…/g)??[]).length,1);
+});
+
 test('hosted handoff preserves the shop with safe announced tab navigation', () => {
   const page = renderShoppingPage([], 'csrf', false, true, {checkout:{body:handoff}});
   const link = page.match(/<a href="\/shopping\/handoff\/[^\"]+"[^>]*>/)?.[0];

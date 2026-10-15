@@ -39,6 +39,20 @@ export function catalogGroups(results: AgentTurnResult['results']) {
   });
 }
 
+function catalogActivity(results: NonNullable<ChatMessage['results']>) {
+  if (!results.length) return '';
+  const groups = catalogGroups(results);
+  const rows = results.map((read, index) => {
+    const detail = read.response && typeof read.response === 'object' && 'product' in read.response;
+    const products = groups[index]!.products;
+    return '<li class="activity-row"><span class="activity-kind">' + (detail ? 'Product lookup' : 'Search') +
+      '</span><span class="activity-label">' + escape(detail ? products[0]?.title ?? 'Product unavailable' : read.query) +
+      '</span><span class="activity-result">' + products.length + (products.length === 1 ? ' product' : ' products') + '</span></li>';
+  }).join('');
+  return '<details class="catalog-activity"><summary>Catalog activity <span class="activity-count">' + results.length +
+    (results.length === 1 ? ' read' : ' reads') + '</span></summary><ul tabindex="0" aria-label="Catalog reads">' + rows + '</ul></details>';
+}
+
 const money = (value?: z.infer<typeof price>) => value ? value.amount.toLocaleString('vi-VN') + ' ' + value.currency : 'Price unavailable';
 export function renderShoppingPage(messages: ChatMessage[], csrf: string | undefined, pending: boolean, available: boolean, state?: ShoppingState) {
   const disabled = pending || state?.unavailable || !csrf;
@@ -70,7 +84,7 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ShowMeOut · shopping assistant</title><style>' + shoppingStyles +
     '</style><script src="/assets/shopping.js" defer></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="/"><span>SMO</span>ShowMeOut</a><nav><a href="/search?q=áo">Browse</a><a href="/shopping">Shopping & recovery</a></nav></header><main id="content" tabindex="-1"><div class="welcome"><p class="eyebrow">YOUR UCP SHOPPING ASSISTANT</p><h1>A little help finding<br>your next favourite.</h1><p class="muted">Tell me what you’re looking for. Explore returned catalog offers.</p></div><section id="transcript" aria-label="Conversation">' +
     messages.map(message => '<article class="message ' + (message.role === 'user' ? 'user' : 'assistant') + '"><span class="speaker">' + (message.role === 'user' ? 'You' : 'SMO') +
-      '</span><p>' + escape(message.text) + '</p></article>').join('') + '</section>' +
+      '</span><div class="message-body">' + (message.role === 'model' ? catalogActivity(message.results ?? []) : '') + '<p>' + escape(message.text) + '</p></div></article>').join('') + '</section>' +
     '<section id="shop-block" aria-label="Shopping results"' + (groups.length ? '' : ' hidden') + '><div class="shop-heading"><h2>From the catalog</h2><span>Synthetic offers</span></div><div id="shop-list">' + cards + '</div>' + details + '</section>' + commerce +
     (pending ? '<p class="notice" role="status">A shopping request is pending. <a href="/shopping">Recover the original request</a>.</p>' : '') +
     (!available || !csrf ? '<p class="notice" role="status">Chat is unavailable. You can still <a href="/search?q=áo">browse products</a> and <a href="/shopping">use shopping & recovery</a>.</p>' : '') +
@@ -103,7 +117,8 @@ a{color:inherit}button,input,textarea{font:inherit}button{cursor:pointer}button:
 .brand{white-space:nowrap;flex-shrink:0;display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:650}.brand span{background:var(--yellow);padding:6px 8px;font-size:12px;border-radius:6px}
 nav{display:flex;gap:20px;font-size:13px}main{max-width:790px;margin:auto;padding:40px 24px 10px}.welcome{padding:24px 0 32px}.eyebrow{font-size:11px;letter-spacing:.15em;font-weight:650;color:var(--muted)}
 h1{font-size:clamp(30px,5vw,46px);line-height:1.17;font-weight:500;letter-spacing:-.04em;margin:12px 0 18px}h2{font-weight:550;line-height:1.3}h3{font-size:13px;margin:20px 0 10px;font-weight:600}h4{font-size:15px;line-height:1.3;margin:0}
-.muted,small{color:var(--muted)}.message{margin:18px 0;display:flex;gap:12px;align-items:flex-start}.message p{margin:0;white-space:pre-wrap;max-width:calc(100% - 44px)}.speaker{font-size:10px;flex:none;background:var(--yellow);padding:7px 4px;border-radius:50%;width:32px;text-align:center}
+.muted,small{color:var(--muted)}.message{margin:18px 0;display:flex;gap:12px;align-items:flex-start}.message-body{min-width:0;max-width:calc(100% - 44px)}.message p{margin:0;white-space:pre-wrap}.speaker{font-size:10px;flex:none;background:var(--yellow);padding:7px 4px;border-radius:50%;width:32px;text-align:center}
+.catalog-activity{margin-bottom:8px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:#f0f2eb;font-size:12px}.catalog-activity summary{cursor:pointer;padding:9px 0;color:var(--muted)}.activity-count{margin-left:8px;font-variant-numeric:tabular-nums}.catalog-activity ul{list-style:none;margin:0;padding:0 0 6px;max-height:12rem;overflow-y:auto}.activity-row{display:flex;flex-wrap:wrap;gap:4px 10px;padding:7px 0;border-top:1px solid var(--line);align-items:baseline}.activity-kind{font-weight:600;min-width:6.5em}.activity-label{flex:1;min-width:6em}.activity-result{color:var(--muted);white-space:nowrap}
 .user{justify-content:flex-end}.user .speaker{display:none}.user p{background:#e9ece4;padding:12px 18px;border-radius:18px 18px 3px 18px}.shop-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.shop-heading h2{font-size:18px;margin:8px 0}.shop-heading span{font-size:11px;color:var(--muted)}
 .product-rail{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.product-card{background:white;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;gap:12px;min-width:0}.product-card img{width:80px;height:96px;object-fit:contain;flex:none;border-radius:6px}.product-card>div{min-width:0}.product-card p{font-size:12px;margin:8px 0}
 button{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:white;color:var(--ink)}.detail-button{font-size:12px;padding:5px 8px}.back{margin:12px 0;border:0;background:transparent;padding:8px 0}.detail-layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:24px;background:white;padding:20px;border:1px solid var(--line);border-radius:14px}.detail-image{width:100%;max-height:280px;object-fit:contain}.product-detail h2{font-size:24px;margin:10px 0}.product-detail p{font-size:14px}
