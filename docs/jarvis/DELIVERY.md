@@ -2,6 +2,8 @@
 
 Accepted by Jarvis on 2026-10-15 after independent final QC. No remaining local finding; external release gates remain blocked.
 
+Latest accepted UI follow-up: `4e25b98f3ed3cdcbdc2f794a5487dcab7f244cc3` (UI1), independent QC `20c9c3fc320e9d1fdb770fd3982e7b4f4730554f`. Catalog activity is grouped in native disclosures closed by default, with final answers/products visible. Fresh focused27/check/contracts and browser320/768/1440 passed. Reviewed catalog images are in QC's `output/playwright/qc-ui1/`. Horizontal product scrolling is queued separately; original MVP provenance below remains unchanged.
+
 ## Immutable delivery
 
 - Product final: `1122cef1a8fac212d9b71d3d4a5d5e8805e206a0`; source: `df9f7c8073004efa642cc627babcf809fc434ded`.
