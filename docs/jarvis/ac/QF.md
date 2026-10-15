@@ -3,6 +3,8 @@
 Spec: [MVP design](../../superpowers/specs/2026-10-14-agent-retailer-mvp-design.md).
 Workflow: [immutable review gate](../WORKFLOW.md). Every row is required unless explicitly marked external. QC must map each row to independent evidence and PASS/FAIL/BLOCKED.
 
+This is read-only QC acceptance of the integrated accepted coder SHA. A new coder report is not required for this run; if QC finds a defect, Jarvis assigns a separate correction before repeat acceptance. Distinguish local MVP acceptance from external live-provider/Auth0/Claude-host release gates.
+
 - [ ] **QF-01** QC reviews exact accepted integrated source SHA, not moving coder files; all A1–R4 verdicts/reports traceable.
 - [ ] **QF-02** Independent frozen install, pnpm check, pnpm contracts:check and pnpm test pass; record actual totals/failures/skips/platform.
 - [ ] **QF-03** Browser shopper journey prompt→compact search→known variant→cart→voucher→retailer policy/info/login→explicit order→poll, with coherent transcript/state and no payment claim.
