@@ -1,0 +1,68 @@
+TAP version 13
+# Subtest: each query has a labelled keyboard scroll region, including single and empty results
+not ok 1 - each query has a labelled keyboard scroll region, including single and empty results
+  ---
+  duration_ms: 24.052
+  location: 'C:\\Users\\Admin\\.codex\\worktrees\\f017\\ShowMeOut\\tests\\shopping-view.test.ts:7:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The expression evaluated to a falsy value:
+
+      region.includes('role="region"')
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\shopping-view.test.ts:10:34)
+    Test.runInAsyncScope (node:async_hooks:211:14)
+    Test.run (node:internal/test_runner/test:979:25)
+    Test.start (node:internal/test_runner/test:877:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: one closed activity disclosure per assistant turn counts underlying search, detail and empty reads
+ok 2 - one closed activity disclosure per assistant turn counts underlying search, detail and empty reads
+  ---
+  duration_ms: 0.7057
+  ...
+# Subtest: zero-read chat has no empty activity; failures and commerce recovery stay outside activity
+ok 3 - zero-read chat has no empty activity; failures and commerce recovery stay outside activity
+  ---
+  duration_ms: 0.4106
+  ...
+# Subtest: hosted handoff preserves the shop with safe announced tab navigation
+ok 4 - hosted handoff preserves the shop with safe announced tab navigation
+  ---
+  duration_ms: 0.2994
+  ...
+# Subtest: script handles already failed and late images with one fallback attempt
+ok 5 - script handles already failed and late images with one fallback attempt
+  ---
+  duration_ms: 1.0364
+  ...
+# Subtest: presentation preserves exact variants/options/sellers and keeps estimates separate
+ok 6 - presentation preserves exact variants/options/sellers and keeps estimates separate
+  ---
+  duration_ms: 1.3961
+  ...
+# Subtest: one compact grouped block escapes data, uses local artwork and no private/remote image
+ok 7 - one compact grouped block escapes data, uses local artwork and no private/remote image
+  ---
+  duration_ms: 0.5361
+  ...
+# Subtest: missing data stays absent and unknown extension metadata is not trusted
+ok 8 - missing data stays absent and unknown extension metadata is not trusted
+  ---
+  duration_ms: 0.2864
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 7
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1556.7436

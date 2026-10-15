@@ -1,0 +1,172 @@
+{
+  "sourceSha": "b44c5b5fd2bcfd2508ef069eca4e9bdd4db3a15e",
+  "configuration": "Windows Edge headless desktop contexts for wheel/keyboard/classic scrollbar plus separate mobile-emulated touch contexts; reduced motion; owned loopback HTTPS, actual PostgreSQL/UCP/retailer HTTP; deterministic injected model and logical-origin bridge. Thirteen synthetic products: six per primary query plus one long malicious-title fixture. Native wheel/keyboard/scrollbar and CDP touch input, never scrollLeft assignment.",
+  "notes": [
+    {
+      "width": 1440,
+      "height": 1000,
+      "prompt": "Find shirts, polos and trousers with sizes and prices.",
+      "groups": 2,
+      "productsPerGroup": 6,
+      "geometry": [
+        {
+          "clientWidth": 742,
+          "scrollWidth": 1974,
+          "height": 140,
+          "top": [
+            641,
+            641,
+            641,
+            641,
+            641,
+            641
+          ],
+          "animation": "none",
+          "behavior": "auto"
+        },
+        {
+          "clientWidth": 742,
+          "scrollWidth": 1974,
+          "height": 140,
+          "top": [
+            846,
+            846,
+            846,
+            846,
+            846,
+            846
+          ],
+          "animation": "none",
+          "behavior": "auto"
+        }
+      ],
+      "firstToLastWheel": 1232,
+      "touchForward": 211,
+      "touchMode": "separate mobile-emulated context; first-to-last-to-first by trusted touch input",
+      "keyboardScrollAndTab": true,
+      "backFocusVisible": true,
+      "noTabTrap": true,
+      "selectedOfferConfirmed": true,
+      "independentRows": true,
+      "nativeScrollbarDrag": true,
+      "reducedMotion": true,
+      "scrollNavigationSelectionEffects": 0,
+      "explicitAddEffects": 1,
+      "longEscapedAndSingle": true,
+      "empty": true
+    },
+    {
+      "width": 768,
+      "height": 1000,
+      "prompt": "Find shirts, polos and trousers with sizes and prices.",
+      "groups": 2,
+      "productsPerGroup": 6,
+      "geometry": [
+        {
+          "clientWidth": 705,
+          "scrollWidth": 1974,
+          "height": 140,
+          "top": [
+            623,
+            623,
+            623,
+            623,
+            623,
+            623
+          ],
+          "animation": "none",
+          "behavior": "auto"
+        },
+        {
+          "clientWidth": 705,
+          "scrollWidth": 1974,
+          "height": 140,
+          "top": [
+            828,
+            828,
+            828,
+            828,
+            828,
+            828
+          ],
+          "animation": "none",
+          "behavior": "auto"
+        }
+      ],
+      "firstToLastWheel": 1254,
+      "touchForward": 211,
+      "touchMode": "separate mobile-emulated context; first-to-last-to-first by trusted touch input",
+      "keyboardScrollAndTab": true,
+      "backFocusVisible": true,
+      "noTabTrap": true,
+      "selectedOfferConfirmed": true,
+      "independentRows": true,
+      "nativeScrollbarDrag": true,
+      "reducedMotion": true,
+      "scrollNavigationSelectionEffects": 0,
+      "explicitAddEffects": 1,
+      "longEscapedAndSingle": true,
+      "empty": true
+    },
+    {
+      "width": 320,
+      "height": 1000,
+      "prompt": "Find shirts, polos and trousers with sizes and prices.",
+      "groups": 2,
+      "productsPerGroup": 6,
+      "geometry": [
+        {
+          "clientWidth": 277,
+          "scrollWidth": 1494,
+          "height": 128,
+          "top": [
+            675,
+            675,
+            675,
+            675,
+            675,
+            675
+          ],
+          "animation": "none",
+          "behavior": "auto"
+        },
+        {
+          "clientWidth": 277,
+          "scrollWidth": 1494,
+          "height": 128,
+          "top": [
+            867,
+            867,
+            867,
+            867,
+            867,
+            867
+          ],
+          "animation": "none",
+          "behavior": "auto"
+        }
+      ],
+      "firstToLastWheel": 1202,
+      "touchForward": 205,
+      "touchMode": "separate mobile-emulated context; first-to-last-to-first by trusted touch input",
+      "keyboardScrollAndTab": true,
+      "backFocusVisible": true,
+      "noTabTrap": true,
+      "selectedOfferConfirmed": true,
+      "independentRows": true,
+      "nativeScrollbarDrag": true,
+      "reducedMotion": true,
+      "scrollNavigationSelectionEffects": 0,
+      "explicitAddEffects": 1,
+      "longEscapedAndSingle": true,
+      "empty": true
+    }
+  ],
+  "requiredImages": [
+    "catalog-initial-1440.png",
+    "catalog-scrolled-1440.png",
+    "catalog-touch-initial-320.png",
+    "catalog-touch-scrolled-320.png"
+  ],
+  "pass": true
+}

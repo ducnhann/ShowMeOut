@@ -1,0 +1,66 @@
+(node:30544) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+UI2 viewport 1440
+UI2 navigation https://localhost:63810/
+UI2 navigation https://localhost:63810/
+UI2 keyboard 1440
+UI2 focused 1440
+UI2 arrow 1440
+UI2 first Tab 1440
+UI2 Tab 1 1440
+UI2 Tab 2 1440
+UI2 Tab 3 1440
+UI2 Tab 4 1440
+UI2 Tab 5 1440
+UI2 last visible 1440
+UI2 detail 1440
+UI2 reverse Tab 1440
+UI2 second row 1440
+{"stage":"second row after wheel","width":1440,"url":"https://localhost:63810/","roles":2,"rails":2,"details":0}
+UI2 navigation https://localhost:63810/
+UI2 navigation https://localhost:63810/
+UI2 navigation https://localhost:63810/
+UI2 native touch 1440
+UI2 viewport 768
+UI2 navigation https://localhost:63810/
+UI2 navigation https://localhost:63810/
+UI2 keyboard 768
+UI2 focused 768
+UI2 arrow 768
+UI2 first Tab 768
+UI2 Tab 1 768
+UI2 Tab 2 768
+UI2 Tab 3 768
+UI2 Tab 4 768
+UI2 Tab 5 768
+UI2 last visible 768
+UI2 detail 768
+UI2 reverse Tab 768
+UI2 second row 768
+{"stage":"second row after wheel","width":768,"url":"https://localhost:63810/","roles":2,"rails":2,"details":0}
+UI2 navigation https://localhost:63810/
+UI2 navigation https://localhost:63810/
+UI2 navigation https://localhost:63810/
+UI2 native touch 768
+UI2 viewport 320
+UI2 navigation https://localhost:63810/
+UI2 navigation https://localhost:63810/
+UI2 keyboard 320
+UI2 focused 320
+UI2 arrow 320
+UI2 first Tab 320
+UI2 Tab 1 320
+UI2 Tab 2 320
+UI2 Tab 3 320
+UI2 Tab 4 320
+UI2 Tab 5 320
+UI2 last visible 320
+UI2 detail 320
+UI2 reverse Tab 320
+UI2 second row 320
+{"stage":"second row after wheel","width":320,"url":"https://localhost:63810/","roles":2,"rails":2,"details":0}
+UI2 navigation https://localhost:63810/
+UI2 navigation https://localhost:63810/
+UI2 navigation https://localhost:63810/
+UI2 native touch 320
+UI2 browser PASS:6products in each independent row,3widths,native wheel/touch/keyboard/scrollbar, back focus, select0/add1, long/single/empty/reduced motion.

@@ -1,0 +1,17 @@
+(node:25720) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+UI2 viewport 1440
+node:internal/modules/run_main:122
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: {"button":{"x":333.5,"y":372.515625,"width":98.65625,"height":30,"top":372.515625,"right":432.15625,"bottom":402.515625,"left":333.5},"rail":{"x":341.5,"y":302.015625,"width":742,"height":155,"top":302.015625,"right":1083.5,"bottom":457.015625,"left":341.5},"scroll":115}
+    at <anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\output\ui2\browser.ts:58:215) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '=='
+}
+
+Node.js v22.14.0

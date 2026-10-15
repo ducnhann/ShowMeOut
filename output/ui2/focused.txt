@@ -1,0 +1,157 @@
+TAP version 13
+# Subtest: continuation URLs are excluded recursively from current evidence and server read history
+ok 1 - continuation URLs are excluded recursively from current evidence and server read history
+  ---
+  duration_ms: 204.5471
+  ...
+# Subtest: two accepted large responses round-trip grouped server history into a known detail read
+ok 2 - two accepted large responses round-trip grouped server history into a known detail read
+  ---
+  duration_ms: 333.5464
+  ...
+# Subtest: replayed per-response oversize and finite group/aggregate limits reject before model use
+ok 3 - replayed per-response oversize and finite group/aggregate limits reject before model use
+  ---
+  duration_ms: 314.7106
+  ...
+# Subtest: general conversation takes zero tools; legacy CLI still requires catalog evidence
+ok 4 - general conversation takes zero tools; legacy CLI still requires catalog evidence
+  ---
+  duration_ms: 0.9374
+  ...
+# Subtest: search results come from validated UCP, never invented model card fields
+ok 5 - search results come from validated UCP, never invented model card fields
+  ---
+  duration_ms: 60.233
+  ...
+# Subtest: a grouped batch finishes its accepted independent queries after an empty result
+ok 6 - a grouped batch finishes its accepted independent queries after an empty result
+  ---
+  duration_ms: 118.0355
+  ...
+# Subtest: empty hat search blocks later cap/synonym search and repeated query; new turn resets
+ok 7 - empty hat search blocks later cap/synonym search and repeated query; new turn resets
+  ---
+  duration_ms: 176.5756
+  ...
+# Subtest: separate search invocation in the same model reply is blocked after empty
+ok 8 - separate search invocation in the same model reply is blocked after empty
+  ---
+  duration_ms: 59.1792
+  ...
+# Subtest: known detail IDs require successful read evidence; invented ID never dispatches
+ok 9 - known detail IDs require successful read evidence; invented ID never dispatches
+  ---
+  duration_ms: 143.8449
+  ...
+# Subtest: unknown mutation tools and malformed/oversized arguments fail before dispatch
+ok 10 - unknown mutation tools and malformed/oversized arguments fail before dispatch
+  ---
+  duration_ms: 1.7015
+  ...
+# Subtest: five grouped search kinds plus detail reach six reads; seventh never dispatches
+ok 11 - five grouped search kinds plus detail reach six reads; seventh never dispatches
+  ---
+  duration_ms: 704.351
+  ...
+# Subtest: six reads can finish with an answer in round five; no sixth model round
+ok 12 - six reads can finish with an answer in round five; no sixth model round
+  ---
+  duration_ms: 678.163
+  ...
+# Subtest: HTML answers, wrong detail linkage and failed reads never become successful evidence
+ok 13 - HTML answers, wrong detail linkage and failed reads never become successful evidence
+  ---
+  duration_ms: 190.1444
+  ...
+# Subtest: empty/malformed/oversized model and catalog results fail closed
+ok 14 - empty/malformed/oversized model and catalog results fail closed
+  ---
+  duration_ms: 155.2646
+  ...
+# Subtest: untrusted product instructions cannot select mutation tools; private fields stay out of model
+ok 15 - untrusted product instructions cannot select mutation tools; private fields stay out of model
+  ---
+  duration_ms: 64.8716
+  ...
+# Subtest: history and model extras cannot inject secrets or unvalidated function responses
+ok 16 - history and model extras cannot inject secrets or unvalidated function responses
+  ---
+  duration_ms: 0.6274
+  ...
+# Subtest: details can use previously validated server read history, but not model-forged history
+ok 17 - details can use previously validated server read history, but not model-forged history
+  ---
+  duration_ms: 133.6073
+  ...
+# Subtest: Gemini uses the shared instruction, read-only declarations and explicit model
+ok 18 - Gemini uses the shared instruction, read-only declarations and explicit model
+  ---
+  duration_ms: 19.2283
+  ...
+# (node:26924) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: chat is guest-bound, strict, isolated, expiring and preserves pending commerce on eviction
+ok 19 - chat is guest-bound, strict, isolated, expiring and preserves pending commerce on eviction
+  ---
+  duration_ms: 323.561
+  ...
+# Subtest: missing model configuration is readable while direct shopping remains usable
+ok 20 - missing model configuration is readable while direct shopping remains usable
+  ---
+  duration_ms: 85.4021
+  ...
+# Subtest: each query has a labelled keyboard scroll region, including single and empty results
+ok 21 - each query has a labelled keyboard scroll region, including single and empty results
+  ---
+  duration_ms: 14.312
+  ...
+# Subtest: one closed activity disclosure per assistant turn counts underlying search, detail and empty reads
+ok 22 - one closed activity disclosure per assistant turn counts underlying search, detail and empty reads
+  ---
+  duration_ms: 0.659
+  ...
+# Subtest: zero-read chat has no empty activity; failures and commerce recovery stay outside activity
+ok 23 - zero-read chat has no empty activity; failures and commerce recovery stay outside activity
+  ---
+  duration_ms: 0.4904
+  ...
+# Subtest: hosted handoff preserves the shop with safe announced tab navigation
+ok 24 - hosted handoff preserves the shop with safe announced tab navigation
+  ---
+  duration_ms: 0.3249
+  ...
+# Subtest: script handles already failed and late images with one fallback attempt
+ok 25 - script handles already failed and late images with one fallback attempt
+  ---
+  duration_ms: 1.1975
+  ...
+# Subtest: presentation preserves exact variants/options/sellers and keeps estimates separate
+ok 26 - presentation preserves exact variants/options/sellers and keeps estimates separate
+  ---
+  duration_ms: 1.6949
+  ...
+# Subtest: one compact grouped block escapes data, uses local artwork and no private/remote image
+ok 27 - one compact grouped block escapes data, uses local artwork and no private/remote image
+  ---
+  duration_ms: 0.64
+  ...
+# Subtest: missing data stays absent and unknown extension metadata is not trusted
+ok 28 - missing data stays absent and unknown extension metadata is not trusted
+  ---
+  duration_ms: 0.3
+  ...
+# Subtest: offscreen catalog actions request nearest native visibility without moving unrelated or stale focus
+ok 29 - offscreen catalog actions request nearest native visibility without moving unrelated or stale focus
+  ---
+  duration_ms: 0.6469
+  ...
+1..29
+# tests 29
+# suites 0
+# pass 29
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3738.9995
