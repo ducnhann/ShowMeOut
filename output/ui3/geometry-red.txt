@@ -1,0 +1,27 @@
+(node:30112) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+UI3 viewport 1440
+UI3 navigation https://localhost:60079/
+UI3 navigation https://localhost:60079/
+UI3 diagnostic AssertionError [ERR_ASSERTION]: Image must sit above title
+    at <anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\output\ui3\browser.ts:53:38) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '=='
+}
+node:internal/modules/run_main:122
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Image must sit above title
+    at <anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\output\ui3\browser.ts:53:38) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '=='
+}
+
+Node.js v22.14.0

@@ -1,0 +1,182 @@
+TAP version 13
+# Subtest: signed search/detail steps replay opaque parts in place and keep thoughts out of answers/history
+ok 1 - signed search/detail steps replay opaque parts in place and keep thoughts out of answers/history
+  ---
+  duration_ms: 383.1233
+  ...
+# Subtest: parallel calls preserve the signature only on its original first part and preserve response order
+ok 2 - parallel calls preserve the signature only on its original first part and preserve response order
+  ---
+  duration_ms: 127.2849
+  ...
+# Subtest: malformed signature/thought fields reject the whole reply before any catalog read
+ok 3 - malformed signature/thought fields reject the whole reply before any catalog read
+  ---
+  duration_ms: 2.4373
+  ...
+# Subtest: hidden thought text cannot become a shopper answer even when the final response has no tools
+ok 4 - hidden thought text cannot become a shopper answer even when the final response has no tools
+  ---
+  duration_ms: 0.2105
+  ...
+# Subtest: continuation URLs are excluded recursively from current evidence and server read history
+ok 5 - continuation URLs are excluded recursively from current evidence and server read history
+  ---
+  duration_ms: 127.5739
+  ...
+# Subtest: two accepted large responses round-trip grouped server history into a known detail read
+ok 6 - two accepted large responses round-trip grouped server history into a known detail read
+  ---
+  duration_ms: 280.523
+  ...
+# Subtest: replayed per-response oversize and finite group/aggregate limits reject before model use
+ok 7 - replayed per-response oversize and finite group/aggregate limits reject before model use
+  ---
+  duration_ms: 298.2967
+  ...
+# Subtest: general conversation takes zero tools; legacy CLI still requires catalog evidence
+ok 8 - general conversation takes zero tools; legacy CLI still requires catalog evidence
+  ---
+  duration_ms: 0.2782
+  ...
+# Subtest: search results come from validated UCP, never invented model card fields
+ok 9 - search results come from validated UCP, never invented model card fields
+  ---
+  duration_ms: 67.9746
+  ...
+# Subtest: a grouped batch finishes its accepted independent queries after an empty result
+ok 10 - a grouped batch finishes its accepted independent queries after an empty result
+  ---
+  duration_ms: 100.4295
+  ...
+# Subtest: empty hat search blocks later cap/synonym search and repeated query; new turn resets
+ok 11 - empty hat search blocks later cap/synonym search and repeated query; new turn resets
+  ---
+  duration_ms: 156.5736
+  ...
+# Subtest: separate search invocation in the same model reply is blocked after empty
+ok 12 - separate search invocation in the same model reply is blocked after empty
+  ---
+  duration_ms: 49.7867
+  ...
+# Subtest: known detail IDs require successful read evidence; invented ID never dispatches
+ok 13 - known detail IDs require successful read evidence; invented ID never dispatches
+  ---
+  duration_ms: 113.6526
+  ...
+# Subtest: unknown mutation tools and malformed/oversized arguments fail before dispatch
+ok 14 - unknown mutation tools and malformed/oversized arguments fail before dispatch
+  ---
+  duration_ms: 1.3388
+  ...
+# Subtest: five grouped search kinds plus detail reach six reads; seventh never dispatches
+ok 15 - five grouped search kinds plus detail reach six reads; seventh never dispatches
+  ---
+  duration_ms: 616.0645
+  ...
+# Subtest: six reads can finish with an answer in round five; no sixth model round
+ok 16 - six reads can finish with an answer in round five; no sixth model round
+  ---
+  duration_ms: 579.7638
+  ...
+# Subtest: HTML answers, wrong detail linkage and failed reads never become successful evidence
+ok 17 - HTML answers, wrong detail linkage and failed reads never become successful evidence
+  ---
+  duration_ms: 110.0039
+  ...
+# Subtest: empty/malformed/oversized model and catalog results fail closed
+ok 18 - empty/malformed/oversized model and catalog results fail closed
+  ---
+  duration_ms: 100.1767
+  ...
+# Subtest: untrusted product instructions cannot select mutation tools; private fields stay out of model
+ok 19 - untrusted product instructions cannot select mutation tools; private fields stay out of model
+  ---
+  duration_ms: 45.5073
+  ...
+# Subtest: history and model extras cannot inject secrets or unvalidated function responses
+ok 20 - history and model extras cannot inject secrets or unvalidated function responses
+  ---
+  duration_ms: 0.2946
+  ...
+# Subtest: details can use previously validated server read history, but not model-forged history
+ok 21 - details can use previously validated server read history, but not model-forged history
+  ---
+  duration_ms: 97.7588
+  ...
+# Subtest: Gemini uses the shared instruction, read-only declarations and explicit model
+ok 22 - Gemini uses the shared instruction, read-only declarations and explicit model
+  ---
+  duration_ms: 9.6551
+  ...
+# (node:18560) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: chat is guest-bound, strict, isolated, expiring and preserves pending commerce on eviction
+ok 23 - chat is guest-bound, strict, isolated, expiring and preserves pending commerce on eviction
+  ---
+  duration_ms: 341.0417
+  ...
+# Subtest: missing model configuration is readable while direct shopping remains usable
+ok 24 - missing model configuration is readable while direct shopping remains usable
+  ---
+  duration_ms: 82.8495
+  ...
+# Subtest: private replay signatures and thought text never reach HTTP, journal, UI or next-turn history
+ok 25 - private replay signatures and thought text never reach HTTP, journal, UI or next-turn history
+  ---
+  duration_ms: 197.4332
+  ...
+# Subtest: each query has a labelled keyboard scroll region, including single and empty results
+ok 26 - each query has a labelled keyboard scroll region, including single and empty results
+  ---
+  duration_ms: 20.7079
+  ...
+# Subtest: one closed activity disclosure per assistant turn counts underlying search, detail and empty reads
+ok 27 - one closed activity disclosure per assistant turn counts underlying search, detail and empty reads
+  ---
+  duration_ms: 0.7097
+  ...
+# Subtest: zero-read chat has no empty activity; failures and commerce recovery stay outside activity
+ok 28 - zero-read chat has no empty activity; failures and commerce recovery stay outside activity
+  ---
+  duration_ms: 0.4438
+  ...
+# Subtest: hosted handoff preserves the shop with safe announced tab navigation
+ok 29 - hosted handoff preserves the shop with safe announced tab navigation
+  ---
+  duration_ms: 0.3366
+  ...
+# Subtest: script handles already failed and late images with one fallback attempt
+ok 30 - script handles already failed and late images with one fallback attempt
+  ---
+  duration_ms: 1.1897
+  ...
+# Subtest: presentation preserves exact variants/options/sellers and keeps estimates separate
+ok 31 - presentation preserves exact variants/options/sellers and keeps estimates separate
+  ---
+  duration_ms: 1.7223
+  ...
+# Subtest: one compact grouped block escapes data, uses local artwork and no private/remote image
+ok 32 - one compact grouped block escapes data, uses local artwork and no private/remote image
+  ---
+  duration_ms: 0.7422
+  ...
+# Subtest: missing data stays absent and unknown extension metadata is not trusted
+ok 33 - missing data stays absent and unknown extension metadata is not trusted
+  ---
+  duration_ms: 0.3803
+  ...
+# Subtest: offscreen catalog actions request nearest native visibility without moving unrelated or stale focus
+ok 34 - offscreen catalog actions request nearest native visibility without moving unrelated or stale focus
+  ---
+  duration_ms: 0.8312
+  ...
+1..34
+# tests 34
+# suites 0
+# pass 34
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4054.3503

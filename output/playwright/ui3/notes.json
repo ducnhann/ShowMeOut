@@ -1,0 +1,1897 @@
+{
+  "sourceSha": "14b75f08000c5dae863bd343e6793d1a60f049cb",
+  "configuration": "Windows Edge headless desktop contexts for wheel/keyboard/classic scrollbar plus separate mobile-emulated touch contexts; reduced motion; owned loopback HTTPS, actual PostgreSQL/UCP/retailer HTTP; deterministic injected model and logical-origin bridge. Thirteen synthetic products: six per primary query plus one long malicious-title fixture. Native wheel/keyboard/scrollbar and CDP touch input, never scrollLeft assignment.",
+  "notes": [
+    {
+      "width": 1440,
+      "height": 1000,
+      "prompt": "Find shirts, polos and trousers with sizes and prices.",
+      "groups": 2,
+      "productsPerGroup": 6,
+      "geometry": [
+        {
+          "clientWidth": 742,
+          "scrollWidth": 1494,
+          "height": 299,
+          "top": [
+            641,
+            641,
+            641,
+            641,
+            641,
+            641
+          ],
+          "animation": "none",
+          "behavior": "auto",
+          "cards": [
+            {
+              "width": 240,
+              "image": {
+                "x": 356.5,
+                "y": 654.015625,
+                "width": 214,
+                "height": 140,
+                "top": 654.015625,
+                "right": 570.5,
+                "bottom": 794.015625,
+                "left": 356.5
+              },
+              "title": {
+                "x": 356.5,
+                "y": 806.015625,
+                "width": 95.359375,
+                "height": 39,
+                "top": 806.015625,
+                "right": 451.859375,
+                "bottom": 845.015625,
+                "left": 356.5
+              },
+              "price": {
+                "x": 356.5,
+                "y": 853.015625,
+                "width": 69.546875,
+                "height": 18,
+                "top": 853.015625,
+                "right": 426.046875,
+                "bottom": 871.015625,
+                "left": 356.5
+              },
+              "action": {
+                "x": 356.5,
+                "y": 879.015625,
+                "width": 98.65625,
+                "height": 30,
+                "top": 879.015625,
+                "right": 455.15625,
+                "bottom": 909.015625,
+                "left": 356.5
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 606.5,
+                "y": 654.015625,
+                "width": 214,
+                "height": 140,
+                "top": 654.015625,
+                "right": 820.5,
+                "bottom": 794.015625,
+                "left": 606.5
+              },
+              "title": {
+                "x": 606.5,
+                "y": 806.015625,
+                "width": 79.671875,
+                "height": 39,
+                "top": 806.015625,
+                "right": 686.171875,
+                "bottom": 845.015625,
+                "left": 606.5
+              },
+              "price": {
+                "x": 606.5,
+                "y": 853.015625,
+                "width": 69.546875,
+                "height": 18,
+                "top": 853.015625,
+                "right": 676.046875,
+                "bottom": 871.015625,
+                "left": 606.5
+              },
+              "action": {
+                "x": 606.5,
+                "y": 879.015625,
+                "width": 98.65625,
+                "height": 30,
+                "top": 879.015625,
+                "right": 705.15625,
+                "bottom": 909.015625,
+                "left": 606.5
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 856.5,
+                "y": 654.015625,
+                "width": 214,
+                "height": 140,
+                "top": 654.015625,
+                "right": 1070.5,
+                "bottom": 794.015625,
+                "left": 856.5
+              },
+              "title": {
+                "x": 856.5,
+                "y": 806.015625,
+                "width": 94.359375,
+                "height": 39,
+                "top": 806.015625,
+                "right": 950.859375,
+                "bottom": 845.015625,
+                "left": 856.5
+              },
+              "price": {
+                "x": 856.5,
+                "y": 853.015625,
+                "width": 69.546875,
+                "height": 18,
+                "top": 853.015625,
+                "right": 926.046875,
+                "bottom": 871.015625,
+                "left": 856.5
+              },
+              "action": {
+                "x": 856.5,
+                "y": 879.015625,
+                "width": 98.65625,
+                "height": 30,
+                "top": 879.015625,
+                "right": 955.15625,
+                "bottom": 909.015625,
+                "left": 856.5
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 1106.5,
+                "y": 654.015625,
+                "width": 214,
+                "height": 140,
+                "top": 654.015625,
+                "right": 1320.5,
+                "bottom": 794.015625,
+                "left": 1106.5
+              },
+              "title": {
+                "x": 1106.5,
+                "y": 806.015625,
+                "width": 99.265625,
+                "height": 39,
+                "top": 806.015625,
+                "right": 1205.765625,
+                "bottom": 845.015625,
+                "left": 1106.5
+              },
+              "price": {
+                "x": 1106.5,
+                "y": 853.015625,
+                "width": 63.078125,
+                "height": 18,
+                "top": 853.015625,
+                "right": 1169.578125,
+                "bottom": 871.015625,
+                "left": 1106.5
+              },
+              "action": {
+                "x": 1106.5,
+                "y": 879.015625,
+                "width": 98.65625,
+                "height": 30,
+                "top": 879.015625,
+                "right": 1205.15625,
+                "bottom": 909.015625,
+                "left": 1106.5
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 1356.5,
+                "y": 654.015625,
+                "width": 214,
+                "height": 140,
+                "top": 654.015625,
+                "right": 1570.5,
+                "bottom": 794.015625,
+                "left": 1356.5
+              },
+              "title": {
+                "x": 1356.5,
+                "y": 806.015625,
+                "width": 95.484375,
+                "height": 39,
+                "top": 806.015625,
+                "right": 1451.984375,
+                "bottom": 845.015625,
+                "left": 1356.5
+              },
+              "price": {
+                "x": 1356.5,
+                "y": 853.015625,
+                "width": 69.546875,
+                "height": 18,
+                "top": 853.015625,
+                "right": 1426.046875,
+                "bottom": 871.015625,
+                "left": 1356.5
+              },
+              "action": {
+                "x": 1356.5,
+                "y": 879.015625,
+                "width": 98.65625,
+                "height": 30,
+                "top": 879.015625,
+                "right": 1455.15625,
+                "bottom": 909.015625,
+                "left": 1356.5
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 1606.5,
+                "y": 654.015625,
+                "width": 214,
+                "height": 140,
+                "top": 654.015625,
+                "right": 1820.5,
+                "bottom": 794.015625,
+                "left": 1606.5
+              },
+              "title": {
+                "x": 1606.5,
+                "y": 806.015625,
+                "width": 87.6875,
+                "height": 39,
+                "top": 806.015625,
+                "right": 1694.1875,
+                "bottom": 845.015625,
+                "left": 1606.5
+              },
+              "price": {
+                "x": 1606.5,
+                "y": 853.015625,
+                "width": 63.078125,
+                "height": 18,
+                "top": 853.015625,
+                "right": 1669.578125,
+                "bottom": 871.015625,
+                "left": 1606.5
+              },
+              "action": {
+                "x": 1606.5,
+                "y": 879.015625,
+                "width": 98.65625,
+                "height": 30,
+                "top": 879.015625,
+                "right": 1705.15625,
+                "bottom": 909.015625,
+                "left": 1606.5
+              },
+              "objectFit": "contain"
+            }
+          ]
+        },
+        {
+          "clientWidth": 742,
+          "scrollWidth": 1494,
+          "height": 299,
+          "top": [
+            1005,
+            1005,
+            1005,
+            1005,
+            1005,
+            1005
+          ],
+          "animation": "none",
+          "behavior": "auto",
+          "cards": [
+            {
+              "width": 240,
+              "image": {
+                "x": 356.5,
+                "y": 1017.515625,
+                "width": 214,
+                "height": 140,
+                "top": 1017.515625,
+                "right": 570.5,
+                "bottom": 1157.515625,
+                "left": 356.5
+              },
+              "title": {
+                "x": 356.5,
+                "y": 1169.515625,
+                "width": 117.375,
+                "height": 39,
+                "top": 1169.515625,
+                "right": 473.875,
+                "bottom": 1208.515625,
+                "left": 356.5
+              },
+              "price": {
+                "x": 356.5,
+                "y": 1216.515625,
+                "width": 69.546875,
+                "height": 18,
+                "top": 1216.515625,
+                "right": 426.046875,
+                "bottom": 1234.515625,
+                "left": 356.5
+              },
+              "action": {
+                "x": 356.5,
+                "y": 1242.515625,
+                "width": 98.65625,
+                "height": 30,
+                "top": 1242.515625,
+                "right": 455.15625,
+                "bottom": 1272.515625,
+                "left": 356.5
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 606.5,
+                "y": 1017.515625,
+                "width": 214,
+                "height": 140,
+                "top": 1017.515625,
+                "right": 820.5,
+                "bottom": 1157.515625,
+                "left": 606.5
+              },
+              "title": {
+                "x": 606.5,
+                "y": 1169.515625,
+                "width": 109.859375,
+                "height": 39,
+                "top": 1169.515625,
+                "right": 716.359375,
+                "bottom": 1208.515625,
+                "left": 606.5
+              },
+              "price": {
+                "x": 606.5,
+                "y": 1216.515625,
+                "width": 69.546875,
+                "height": 18,
+                "top": 1216.515625,
+                "right": 676.046875,
+                "bottom": 1234.515625,
+                "left": 606.5
+              },
+              "action": {
+                "x": 606.5,
+                "y": 1242.515625,
+                "width": 98.65625,
+                "height": 30,
+                "top": 1242.515625,
+                "right": 705.15625,
+                "bottom": 1272.515625,
+                "left": 606.5
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 856.5,
+                "y": 1017.515625,
+                "width": 214,
+                "height": 140,
+                "top": 1017.515625,
+                "right": 1070.5,
+                "bottom": 1157.515625,
+                "left": 856.5
+              },
+              "title": {
+                "x": 856.5,
+                "y": 1169.515625,
+                "width": 100.328125,
+                "height": 39,
+                "top": 1169.515625,
+                "right": 956.828125,
+                "bottom": 1208.515625,
+                "left": 856.5
+              },
+              "price": {
+                "x": 856.5,
+                "y": 1216.515625,
+                "width": 69.546875,
+                "height": 18,
+                "top": 1216.515625,
+                "right": 926.046875,
+                "bottom": 1234.515625,
+                "left": 856.5
+              },
+              "action": {
+                "x": 856.5,
+                "y": 1242.515625,
+                "width": 98.65625,
+                "height": 30,
+                "top": 1242.515625,
+                "right": 955.15625,
+                "bottom": 1272.515625,
+                "left": 856.5
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 1106.5,
+                "y": 1017.515625,
+                "width": 214,
+                "height": 140,
+                "top": 1017.515625,
+                "right": 1320.5,
+                "bottom": 1157.515625,
+                "left": 1106.5
+              },
+              "title": {
+                "x": 1106.5,
+                "y": 1169.515625,
+                "width": 101.203125,
+                "height": 39,
+                "top": 1169.515625,
+                "right": 1207.703125,
+                "bottom": 1208.515625,
+                "left": 1106.5
+              },
+              "price": {
+                "x": 1106.5,
+                "y": 1216.515625,
+                "width": 69.546875,
+                "height": 18,
+                "top": 1216.515625,
+                "right": 1176.046875,
+                "bottom": 1234.515625,
+                "left": 1106.5
+              },
+              "action": {
+                "x": 1106.5,
+                "y": 1242.515625,
+                "width": 98.65625,
+                "height": 30,
+                "top": 1242.515625,
+                "right": 1205.15625,
+                "bottom": 1272.515625,
+                "left": 1106.5
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 1356.5,
+                "y": 1017.515625,
+                "width": 214,
+                "height": 140,
+                "top": 1017.515625,
+                "right": 1570.5,
+                "bottom": 1157.515625,
+                "left": 1356.5
+              },
+              "title": {
+                "x": 1356.5,
+                "y": 1169.515625,
+                "width": 97.953125,
+                "height": 39,
+                "top": 1169.515625,
+                "right": 1454.453125,
+                "bottom": 1208.515625,
+                "left": 1356.5
+              },
+              "price": {
+                "x": 1356.5,
+                "y": 1216.515625,
+                "width": 69.546875,
+                "height": 18,
+                "top": 1216.515625,
+                "right": 1426.046875,
+                "bottom": 1234.515625,
+                "left": 1356.5
+              },
+              "action": {
+                "x": 1356.5,
+                "y": 1242.515625,
+                "width": 98.65625,
+                "height": 30,
+                "top": 1242.515625,
+                "right": 1455.15625,
+                "bottom": 1272.515625,
+                "left": 1356.5
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 1606.5,
+                "y": 1017.515625,
+                "width": 214,
+                "height": 140,
+                "top": 1017.515625,
+                "right": 1820.5,
+                "bottom": 1157.515625,
+                "left": 1606.5
+              },
+              "title": {
+                "x": 1606.5,
+                "y": 1169.515625,
+                "width": 102.078125,
+                "height": 39,
+                "top": 1169.515625,
+                "right": 1708.578125,
+                "bottom": 1208.515625,
+                "left": 1606.5
+              },
+              "price": {
+                "x": 1606.5,
+                "y": 1216.515625,
+                "width": 69.546875,
+                "height": 18,
+                "top": 1216.515625,
+                "right": 1676.046875,
+                "bottom": 1234.515625,
+                "left": 1606.5
+              },
+              "action": {
+                "x": 1606.5,
+                "y": 1242.515625,
+                "width": 98.65625,
+                "height": 30,
+                "top": 1242.515625,
+                "right": 1705.15625,
+                "bottom": 1272.515625,
+                "left": 1606.5
+              },
+              "objectFit": "contain"
+            }
+          ]
+        }
+      ],
+      "twelveGeometry": [
+        {
+          "count": 12,
+          "height": 299,
+          "tops": [
+            575,
+            575,
+            575,
+            575,
+            575,
+            575,
+            575,
+            575,
+            575,
+            575,
+            575,
+            575
+          ]
+        },
+        {
+          "count": 12,
+          "height": 299,
+          "tops": [
+            939,
+            939,
+            939,
+            939,
+            939,
+            939,
+            939,
+            939,
+            939,
+            939,
+            939,
+            939
+          ]
+        }
+      ],
+      "twelveProbe": "Same 12 distinct actual UCP products combined into each renderer-only probe row; no model/network/data mutation",
+      "firstToLastWheel": 752,
+      "touchForward": 209,
+      "touchMode": "separate mobile-emulated context; first-to-last-to-first by trusted touch input",
+      "keyboardScrollAndTab": true,
+      "backFocusVisible": true,
+      "noTabTrap": true,
+      "selectedOfferConfirmed": true,
+      "independentRows": true,
+      "nativeScrollbarDrag": true,
+      "reducedMotion": true,
+      "scrollNavigationSelectionEffects": 0,
+      "explicitAddEffects": 1,
+      "longEscapedAndSingle": true,
+      "fullTitleInDetail": true,
+      "brokenArtFallback": true,
+      "missingArtFallback": true,
+      "pendingErrorRecoveryRendererProbe": true,
+      "empty": true
+    },
+    {
+      "width": 768,
+      "height": 1000,
+      "prompt": "Find shirts, polos and trousers with sizes and prices.",
+      "groups": 2,
+      "productsPerGroup": 6,
+      "geometry": [
+        {
+          "clientWidth": 705,
+          "scrollWidth": 1494,
+          "height": 299,
+          "top": [
+            623,
+            623,
+            623,
+            623,
+            623,
+            623
+          ],
+          "animation": "none",
+          "behavior": "auto",
+          "cards": [
+            {
+              "width": 240,
+              "image": {
+                "x": 39,
+                "y": 636.234375,
+                "width": 214,
+                "height": 140,
+                "top": 636.234375,
+                "right": 253,
+                "bottom": 776.234375,
+                "left": 39
+              },
+              "title": {
+                "x": 39,
+                "y": 788.234375,
+                "width": 95.359375,
+                "height": 39,
+                "top": 788.234375,
+                "right": 134.359375,
+                "bottom": 827.234375,
+                "left": 39
+              },
+              "price": {
+                "x": 39,
+                "y": 835.234375,
+                "width": 69.546875,
+                "height": 18,
+                "top": 835.234375,
+                "right": 108.546875,
+                "bottom": 853.234375,
+                "left": 39
+              },
+              "action": {
+                "x": 39,
+                "y": 861.234375,
+                "width": 98.65625,
+                "height": 30,
+                "top": 861.234375,
+                "right": 137.65625,
+                "bottom": 891.234375,
+                "left": 39
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 289,
+                "y": 636.234375,
+                "width": 214,
+                "height": 140,
+                "top": 636.234375,
+                "right": 503,
+                "bottom": 776.234375,
+                "left": 289
+              },
+              "title": {
+                "x": 289,
+                "y": 788.234375,
+                "width": 79.671875,
+                "height": 39,
+                "top": 788.234375,
+                "right": 368.671875,
+                "bottom": 827.234375,
+                "left": 289
+              },
+              "price": {
+                "x": 289,
+                "y": 835.234375,
+                "width": 69.546875,
+                "height": 18,
+                "top": 835.234375,
+                "right": 358.546875,
+                "bottom": 853.234375,
+                "left": 289
+              },
+              "action": {
+                "x": 289,
+                "y": 861.234375,
+                "width": 98.65625,
+                "height": 30,
+                "top": 861.234375,
+                "right": 387.65625,
+                "bottom": 891.234375,
+                "left": 289
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 539,
+                "y": 636.234375,
+                "width": 214,
+                "height": 140,
+                "top": 636.234375,
+                "right": 753,
+                "bottom": 776.234375,
+                "left": 539
+              },
+              "title": {
+                "x": 539,
+                "y": 788.234375,
+                "width": 94.359375,
+                "height": 39,
+                "top": 788.234375,
+                "right": 633.359375,
+                "bottom": 827.234375,
+                "left": 539
+              },
+              "price": {
+                "x": 539,
+                "y": 835.234375,
+                "width": 69.546875,
+                "height": 18,
+                "top": 835.234375,
+                "right": 608.546875,
+                "bottom": 853.234375,
+                "left": 539
+              },
+              "action": {
+                "x": 539,
+                "y": 861.234375,
+                "width": 98.65625,
+                "height": 30,
+                "top": 861.234375,
+                "right": 637.65625,
+                "bottom": 891.234375,
+                "left": 539
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 789,
+                "y": 636.234375,
+                "width": 214,
+                "height": 140,
+                "top": 636.234375,
+                "right": 1003,
+                "bottom": 776.234375,
+                "left": 789
+              },
+              "title": {
+                "x": 789,
+                "y": 788.234375,
+                "width": 99.265625,
+                "height": 39,
+                "top": 788.234375,
+                "right": 888.265625,
+                "bottom": 827.234375,
+                "left": 789
+              },
+              "price": {
+                "x": 789,
+                "y": 835.234375,
+                "width": 63.078125,
+                "height": 18,
+                "top": 835.234375,
+                "right": 852.078125,
+                "bottom": 853.234375,
+                "left": 789
+              },
+              "action": {
+                "x": 789,
+                "y": 861.234375,
+                "width": 98.65625,
+                "height": 30,
+                "top": 861.234375,
+                "right": 887.65625,
+                "bottom": 891.234375,
+                "left": 789
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 1039,
+                "y": 636.234375,
+                "width": 214,
+                "height": 140,
+                "top": 636.234375,
+                "right": 1253,
+                "bottom": 776.234375,
+                "left": 1039
+              },
+              "title": {
+                "x": 1039,
+                "y": 788.234375,
+                "width": 95.484375,
+                "height": 39,
+                "top": 788.234375,
+                "right": 1134.484375,
+                "bottom": 827.234375,
+                "left": 1039
+              },
+              "price": {
+                "x": 1039,
+                "y": 835.234375,
+                "width": 69.546875,
+                "height": 18,
+                "top": 835.234375,
+                "right": 1108.546875,
+                "bottom": 853.234375,
+                "left": 1039
+              },
+              "action": {
+                "x": 1039,
+                "y": 861.234375,
+                "width": 98.65625,
+                "height": 30,
+                "top": 861.234375,
+                "right": 1137.65625,
+                "bottom": 891.234375,
+                "left": 1039
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 1289,
+                "y": 636.234375,
+                "width": 214,
+                "height": 140,
+                "top": 636.234375,
+                "right": 1503,
+                "bottom": 776.234375,
+                "left": 1289
+              },
+              "title": {
+                "x": 1289,
+                "y": 788.234375,
+                "width": 87.6875,
+                "height": 39,
+                "top": 788.234375,
+                "right": 1376.6875,
+                "bottom": 827.234375,
+                "left": 1289
+              },
+              "price": {
+                "x": 1289,
+                "y": 835.234375,
+                "width": 63.078125,
+                "height": 18,
+                "top": 835.234375,
+                "right": 1352.078125,
+                "bottom": 853.234375,
+                "left": 1289
+              },
+              "action": {
+                "x": 1289,
+                "y": 861.234375,
+                "width": 98.65625,
+                "height": 30,
+                "top": 861.234375,
+                "right": 1387.65625,
+                "bottom": 891.234375,
+                "left": 1289
+              },
+              "objectFit": "contain"
+            }
+          ]
+        },
+        {
+          "clientWidth": 705,
+          "scrollWidth": 1494,
+          "height": 299,
+          "top": [
+            987,
+            987,
+            987,
+            987,
+            987,
+            987
+          ],
+          "animation": "none",
+          "behavior": "auto",
+          "cards": [
+            {
+              "width": 240,
+              "image": {
+                "x": 39,
+                "y": 999.734375,
+                "width": 214,
+                "height": 140,
+                "top": 999.734375,
+                "right": 253,
+                "bottom": 1139.734375,
+                "left": 39
+              },
+              "title": {
+                "x": 39,
+                "y": 1151.734375,
+                "width": 117.375,
+                "height": 39,
+                "top": 1151.734375,
+                "right": 156.375,
+                "bottom": 1190.734375,
+                "left": 39
+              },
+              "price": {
+                "x": 39,
+                "y": 1198.734375,
+                "width": 69.546875,
+                "height": 18,
+                "top": 1198.734375,
+                "right": 108.546875,
+                "bottom": 1216.734375,
+                "left": 39
+              },
+              "action": {
+                "x": 39,
+                "y": 1224.734375,
+                "width": 98.65625,
+                "height": 30,
+                "top": 1224.734375,
+                "right": 137.65625,
+                "bottom": 1254.734375,
+                "left": 39
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 289,
+                "y": 999.734375,
+                "width": 214,
+                "height": 140,
+                "top": 999.734375,
+                "right": 503,
+                "bottom": 1139.734375,
+                "left": 289
+              },
+              "title": {
+                "x": 289,
+                "y": 1151.734375,
+                "width": 109.859375,
+                "height": 39,
+                "top": 1151.734375,
+                "right": 398.859375,
+                "bottom": 1190.734375,
+                "left": 289
+              },
+              "price": {
+                "x": 289,
+                "y": 1198.734375,
+                "width": 69.546875,
+                "height": 18,
+                "top": 1198.734375,
+                "right": 358.546875,
+                "bottom": 1216.734375,
+                "left": 289
+              },
+              "action": {
+                "x": 289,
+                "y": 1224.734375,
+                "width": 98.65625,
+                "height": 30,
+                "top": 1224.734375,
+                "right": 387.65625,
+                "bottom": 1254.734375,
+                "left": 289
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 539,
+                "y": 999.734375,
+                "width": 214,
+                "height": 140,
+                "top": 999.734375,
+                "right": 753,
+                "bottom": 1139.734375,
+                "left": 539
+              },
+              "title": {
+                "x": 539,
+                "y": 1151.734375,
+                "width": 100.328125,
+                "height": 39,
+                "top": 1151.734375,
+                "right": 639.328125,
+                "bottom": 1190.734375,
+                "left": 539
+              },
+              "price": {
+                "x": 539,
+                "y": 1198.734375,
+                "width": 69.546875,
+                "height": 18,
+                "top": 1198.734375,
+                "right": 608.546875,
+                "bottom": 1216.734375,
+                "left": 539
+              },
+              "action": {
+                "x": 539,
+                "y": 1224.734375,
+                "width": 98.65625,
+                "height": 30,
+                "top": 1224.734375,
+                "right": 637.65625,
+                "bottom": 1254.734375,
+                "left": 539
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 789,
+                "y": 999.734375,
+                "width": 214,
+                "height": 140,
+                "top": 999.734375,
+                "right": 1003,
+                "bottom": 1139.734375,
+                "left": 789
+              },
+              "title": {
+                "x": 789,
+                "y": 1151.734375,
+                "width": 101.203125,
+                "height": 39,
+                "top": 1151.734375,
+                "right": 890.203125,
+                "bottom": 1190.734375,
+                "left": 789
+              },
+              "price": {
+                "x": 789,
+                "y": 1198.734375,
+                "width": 69.546875,
+                "height": 18,
+                "top": 1198.734375,
+                "right": 858.546875,
+                "bottom": 1216.734375,
+                "left": 789
+              },
+              "action": {
+                "x": 789,
+                "y": 1224.734375,
+                "width": 98.65625,
+                "height": 30,
+                "top": 1224.734375,
+                "right": 887.65625,
+                "bottom": 1254.734375,
+                "left": 789
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 1039,
+                "y": 999.734375,
+                "width": 214,
+                "height": 140,
+                "top": 999.734375,
+                "right": 1253,
+                "bottom": 1139.734375,
+                "left": 1039
+              },
+              "title": {
+                "x": 1039,
+                "y": 1151.734375,
+                "width": 97.953125,
+                "height": 39,
+                "top": 1151.734375,
+                "right": 1136.953125,
+                "bottom": 1190.734375,
+                "left": 1039
+              },
+              "price": {
+                "x": 1039,
+                "y": 1198.734375,
+                "width": 69.546875,
+                "height": 18,
+                "top": 1198.734375,
+                "right": 1108.546875,
+                "bottom": 1216.734375,
+                "left": 1039
+              },
+              "action": {
+                "x": 1039,
+                "y": 1224.734375,
+                "width": 98.65625,
+                "height": 30,
+                "top": 1224.734375,
+                "right": 1137.65625,
+                "bottom": 1254.734375,
+                "left": 1039
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 240,
+              "image": {
+                "x": 1289,
+                "y": 999.734375,
+                "width": 214,
+                "height": 140,
+                "top": 999.734375,
+                "right": 1503,
+                "bottom": 1139.734375,
+                "left": 1289
+              },
+              "title": {
+                "x": 1289,
+                "y": 1151.734375,
+                "width": 102.078125,
+                "height": 39,
+                "top": 1151.734375,
+                "right": 1391.078125,
+                "bottom": 1190.734375,
+                "left": 1289
+              },
+              "price": {
+                "x": 1289,
+                "y": 1198.734375,
+                "width": 69.546875,
+                "height": 18,
+                "top": 1198.734375,
+                "right": 1358.546875,
+                "bottom": 1216.734375,
+                "left": 1289
+              },
+              "action": {
+                "x": 1289,
+                "y": 1224.734375,
+                "width": 98.65625,
+                "height": 30,
+                "top": 1224.734375,
+                "right": 1387.65625,
+                "bottom": 1254.734375,
+                "left": 1289
+              },
+              "objectFit": "contain"
+            }
+          ]
+        }
+      ],
+      "twelveGeometry": [
+        {
+          "count": 12,
+          "height": 299,
+          "tops": [
+            557,
+            557,
+            557,
+            557,
+            557,
+            557,
+            557,
+            557,
+            557,
+            557,
+            557,
+            557
+          ]
+        },
+        {
+          "count": 12,
+          "height": 299,
+          "tops": [
+            921,
+            921,
+            921,
+            921,
+            921,
+            921,
+            921,
+            921,
+            921,
+            921,
+            921,
+            921
+          ]
+        }
+      ],
+      "twelveProbe": "Same 12 distinct actual UCP products combined into each renderer-only probe row; no model/network/data mutation",
+      "firstToLastWheel": 789,
+      "touchForward": 208,
+      "touchMode": "separate mobile-emulated context; first-to-last-to-first by trusted touch input",
+      "keyboardScrollAndTab": true,
+      "backFocusVisible": true,
+      "noTabTrap": true,
+      "selectedOfferConfirmed": true,
+      "independentRows": true,
+      "nativeScrollbarDrag": true,
+      "reducedMotion": true,
+      "scrollNavigationSelectionEffects": 0,
+      "explicitAddEffects": 1,
+      "longEscapedAndSingle": true,
+      "fullTitleInDetail": true,
+      "brokenArtFallback": true,
+      "missingArtFallback": true,
+      "pendingErrorRecoveryRendererProbe": true,
+      "empty": true
+    },
+    {
+      "width": 320,
+      "height": 1000,
+      "prompt": "Find shirts, polos and trousers with sizes and prices.",
+      "groups": 2,
+      "productsPerGroup": 6,
+      "geometry": [
+        {
+          "clientWidth": 277,
+          "scrollWidth": 1254,
+          "height": 279,
+          "top": [
+            675,
+            675,
+            675,
+            675,
+            675,
+            675
+          ],
+          "animation": "none",
+          "behavior": "auto",
+          "cards": [
+            {
+              "width": 200,
+              "image": {
+                "x": 29,
+                "y": 687.578125,
+                "width": 174,
+                "height": 120,
+                "top": 687.578125,
+                "right": 203,
+                "bottom": 807.578125,
+                "left": 29
+              },
+              "title": {
+                "x": 29,
+                "y": 819.578125,
+                "width": 95.359375,
+                "height": 39,
+                "top": 819.578125,
+                "right": 124.359375,
+                "bottom": 858.578125,
+                "left": 29
+              },
+              "price": {
+                "x": 29,
+                "y": 866.578125,
+                "width": 69.546875,
+                "height": 18,
+                "top": 866.578125,
+                "right": 98.546875,
+                "bottom": 884.578125,
+                "left": 29
+              },
+              "action": {
+                "x": 29,
+                "y": 892.578125,
+                "width": 98.65625,
+                "height": 30,
+                "top": 892.578125,
+                "right": 127.65625,
+                "bottom": 922.578125,
+                "left": 29
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 200,
+              "image": {
+                "x": 239,
+                "y": 687.578125,
+                "width": 174,
+                "height": 120,
+                "top": 687.578125,
+                "right": 413,
+                "bottom": 807.578125,
+                "left": 239
+              },
+              "title": {
+                "x": 239,
+                "y": 819.578125,
+                "width": 79.671875,
+                "height": 39,
+                "top": 819.578125,
+                "right": 318.671875,
+                "bottom": 858.578125,
+                "left": 239
+              },
+              "price": {
+                "x": 239,
+                "y": 866.578125,
+                "width": 69.546875,
+                "height": 18,
+                "top": 866.578125,
+                "right": 308.546875,
+                "bottom": 884.578125,
+                "left": 239
+              },
+              "action": {
+                "x": 239,
+                "y": 892.578125,
+                "width": 98.65625,
+                "height": 30,
+                "top": 892.578125,
+                "right": 337.65625,
+                "bottom": 922.578125,
+                "left": 239
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 200,
+              "image": {
+                "x": 449,
+                "y": 687.578125,
+                "width": 174,
+                "height": 120,
+                "top": 687.578125,
+                "right": 623,
+                "bottom": 807.578125,
+                "left": 449
+              },
+              "title": {
+                "x": 449,
+                "y": 819.578125,
+                "width": 94.359375,
+                "height": 39,
+                "top": 819.578125,
+                "right": 543.359375,
+                "bottom": 858.578125,
+                "left": 449
+              },
+              "price": {
+                "x": 449,
+                "y": 866.578125,
+                "width": 69.546875,
+                "height": 18,
+                "top": 866.578125,
+                "right": 518.546875,
+                "bottom": 884.578125,
+                "left": 449
+              },
+              "action": {
+                "x": 449,
+                "y": 892.578125,
+                "width": 98.65625,
+                "height": 30,
+                "top": 892.578125,
+                "right": 547.65625,
+                "bottom": 922.578125,
+                "left": 449
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 200,
+              "image": {
+                "x": 659,
+                "y": 687.578125,
+                "width": 174,
+                "height": 120,
+                "top": 687.578125,
+                "right": 833,
+                "bottom": 807.578125,
+                "left": 659
+              },
+              "title": {
+                "x": 659,
+                "y": 819.578125,
+                "width": 99.265625,
+                "height": 39,
+                "top": 819.578125,
+                "right": 758.265625,
+                "bottom": 858.578125,
+                "left": 659
+              },
+              "price": {
+                "x": 659,
+                "y": 866.578125,
+                "width": 63.078125,
+                "height": 18,
+                "top": 866.578125,
+                "right": 722.078125,
+                "bottom": 884.578125,
+                "left": 659
+              },
+              "action": {
+                "x": 659,
+                "y": 892.578125,
+                "width": 98.65625,
+                "height": 30,
+                "top": 892.578125,
+                "right": 757.65625,
+                "bottom": 922.578125,
+                "left": 659
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 200,
+              "image": {
+                "x": 869,
+                "y": 687.578125,
+                "width": 174,
+                "height": 120,
+                "top": 687.578125,
+                "right": 1043,
+                "bottom": 807.578125,
+                "left": 869
+              },
+              "title": {
+                "x": 869,
+                "y": 819.578125,
+                "width": 95.484375,
+                "height": 39,
+                "top": 819.578125,
+                "right": 964.484375,
+                "bottom": 858.578125,
+                "left": 869
+              },
+              "price": {
+                "x": 869,
+                "y": 866.578125,
+                "width": 69.546875,
+                "height": 18,
+                "top": 866.578125,
+                "right": 938.546875,
+                "bottom": 884.578125,
+                "left": 869
+              },
+              "action": {
+                "x": 869,
+                "y": 892.578125,
+                "width": 98.65625,
+                "height": 30,
+                "top": 892.578125,
+                "right": 967.65625,
+                "bottom": 922.578125,
+                "left": 869
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 200,
+              "image": {
+                "x": 1079,
+                "y": 687.578125,
+                "width": 174,
+                "height": 120,
+                "top": 687.578125,
+                "right": 1253,
+                "bottom": 807.578125,
+                "left": 1079
+              },
+              "title": {
+                "x": 1079,
+                "y": 819.578125,
+                "width": 87.6875,
+                "height": 39,
+                "top": 819.578125,
+                "right": 1166.6875,
+                "bottom": 858.578125,
+                "left": 1079
+              },
+              "price": {
+                "x": 1079,
+                "y": 866.578125,
+                "width": 63.078125,
+                "height": 18,
+                "top": 866.578125,
+                "right": 1142.078125,
+                "bottom": 884.578125,
+                "left": 1079
+              },
+              "action": {
+                "x": 1079,
+                "y": 892.578125,
+                "width": 98.65625,
+                "height": 30,
+                "top": 892.578125,
+                "right": 1177.65625,
+                "bottom": 922.578125,
+                "left": 1079
+              },
+              "objectFit": "contain"
+            }
+          ]
+        },
+        {
+          "clientWidth": 277,
+          "scrollWidth": 1254,
+          "height": 279,
+          "top": [
+            1018,
+            1018,
+            1018,
+            1018,
+            1018,
+            1018
+          ],
+          "animation": "none",
+          "behavior": "auto",
+          "cards": [
+            {
+              "width": 200,
+              "image": {
+                "x": 29,
+                "y": 1031.078125,
+                "width": 174,
+                "height": 120,
+                "top": 1031.078125,
+                "right": 203,
+                "bottom": 1151.078125,
+                "left": 29
+              },
+              "title": {
+                "x": 29,
+                "y": 1163.078125,
+                "width": 117.375,
+                "height": 39,
+                "top": 1163.078125,
+                "right": 146.375,
+                "bottom": 1202.078125,
+                "left": 29
+              },
+              "price": {
+                "x": 29,
+                "y": 1210.078125,
+                "width": 69.546875,
+                "height": 18,
+                "top": 1210.078125,
+                "right": 98.546875,
+                "bottom": 1228.078125,
+                "left": 29
+              },
+              "action": {
+                "x": 29,
+                "y": 1236.078125,
+                "width": 98.65625,
+                "height": 30,
+                "top": 1236.078125,
+                "right": 127.65625,
+                "bottom": 1266.078125,
+                "left": 29
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 200,
+              "image": {
+                "x": 239,
+                "y": 1031.078125,
+                "width": 174,
+                "height": 120,
+                "top": 1031.078125,
+                "right": 413,
+                "bottom": 1151.078125,
+                "left": 239
+              },
+              "title": {
+                "x": 239,
+                "y": 1163.078125,
+                "width": 109.859375,
+                "height": 39,
+                "top": 1163.078125,
+                "right": 348.859375,
+                "bottom": 1202.078125,
+                "left": 239
+              },
+              "price": {
+                "x": 239,
+                "y": 1210.078125,
+                "width": 69.546875,
+                "height": 18,
+                "top": 1210.078125,
+                "right": 308.546875,
+                "bottom": 1228.078125,
+                "left": 239
+              },
+              "action": {
+                "x": 239,
+                "y": 1236.078125,
+                "width": 98.65625,
+                "height": 30,
+                "top": 1236.078125,
+                "right": 337.65625,
+                "bottom": 1266.078125,
+                "left": 239
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 200,
+              "image": {
+                "x": 449,
+                "y": 1031.078125,
+                "width": 174,
+                "height": 120,
+                "top": 1031.078125,
+                "right": 623,
+                "bottom": 1151.078125,
+                "left": 449
+              },
+              "title": {
+                "x": 449,
+                "y": 1163.078125,
+                "width": 100.328125,
+                "height": 39,
+                "top": 1163.078125,
+                "right": 549.328125,
+                "bottom": 1202.078125,
+                "left": 449
+              },
+              "price": {
+                "x": 449,
+                "y": 1210.078125,
+                "width": 69.546875,
+                "height": 18,
+                "top": 1210.078125,
+                "right": 518.546875,
+                "bottom": 1228.078125,
+                "left": 449
+              },
+              "action": {
+                "x": 449,
+                "y": 1236.078125,
+                "width": 98.65625,
+                "height": 30,
+                "top": 1236.078125,
+                "right": 547.65625,
+                "bottom": 1266.078125,
+                "left": 449
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 200,
+              "image": {
+                "x": 659,
+                "y": 1031.078125,
+                "width": 174,
+                "height": 120,
+                "top": 1031.078125,
+                "right": 833,
+                "bottom": 1151.078125,
+                "left": 659
+              },
+              "title": {
+                "x": 659,
+                "y": 1163.078125,
+                "width": 101.203125,
+                "height": 39,
+                "top": 1163.078125,
+                "right": 760.203125,
+                "bottom": 1202.078125,
+                "left": 659
+              },
+              "price": {
+                "x": 659,
+                "y": 1210.078125,
+                "width": 69.546875,
+                "height": 18,
+                "top": 1210.078125,
+                "right": 728.546875,
+                "bottom": 1228.078125,
+                "left": 659
+              },
+              "action": {
+                "x": 659,
+                "y": 1236.078125,
+                "width": 98.65625,
+                "height": 30,
+                "top": 1236.078125,
+                "right": 757.65625,
+                "bottom": 1266.078125,
+                "left": 659
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 200,
+              "image": {
+                "x": 869,
+                "y": 1031.078125,
+                "width": 174,
+                "height": 120,
+                "top": 1031.078125,
+                "right": 1043,
+                "bottom": 1151.078125,
+                "left": 869
+              },
+              "title": {
+                "x": 869,
+                "y": 1163.078125,
+                "width": 97.953125,
+                "height": 39,
+                "top": 1163.078125,
+                "right": 966.953125,
+                "bottom": 1202.078125,
+                "left": 869
+              },
+              "price": {
+                "x": 869,
+                "y": 1210.078125,
+                "width": 69.546875,
+                "height": 18,
+                "top": 1210.078125,
+                "right": 938.546875,
+                "bottom": 1228.078125,
+                "left": 869
+              },
+              "action": {
+                "x": 869,
+                "y": 1236.078125,
+                "width": 98.65625,
+                "height": 30,
+                "top": 1236.078125,
+                "right": 967.65625,
+                "bottom": 1266.078125,
+                "left": 869
+              },
+              "objectFit": "contain"
+            },
+            {
+              "width": 200,
+              "image": {
+                "x": 1079,
+                "y": 1031.078125,
+                "width": 174,
+                "height": 120,
+                "top": 1031.078125,
+                "right": 1253,
+                "bottom": 1151.078125,
+                "left": 1079
+              },
+              "title": {
+                "x": 1079,
+                "y": 1163.078125,
+                "width": 102.078125,
+                "height": 39,
+                "top": 1163.078125,
+                "right": 1181.078125,
+                "bottom": 1202.078125,
+                "left": 1079
+              },
+              "price": {
+                "x": 1079,
+                "y": 1210.078125,
+                "width": 69.546875,
+                "height": 18,
+                "top": 1210.078125,
+                "right": 1148.546875,
+                "bottom": 1228.078125,
+                "left": 1079
+              },
+              "action": {
+                "x": 1079,
+                "y": 1236.078125,
+                "width": 98.65625,
+                "height": 30,
+                "top": 1236.078125,
+                "right": 1177.65625,
+                "bottom": 1266.078125,
+                "left": 1079
+              },
+              "objectFit": "contain"
+            }
+          ]
+        }
+      ],
+      "twelveGeometry": [
+        {
+          "count": 12,
+          "height": 279,
+          "tops": [
+            537,
+            537,
+            537,
+            537,
+            537,
+            537,
+            537,
+            537,
+            537,
+            537,
+            537,
+            537
+          ]
+        },
+        {
+          "count": 12,
+          "height": 279,
+          "tops": [
+            880,
+            880,
+            880,
+            880,
+            880,
+            880,
+            880,
+            880,
+            880,
+            880,
+            880,
+            880
+          ]
+        }
+      ],
+      "twelveProbe": "Same 12 distinct actual UCP products combined into each renderer-only probe row; no model/network/data mutation",
+      "firstToLastWheel": 977,
+      "touchForward": 208,
+      "touchMode": "separate mobile-emulated context; first-to-last-to-first by trusted touch input",
+      "keyboardScrollAndTab": true,
+      "backFocusVisible": true,
+      "noTabTrap": true,
+      "selectedOfferConfirmed": true,
+      "independentRows": true,
+      "nativeScrollbarDrag": true,
+      "reducedMotion": true,
+      "scrollNavigationSelectionEffects": 0,
+      "explicitAddEffects": 1,
+      "longEscapedAndSingle": true,
+      "fullTitleInDetail": true,
+      "brokenArtFallback": true,
+      "missingArtFallback": true,
+      "pendingErrorRecoveryRendererProbe": true,
+      "empty": true
+    }
+  ],
+  "requiredImages": [
+    "catalog-initial-1440.png",
+    "catalog-scrolled-1440.png",
+    "catalog-touch-initial-320.png",
+    "catalog-touch-scrolled-320.png"
+  ],
+  "pass": true
+}
