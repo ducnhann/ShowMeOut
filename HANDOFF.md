@@ -1,12 +1,12 @@
 # ShowMeOut — current handoff
 
-Updated 2026-10-15. This is the current MVP handoff. Older milestone assignments in historical plans are superseded by the retailer-controls spec and Jarvis dispatch.
+Updated 2026-10-16. This is the current MVP handoff. Older milestone assignments in historical plans are superseded by the retailer-controls spec and Jarvis dispatch. M2 locally integrates accepted product `ea5cdf012f77901f0f923f2e1231c87ebb7daaa8` with planning `ff5f00c60b4f6c05329f3c3d9c50ec2e3322a8b6`; independent integration QC and Jarvis's subsequent primary-master fast-forward remain pending. See [M2 report](docs/jarvis/reports/M2-coder.md).
 
 ## Current scope
 
 One synthetic retailer, public MCP/UCP discovery, privately owned guest carts and vouchers, and retailer-hosted checkout with explicit buyer confirmation. Checkout places an unpaid synthetic order. Auth0 protects operators; shoppers do not need Auth0. Native payments, stable hosting and deployment remain outside this change.
 
-R1 established operator subject binding and retailer source boundaries; R2 added the retailer adapter/catalog onboarding portal and bounded previews; R3 added retailer-owned checkout requirements and existing-storefront-login policy. R4 adds persisted middleware channel controls and a safe synthetic order dashboard. R4 was accepted by independent QC. Whole-MVP acceptance then found QF-F1: a definitive channel denial left the shopper journal pending and blocked cancellation. QF-fix1 corrects only shared client response classification and is submitted for corrective and repeated whole-MVP review. Jarvis alone assigns the next task.
+R1–R4 and corrected whole-MVP QF acceptance passed independent local QC. QF-fix1 resolved definitive denial being left pending; QF-fix2 corrected misleading import history. G1-fix1 preserves private Gemini continuation signatures and excludes thought text from public answers/history; real configured catalog/detail/empty smoke passed. UI3 supplies upright product cards with independent horizontal rows and collapsed activity. [Delivery](docs/jarvis/DELIVERY.md) records exact acceptance/QC provenance. Jarvis alone assigns the next task.
 
 ## Current behavior and ownership
 
@@ -22,8 +22,10 @@ The overview counts each authoritative completed retailer order once, using reta
 
 ## Verification and review
 
-See [R4 coder packet](docs/jarvis/reports/R4-coder.md) for immutable source/final SHAs, exact checks, AC evidence and browser screenshots. Existing R3 accepted base is `1909a9c465f52e2610ad4126206ba46cc54ed7e6`; [R3 packet](docs/jarvis/reports/R3-coder.md) retains its historical checks.
+Current product/UI evidence is in [UI3](docs/jarvis/reports/UI3-coder.md) and [G1-fix1](docs/jarvis/reports/G1-fix1-coder.md); [M2](docs/jarvis/reports/M2-coder.md) records fresh integrated-tree checks. Historical R3/R4/QF reports retain their original source/check attribution and are not rewritten as new runs.
 
 [Current ownership](docs/DEVELOPER_OWNERSHIP.md), [retailer-controls plan](docs/superpowers/plans/2026-10-14-retailer-controls.md), [R4 acceptance](docs/jarvis/ac/R4.md), [ADR0010](docs/adr/0010-retailer-policy-and-channel-authority.md) and the linked MVP spec define the current authority boundaries. Older broad native-payment/two-developer assignments are historical, not standing authorization.
 
-Real Auth0/provider/Claude-host smoke, remote Linux CI and production deployment are external and unverified by local synthetic fixtures. No automatic deployment, push, merge or new agent/worktree is authorized by this handoff.
+Start with [CONTRIBUTING](CONTRIBUTING.md): Node22.14+/pnpm11.19.0, frozen install and local checks; preserve an existing ignored `.env`, then use the documented loopback `db:up`, `db:migrate`, `db:bootstrap` and service commands. The migration runner applies middleware001–007 and retailer001–005; it is local development provisioning, not a production migration command.
+
+Real Auth0/Claude-host smoke, remote Ubuntu CI, cold-machine installation and production deployment remain external. Historical G1-fix1 verifies only its configured Gemini/synthetic-stack sample. M2 authorizes this local merge/commit and Jarvis's primary-master fast-forward after QC; no push, deployment or new agent/worktree is authorized by this handoff.

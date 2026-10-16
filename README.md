@@ -4,7 +4,7 @@ ShowMeOut connects one independent retailer HTTP API to MCP and UCP using an app
 
 **Current:** operator portal for scoped channel controls, catalog onboarding, retailer checkout requirements and synthetic order metrics; public catalog when its channel is enabled; opt-in privately owned guest cart/vouchers; retailer-hosted guest/account checkout, explicit confirmation and status polling; an MCP Apps view (product cards, cart, retailer checkout handoff) for hosts that render `ui://` resources. Checkout completion means synthetic order placement with no payment collected. Auth0 protects operators, not shoppers.
 
-**Planned:** stable hosting for the Claude connector; integrated UCP shopping UI with hosted handoff or native sandbox checkout. Native payment is not implemented. Google-reference basket transfer is outside scope.
+**Delivered UI:** integrated UCP chat, validated catalog cards, direct cart/voucher/hosted-checkout/recovery and upright cards in horizontal rows. **Planned separately:** stable hosting for the Claude connector. Native payment is not implemented. Google-reference basket transfer is outside scope.
 
 ## Start here
 
@@ -21,7 +21,7 @@ Read [HANDOFF.md](HANDOFF.md) for current status/next work. Load other documents
 | Commerce adapter | [retailer contract](docs/RETAILER_CONTRACT.md) |
 | Release/restore/shutdown | [runbook](docs/RELEASE_RUNBOOK.md) |
 
-R1–R4 are accepted. Whole-MVP review found QF-F1 (a denied checkout incorrectly remained pending); QF-fix1 awaits independent correction and whole-MVP acceptance. See the [R4 coder packet](docs/jarvis/reports/R4-coder.md) for source SHA, exact checks and local browser evidence. Older audit snapshots are historical. Real Auth0/provider/host smoke and remote CI remain separate external checks.
+R1–R4, corrected whole-MVP review, Gemini continuation/privacy and UI3 are accepted locally; [delivery](docs/jarvis/DELIVERY.md) preserves exact product/QC provenance. [M2 integration](docs/jarvis/reports/M2-coder.md) combines accepted product and planning docs; independent integration QC precedes Jarvis's primary-master update. Older audit snapshots are historical. Real Auth0/Claude-host, remote Ubuntu CI and production deployment remain separate external checks; no remote publication is claimed.
 
 New tenant/environment scopes start with MCP and UCP disabled. An authorized operator explicitly enables them at `/channels`; migration007 preserves existing scopes enabled. Channel disable blocks discovery and new dispatch while retaining owned reads, cancellation and lookup recovery. The overview shows only ShowMeOut-confirmed synthetic orders, with no payment collected, UTC 7/30/90-day windows and uncertain checkout requests separate. Missing provenance is explicit Unknown.
 

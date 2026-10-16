@@ -1,16 +1,16 @@
 # Contributing to ShowMeOut
 
-**Reviewed:** 2026-10-03. Start with [HANDOFF](HANDOFF.md). Read [ownership](docs/DEVELOPER_OWNERSHIP.md) for parallel work and [UI contracts](docs/UI_CONTRACTS.md) for presentation; consult the architecture plan only when changing its boundaries.
+**Current setup reviewed:** 2026-10-16. Start with [HANDOFF](HANDOFF.md) and the [Jarvis workflow](docs/jarvis/WORKFLOW.md). Read [ownership](docs/DEVELOPER_OWNERSHIP.md) and [UI contracts](docs/UI_CONTRACTS.md) for the assigned scope; consult the architecture plan only when changing its boundaries. Older verification counts below retain their original attribution.
 
-## Shared baseline and safe parallel work
+## Shared integration and scoped work
 
-Baseline: f43032aa5fd915974386517318acc5f4df2c0753 on master. Its 138 source files match the previously tested snapshot. Use separate codex/core-corrections and codex/catalog-presentation branches/worktrees from an agreed commit; these are suggested names, not existing branches. Inspect current status and coordinate overlapping changes. Keep contracts/fixtures, presentation, integration and dependencies in scoped commits; the core owner alone edits central controller/shared contracts/lockfile/migrations. Private environment/databases/journals stay local. Fresh checkout installation and remote CI remain unverified.
+M2 integrates accepted product `ea5cdf012f77901f0f923f2e1231c87ebb7daaa8` and planning `ff5f00c60b4f6c05329f3c3d9c50ec2e3322a8b6`; consult its [report](docs/jarvis/reports/M2-coder.md) for the reviewed merge/final SHAs. Jarvis advances primary master only after independent QC. Use the existing assigned coder/QC worktrees; the historical f43032aa baseline and proposed two-developer branches are not current assignments. Coordinate shared edits and keep contracts, presentation, integration and dependencies scoped. Private environment/databases/journals stay local. Fresh-machine installation and remote Ubuntu CI remain unverified.
 
-## Reproduce the account-free baseline
+## Local CI-equivalent checks
 
 Verified runtime on this host: Node **22.14.0**, pnpm **11.19.0**, Windows PowerShell. `package.json` supports Node `>=22.14 <25`; other supported versions/platforms were not freshly exercised. Node SQLite currently emits an experimental warning. No global TypeScript or terminal PostgreSQL installation is needed for the embedded demo.
 
-From the eventual baseline checkout:
+From the integrated checkout:
 
 ```powershell
 node --version
@@ -19,12 +19,12 @@ pnpm install --frozen-lockfile
 pnpm check
 pnpm contracts:check
 pnpm test
-pnpm demo
+pnpm audit --prod --audit-level high
 ```
 
 Use the exact package-manager version in `package.json`; installation needs registry access and permission for the approved esbuild/embedded-PostgreSQL builds in `pnpm-workspace.yaml`. The existing installed dependencies worked here; **a fresh-machine install was not rerun**. Never use an unpinned upgrade to fix setup silently. CI uses Node 22 and the frozen lockfile. The reported Linux CI checksum failure is addressed by the byte-preservation fix below; a remote rerun is pending.
 
-Baseline results: typecheck/contracts/demo and 66 tests passed. The subsequent uncommitted cleanup passed the full suite (68 tests, zero failed/skipped); final edits passed typecheck and 20 affected tests. [Cleanup evidence](docs/evidence/2026-10-03-codebase-cleanup.json) records the exact sequence. Tests/demo start isolated real PostgreSQL and local HTTP, seed synthetic data, use generated test credentials and stop their own services. They need no Docker, `.env`, Auth0 account, model key or public domain. Data directories remain ignored under `.cache/postgres/`; do not remove someone else's database to obtain a clean test run. The demo covers catalog → middleware → official MCP client, not the new UI or full checkout acceptance.
+Historical 2026-10-03 baseline results: typecheck/contracts/demo and 66 tests passed. The subsequent cleanup passed68 tests; final edits passed typecheck and20 affected tests. [Cleanup evidence](docs/evidence/2026-10-03-codebase-cleanup.json) retains that sequence; current integration counts belong to the M2 report. Tests and optional `pnpm demo` start isolated real PostgreSQL/local HTTP, seed synthetic data and stop owned services. They need no Docker, `.env`, Auth0 account, model key, browser or public domain. Keep ignored `.cache/postgres/` data isolated; never delete someone else's database for a clean run. The demo covers catalog→middleware→official MCP client, not current UI acceptance.
 
 This host's restricted Windows shell previously prevented tsx from launching (`uv_os_get_passwd ENOMEM`); the same commands pass in an authorized normal shell. Do not add runtime shims to the repository for this host limitation. A failed launch is not a failed commerce assertion.
 
@@ -34,7 +34,7 @@ Pinned UCP files are byte-locked, including their original locked CRLF endings. 
 
 The following path is source-inspected; its Docker startup and complete HTTPS service sequence were **not freshly run**. A read-only `docker info` could not access the configured daemon from this shell. Do not treat that as proof Docker is missing everywhere.
 
-1. Copy `.env.example` to ignored `.env`. Keep its database credentials strictly local. Set a fresh UUID `TENANT_ID`, random `RETAILER_TOKEN` of at least 32 characters, and `APP_ENVIRONMENT=demo`.
+1. For a new checkout, copy `.env.example` to ignored `.env`; preserve an existing private `.env`. Keep database credentials local. Set a fresh UUID `TENANT_ID`, random `RETAILER_TOKEN` of at least 32 characters, and `APP_ENVIRONMENT=demo`.
 2. Start Docker yourself, then run `pnpm db:up` and `pnpm db:migrate`.
 3. Run `pnpm db:bootstrap`; record its returned `MAPPING_ID` in `.env`. This explicitly approves the fixed mapping, not arbitrary mapping code.
 4. Start `pnpm dev:retailer`, then `pnpm dev:worker` in separate terminals. Retailer startup seeds the expanded synthetic snapshot; the worker imports and refreshes every five minutes.
@@ -92,11 +92,11 @@ Provision the read-only adapter using [the retailer contract](docs/RETAILER_CONT
 
 Start the portal separately with `pnpm dev:retailer-portal` and route its configured HTTPS origin to loopback 3201, preserving Host. Production startup always uses the existing managed Auth0 PKCE/state/nonce flow. The portal requests catalog read/write, holds the access token in its private SQLite session store, uses an isolated Secure/HttpOnly operator cookie and requires same-origin POST plus CSRF. Restrict `.cache/retailer-portal` to the service account; do not publish or copy its private journal into evidence.
 
-Sign in, verify source status, select fields, review up to 100 validated rows, explicitly approve the immutable mapping, then start an import. Refresh to see the worker-confirmed result. Enqueue means pending; a dead or incomplete import preserves the last accepted catalog. Source discovery/preview shares one complete snapshot cached for one minute; preview is a sample, and the worker re-reads and validates the complete current source. An empty source has no discoverable column names: retain an existing approved mapping or provision rows before initial mapping. Checkout requirements are managed on the Checkout page; AI channels remain pending R4.
+Sign in, verify source status, select fields, review up to 100 validated rows, explicitly approve the immutable mapping, then start an import. Refresh to see the worker-confirmed result. Enqueue means pending; a dead or incomplete import preserves the last accepted catalog. Source discovery/preview shares one complete snapshot cached for one minute; preview is a sample, and the worker re-reads and validates the complete current source. An empty source has no discoverable column names: retain an existing approved mapping or provision rows before initial mapping. Checkout requirements are managed on the Checkout page. Scoped AI switches are delivered at `/channels`; fresh scopes remain disabled until an authorized operator explicitly enables them.
 
 The Checkout page reads/saves a versioned policy through the configured `RETAILER_ORIGIN` / `RETAILER_TOKEN` pair, separate from catalog source settings. Without a complete retailer pair it shows not configured. Policy saves require the bound operator's catalog write permission and the last read revision; stale saves require a reload. Guest browsing remains anonymous. Mandatory checkout identity uses an existing retailer account, while both guest/account buyers supply required recipient facts at the retailer only. Policy changes invalidate old reviews; an already-redeemed checkout recovers information/login on the same ID with its owned session and CSRF. No payment is collected.
 
-Apply `005-retailer-checkout-policy.sql` to the retailer database through the migration runner. This is distinct from middleware `005-guest-shopping.sql` and `006-ucp-revisions.sql`, which remain unchanged. The retailer migration is idempotent, preserves saved policy and backfills existing guest checkout recipient data once. Keep API, portal and retailer on the same deployed revision; real Auth0 smoke is still a separate release gate.
+The normal local migration runner applies middleware001–007 (including `007-retailer-settings.sql`) and retailer001–005 (including `005-retailer-checkout-policy.sql`). Retailer005 is distinct from middleware005/006/007; it preserves saved policy and backfills guest checkout recipient data once. Middleware007 preserves existing scopes enabled and defaults new scopes disabled. Keep API, portal and retailer revisions aligned. These local provisioning scripts are not production migration authorization; real Auth0 smoke remains a separate release gate.
 
 Deterministic tests inject synthetic login only in the test factory. They still validate signed API JWTs and use actual HTTP adapter/API, PostgreSQL and worker activation. This evidence does not verify a real Auth0 tenant login; record that smoke separately.
 
@@ -104,4 +104,4 @@ Deterministic tests inject synthetic login only in the test factory. They still 
 
 Run `pnpm check`, relevant existing tests, `pnpm contracts:check` when protocol/contracts change, and the full suite before integration. Existing commands require no `.env` for baseline tests. `pnpm release:verify` is the isolated restore/shutdown subset; `release:load` is a separate declared workload and is not required for pure product rendering. Do not repeatedly run release/load checks without a material change.
 
-The initial presentation assignment in [ownership](docs/DEVELOPER_OWNERSHIP.md) has fixture-only render/selection checks and no retailer effects. Its proposed test files do not exist yet; their exact invocation is part of that implementation. Final journey acceptance must inspect real UCP/MCP traffic and actual rendered UI, not fixtures alone. Record executed commands, revision, skipped setup and observed effect counts in the handoff.
+Existing `tests/shopping-view.test.ts`, `shopping-chat.test.ts` and `shopping-agent.test.ts` cover presentation/privacy/selection boundaries; run them with `pnpm exec tsx --test tests/shopping-view.test.ts tests/shopping-chat.test.ts tests/shopping-agent.test.ts` for scoped UI work. [UI3](docs/jarvis/reports/UI3-coder.md) and [G1-fix1](docs/jarvis/reports/G1-fix1-coder.md) retain actual browser/UCP and configured-provider evidence separately. Final journey acceptance needs actual traffic/UI proof; record source, synthetic seams, skipped gates and effect counts, rather than crediting fixture tests as live acceptance.
