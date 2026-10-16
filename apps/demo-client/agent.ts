@@ -2,7 +2,7 @@ import { catalogCall } from './ucp.ts';
 import { runShoppingTurn } from './chat.ts';
 import { shoppingSystemInstruction } from './shopping-prompt.ts';
 
-type Part = { text?: string; functionCall?: { id?: string; name: string; args?: unknown }; functionResponse?: unknown; [key: string]: unknown };
+type Part = { text?: string; thought?: boolean; thoughtSignature?: string; functionCall?: { id?: string; name: string; args?: unknown }; functionResponse?: unknown; [key: string]: unknown };
 export type Content = { role: 'user' | 'model'; parts: Part[] };
 export type ModelReply = { candidates?: { content?: Content }[] };
 const tools = [{ functionDeclarations: [

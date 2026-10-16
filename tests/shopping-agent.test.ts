@@ -11,6 +11,60 @@ const search = (args: unknown = { query: 'shirt' }) => reply([{ functionCall: { 
 const text = (value = 'See the returned products.') => reply([{ text: value }]);
 const script = (...replies: ModelReply[]) => async () => replies.shift()!;
 
+test('signed search/detail steps replay opaque parts in place and keep thoughts out of answers/history', async () => {
+  const first = [{ text: 'PRIVATE_THOUGHT', thought: true, thoughtSignature: 'opaque thought +/=' },
+    { functionCall: { name: 'search_catalog', args: { query: 'shirt' } }, thoughtSignature: 'opaque search +/=' }];
+  const second = [{ functionCall: { name: 'get_product', args: { id: found.products[0]!.id } }, thoughtSignature: 'opaque detail +/=' }];
+  let rounds = 0; let replay: Content[] = [];
+  const result = await runShoppingTurn('Find and describe', [], async contents => {
+    rounds++;
+    if (rounds === 1) return reply(first.map(part => ({ ...part, ignoredProviderExtra: 'DROP_EXTRA' })));
+    assert.deepEqual(contents.filter(row => row.role === 'model').map(row => row.parts), rounds === 2 ? [first] : [first, second]);
+    replay = contents;
+    return rounds === 2 ? reply(second) : reply([{ text: 'PRIVATE_FINAL_THOUGHT', thought: true }, { text: 'Returned products.', thoughtSignature: 'opaque final +/=' }]);
+  }, async path => path === 'search' ? found : detail);
+  assert.equal(rounds, 3); assert.equal(result.calls, 2); assert.equal(result.answer, 'Returned products.');
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_|opaque|thoughtSignature|thought|DROP_EXTRA/);
+  await runShoppingTurn('Hello', replay, async contents => {
+    assert.doesNotMatch(JSON.stringify(contents), /PRIVATE_|opaque|thoughtSignature|DROP_EXTRA/);
+    return text('Hello!');
+  }, async () => found);
+});
+
+test('parallel calls preserve the signature only on its original first part and preserve response order', async () => {
+  const parts = [{ functionCall: { id: 'a', name: 'search_catalog', args: { query: 'shirt' } }, thoughtSignature: 'parallel +/=' },
+    { functionCall: { id: 'b', name: 'search_catalog', args: { query: 'coat' } } }];
+  let rounds = 0;
+  const result = await runShoppingTurn('Shirt and coat', [], async contents => {
+    if (++rounds === 1) return reply(parts);
+    assert.deepEqual(contents.at(-2), { role: 'model', parts });
+    assert.deepEqual(contents.at(-1)?.parts.map(part => (part.functionResponse as { id: string }).id), ['a', 'b']);
+    return text();
+  }, async () => found);
+  assert.equal(result.calls, 2); assert.deepEqual(result.results.map(row => row.query), ['shirt', 'coat']);
+});
+
+test('malformed signature/thought fields reject the whole reply before any catalog read', async () => {
+  const malformed: Record<string, unknown>[] = [{ thoughtSignature: null }, { thoughtSignature: 1 }, { thoughtSignature: {} },
+    { thoughtSignature: '' }, { thoughtSignature: 'x'.repeat(1_000_001) }, { thought: 'true' }, { thought: 1 }];
+  for (const metadata of malformed) {
+    let reads = 0; let rounds = 0;
+    await assert.rejects(runShoppingTurn('Find', [], async () => { rounds++; return reply([
+      { functionCall: { name: 'search_catalog', args: { query: 'shirt' } } },
+      Object.assign({ text: 'private' }, metadata),
+    ]); }, async () => { reads++; return found; }), /empty_model_reply|gemini_response_too_large/);
+    assert.equal(reads, 0); assert.equal(rounds, 1);
+  }
+});
+
+test('hidden thought text cannot become a shopper answer even when the final response has no tools', async () => {
+  await assert.rejects(runShoppingTurn('Hello', [], script(reply([{ text: 'PRIVATE_ONLY', thought: true }])), async () => found), /agent_did_not_answer_from_ucp/);
+  const result = await runShoppingTurn('Hello', [], script(reply([
+    { text: 'PRIVATE_ONLY', thought: true }, { text: 'Hello!', thought: false, thoughtSignature: 'opaque final' },
+  ])), async () => found);
+  assert.deepEqual(result, { answer: 'Hello!', calls: 0, results: [] });
+});
+
 test('continuation URLs are excluded recursively from current evidence and server read history', async () => {
   const injected = { ...found, continue_url: 'https://retailer.example/checkout?token=CURRENT_TOKEN',
     metadata: { continueUrl: 'https://retailer.example/checkout?token=NESTED_TOKEN',

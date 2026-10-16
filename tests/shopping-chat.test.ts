@@ -65,3 +65,35 @@ test('missing model configuration is readable while direct shopping remains usab
   const cookie = String(page.headers['set-cookie']).split(';')[0]!;
   assert.equal((await app.inject({ url: '/search?q=shirt', headers: { host: 'platform.example', cookie } })).statusCode, 200);
 });
+
+test('private replay signatures and thought text never reach HTTP, journal, UI or next-turn history', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'chat-private-'));
+  const file = path.join(dir, 'journal.sqlite'); let rounds = 0;
+  const app = await demoClient({ origin: 'https://platform.example', businessProfileUrl: 'https://business.example/.well-known/ucp', guestShopping: true, journalPath: file,
+    model: async contents => {
+      rounds++;
+      if (rounds === 1) return { candidates: [{ content: { role: 'model', parts: [
+        { text: 'PRIVATE_THOUGHT', thought: true },
+        { functionCall: { name: 'search_catalog', args: { query: 'shirt' } }, thoughtSignature: 'PRIVATE_SIGNATURE' },
+      ] } }] };
+      if (rounds === 2) assert.match(JSON.stringify(contents), /PRIVATE_SIGNATURE/);
+      else assert.doesNotMatch(JSON.stringify(contents), /PRIVATE_|thoughtSignature/);
+      return { candidates: [{ content: { role: 'model', parts: [
+        { text: 'PRIVATE_FINAL_THOUGHT', thought: true }, { text: 'Returned products.', thoughtSignature: 'PRIVATE_FINAL_SIGNATURE' },
+      ] } }] };
+    }, remote: { loadProfile: async () => businessProfile('https://business.example'), transport: async () => ({ status: 200, body: found }) } });
+  const journal = new CommerceJournal(file);
+  t.after(async () => { journal.close(); await app.close(); await rm(dir, { recursive: true, force: true }); });
+  const page = await app.inject({ url: '/', headers: { host: 'platform.example' } });
+  const cookie = String(page.headers['set-cookie']).split(';')[0]!;
+  const csrf = /name="csrf" value="([^"]+)"/.exec(page.body)![1]!;
+  const headers = { host: 'platform.example', origin: 'https://platform.example', cookie };
+  for (const prompt of ['Find a shirt', 'Hello again']) {
+    const response = await app.inject({ method: 'POST', url: '/chat', headers, payload: { prompt, csrf } });
+    assert.equal(response.statusCode, 200); assert.equal(response.json().answer, 'Returned products.');
+    const html = (await app.inject({ url: '/', headers })).body;
+    const rows = journal.db.prepare('SELECT text,results FROM chat_messages').all();
+    assert.doesNotMatch(JSON.stringify([response.body, html, rows]), /PRIVATE_|thoughtSignature|"thought"/);
+  }
+  assert.equal(rounds, 3);
+});

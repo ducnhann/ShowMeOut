@@ -16,6 +16,9 @@ const searchArgs = z.union([
 const detailArgs = z.object({ id: z.string().min(1).max(120) }).strict();
 const contentSchema = z.object({ role: z.literal('model'), parts: z.array(z.object({
   text: z.string().optional(),
+  thought: z.boolean().optional(),
+  // Opaque provider metadata must stay on its original private replay part.
+  thoughtSignature: z.string().min(1).max(1_000_000).optional(),
   functionCall: z.object({ id: z.string().max(120).optional(), name: z.string().max(120), args: z.unknown().optional() }).optional(),
 })).min(1).max(20) });
 const readHistory = z.object({ name: z.enum(['search_catalog', 'get_product']), response: z.object({ result: z.unknown() }) });
@@ -54,7 +57,7 @@ export async function runShoppingTurn(prompt: string, history: Content[],
     const parts: Content['parts'] = [];
     let messageReads = 0;
     for (const part of content.parts) {
-      if (typeof part.text === 'string') parts.push({ text: part.text.slice(0, 10000) });
+      if (typeof part.text === 'string' && part.thought !== true) parts.push({ text: part.text.slice(0, 10000) });
       // Only server tool-response history establishes IDs; model history cannot mint read evidence.
       const parsed = content.role === 'user' ? readHistory.safeParse(part.functionResponse) : undefined;
       if (!parsed?.success) continue;
@@ -85,7 +88,7 @@ export async function runShoppingTurn(prompt: string, history: Content[],
     const content = parsed.data;
     const requested = content.parts.flatMap(part => part.functionCall ? [part.functionCall] : []);
     if (!requested.length) {
-      const answer = content.parts.map(part => part.text ?? '').join('').trim();
+      const answer = content.parts.filter(part => part.thought !== true).map(part => part.text ?? '').join('').trim();
       if (!answer || (requireRead && !calls)) throw new Error('agent_did_not_answer_from_ucp');
       if (/<\/?[a-z][^>]*>/i.test(answer)) throw new Error('agent_html_not_allowed');
       return { answer, calls, results };
