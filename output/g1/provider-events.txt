@@ -1,0 +1,16 @@
+(node:17448) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+{"event":"provider_request","request":1,"case":"catalog"}
+{"event":"provider_result","request":1,"status":200,"functionCalls":["search_catalog"]}
+{"event":"provider_request","request":2,"case":"catalog"}
+{"event":"provider_result","request":2,"status":400,"category":"thought_signature_contract"}
+{"event":"case_complete","case":"catalog","status":502,"providerRequests":2,"underlyingReads":2,"cards":0}
+{"event":"provider_request","request":3,"case":"empty"}
+{"event":"provider_result","request":3,"status":200,"functionCalls":["search_catalog"]}
+{"event":"provider_request","request":4,"case":"empty"}
+{"event":"provider_result","request":4,"status":400,"category":"thought_signature_contract"}
+{"event":"case_complete","case":"empty","status":502,"providerRequests":2,"underlyingReads":1}
+{"event":"provider_request","request":5,"case":"casual"}
+{"event":"provider_result","request":5,"status":200,"functionCalls":[]}
+{"event":"provider_request","request":6,"case":"casual"}
+{"event":"provider_result","request":6,"status":200,"functionCalls":[]}
