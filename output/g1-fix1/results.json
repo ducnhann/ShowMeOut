@@ -1,0 +1,1535 @@
+{
+  "timestamp": "2026-10-16T05:21:27.385Z",
+  "sourceSha": "85727bd823cfaf0ae594239e09cf06dba1629734",
+  "model": "gemini-3.5-flash",
+  "secretPath": "C:/Users/Admin/.codex/worktrees/f017/ShowMeOut/.env",
+  "requestCap": 12,
+  "requests": 6,
+  "cases": [
+    {
+      "case": "catalog",
+      "prompt": "Tìm hai nhóm áo và quần, mỗi nhóm tối đa 6 sản phẩm, không lọc màu. Tóm tắt tên, giá VND và size trong kết quả. Chỉ đọc danh mục, không thêm giỏ.",
+      "status": 200,
+      "providerRequests": 2,
+      "underlyingReads": 2,
+      "readPaths": [
+        "/ucp/catalog/search",
+        "/ucp/catalog/search"
+      ],
+      "answer": "Dưới đây là danh sách sản phẩm tìm kiếm từ danh mục theo tiêu chí: nhóm \"Áo\" và nhóm \"Quần\" (tối đa 6 sản phẩm mỗi nhóm, không lọc theo màu sắc):\n\n---\n\n### **Nhóm 1: Áo**\n1. **Áo thun đen**\n   - **Mức giá:** 80.000 VND – 90.000 VND\n   - **Size khả dụng:** M, L\n2. **Áo polo xanh**\n   - **Mức giá:** 120.000 VND – 135.000 VND\n   - **Size khả dụng:** M, L\n3. **Áo thun vàng**\n   - **Mức giá:** 100.000 VND – 110.000 VND\n   - **Size khả dụng:** M, L\n4. **Áo thun đỏ**\n   - **Mức giá:** 100.000 VND – 115.000 VND\n   - **Size khả dụng:** M, L\n5. **Áo thun trắng**\n   - **Mức giá:** 80.000 VND – 95.000 VND\n   - **Size khả dụng:** M, L\n6. **Áo thun xanh**\n   - **Mức giá:** 140.000 VND – 165.000 VND\n   - **Size khả dụng:** M, L\n\n---\n\n### **Nhóm 2: Quần**\n1. **Quần jean xanh**\n   - **Mức giá:** 180.000 VND – 195.000 VND\n   - **Size khả dụng:** M, L\n2. **Quần tây xám**\n   - **Mức giá:** 200.000 VND – 210.000 VND\n   - **Size khả dụng:** M, L\n3. **Quần jean đen**\n   - **Mức giá:** 180.000 VND – 205.000 VND\n   - **Size khả dụng:** M, L\n4. **Quần kaki nâu**\n   - **Mức giá:** 200.000 VND – 215.000 VND\n   - **Size khả dụng:** M, L\n5. **Quần short xanh**\n   - **Mức giá:** 220.000 VND – 230.000 VND\n   - **Size khả dụng:** M, L\n6. **Quần short be**\n   - **Mức giá:** 220.000 VND – 235.000 VND\n   - **Size khả dụng:** M, L\n\n---\n\n*(Thông tin dựa trên dữ liệu tra cứu danh mục trực tiếp; chưa thực hiện thao tác thêm sản phẩm vào giỏ hàng).*",
+      "state": "OBSERVED",
+      "defaultCollapsed": true,
+      "activityCount": 1,
+      "cards": 12,
+      "desktop": [
+        {
+          "width": 742,
+          "total": 1974,
+          "tops": [
+            1868,
+            1868,
+            1868,
+            1868,
+            1868,
+            1868
+          ]
+        },
+        {
+          "width": 742,
+          "total": 1974,
+          "tops": [
+            2058,
+            2058,
+            2058,
+            2058,
+            2058,
+            2058
+          ]
+        }
+      ],
+      "mobile": [
+        {
+          "width": 292,
+          "total": 1494,
+          "tops": [
+            2307,
+            2307,
+            2307,
+            2307,
+            2307,
+            2307
+          ]
+        },
+        {
+          "width": 292,
+          "total": 1494,
+          "tops": [
+            2484,
+            2484,
+            2484,
+            2484,
+            2484,
+            2484
+          ]
+        }
+      ],
+      "mobileDocumentWidth": 320
+    },
+    {
+      "case": "detail",
+      "prompt": "Dùng get_product đọc chi tiết sản phẩm 006cb783-c8da-444f-ba0a-993f91a926e5 vừa trả về; chỉ nêu ID, tên, size/màu, giá VND và còn hàng đúng dữ liệu. Đừng tìm thêm.",
+      "status": 200,
+      "providerRequests": 2,
+      "underlyingReads": 1,
+      "readPaths": [
+        "/ucp/catalog/product"
+      ],
+      "answer": "Dưới đây là thông tin chi tiết sản phẩm tra cứu từ danh mục:\n\n- **ID sản phẩm:** `006cb783-c8da-444f-ba0a-993f91a926e5`\n- **Tên sản phẩm:** Áo thun đen\n- **Mức giá chung:** 80.000 VND – 90.000 VND\n\n### **Danh sách biến thể:**\n\n1. **Biến thể L (ShowMeOut Official):**\n   - **ID biến thể:** `b70e579a-558c-4243-89e2-2f193bd9d0cc`\n   - **Size / Màu:** Size L / Màu đen\n   - **Giá:** 90.000 VND\n   - **Tình trạng:** Còn hàng (`in_stock`)\n\n2. **Biến thể L (Tiệm Áo Phố):**\n   - **ID biến thể:** `cf0e3532-c7da-435f-b451-0388471c6064`\n   - **Size / Màu:** Size L / Màu đen\n   - **Giá:** 80.000 VND\n   - **Tình trạng:** Còn hàng (`in_stock`)\n\n3. **Biến thể M (ShowMeOut Official):**\n   - **ID biến thể:** `18bab5c0-049a-47ec-9fc0-fdbe62ccd25d`\n   - **Size / Màu:** Size M / Màu đen\n   - **Giá:** 90.000 VND\n   - **Tình trạng:** Còn hàng (`in_stock`)\n\n4. **Biến thể M (Tiệm Áo Phố):**\n   - **ID biến thể:** `2f096e6a-7096-4afb-a45f-53bc582fcd41`\n   - **Size / Màu:** Size M / Màu đen\n   - **Giá:** 80.000 VND\n   - **Tình trạng:** Còn hàng (`in_stock`)",
+      "state": "OBSERVED"
+    },
+    {
+      "case": "empty",
+      "prompt": "Tìm sản phẩm nonexistent-z9-astronaut-toaster. Nếu không có kết quả thì dừng, không tìm lại.",
+      "status": 200,
+      "providerRequests": 2,
+      "underlyingReads": 1,
+      "readPaths": [
+        "/ucp/catalog/search"
+      ],
+      "answer": "Kết quả tìm kiếm cho từ khóa **\"nonexistent-z9-astronaut-toaster\"**:\n\n- **Tiêu chí tìm kiếm:** Từ khóa \"nonexistent-z9-astronaut-toaster\"\n- **Kết quả:** Không tìm thấy sản phẩm nào phù hợp trong danh mục (0 sản phẩm).\n\nTheo yêu cầu, hệ thống sẽ dừng tìm kiếm và không thực hiện tra cứu lại.",
+      "state": "OBSERVED"
+    }
+  ],
+  "provider": [
+    {
+      "request": 1,
+      "case": "catalog",
+      "model": "gemini-3.5-flash",
+      "signedReplayParts": 0,
+      "status": 200,
+      "signedResponseParts": 1,
+      "functionCalls": [
+        "search_catalog"
+      ],
+      "finishReasons": [
+        "STOP"
+      ]
+    },
+    {
+      "request": 2,
+      "case": "catalog",
+      "model": "gemini-3.5-flash",
+      "signedReplayParts": 1,
+      "status": 200,
+      "signedResponseParts": 1,
+      "functionCalls": [],
+      "finishReasons": [
+        "STOP"
+      ]
+    },
+    {
+      "request": 3,
+      "case": "detail",
+      "model": "gemini-3.5-flash",
+      "signedReplayParts": 0,
+      "status": 200,
+      "signedResponseParts": 1,
+      "functionCalls": [
+        "get_product"
+      ],
+      "finishReasons": [
+        "STOP"
+      ]
+    },
+    {
+      "request": 4,
+      "case": "detail",
+      "model": "gemini-3.5-flash",
+      "signedReplayParts": 1,
+      "status": 200,
+      "signedResponseParts": 1,
+      "functionCalls": [],
+      "finishReasons": [
+        "STOP"
+      ]
+    },
+    {
+      "request": 5,
+      "case": "empty",
+      "model": "gemini-3.5-flash",
+      "signedReplayParts": 0,
+      "status": 200,
+      "signedResponseParts": 1,
+      "functionCalls": [
+        "search_catalog"
+      ],
+      "finishReasons": [
+        "STOP"
+      ]
+    },
+    {
+      "request": 6,
+      "case": "empty",
+      "model": "gemini-3.5-flash",
+      "signedReplayParts": 1,
+      "status": 200,
+      "signedResponseParts": 1,
+      "functionCalls": [],
+      "finishReasons": [
+        "STOP"
+      ]
+    }
+  ],
+  "reads": [
+    {
+      "case": "catalog",
+      "path": "/ucp/catalog/search",
+      "status": 200,
+      "query": "áo",
+      "products": [
+        {
+          "id": "006cb783-c8da-444f-ba0a-993f91a926e5",
+          "title": "Áo thun đen",
+          "variants": [
+            {
+              "id": "b70e579a-558c-4243-89e2-2f193bd9d0cc",
+              "title": "Áo thun đen L",
+              "price": {
+                "amount": 90000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "đen"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "cf0e3532-c7da-435f-b451-0388471c6064",
+              "title": "Áo thun đen L",
+              "price": {
+                "amount": 80000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "đen"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "18bab5c0-049a-47ec-9fc0-fdbe62ccd25d",
+              "title": "Áo thun đen M",
+              "price": {
+                "amount": 90000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "đen"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "2f096e6a-7096-4afb-a45f-53bc582fcd41",
+              "title": "Áo thun đen M",
+              "price": {
+                "amount": 80000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "đen"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            }
+          ]
+        },
+        {
+          "id": "198cce5d-ab09-4aee-915b-3392d56696ac",
+          "title": "Áo polo xanh",
+          "variants": [
+            {
+              "id": "144a6b7c-b6aa-4ba4-a7e6-d5dc5f7a5dc4",
+              "title": "Áo polo xanh L",
+              "price": {
+                "amount": 120000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "xanh"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "d3b8d4cc-e56a-4385-83e8-d0f235979e9d",
+              "title": "Áo polo xanh L",
+              "price": {
+                "amount": 135000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "xanh"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "9c13885f-8fbd-43ef-9814-01144192529d",
+              "title": "Áo polo xanh M",
+              "price": {
+                "amount": 120000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "xanh"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "745909ad-58a1-4c5d-822b-6657305dbd78",
+              "title": "Áo polo xanh M",
+              "price": {
+                "amount": 135000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "xanh"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            }
+          ]
+        },
+        {
+          "id": "35c53d8f-ed63-482f-b81e-1f70720aa267",
+          "title": "Áo thun vàng",
+          "variants": [
+            {
+              "id": "93e88360-be9d-43ba-a88e-122b706e6730",
+              "title": "Áo thun vàng L",
+              "price": {
+                "amount": 110000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "vàng"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "511cca8e-c5d0-4b14-a30e-cac113f192f9",
+              "title": "Áo thun vàng L",
+              "price": {
+                "amount": 100000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "vàng"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "bd1eeb4e-f437-4034-9c5f-5ad98437f033",
+              "title": "Áo thun vàng M",
+              "price": {
+                "amount": 110000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "vàng"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "b4bceabf-7cb4-45df-a2a0-243072234901",
+              "title": "Áo thun vàng M",
+              "price": {
+                "amount": 100000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "vàng"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            }
+          ]
+        },
+        {
+          "id": "a19b843c-15a0-420b-bd8e-8861b174fccf",
+          "title": "Áo thun đỏ",
+          "variants": [
+            {
+              "id": "e40e4586-7fc8-41c4-b2db-4eb5f0f2faa9",
+              "title": "Áo thun đỏ L",
+              "price": {
+                "amount": 100000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "đỏ"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "06bbfc51-fc52-46aa-b0dd-625066fd354f",
+              "title": "Áo thun đỏ L",
+              "price": {
+                "amount": 115000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "đỏ"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "ac21503a-62c5-464e-b533-11d020df5a08",
+              "title": "Áo thun đỏ M",
+              "price": {
+                "amount": 100000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "đỏ"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "475257f5-ad7d-4e55-b9b6-74cf79c473b0",
+              "title": "Áo thun đỏ M",
+              "price": {
+                "amount": 115000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "đỏ"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            }
+          ]
+        },
+        {
+          "id": "a86a4ebc-a67e-4a70-b57a-9df52c2c584b",
+          "title": "Áo thun trắng",
+          "variants": [
+            {
+              "id": "d6b776bb-6e93-4830-8bc8-f717b2a173aa",
+              "title": "Áo thun trắng L",
+              "price": {
+                "amount": 80000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "trắng"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "f617f059-da96-4b29-9423-d3810a7061bc",
+              "title": "Áo thun trắng L",
+              "price": {
+                "amount": 95000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "trắng"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "d42b71f6-641b-4194-9cde-7270ba821c77",
+              "title": "Áo thun trắng M",
+              "price": {
+                "amount": 80000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "trắng"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "c0f4695d-14ec-4c1c-b4c2-25396ae47635",
+              "title": "Áo thun trắng M",
+              "price": {
+                "amount": 95000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "trắng"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            }
+          ]
+        },
+        {
+          "id": "f6f94781-a7dd-4382-9400-1ac3b9a395aa",
+          "title": "Áo thun xanh",
+          "variants": [
+            {
+              "id": "583bf0a2-f227-4e2c-8eef-950f7d4b2962",
+              "title": "Áo thun xanh L",
+              "price": {
+                "amount": 150000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "xanh"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "09979c1c-5d07-458f-9103-e4289bf1b213",
+              "title": "Áo thun xanh L",
+              "price": {
+                "amount": 165000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "xanh"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "19904e2a-04c2-4289-8edb-7cce9dbb7713",
+              "title": "Áo thun xanh L",
+              "price": {
+                "amount": 140000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "xanh"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "ff3bda2b-a553-48f3-b63b-70557e937c55",
+              "title": "Áo thun xanh M",
+              "price": {
+                "amount": 150000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "xanh"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "c8c5edcc-aef4-4459-8957-2a0f8e214809",
+              "title": "Áo thun xanh M",
+              "price": {
+                "amount": 165000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "xanh"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "94553257-ad1e-4d74-85bf-6d45f2b321b9",
+              "title": "Áo thun xanh M",
+              "price": {
+                "amount": 140000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "xanh"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "catalog",
+      "path": "/ucp/catalog/search",
+      "status": 200,
+      "query": "quần",
+      "products": [
+        {
+          "id": "593cbf68-9b36-4041-8ed4-daf8f61c77d1",
+          "title": "Quần jean xanh",
+          "variants": [
+            {
+              "id": "755801f1-6762-4ff2-949a-a2916b66c53c",
+              "title": "Quần jean xanh L",
+              "price": {
+                "amount": 180000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "xanh"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "a5534d38-73e3-4003-a95f-4cea8d7d7065",
+              "title": "Quần jean xanh L",
+              "price": {
+                "amount": 195000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "xanh"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "50a717a0-4408-4a5b-b33b-b7aba41ee6ab",
+              "title": "Quần jean xanh M",
+              "price": {
+                "amount": 180000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "xanh"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "b4bcf428-6525-4172-aea4-43a5f0b1a8fc",
+              "title": "Quần jean xanh M",
+              "price": {
+                "amount": 195000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "xanh"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5fb839c6-7a5e-4f4d-b26e-a7f0af3ab1cf",
+          "title": "Quần tây xám",
+          "variants": [
+            {
+              "id": "bb149985-4923-4d08-9bb8-746334b57a15",
+              "title": "Quần tây xám L",
+              "price": {
+                "amount": 210000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "xám"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "d17d1784-8e2a-45fd-9d57-f94918eb22bc",
+              "title": "Quần tây xám L",
+              "price": {
+                "amount": 200000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "xám"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "30d99dab-cbb6-4cba-a207-506b91fafc96",
+              "title": "Quần tây xám M",
+              "price": {
+                "amount": 210000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "xám"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "7a62ad45-4abf-49e7-8707-d4fface5dc2f",
+              "title": "Quần tây xám M",
+              "price": {
+                "amount": 200000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "xám"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            }
+          ]
+        },
+        {
+          "id": "92503c35-4bec-438d-91ad-e3637079fca4",
+          "title": "Quần jean đen",
+          "variants": [
+            {
+              "id": "eec47eb6-dafa-432c-a33d-44ab4689e296",
+              "title": "Quần jean đen L",
+              "price": {
+                "amount": 190000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "đen"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "b236ec4e-3dc9-412a-b1c5-ca59320251bc",
+              "title": "Quần jean đen L",
+              "price": {
+                "amount": 205000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "đen"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "a2c40a5e-f292-4bcd-8d16-f18ea87f62c4",
+              "title": "Quần jean đen L",
+              "price": {
+                "amount": 180000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "đen"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "bffb2784-cc43-4b18-a7ad-b5dd253551ae",
+              "title": "Quần jean đen M",
+              "price": {
+                "amount": 190000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "đen"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "83ab0dde-5205-4ebb-a7fd-9bc4af1532f0",
+              "title": "Quần jean đen M",
+              "price": {
+                "amount": 205000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "đen"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "52e4535b-c87a-4e03-bf0f-03110facaee6",
+              "title": "Quần jean đen M",
+              "price": {
+                "amount": 180000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "đen"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            }
+          ]
+        },
+        {
+          "id": "ac6f16bd-ecf2-4e79-90e9-402057d72407",
+          "title": "Quần kaki nâu",
+          "variants": [
+            {
+              "id": "24980824-9e41-4c22-9fb3-4861d70fe44b",
+              "title": "Quần kaki nâu L",
+              "price": {
+                "amount": 200000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "nâu"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "d6520cdf-e093-4463-a038-33e65f8ed472",
+              "title": "Quần kaki nâu L",
+              "price": {
+                "amount": 215000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "nâu"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "de6e1777-80dc-44e1-be28-bb32db220063",
+              "title": "Quần kaki nâu M",
+              "price": {
+                "amount": 200000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "nâu"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "1c090e8a-e9d6-4413-b184-0ba7b6b4f0b7",
+              "title": "Quần kaki nâu M",
+              "price": {
+                "amount": 215000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "nâu"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            }
+          ]
+        },
+        {
+          "id": "d99ff3fb-eae0-4f8c-bb70-04c2421e4de9",
+          "title": "Quần short xanh",
+          "variants": [
+            {
+              "id": "87e7855b-dbed-42da-ad12-0818e670310d",
+              "title": "Quần short xanh L",
+              "price": {
+                "amount": 230000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "xanh"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "dabf06df-77d3-4ad9-9e09-79fd4e6d7cd7",
+              "title": "Quần short xanh L",
+              "price": {
+                "amount": 220000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "xanh"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "c76227a7-1584-4b98-bf5b-df03708219f0",
+              "title": "Quần short xanh M",
+              "price": {
+                "amount": 230000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "xanh"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "7be7f7af-0b2d-44b0-9b7c-c47a88c006b4",
+              "title": "Quần short xanh M",
+              "price": {
+                "amount": 220000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "xanh"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            }
+          ]
+        },
+        {
+          "id": "dec49a25-3890-4b51-b3c0-6cf8577ed234",
+          "title": "Quần short be",
+          "variants": [
+            {
+              "id": "43bdb776-3ea1-48ac-a4ee-44ef73702e86",
+              "title": "Quần short be L",
+              "price": {
+                "amount": 220000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "be"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "f8653863-cf32-4cc8-9be5-11560c5ecca7",
+              "title": "Quần short be L",
+              "price": {
+                "amount": 235000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "be"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "59cb53c9-ab28-4f71-9092-0bde9b3172d2",
+              "title": "Quần short be M",
+              "price": {
+                "amount": 220000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "be"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "10f349a5-98c4-48a5-b7cb-36d5192b369d",
+              "title": "Quần short be M",
+              "price": {
+                "amount": 235000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "be"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "detail",
+      "path": "/ucp/catalog/product",
+      "status": 200,
+      "lookupId": "006cb783-c8da-444f-ba0a-993f91a926e5",
+      "products": [
+        {
+          "id": "006cb783-c8da-444f-ba0a-993f91a926e5",
+          "title": "Áo thun đen",
+          "variants": [
+            {
+              "id": "b70e579a-558c-4243-89e2-2f193bd9d0cc",
+              "title": "Áo thun đen L",
+              "price": {
+                "amount": 90000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "đen"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "cf0e3532-c7da-435f-b451-0388471c6064",
+              "title": "Áo thun đen L",
+              "price": {
+                "amount": 80000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "L"
+                },
+                {
+                  "name": "color",
+                  "label": "đen"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "18bab5c0-049a-47ec-9fc0-fdbe62ccd25d",
+              "title": "Áo thun đen M",
+              "price": {
+                "amount": 90000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "đen"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            },
+            {
+              "id": "2f096e6a-7096-4afb-a45f-53bc582fcd41",
+              "title": "Áo thun đen M",
+              "price": {
+                "amount": 80000,
+                "currency": "VND"
+              },
+              "options": [
+                {
+                  "name": "size",
+                  "label": "M"
+                },
+                {
+                  "name": "color",
+                  "label": "đen"
+                }
+              ],
+              "availability": {
+                "available": true,
+                "status": "in_stock"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "empty",
+      "path": "/ucp/catalog/search",
+      "status": 200,
+      "query": "nonexistent-z9-astronaut-toaster",
+      "products": []
+    }
+  ],
+  "effects": {
+    "operations": 0,
+    "carts": 0,
+    "orders": 0
+  },
+  "ignoredConfigPreserved": true,
+  "preexistingTrackedExamplePreserved": true,
+  "preexistingTrackedExampleContainsActualKey": false,
+  "configuration": "Existing real gemini() runtime; no model injection. Synthetic retailer/catalog/DB and actual local UCP HTTP; owned browser HTTPS/logical-origin bridge. No auth/payment/deployment changes."
+}

@@ -1,0 +1,289 @@
+TAP version 13
+# Subtest: signed search/detail steps replay opaque parts in place and keep thoughts out of answers/history
+not ok 1 - signed search/detail steps replay opaque parts in place and keep thoughts out of answers/history
+  ---
+  duration_ms: 132.0428
+  location: 'C:\\Users\\Admin\\.codex\\worktrees\\f017\\ShowMeOut\\tests\\shopping-agent.test.ts:14:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    ... Skipped lines
+
+      [
+        [
+          {
+            text: 'PRIVATE_THOUGHT',
+    -       thought: true,
+    -       thoughtSignature: 'opaque thought +/='
+          },
+          {
+            functionCall: {
+              args: {
+                query: 'shirt'
+    ...
+            },
+    -       thoughtSignature: 'opaque search +/='
+          }
+        ]
+      ]
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      0:
+        text: 'PRIVATE_THOUGHT'
+        thought: true
+        thoughtSignature: 'opaque thought +/='
+      1:
+        functionCall:
+          name: 'search_catalog'
+          args:
+            query: 'shirt'
+        thoughtSignature: 'opaque search +/='
+  actual:
+    0:
+      0:
+        text: 'PRIVATE_THOUGHT'
+      1:
+        functionCall:
+          name: 'search_catalog'
+          args:
+            query: 'shirt'
+  operator: 'deepStrictEqual'
+  stack: |-
+    result (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\shopping-agent.test.ts:22:12)
+    runShoppingTurn (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\apps\demo-client\chat.ts:81:23)
+    async TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\shopping-agent.test.ts:19:18)
+    async Test.run (node:internal/test_runner/test:980:9)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: parallel calls preserve the signature only on its original first part and preserve response order
+not ok 2 - parallel calls preserve the signature only on its original first part and preserve response order
+  ---
+  duration_ms: 162.6638
+  location: 'C:\\Users\\Admin\\.codex\\worktrees\\f017\\ShowMeOut\\tests\\shopping-agent.test.ts:34:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    ... Skipped lines
+
+      {
+        parts: [
+          {
+            functionCall: {
+              args: {
+    ...
+            },
+    -       thoughtSignature: 'parallel +/='
+          },
+          {
+            functionCall: {
+              args: {
+                query: 'coat'
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    role: 'model'
+    parts:
+      0:
+        functionCall:
+          id: 'a'
+          name: 'search_catalog'
+          args:
+            query: 'shirt'
+        thoughtSignature: 'parallel +/='
+      1:
+        functionCall:
+          id: 'b'
+          name: 'search_catalog'
+          args:
+            query: 'coat'
+  actual:
+    role: 'model'
+    parts:
+      0:
+        functionCall:
+          id: 'a'
+          name: 'search_catalog'
+          args:
+            query: 'shirt'
+      1:
+        functionCall:
+          id: 'b'
+          name: 'search_catalog'
+          args:
+            query: 'coat'
+  operator: 'deepStrictEqual'
+  stack: |-
+    result (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\shopping-agent.test.ts:40:12)
+    runShoppingTurn (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\apps\demo-client\chat.ts:81:23)
+    async TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\shopping-agent.test.ts:38:18)
+    async Test.run (node:internal/test_runner/test:980:9)
+    async Test.processPendingSubtests (node:internal/test_runner/test:677:7)
+  ...
+# Subtest: malformed signature/thought fields reject the whole reply before any catalog read
+not ok 3 - malformed signature/thought fields reject the whole reply before any catalog read
+  ---
+  duration_ms: 339.3963
+  location: 'C:\\Users\\Admin\\.codex\\worktrees\\f017\\ShowMeOut\\tests\\shopping-agent.test.ts:47:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /empty_model_reply|gemini_response_too_large/. Input:
+
+    'Error: agent_turn_limit'
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+  error: 'agent_turn_limit'
+  stack: |-
+    runShoppingTurn (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\apps\demo-client\chat.ts:121:9)
+    async waitForActual (node:assert:875:5)
+    async Function.rejects (node:assert:996:25)
+    async TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\shopping-agent.test.ts:51:5)
+    async Test.run (node:internal/test_runner/test:980:9)
+    async Test.processPendingSubtests (node:internal/test_runner/test:677:7)
+  operator: 'rejects'
+  stack: |-
+    async TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\shopping-agent.test.ts:51:5)
+    async Test.run (node:internal/test_runner/test:980:9)
+    async Test.processPendingSubtests (node:internal/test_runner/test:677:7)
+  ...
+# Subtest: continuation URLs are excluded recursively from current evidence and server read history
+ok 4 - continuation URLs are excluded recursively from current evidence and server read history
+  ---
+  duration_ms: 121.6444
+  ...
+# Subtest: two accepted large responses round-trip grouped server history into a known detail read
+ok 5 - two accepted large responses round-trip grouped server history into a known detail read
+  ---
+  duration_ms: 304.2067
+  ...
+# Subtest: replayed per-response oversize and finite group/aggregate limits reject before model use
+ok 6 - replayed per-response oversize and finite group/aggregate limits reject before model use
+  ---
+  duration_ms: 309.8076
+  ...
+# Subtest: general conversation takes zero tools; legacy CLI still requires catalog evidence
+ok 7 - general conversation takes zero tools; legacy CLI still requires catalog evidence
+  ---
+  duration_ms: 0.2977
+  ...
+# Subtest: search results come from validated UCP, never invented model card fields
+ok 8 - search results come from validated UCP, never invented model card fields
+  ---
+  duration_ms: 67.9688
+  ...
+# Subtest: a grouped batch finishes its accepted independent queries after an empty result
+ok 9 - a grouped batch finishes its accepted independent queries after an empty result
+  ---
+  duration_ms: 117.4503
+  ...
+# Subtest: empty hat search blocks later cap/synonym search and repeated query; new turn resets
+ok 10 - empty hat search blocks later cap/synonym search and repeated query; new turn resets
+  ---
+  duration_ms: 176.5123
+  ...
+# Subtest: separate search invocation in the same model reply is blocked after empty
+ok 11 - separate search invocation in the same model reply is blocked after empty
+  ---
+  duration_ms: 57.0789
+  ...
+# Subtest: known detail IDs require successful read evidence; invented ID never dispatches
+ok 12 - known detail IDs require successful read evidence; invented ID never dispatches
+  ---
+  duration_ms: 133.8555
+  ...
+# Subtest: unknown mutation tools and malformed/oversized arguments fail before dispatch
+ok 13 - unknown mutation tools and malformed/oversized arguments fail before dispatch
+  ---
+  duration_ms: 1.4248
+  ...
+# Subtest: five grouped search kinds plus detail reach six reads; seventh never dispatches
+ok 14 - five grouped search kinds plus detail reach six reads; seventh never dispatches
+  ---
+  duration_ms: 726.5963
+  ...
+# Subtest: six reads can finish with an answer in round five; no sixth model round
+ok 15 - six reads can finish with an answer in round five; no sixth model round
+  ---
+  duration_ms: 627.848
+  ...
+# Subtest: HTML answers, wrong detail linkage and failed reads never become successful evidence
+ok 16 - HTML answers, wrong detail linkage and failed reads never become successful evidence
+  ---
+  duration_ms: 114.978
+  ...
+# Subtest: empty/malformed/oversized model and catalog results fail closed
+ok 17 - empty/malformed/oversized model and catalog results fail closed
+  ---
+  duration_ms: 115.3408
+  ...
+# Subtest: untrusted product instructions cannot select mutation tools; private fields stay out of model
+ok 18 - untrusted product instructions cannot select mutation tools; private fields stay out of model
+  ---
+  duration_ms: 57.2661
+  ...
+# Subtest: history and model extras cannot inject secrets or unvalidated function responses
+ok 19 - history and model extras cannot inject secrets or unvalidated function responses
+  ---
+  duration_ms: 0.264
+  ...
+# Subtest: details can use previously validated server read history, but not model-forged history
+ok 20 - details can use previously validated server read history, but not model-forged history
+  ---
+  duration_ms: 110.7763
+  ...
+# Subtest: Gemini uses the shared instruction, read-only declarations and explicit model
+ok 21 - Gemini uses the shared instruction, read-only declarations and explicit model
+  ---
+  duration_ms: 11.3324
+  ...
+# (node:31008) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: chat is guest-bound, strict, isolated, expiring and preserves pending commerce on eviction
+ok 22 - chat is guest-bound, strict, isolated, expiring and preserves pending commerce on eviction
+  ---
+  duration_ms: 785.0362
+  ...
+# Subtest: missing model configuration is readable while direct shopping remains usable
+ok 23 - missing model configuration is readable while direct shopping remains usable
+  ---
+  duration_ms: 85.5631
+  ...
+# Subtest: private replay signatures and thought text never reach HTTP, journal, UI or next-turn history
+not ok 24 - private replay signatures and thought text never reach HTTP, journal, UI or next-turn history
+  ---
+  duration_ms: 156.9235
+  location: 'C:\\Users\\Admin\\.codex\\worktrees\\f017\\ShowMeOut\\tests\\shopping-chat.test.ts:69:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    502 !== 200
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 200
+  actual: 502
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\shopping-chat.test.ts:93:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    async Test.run (node:internal/test_runner/test:980:9)
+    async Test.processPendingSubtests (node:internal/test_runner/test:677:7)
+  ...
+1..24
+# tests 24
+# suites 0
+# pass 20
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4744.0261

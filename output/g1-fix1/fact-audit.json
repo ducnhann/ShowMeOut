@@ -1,0 +1,160 @@
+{
+  "status": "PASS",
+  "source": "85727bd823cfaf0ae594239e09cf06dba1629734",
+  "requests": 6,
+  "catalogFacts": [
+    {
+      "id": "006cb783-c8da-444f-ba0a-993f91a926e5",
+      "title": "Áo thun đen",
+      "min": 80000,
+      "max": 90000,
+      "currency": "VND",
+      "sizes": [
+        "L",
+        "M"
+      ],
+      "allOffersAvailable": true
+    },
+    {
+      "id": "198cce5d-ab09-4aee-915b-3392d56696ac",
+      "title": "Áo polo xanh",
+      "min": 120000,
+      "max": 135000,
+      "currency": "VND",
+      "sizes": [
+        "L",
+        "M"
+      ],
+      "allOffersAvailable": true
+    },
+    {
+      "id": "35c53d8f-ed63-482f-b81e-1f70720aa267",
+      "title": "Áo thun vàng",
+      "min": 100000,
+      "max": 110000,
+      "currency": "VND",
+      "sizes": [
+        "L",
+        "M"
+      ],
+      "allOffersAvailable": true
+    },
+    {
+      "id": "a19b843c-15a0-420b-bd8e-8861b174fccf",
+      "title": "Áo thun đỏ",
+      "min": 100000,
+      "max": 115000,
+      "currency": "VND",
+      "sizes": [
+        "L",
+        "M"
+      ],
+      "allOffersAvailable": true
+    },
+    {
+      "id": "a86a4ebc-a67e-4a70-b57a-9df52c2c584b",
+      "title": "Áo thun trắng",
+      "min": 80000,
+      "max": 95000,
+      "currency": "VND",
+      "sizes": [
+        "L",
+        "M"
+      ],
+      "allOffersAvailable": true
+    },
+    {
+      "id": "f6f94781-a7dd-4382-9400-1ac3b9a395aa",
+      "title": "Áo thun xanh",
+      "min": 140000,
+      "max": 165000,
+      "currency": "VND",
+      "sizes": [
+        "L",
+        "M"
+      ],
+      "allOffersAvailable": true
+    },
+    {
+      "id": "593cbf68-9b36-4041-8ed4-daf8f61c77d1",
+      "title": "Quần jean xanh",
+      "min": 180000,
+      "max": 195000,
+      "currency": "VND",
+      "sizes": [
+        "L",
+        "M"
+      ],
+      "allOffersAvailable": true
+    },
+    {
+      "id": "5fb839c6-7a5e-4f4d-b26e-a7f0af3ab1cf",
+      "title": "Quần tây xám",
+      "min": 200000,
+      "max": 210000,
+      "currency": "VND",
+      "sizes": [
+        "L",
+        "M"
+      ],
+      "allOffersAvailable": true
+    },
+    {
+      "id": "92503c35-4bec-438d-91ad-e3637079fca4",
+      "title": "Quần jean đen",
+      "min": 180000,
+      "max": 205000,
+      "currency": "VND",
+      "sizes": [
+        "L",
+        "M"
+      ],
+      "allOffersAvailable": true
+    },
+    {
+      "id": "ac6f16bd-ecf2-4e79-90e9-402057d72407",
+      "title": "Quần kaki nâu",
+      "min": 200000,
+      "max": 215000,
+      "currency": "VND",
+      "sizes": [
+        "L",
+        "M"
+      ],
+      "allOffersAvailable": true
+    },
+    {
+      "id": "d99ff3fb-eae0-4f8c-bb70-04c2421e4de9",
+      "title": "Quần short xanh",
+      "min": 220000,
+      "max": 230000,
+      "currency": "VND",
+      "sizes": [
+        "L",
+        "M"
+      ],
+      "allOffersAvailable": true
+    },
+    {
+      "id": "dec49a25-3890-4b51-b3c0-6cf8577ed234",
+      "title": "Quần short be",
+      "min": 220000,
+      "max": 235000,
+      "currency": "VND",
+      "sizes": [
+        "L",
+        "M"
+      ],
+      "allOffersAvailable": true
+    }
+  ],
+  "detailId": "006cb783-c8da-444f-ba0a-993f91a926e5",
+  "detailVariants": 4,
+  "emptyReads": 1,
+  "commerceEffects": {
+    "operations": 0,
+    "carts": 0,
+    "orders": 0
+  },
+  "review": "Answers manually read and sample-specific IDs/prices/currency/options/availability mechanically compared with captured UCP facts. Not a general natural-language fact checker."
+}

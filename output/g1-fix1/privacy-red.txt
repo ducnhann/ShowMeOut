@@ -1,0 +1,26 @@
+TAP version 13
+# Subtest: hidden thought text cannot become a shopper answer even when the final response has no tools
+not ok 1 - hidden thought text cannot become a shopper answer even when the final response has no tools
+  ---
+  duration_ms: 2.8895
+  location: 'C:\\Users\\Admin\\.codex\\worktrees\\f017\\ShowMeOut\\tests\\shopping-agent.test.ts:59:1'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected rejection.'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  operator: 'rejects'
+  stack: |-
+    async TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\shopping-agent.test.ts:60:3)
+    async Test.run (node:internal/test_runner/test:980:9)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 484.5438
