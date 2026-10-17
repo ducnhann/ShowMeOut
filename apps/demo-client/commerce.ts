@@ -2,11 +2,35 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { commerceResponseValidator, requestSchema } from '../../packages/contracts/ucp/commerce.ts';
 import { ucpValidator } from '../../packages/contracts/ucp/validate.ts';
-import { fetchUcpProfile, requestUcpJson } from '../../packages/contracts/ucp/remote.ts';
+import { fetchUcpProfile, requestUcpJson, UcpHttpError, UcpProfileError } from '../../packages/contracts/ucp/remote.ts';
 import { negotiate, type ClientTransport } from './ucp.ts';
 import { CommerceJournal, type JournalEntry } from './journal.ts';
 
 type Transport = typeof requestUcpJson;
+export type CommerceReadFailure = { step: 'profile' | 'shopping_session' | 'active_cart' | 'checkout' | 'shopping_state';
+  category: 'http_error' | 'invalid_response' | 'invalid_profile' | 'request_failed'; httpStatus?: number };
+export class CommerceReadError extends Error {
+  constructor(readonly failure: CommerceReadFailure) { super(); }
+}
+async function profile(config: { businessProfileUrl: string } & ClientTransport) {
+  try {
+    const value = await (config.loadProfile ?? fetchUcpProfile)(config.businessProfileUrl, 'business') as Parameters<typeof negotiate>[0];
+    return { endpoint: negotiate(value, config.businessProfileUrl) };
+  } catch (error) {
+    if (error instanceof CommerceReadError) throw error;
+    if (error instanceof UcpProfileError) throw new CommerceReadError({ step: 'profile', category: error.category, ...(error.httpStatus ? { httpStatus: error.httpStatus } : {}) });
+    if (error instanceof UcpHttpError) throw new CommerceReadError({ step: 'profile', category: 'http_error', httpStatus: error.httpStatus });
+    throw new CommerceReadError({ step: 'profile', category: error instanceof Error && error.message === 'ucp_negotiation_failed' ? 'invalid_profile' : 'request_failed' });
+  }
+}
+async function requestRead(config: { transport?: Transport }, address: string, method: 'GET' | 'POST', headers: Record<string, string>, body: unknown, limit: number,
+  step: CommerceReadFailure['step']) {
+  try { return await (config.transport ?? requestUcpJson)(address, method, headers, body, limit); }
+  catch (error) {
+    if (error instanceof UcpHttpError) throw new CommerceReadError({ step, category: 'http_error', httpStatus: error.httpStatus });
+    throw new CommerceReadError({ step, category: 'request_failed' });
+  }
+}
 const credentials = (value: string): Record<string, string> => value.startsWith('Guest ') ? { 'x-shopping-session': value.slice(6) } : { authorization: `Bearer ${value}` };
 export function responseRevision(value: { etag?: string }) {
   const tag = value.etag;
@@ -15,21 +39,21 @@ export function responseRevision(value: { etag?: string }) {
   return Number.isSafeInteger(revision) ? revision : undefined;
 }
 export async function readActiveCommerce(config: { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport, accessToken: string) {
-  const profile = await (config.loadProfile ?? fetchUcpProfile)(config.businessProfileUrl, 'business') as Parameters<typeof negotiate>[0];
-  const endpoint = negotiate(profile, config.businessProfileUrl);
-  const response = await (config.transport ?? requestUcpJson)(`${endpoint}/active-cart`, 'GET', { ...credentials(accessToken),
-    'ucp-agent': `profile="${config.platformProfileUrl}"`, 'request-id': randomUUID() }, undefined, 262144);
-  if (response.status !== 200 || !response.body || typeof response.body !== 'object' || !('cart' in response.body)) throw new Error('ucp_active_cart_read_failed');
+  const { endpoint } = await profile(config);
+  const response = await requestRead(config, `${endpoint}/active-cart`, 'GET', { ...credentials(accessToken),
+    'ucp-agent': `profile="${config.platformProfileUrl}"`, 'request-id': randomUUID() }, undefined, 262144, 'active_cart');
+  if (response.status !== 200) throw new CommerceReadError({ step: 'active_cart', category: 'http_error', httpStatus: response.status });
+  if (!response.body || typeof response.body !== 'object' || !('cart' in response.body)) throw new CommerceReadError({ step: 'active_cart', category: 'invalid_response' });
   const cart = (response.body as {cart:unknown}).cart;
-  if (cart !== null) await validateCommerceResponse('cart', cart);
+  if (cart !== null) try { await validateCommerceResponse('cart', cart); }
+  catch { throw new CommerceReadError({ step: 'active_cart', category: 'invalid_response' }); }
   return { cart, ...(response.etag ? { etag: response.etag } : {}) };
 }
 export async function bootstrapGuest(config: { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport, value: string) {
   if (!value.startsWith('Guest ')) return;
-  const profile = await (config.loadProfile ?? fetchUcpProfile)(config.businessProfileUrl, 'business') as Parameters<typeof negotiate>[0];
-  const endpoint = negotiate(profile, config.businessProfileUrl);
-  const response = await (config.transport ?? requestUcpJson)(`${endpoint}/shopping-sessions`, 'POST', { ...credentials(value), 'ucp-agent': `profile="${config.platformProfileUrl}"` }, {}, 4096);
-  if (response.status !== 200) throw new Error(`shopping_session_bootstrap_failed:${response.status}`);
+  const { endpoint } = await profile(config);
+  const response = await requestRead(config, `${endpoint}/shopping-sessions`, 'POST', { ...credentials(value), 'ucp-agent': `profile="${config.platformProfileUrl}"` }, {}, 4096, 'shopping_session');
+  if (response.status !== 200) throw new CommerceReadError({ step: 'shopping_session', category: 'http_error', httpStatus: response.status });
 }
 export async function validateCommerceResponse(kind: 'cart' | 'checkout', body: unknown, discount = true) {
   const validate = commerceResponseValidator(await ucpValidator(), kind, discount);
@@ -86,12 +110,12 @@ export async function prepareCommerce(journal: CommerceJournal, config: { busine
   return journal.prepare({ key, owner, endpoint, method, path, body, expectedRevision, actionInput });
 }
 export async function readCommerce(config: { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport, accessToken: string, kind: 'cart' | 'checkout', id: string) {
-  const profile = await (config.loadProfile ?? fetchUcpProfile)(config.businessProfileUrl, 'business') as Parameters<typeof negotiate>[0];
-  const endpoint = negotiate(profile, config.businessProfileUrl);
+  const { endpoint } = await profile(config);
   const path = `/${kind === 'cart' ? 'carts' : 'checkout-sessions'}/${id}`;
-  const response = await (config.transport ?? requestUcpJson)(`${endpoint}${path}`, 'GET', { ...credentials(accessToken),
-    'ucp-agent': `profile="${config.platformProfileUrl}"`, 'request-id': randomUUID() }, undefined, 262144);
-  if (response.status !== 200) throw new Error(`ucp_commerce_read_failed:${response.status}`);
-  await validateCommerceResponse(kind, response.body);
+  const response = await requestRead(config, `${endpoint}${path}`, 'GET', { ...credentials(accessToken),
+    'ucp-agent': `profile="${config.platformProfileUrl}"`, 'request-id': randomUUID() }, undefined, 262144, 'checkout');
+  if (response.status !== 200) throw new CommerceReadError({ step: 'checkout', category: 'http_error', httpStatus: response.status });
+  try { await validateCommerceResponse(kind, response.body); }
+  catch { throw new CommerceReadError({ step: 'checkout', category: 'invalid_response' }); }
   return response;
 }

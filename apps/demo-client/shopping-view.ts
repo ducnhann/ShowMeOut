@@ -54,12 +54,21 @@ function catalogActivity(results: NonNullable<ChatMessage['results']>) {
 }
 
 const money = (value?: z.infer<typeof price>) => value ? value.amount.toLocaleString('vi-VN') + ' ' + value.currency : 'Price unavailable';
+const failureSteps = { profile: 'UCP profile', shopping_session: 'Shopping session', active_cart: 'Active cart', checkout: 'Checkout state', shopping_state: 'Shopping state' } as const;
+const failureCategories = { http_error: 'returned an HTTP error', invalid_response: 'returned an invalid response', invalid_profile: 'could not be negotiated', request_failed: 'request failed' } as const;
 export function renderShoppingPage(messages: ChatMessage[], csrf: string | undefined, pending: boolean, available: boolean, state?: ShoppingState) {
   const disabled = pending || state?.unavailable || !csrf;
   const revision = responseRevision(state?.cart ?? {});
+  const failureInfo = state?.failure;
+  const stepLabel = failureInfo && Object.hasOwn(failureSteps, failureInfo.step) ? failureSteps[failureInfo.step] : 'Shopping state';
+  const categoryLabel = failureInfo && Object.hasOwn(failureCategories, failureInfo.category) ? failureCategories[failureInfo.category] : 'request failed';
+  const failure = failureInfo ? stepLabel + (failureInfo.step === 'active_cart' ? ' read ' : ' ') + categoryLabel : '';
+  const status = failureInfo?.httpStatus;
+  const failureStatus = Number.isInteger(status) && status! >= 100 && status! <= 599 ? ' (HTTP ' + status + ')' : '';
   const commerce = '<section id="shopping-state" data-csrf="' + escape(csrf) + '" data-revision="' + escape(revision) + '"><div class="shop-heading"><h2>Your retailer cart</h2><a href="/">Refresh status / Back to shop</a></div>' +
     (state?.summary ? '<p role="status">' + escape(state.summary) + '</p>' : '') +
-    (state?.unavailable ? '<p role="alert">Current shopping state is unavailable. Changes are disabled. Refresh to review confirmed state.</p>' : '') +
+    (state?.unavailable ? '<p role="alert">Current shopping state is unavailable. Changes are disabled. Refresh to review confirmed state.' +
+      (failure ? ' ' + escape(failure + failureStatus) + '.' : '') + '</p>' : '') +
     (state?.cart ? shoppingResource(state.cart, 'cart', disabled) : '<p>Your active cart is empty. Select an offer, then add it.</p>') +
     (state?.checkout ? shoppingResource(state.checkout, 'checkout', disabled) : '') +
     '<p id="commerce-status" role="status" aria-live="polite">' + (pending ? 'Outcome pending. Recover the original request before another change.' : '') + '</p>' +

@@ -3,11 +3,12 @@ import type { ClientSession } from './auth.ts';
 import type { ClientTransport } from './ucp.ts';
 import { catalogCall } from './ucp.ts';
 import { CommerceJournal, type JournalEntry } from './journal.ts';
-import { bootstrapGuest, dispatchCommerce, prepareCommerce, readActiveCommerce, readCommerce, responseRevision } from './commerce.ts';
+import { bootstrapGuest, CommerceReadError, dispatchCommerce, prepareCommerce, readActiveCommerce, readCommerce, responseRevision } from './commerce.ts';
 
 type Config = { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport;
 export type OwnedResource = { body: Record<string, any>; etag?: string };
-export type ShoppingState = { cart?: OwnedResource; checkout?: OwnedResource; pending?: { key: string }; summary?: string; unavailable?: boolean };
+export type ShoppingState = { cart?: OwnedResource; checkout?: OwnedResource; pending?: { key: string }; summary?: string; unavailable?: boolean;
+  failure?: CommerceReadError['failure'] };
 export type ShoppingOutcome = { state: 'confirmed' | 'pending' | 'rejected'; summary: string; httpStatus: number };
 export const shoppingActionSchema = z.object({
   action: z.enum(['add','create','update','cancel','checkout','complete']), key: z.string().uuid(),
@@ -49,7 +50,8 @@ export async function loadShoppingState(journal: CommerceJournal, config: Config
     }
     saveState(journal, session.owner, state);
     return state;
-  } catch { return { ...state, unavailable: true }; }
+  } catch (error) { return { ...state, unavailable: true,
+    failure: error instanceof CommerceReadError ? error.failure : { step: 'shopping_state', category: 'request_failed' } }; }
 }
 export function shoppingContext(state: ShoppingState) {
   if (state.unavailable) return 'Shopping state is unavailable. Do not claim any cart change or order confirmation.';

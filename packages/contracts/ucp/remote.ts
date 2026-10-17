@@ -15,6 +15,13 @@ export function isBlockedAddress(address: string, family: 4 | 6) {
   return (family === 4 ? blockedIpv4 : blockedIpv6).check(address, family === 4 ? 'ipv4' : 'ipv6');
 }
 
+export class UcpProfileError extends Error {
+  constructor(readonly category: 'http_error' | 'invalid_response' | 'request_failed', readonly httpStatus?: number) { super(); }
+}
+export class UcpHttpError extends Error {
+  constructor(readonly httpStatus: number) { super(); }
+}
+
 async function safeTarget(address: string) {
   const url = new URL(address);
   if (url.protocol !== 'https:' || url.username || url.password || isIP(url.hostname)) throw new Error('invalid_ucp_profile_url');
@@ -35,7 +42,7 @@ async function requestJsonResponse(address: string, method: 'GET' | 'POST' | 'PU
       const status = response.statusCode ?? 0;
       const contentType = String(response.headers['content-type'] ?? 'missing');
       if ((status >= 300 && status < 400) || !contentType.startsWith('application/json')) {
-        response.resume(); reject(new Error(`ucp_profile_response_rejected:${status}:${contentType}`)); return;
+        response.resume(); reject(new UcpHttpError(status)); return;
       }
       let size = 0; const chunks: Buffer[] = [];
       response.on('data', (chunk: Buffer) => {
@@ -75,12 +82,13 @@ export async function fetchUcpProfile(address: string, kind: 'business' | 'platf
   let result: { status: number; body: unknown };
   try { result = await requestUcpJson(address, 'GET'); }
   catch (error) {
+    if (error instanceof UcpHttpError) throw new UcpProfileError('http_error', error.httpStatus);
     if (error instanceof Error && /^(invalid_ucp_profile_url|unsafe_ucp_profile_address)$/.test(error.message)) throw error;
     throw new Error(`ucp_platform_profile_unavailable:${url.origin}:${error instanceof Error ? error.message : 'request_failed'}`, { cause: error });
   }
-  if (result.status !== 200) throw new Error('ucp_profile_response_rejected');
+  if (result.status !== 200) throw new UcpProfileError('http_error', result.status);
   const profile = result.body;
   const validate = (await ucpValidator()).getSchema(`https://ucp.dev/schemas/ucp.json#/$defs/${kind}_schema`)!;
-  if (!profile || typeof profile !== 'object' || !('ucp' in profile) || !validate(profile.ucp)) throw new Error('invalid_ucp_profile');
+  if (!profile || typeof profile !== 'object' || !('ucp' in profile) || !validate(profile.ucp)) throw new UcpProfileError('invalid_response');
   return profile;
 }
