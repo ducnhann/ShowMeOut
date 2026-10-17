@@ -1,6 +1,6 @@
 # ShowMeOut — current handoff
 
-Updated 2026-10-16. This is the current MVP handoff. Older milestone assignments in historical plans are superseded by the retailer-controls spec and Jarvis dispatch. M2 locally integrates accepted product `ea5cdf012f77901f0f923f2e1231c87ebb7daaa8` with planning `ff5f00c60b4f6c05329f3c3d9c50ec2e3322a8b6`; independent integration QC and Jarvis's subsequent primary-master fast-forward remain pending. See [M2 report](docs/jarvis/reports/M2-coder.md).
+Updated 2026-10-17. This is the current MVP handoff. Older milestone assignments in historical plans are superseded by the retailer-controls spec and Jarvis dispatch. M2 integrates accepted product `ea5cdf012f77901f0f923f2e1231c87ebb7daaa8` with planning `ff5f00c60b4f6c05329f3c3d9c50ec2e3322a8b6`; independent integration QC passed, and Jarvis fast-forwarded primary master to `65fc055aad40a4f6f4e36e6920e641e042026ef7`. See [M2 report](docs/jarvis/reports/M2-coder.md) and [delivery record](docs/jarvis/DELIVERY.md).
 
 ## Current scope
 
@@ -28,4 +28,17 @@ Current product/UI evidence is in [UI3](docs/jarvis/reports/UI3-coder.md) and [G
 
 Start with [CONTRIBUTING](CONTRIBUTING.md): Node22.14+/pnpm11.19.0, frozen install and local checks; preserve an existing ignored `.env`, then use the documented loopback `db:up`, `db:migrate`, `db:bootstrap` and service commands. The migration runner applies middleware001–007 and retailer001–005; it is local development provisioning, not a production migration command.
 
-Real Auth0/Claude-host smoke, remote Ubuntu CI, cold-machine installation and production deployment remain external. Historical G1-fix1 verifies only its configured Gemini/synthetic-stack sample. M2 authorizes this local merge/commit and Jarvis's primary-master fast-forward after QC; no push, deployment or new agent/worktree is authorized by this handoff.
+Real Auth0/Claude-host smoke, remote Ubuntu CI, cold-machine installation and production deployment remain external. Historical G1-fix1 verifies only its configured Gemini/synthetic-stack sample. M2's local merge, QC and primary-master fast-forward are complete; no push or deployment is authorized by this handoff.
+
+## Requested follow-up backlog
+
+These follow-ups were queued after CART1 and remain deferred backlog. They are separate from the CART and Overview repairs. `docs/jarvis/ac/HANDOFF1.md` records acceptance criteria for a future implementation and QC assignment; it is not the scope of the current repair.
+
+1. **Keep catalog answers compact.** A search for a category with hundreds of products must not print a long numbered list in the assistant transcript. Keep the conversational answer brief and use the existing product UI for browsing; preserve search coverage and product actions.
+2. **Bound and scroll the chat.** Keep the conversation inside a viewport-sized chat area with its own vertical scrolling, like ChatGPT or Claude. New messages and catalog results must not keep stretching the whole page; keep the composer reachable and the catalog's horizontal product rails usable.
+3. **Repair retailer Overview access.** After retailer sign-in, Overview should load while the existing Catalog connection, Checkout and AI channels pages remain usable. Reproduce and identify the source of the reported `portal_request_failed` before changing error handling.
+4. **Preserve position in Catalog connection.** Each action should update the relevant status/content without sending the retailer back to the top of the page. Preserve the current scroll position and focus through successful and failed actions.
+5. **Limit review preview to 20 items.** Show no more than 20 catalog rows in the review preview, with an honest indication when additional rows exist.
+6. **Add saved chats and onboarding.** A first-time guest sees a welcome/onboarding chat; returning guests can start a new chat or reopen saved conversations from a left sidebar. Auto-save conversations and catalog results under the current guest owner, preserve the existing 24-hour guest-data expiry, and never replay commerce actions when reopening a chat.
+
+Keep this follow-up within the current MVP. Payment providers and new authentication providers remain undecided and out of scope.
