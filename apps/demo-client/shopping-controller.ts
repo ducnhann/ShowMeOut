@@ -39,7 +39,14 @@ export async function loadShoppingState(journal: CommerceJournal, config: Config
   const state = savedState(journal, session.owner);
   try {
     if (!journal.db.prepare('SELECT 1 FROM shopping_state WHERE owner=?').get(session.owner)) await bootstrapGuest(config, session.accessToken);
-    const active = await readActiveCommerce(config, session.accessToken);
+    let active;
+    try { active = await readActiveCommerce(config, session.accessToken); }
+    catch (error) {
+      if (!session.accessToken.startsWith('Guest ') || !(error instanceof CommerceReadError) ||
+        error.failure.step !== 'active_cart' || error.failure.category !== 'http_error' || error.failure.httpStatus !== 401) throw error;
+      await bootstrapGuest(config, session.accessToken);
+      active = await readActiveCommerce(config, session.accessToken);
+    }
     state.cart = active.cart === null ? undefined : { body: active.cart as Record<string, any>, ...(active.etag ? { etag: active.etag } : {}) };
     if (state.checkout) {
       const response = await readCommerce(config, session.accessToken, 'checkout', state.checkout.body.id);
