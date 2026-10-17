@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { Pool } from 'pg';
+import { database } from '../apps/api/db.ts';
 
 export async function migrate(adminUrl: string) {
-  const admin = new Pool({ connectionString: adminUrl });
+  const admin = database(adminUrl);
   try {
     for (const [role, password, dbName] of [
       ['showmeout_app', 'local-app-only', 'showmeout'], ['retailer_app', 'local-retailer-only', 'showmeout_retailer'],
@@ -17,7 +17,7 @@ export async function migrate(adminUrl: string) {
   } finally { await admin.end(); }
   for (const [dbName, files] of [['showmeout', ['001-catalog.sql','002-catalog-commerce.sql','003-ucp-requests.sql','004-commerce-controls.sql','005-guest-shopping.sql','006-ucp-revisions.sql','007-retailer-settings.sql']], ['showmeout_retailer', ['001-retailer.sql','002-retailer-hosted.sql','003-retailer-guests.sql','004-retailer-promotions.sql','005-retailer-checkout-policy.sql']]] as const) {
     const url = new URL(adminUrl); url.pathname = `/${dbName}`;
-    const pool = new Pool({ connectionString: url.href });
+    const pool = database(url.href);
     try {
       await pool.query(`REVOKE CREATE ON SCHEMA public FROM PUBLIC`);
       for (const file of files) await pool.query(await readFile(new URL(`../migrations/${file}`, import.meta.url), 'utf8'));
