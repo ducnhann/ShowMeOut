@@ -1,0 +1,38 @@
+{
+  "base": "65fc055aad40a4f6f4e36e6920e641e042026ef7",
+  "source": "1d1e9f22178c80981ab96a6cf4645b9f47c24df8",
+  "local": "Windows x64 Node22.14.0 pnpm11.19.0",
+  "remoteFailed": "Ubuntu24.04 Node22.23.3",
+  "libraries": {
+    "pg": "8.23.0",
+    "pgPool": "3.14.0",
+    "embeddedPostgres": "17.10.0-beta.17"
+  },
+  "originalAffectedTrace": {
+    "poolEndReturns": 85,
+    "returnsWithClientEndOutstanding": 80,
+    "maxOutstanding": 4
+  },
+  "beforeAfter": [
+    {
+      "case": "original",
+      "endResolvedBeforeHeldTerminateDelivered": true,
+      "adminTerminationError": "57P01",
+      "unexpectedErrorStillEmitted": true,
+      "clientClosedBeforeFixtureCleanup": true
+    },
+    {
+      "case": "corrected",
+      "endResolvedBeforeHeldTerminateDelivered": false,
+      "adminTerminationError": "57P01",
+      "unexpectedErrorStillEmitted": true,
+      "clientClosedBeforeFixtureCleanup": true
+    }
+  ],
+  "affectedTests": 37,
+  "fullTests": 190,
+  "failures": 0,
+  "skips": 0,
+  "ubuntuCorrectedCheck": "PENDING independent QC and authorized publication/CI",
+  "trackedMeasurementBytesRestored": true
+}

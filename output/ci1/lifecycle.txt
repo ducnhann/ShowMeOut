@@ -1,0 +1,2 @@
+{"case":"original","endResolvedBeforeHeldTerminateDelivered":true,"adminTerminationError":"57P01","unexpectedErrorStillEmitted":true,"clientClosedBeforeFixtureCleanup":true}
+{"case":"corrected","endResolvedBeforeHeldTerminateDelivered":false,"adminTerminationError":"57P01","unexpectedErrorStillEmitted":true,"clientClosedBeforeFixtureCleanup":true}

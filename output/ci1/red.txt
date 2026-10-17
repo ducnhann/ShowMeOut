@@ -1,0 +1,83 @@
+TAP version 13
+# Subtest: database end waits for real client end events before the cluster can stop
+    # Subtest: promise end drains sockets
+    not ok 1 - promise end drains sockets
+      ---
+      duration_ms: 24.0722
+      location: 'C:\\Users\\Admin\\.codex\\worktrees\\f017\\ShowMeOut\\tests\\db.test.ts:10:46'
+      failureType: 'testCodeFailure'
+      error: 'pool.end must not resolve before its client end event'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: '=='
+      stack: |-
+        TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\db.test.ts:16:7)
+        process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+        async Test.run (node:internal/test_runner/test:980:9)
+        async TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\db.test.ts:10:38)
+        async Test.run (node:internal/test_runner/test:980:9)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+    # Subtest: callback end drains sockets
+    not ok 2 - callback end drains sockets
+      ---
+      duration_ms: 121.7118
+      location: 'C:\\Users\\Admin\\.codex\\worktrees\\f017\\ShowMeOut\\tests\\db.test.ts:10:46'
+      failureType: 'testCodeFailure'
+      error: 'pool.end must not resolve before its client end event'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: '=='
+      stack: |-
+        TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\db.test.ts:16:7)
+        process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+        async Test.run (node:internal/test_runner/test:980:9)
+        async TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\db.test.ts:10:38)
+        async Test.run (node:internal/test_runner/test:980:9)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+    1..2
+not ok 1 - database end waits for real client end events before the cluster can stop
+  ---
+  duration_ms: 5037.3557
+  location: 'C:\\Users\\Admin\\.codex\\worktrees\\f017\\ShowMeOut\\tests\\db.test.ts:7:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: database end drains a borrowed client after release
+not ok 2 - database end drains a borrowed client after release
+  ---
+  duration_ms: 4767.8415
+  location: 'C:\\Users\\Admin\\.codex\\worktrees\\f017\\ShowMeOut\\tests\\db.test.ts:21:1'
+  failureType: 'testCodeFailure'
+  error: 'released client must finish closing before end resolves'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (C:\Users\Admin\.codex\worktrees\f017\ShowMeOut\tests\db.test.ts:27:20)
+    process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    async Test.run (node:internal/test_runner/test:980:9)
+    async Test.processPendingSubtests (node:internal/test_runner/test:677:7)
+  ...
+# Subtest: database preserves unexpected idle backend termination as a pool error
+ok 3 - database preserves unexpected idle backend termination as a pool error
+  ---
+  duration_ms: 4940.932
+  ...
+1..3
+# tests 5
+# suites 0
+# pass 1
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 15027.4197
