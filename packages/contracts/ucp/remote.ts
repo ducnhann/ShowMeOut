@@ -17,7 +17,7 @@ export function isBlockedAddress(address: string, family: 4 | 6) {
 
 async function safeTarget(address: string) {
   const url = new URL(address);
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || isIP(url.hostname)) throw new Error('invalid_ucp_profile_url');
+  if (url.protocol !== 'https:' || url.username || url.password || isIP(url.hostname)) throw new Error('invalid_ucp_profile_url');
   const records = await lookup(url.hostname, { all: true });
   if (!records.length || records.some(record => isBlockedAddress(record.address, record.family === 4 ? 4 : 6))) throw new Error('unsafe_ucp_profile_address');
   return { url, selected: records.find(record => record.family === 4) ?? records[0]! };
@@ -71,7 +71,7 @@ export async function requestFormJson(address: string, fields: Record<string, st
 }
 export async function fetchUcpProfile(address: string, kind: 'business' | 'platform' = 'platform'): Promise<unknown> {
   const url = new URL(address);
-  if (url.pathname !== '/.well-known/ucp') throw new Error('invalid_ucp_profile_url');
+  if (url.pathname !== '/.well-known/ucp' || url.search || url.hash) throw new Error('invalid_ucp_profile_url');
   let result: { status: number; body: unknown };
   try { result = await requestUcpJson(address, 'GET'); }
   catch (error) {

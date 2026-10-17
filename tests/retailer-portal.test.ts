@@ -52,6 +52,19 @@ test('portal keeps tokens private, separates cookies and enforces session, Origi
   }finally{await app.close();}
 });
 
+test('signed-in operator can navigate Overview, Catalog, Checkout and AI channels',{timeout:120000},async()=>{
+  const fixture=await portalFixture();
+  try{
+    const login=await fixture.portal!.inject({url:'/login',headers:{host:'operator.example'}});
+    const cookie=String(login.headers['set-cookie']).split(';')[0]!;
+    for(const [route,title] of [['/','Overview'],['/catalog','Catalog connection'],['/checkout','Checkout requirements'],['/channels','AI channels'],['/','Overview']] as const){
+      const response=await fixture.portal!.inject({url:route,headers:{host:'operator.example',cookie}});
+      assert.equal(response.statusCode,200,`${route}: ${response.body}`);
+      assert.match(response.body,new RegExp(`<h1[^>]*>${title}</h1>`));
+    }
+  }finally{await fixture.close();}
+});
+
 test('wire-bounded 100-row preview reaches explicit approval and real worker import with full URLs',{timeout:120000},async()=>{
   const measurements=[];
   for(const maximum of [false,true]){

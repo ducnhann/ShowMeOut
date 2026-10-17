@@ -130,3 +130,13 @@ test('offscreen catalog actions request nearest native visibility without moving
   assert.equal(JSON.stringify(requests),JSON.stringify([{block:'nearest',inline:'nearest',behavior:'instant'}]));
   listeners.get('focusin')!({target});document.activeElement=null;frames.shift()!();assert.equal(requests.length,1,'Focus that moved before the frame must not scroll an old card');
 });
+
+test('a saved browser request keeps add blocked and explains recovery',()=>{
+  const add={disabled:false},recover={hidden:true,dataset:{},addEventListener:()=>{}},status={textContent:''};
+  const nodes:Record<string,unknown>={'composer':null,'chat-status':null,'shopping-state':{dataset:{csrf:'csrf'}},'commerce-status':status,'recover-shopping':recover};
+  runInNewContext(shoppingScript,{sessionStorage:{getItem:()=>JSON.stringify({csrf:'csrf',input:{action:'add'}}),removeItem:()=>assert.fail('Matching pending request must be retained')},document:{
+    getElementById:(id:string)=>nodes[id],querySelectorAll:(selector:string)=>selector==='.add-button,.commerce-form button'?[add]:[],addEventListener:()=>{},
+  }});
+  assert.equal(add.disabled,true);assert.equal(recover.hidden,false);
+  assert.equal(status.textContent,'A prior request needs recovery before another change.');
+});
