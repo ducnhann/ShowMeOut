@@ -144,7 +144,10 @@ export function registerShoppingChat(app: FastifyInstance, journal: CommerceJour
     try {
       const history: Content[] = [];
       // Model history comes only from the selected conversation; no conversationId starts a new one with empty history.
-      for (const message of body.conversationId ? journal.chat(session.owner, body.conversationId) : []) {
+      // Stored data may begin with a model turn; Gemini history must start with a user turn, so leading model messages are skipped.
+      const stored = body.conversationId ? journal.chat(session.owner, body.conversationId) : [];
+      const firstUser = stored.findIndex(item => item.role === 'user');
+      for (const message of firstUser < 0 ? [] : stored.slice(firstUser)) {
         history.push({ role: message.role, parts: [{ text: message.text }] });
         if (message.results?.length) history.push({ role: 'user', parts: message.results.map(row => ({ functionResponse: {
           name: row.response && typeof row.response === 'object' && 'product' in row.response ? 'get_product' : 'search_catalog', response: { result: row.response },

@@ -90,7 +90,7 @@ async function finish(journal: CommerceJournal, config: Config, session: ClientS
       state.checkout = { body: response.body, ...(response.etag ? { etag: response.etag } : {}) };
     state.summary = result.summary; saveState(journal, session.owner, state);
     await loadShoppingState(journal, config, session);
-    if (session.accessToken.startsWith('Guest ')) journal.appendChat(session.owner, { role: 'model', text: result.summary });
+    // The confirmed summary lives in shopping_state (rendered in the cart panel); it is deliberately not written into any saved conversation.
     return result;
   } catch {
     const confirmed = journal.get(session.owner, entry.key)?.response;

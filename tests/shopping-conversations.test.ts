@@ -21,7 +21,7 @@ async function setup(t: TestContext) {
       return contents.at(-1)?.parts.some(part => part.functionResponse) ? { candidates: [{ content: { role: 'model', parts: [{ text: 'Returned products.' }] } }] } :
         { candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'search_catalog', args: { query: 'shirt' } } }] } }] };
     },
-    remote: { loadProfile: async () => businessProfile('https://business.example'), transport: async (address, method) => { transports.push(String(method) + ' ' + String(address)); return { status: 200, body: found }; } } });
+    remote: { loadProfile: async () => businessProfile('https://business.example'), transport: async (address, method) => { transports.push(String(method) + ' ' + String(address)); if (method === 'POST' && String(address).endsWith('/carts')) return { status: 422, body: { messages: [{ type: 'error', code: 'out_of_stock', content: 'CART_DENIED', severity: 'recoverable' }] } }; return { status: 200, body: found }; } } });
   const journal = new CommerceJournal(file);
   t.after(async () => { journal.close(); await app.close(); await rm(dir, { recursive: true, force: true }); });
   const guest = async () => {
@@ -170,4 +170,39 @@ test('sidebar markup is a labelled navigation next to the main region and escape
   assert.match(page, /<nav aria-label="Saved conversations"><ul><li><a href="\/\?c=a1">&lt;b&gt;x&lt;\/b&gt;<\/a><\/li><li><a href="\/\?c=b2" aria-current="page">New chat<\/a>/);
   assert.match(page, /<form class="new-chat" method="post" action="\/conversations"><input type="hidden" name="csrf" value="csrf">/);
   assert.match(page, /<form id="composer"[^>]*data-conversation="b2"/);
+});
+
+test('cart actions never write into a conversation; history never starts with a model turn', async t => {
+  const { app, guest, journal, seen } = await setup(t);
+  const a = await guest(); const owner = a.owner();
+  const older = (await app.inject({ method: 'POST', url: '/chat', headers: a.headers, payload: { prompt: 'OLDER_TOPIC', csrf: a.csrf } })).json().conversationId as string;
+  const newest = (await app.inject({ method: 'POST', url: '/chat', headers: a.headers, payload: { prompt: 'NEWEST_TOPIC', csrf: a.csrf } }));
+  assert.equal(newest.statusCode, 200);
+  const emptyId = /\?c=([0-9a-f-]+)/.exec(String((await app.inject({ method: 'POST', url: '/conversations', headers: a.headers, payload: { csrf: a.csrf } })).headers.location))![1]!;
+  const snapshot = () => JSON.stringify([journal.conversations(owner), journal.db.prepare('SELECT conversation_id,role,text FROM chat_messages ORDER BY id').all()]);
+  const before = snapshot();
+  const key = (await import('node:crypto')).randomUUID();
+  journal.prepare({ owner, key, endpoint: 'https://business.example/ucp', method: 'POST', path: '/carts', body: { line_items: [] } });
+  const recovered = await app.inject({ method: 'POST', url: '/commerce/recover', headers: { ...a.headers, 'x-shopping-action': 'json' }, payload: { csrf: a.csrf, key } });
+  assert.match(recovered.json().summary, /^Request rejected\. CART_DENIED/, recovered.body);
+  assert.equal(snapshot(), before, 'cart summary altered no conversation, title or order');
+  assert.deepEqual(journal.chat(owner, emptyId), []);
+  assert(!journal.conversations(owner).some(item => item.title === 'Shopping activity'));
+  assert.match((await app.inject({ url: `/?c=${older}`, headers: a.headers })).body, /Request rejected\. CART_DENIED/, 'the cart panel still shows the confirmed summary');
+  // Defense for already-stored data: a conversation that starts with a model message is replayed from its first user turn.
+  journal.db.prepare('INSERT INTO chat_messages(owner,role,text,results,conversation_id) VALUES(?,?,?,?,?)').run(owner, 'model', 'STORED_MODEL_FIRST', null, emptyId);
+  seen.length = 0;
+  assert.equal((await app.inject({ method: 'POST', url: '/chat', headers: a.headers, payload: { prompt: 'AFTER_STORED', csrf: a.csrf, conversationId: emptyId } })).statusCode, 200);
+  const contents = JSON.parse(seen[0]!) as { role: string; parts: { text?: string }[] }[];
+  assert.equal(contents[0]!.role, 'user'); assert.doesNotMatch(seen[0]!, /STORED_MODEL_FIRST/);
+});
+
+test('POST /conversations works as the real HTML form (urlencoded) and rejects a bad token', async t => {
+  const { app, guest } = await setup(t);
+  const a = await guest();
+  const form = { ...a.headers, 'content-type': 'application/x-www-form-urlencoded' };
+  const ok = await app.inject({ method: 'POST', url: '/conversations', headers: form, payload: 'csrf=' + encodeURIComponent(a.csrf) });
+  assert.equal(ok.statusCode, 303); assert.match(String(ok.headers.location), /^\/\?c=[0-9a-f-]{36}$/);
+  assert.equal((await app.inject({ url: String(ok.headers.location), headers: a.headers })).statusCode, 200);
+  assert.equal((await app.inject({ method: 'POST', url: '/conversations', headers: form, payload: 'csrf=wrong' })).statusCode, 403);
 });
