@@ -92,7 +92,8 @@ test('wire-bounded 100-row preview reaches explicit approval and real worker imp
       const cookie=login.headers.get('set-cookie')!.split(';')[0]!;
       const action=(name:string,body:Record<string,string>={})=>send('/actions/'+name,cookie,new URLSearchParams({csrf:fixture.csrf,...body}));
       assert.equal((await action('preview',{...englishMapping.fields,...englishMapping.availabilityValues})).status,302);
-      assert.match(await(await get('/catalog',cookie)).text(),/100 of 100 rows previewed/);
+      {const page=await(await get('/catalog',cookie)).text();assert.match(page,/100 of 100 rows previewed/);assert.match(page,/Showing first 20 of 100 previewed rows/);assert.match(page,/0 invalid preview rows/);
+        assert.equal((page.match(/<tbody>([\s\S]*?)<\/tbody>/)![1]!.match(/<tr>/g)??[]).length,20);}
       assert.equal((await action('approve')).status,302);assert.match(await(await get('/catalog',cookie)).text(),/Approved mapping:/);
       const mappings=(await fixture.apiCall('/admin/mappings')).body.mappings;assert.deepEqual(mappings[0].definition,englishMapping);
       assert.equal((await action('import')).status,302);assert.equal((await fixture.apiCall('/admin/imports')).body.jobs[0].state,'pending');
@@ -113,6 +114,54 @@ test('wire-bounded 100-row preview reaches explicit approval and real worker imp
     }finally{await fixture.close();}
   }
   await mkdir('output/r2-fix1',{recursive:true});await writeFile('output/r2-fix1/wire-measurements.json',JSON.stringify(measurements,null,2));
+});
+
+test('review preview renders at most 20 rows while approval and counts use every stored row',async()=>{
+  const row=(index:number,invalid=false)=>invalid?{item:null,issue:'invalid_source_item'}:{item:{title:'Item '+index,variantId:'v'+index,priceMinor:1000,currency:'VND',availability:'in_stock'},issue:null};
+  const run=async(rows:any[],validate:(page:string,approvals:unknown[])=>void)=>{
+    const calls:{path:string;method:string;body:unknown}[]=[];
+    const app=await retailerPortal({origin:'https://operator.example',middlewareOrigin:'https://api.example',journalPath:path.resolve('.cache/r2',randomUUID()+'.sqlite'),
+      login:{issuer:'https://identity.example/',clientId:'portal',clientSecret:'secret-client',audience:'api'},
+      registerLogin:(app,journal)=>{app.get('/login',async(_req,reply)=>{
+        const raw=randomBytes(32).toString('base64url');
+        journal.db.prepare('INSERT INTO sessions(id,owner,access_token,csrf,expires,account) VALUES(?,?,?,?,?,?)').run(createHash('sha256').update(raw).digest('hex'),'operator','tok','csrf-fixture',Date.now()+60000,'op');
+        return reply.header('set-cookie',`__Host-smo_operator=${raw}; Path=/; Secure; HttpOnly; SameSite=Lax`).redirect('/catalog');
+      });},
+      remote:async(endpoint,_token,method,body)=>{calls.push({path:endpoint.pathname,method,body});
+        if(endpoint.pathname==='/admin/source')return {status:200,body:{state:'connected',fields:['a']}};
+        if(endpoint.pathname==='/admin/imports')return {status:200,body:{catalog:null,imports:[],jobs:[],quarantine:[]}};
+        if(endpoint.pathname==='/admin/mappings')return method==='POST'?{status:200,body:{id:randomUUID()}}:{status:200,body:{mappings:[]}};
+        if(endpoint.pathname==='/admin/source/preview')return {status:200,body:{rows,total:rows.length,sampled:rows.length,revision:1}};
+        return {status:403,body:{error:'insufficient_scope'}};
+      }});
+    try{
+      const headers={host:'operator.example',origin:'https://operator.example','content-type':'application/x-www-form-urlencoded'};
+      const cookie=String((await app.inject({url:'/login',headers:{host:'operator.example'}})).headers['set-cookie']).split(';')[0]!;
+      const fields=Object.fromEntries([...Object.keys(englishMapping.fields),'inStock','outOfStock'].map(k=>[k,'a']));
+      const post=(name:string,form:Record<string,string>)=>app.inject({method:'POST',url:'/actions/'+name,headers:{...headers,cookie},payload:new URLSearchParams({csrf:'csrf-fixture',...form}).toString()});
+      assert.equal((await post('preview',{...fields,inStock:'x',outOfStock:'y'})).statusCode,302);
+      const page=(await app.inject({url:'/catalog',headers:{host:'operator.example',cookie}})).body;
+      const approve=await post('approve',{});
+      validate(page,calls.filter(call=>call.path==='/admin/mappings'&&call.method==='POST'));
+      return approve.statusCode;
+    }finally{await app.close();}
+  };
+  const bodyRows=(page:string)=>(page.match(/<tbody>([\s\S]*?)<\/tbody>/)![1]!.match(/<tr>/g)??[]).length;
+  // 100 stored rows, first 20 invalid: only 20 shown, counts cover all rows, approval stays enabled and posts.
+  const many=Array.from({length:100},(_,i)=>row(i,i<20));
+  assert.equal(await run(many,(page,approvals)=>{
+    assert.equal(bodyRows(page),20);assert.match(page,/Showing first 20 of 100 previewed rows/);assert.match(page,/100 of 100 rows previewed/);assert.match(page,/20 invalid preview rows/);
+    assert(!page.includes('Item 99')&&!page.includes('>Item 20<'));
+    assert(!/<button disabled>Approve mapping/.test(page));
+  }),302);
+  // Exactly 20 rows and fewer: no "more" indication.
+  for(const count of [20,3]){
+    await run(Array.from({length:count},(_,i)=>row(i)),(page)=>{assert.equal(bodyRows(page),count);assert(!/Showing first/.test(page));assert.match(page,new RegExp(`${count} of ${count} rows previewed`));});
+  }
+  // All 100 valid rows stay in the stored draft that approval reads even though 20 are displayed.
+  let approvedBody:any;
+  await run(Array.from({length:100},(_,i)=>row(i)),(_page,approvals)=>{approvedBody=approvals;});
+  assert.equal(approvedBody.length,1);
 });
 
 test('production portal login requests catalog scopes, isolated PKCE cookie and managed callback',async()=>{
