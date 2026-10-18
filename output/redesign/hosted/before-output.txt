@@ -1,0 +1,22 @@
+bind A 303
+confirm 303 /orders/275eac5e-9644-47ed-8ac9-0f9dbc5279dc
+desktop continue-guest {"title":"Continue checkout","scrollW":1280,"vw":1280}
+desktop requirements {"title":"Checkout requirements","scrollW":1280,"vw":1280}
+desktop review {"title":"Review and confirm order","scrollW":1280,"vw":1280}
+desktop confirmed {"title":"Order placed","scrollW":1280,"vw":1280}
+desktop already-placed {"title":"Order already placed","scrollW":1280,"vw":1280}
+desktop login-required {"title":"Checkout requirements","scrollW":1280,"vw":1280}
+desktop continue-login-only {"title":"Continue checkout","scrollW":1280,"vw":1280}
+desktop error {"scrollW":1280,"vw":1280}
+desktop error-invalid-link {"title":"Checkout needs attention","scrollW":1280,"vw":1280}
+desktop policy-page {"title":"Synthetic demo terms","scrollW":1280,"vw":1280}
+mobile continue-guest {"title":"Continue checkout","scrollW":390,"vw":390}
+mobile requirements {"title":"Checkout requirements","scrollW":390,"vw":390}
+mobile review {"title":"Review and confirm order","scrollW":390,"vw":390}
+mobile confirmed {"title":"Order placed","scrollW":390,"vw":390}
+mobile already-placed {"title":"Order already placed","scrollW":390,"vw":390}
+mobile login-required {"title":"Checkout requirements","scrollW":390,"vw":390}
+mobile continue-login-only {"title":"Continue checkout","scrollW":390,"vw":390}
+mobile error {"scrollW":390,"vw":390}
+mobile error-invalid-link {"title":"Checkout needs attention","scrollW":390,"vw":390}
+mobile policy-page {"title":"Synthetic demo terms","scrollW":390,"vw":390}
