@@ -36,6 +36,8 @@ export class CommerceJournal {
     this.adoptLegacyMessages();
     if (!this.db.prepare('PRAGMA table_info(requests)').all().some(column => column.name === 'expected_revision'))
       this.db.exec('ALTER TABLE requests ADD COLUMN expected_revision INTEGER');
+    if (!this.db.prepare('PRAGMA table_info(shopping_state)').all().some(column => column.name === 'dismissed_checkout'))
+      this.db.exec('ALTER TABLE shopping_state ADD COLUMN dismissed_checkout TEXT');
     if (!this.db.prepare('PRAGMA table_info(requests)').all().some(column => column.name === 'action_input'))
       this.db.exec('ALTER TABLE requests ADD COLUMN action_input TEXT');
   }

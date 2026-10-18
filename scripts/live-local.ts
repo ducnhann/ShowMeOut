@@ -60,7 +60,7 @@ console.log(fresh ? 'Database: disposable (--fresh); it is deleted on the next s
   : `Database: saved in .cache/live (${'created' in pg && pg.created ? 'new' : 'reused'}). Use --reset to start over.`);
 if (Boolean(process.env.DEMO_BUYER_SUBJECT) !== Boolean(process.env.DEMO_BUYER_SECRET)) throw new Error('Set both optional retailer buyer credentials or neither');
 const pool = database(pg.databaseUrl); const retailerDb = database(pg.retailerUrl);
-const retailerToken = 'retailerToken' in pg ? pg.retailerToken : randomUUID();
+const retailerToken = 'retailerToken' in pg && typeof pg.retailerToken === 'string' ? pg.retailerToken : randomUUID();
 const retailer = retailerServer(retailerDb, retailerToken, { hostedOrigin: anyCommerce ? hostedOrigin : undefined });
 let api: ReturnType<typeof apiServer> | undefined; let refresh: NodeJS.Timeout | undefined; let refreshing = false;
 try {

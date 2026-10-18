@@ -25,9 +25,10 @@ function savedState(journal: CommerceJournal, owner: string): ShoppingState {
   const row = journal.db.prepare('SELECT * FROM shopping_state WHERE owner=?').get(owner);
   const waiting = pending(journal, owner);
   const knownCheckout = !row?.checkout ? journal.recent(owner).find(entry => entry.path.startsWith('/checkout-sessions') && entry.response?.status! < 300 && entry.response?.body?.id)?.response : undefined;
+  const dismissed = knownCheckout && row?.dismissed_checkout === String(knownCheckout.body.id);
   return { ...(row?.cart ? { cart: { body: JSON.parse(String(row.cart)), ...(row.cart_etag ? { etag: String(row.cart_etag) } : {}) } } : {}),
     ...(row?.checkout ? { checkout: { body: JSON.parse(String(row.checkout)), ...(row.checkout_etag ? { etag: String(row.checkout_etag) } : {}) } } : {}),
-    ...(!row?.checkout && knownCheckout ? { checkout: { body: knownCheckout.body, ...(knownCheckout.etag ? { etag: knownCheckout.etag } : {}) } } : {}),
+    ...(!row?.checkout && knownCheckout && !dismissed ? { checkout: { body: knownCheckout.body, ...(knownCheckout.etag ? { etag: knownCheckout.etag } : {}) } } : {}),
     ...(waiting ? { pending: { key: String(waiting.key) } } : {}), ...(row?.summary ? { summary: String(row.summary) } : {}) };
 }
 function saveState(journal: CommerceJournal, owner: string, state: ShoppingState) {
@@ -48,14 +49,26 @@ export async function loadShoppingState(journal: CommerceJournal, config: Config
       active = await readActiveCommerce(config, session.accessToken);
     }
     state.cart = active.cart === null ? undefined : { body: active.cart as Record<string, any>, ...(active.etag ? { etag: active.etag } : {}) };
+    let response, dropped: string | undefined;
     if (state.checkout) {
-      const response = await readCommerce(config, session.accessToken, 'checkout', state.checkout.body.id);
+      const id = String(state.checkout.body.id);
+      try { response = await readCommerce(config, session.accessToken, 'checkout', id); }
+      catch (error) {
+        // A checkout this guest can no longer read (another guest's, or from a reset database) is dropped instead of
+        // locking the whole cart panel; the journal fallback must not bring it back on the next load.
+        if (!(error instanceof CommerceReadError) || error.failure.step !== 'checkout' || error.failure.category !== 'http_error' ||
+          ![403, 404].includes(error.failure.httpStatus!)) throw error;
+        delete state.checkout; delete state.summary; dropped = id;
+      }
+    }
+    if (state.checkout && response) {
       state.checkout = { body: response.body as Record<string,any>, ...(response.etag ? { etag: response.etag } : {}) };
       if (!state.cart && state.checkout.body.status === 'completed' && state.checkout.body.order) state.summary = 'Order placed. No payment was collected.';
       if (!state.cart && state.checkout.body.status === 'incomplete') state.summary = 'Checkout expired or incomplete. No payment was collected.';
       if (!state.cart && state.checkout.body.status === 'canceled') state.summary = 'Checkout canceled. No payment was collected.';
     }
     saveState(journal, session.owner, state);
+    if (dropped) journal.db.prepare('UPDATE shopping_state SET dismissed_checkout=? WHERE owner=?').run(dropped, session.owner);
     return state;
   } catch (error) { return { ...state, unavailable: true,
     failure: error instanceof CommerceReadError ? error.failure : { step: 'shopping_state', category: 'request_failed' } }; }

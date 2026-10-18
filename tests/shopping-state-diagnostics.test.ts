@@ -98,3 +98,38 @@ test('failed active-cart retry remains unavailable without another bootstrap or 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('unreadable saved checkout (403) is dropped once and does not lock the cart panel', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'shopping-stale-checkout-'));
+  const journal = new CommerceJournal(path.join(directory, 'journal.sqlite'));
+  const session = { id: 'owner', owner: 'owner', csrf: 'csrf', accessToken: 'Guest proof', account: 'Guest shopper' };
+  const checkoutId = '11111111-1111-4111-8111-111111111111';
+  journal.db.prepare('INSERT INTO guests(id,csrf,expires) VALUES(?,?,?)').run('owner', 'csrf', Date.now() + 60000);
+  journal.db.prepare('INSERT INTO shopping_state(owner) VALUES(?)').run('owner');
+  journal.db.prepare('INSERT INTO requests(key,owner,endpoint,method,path,body,response,created) VALUES(?,?,?,?,?,?,?,?)')
+    .run('22222222-2222-4222-8222-222222222222', 'owner', 'https://business.example/ucp', 'POST', '/checkout-sessions', '{}',
+      JSON.stringify({ status: 201, body: { id: checkoutId, status: 'requires_escalation' } }), Date.now());
+  let checkoutReads = 0;
+  const config = {
+    businessProfileUrl: 'https://business.example/.well-known/ucp', platformProfileUrl: 'https://platform.example/.well-known/ucp',
+    loadProfile: async () => businessProfile('https://business.example', true),
+    transport: async (address: string) => {
+      const endpoint = new URL(address).pathname;
+      if (endpoint === '/ucp/active-cart') return { status: 200, body: { cart: null } };
+      if (endpoint === '/ucp/checkout-sessions/' + checkoutId) { checkoutReads++; return { status: 403, body: { error: 'ownership_denied' } }; }
+      assert.fail('Unexpected request: ' + endpoint);
+    },
+  };
+  try {
+    const first = await loadShoppingState(journal, config, session);
+    assert.equal(first.unavailable, undefined);
+    assert.equal(first.checkout, undefined);
+    const second = await loadShoppingState(journal, config, session);
+    assert.equal(second.unavailable, undefined);
+    assert.equal(second.checkout, undefined);
+    assert.equal(checkoutReads, 1);
+  } finally {
+    journal.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
