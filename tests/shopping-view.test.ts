@@ -140,3 +140,21 @@ test('a saved browser request keeps add blocked and explains recovery',()=>{
   assert.equal(add.disabled,true);assert.equal(recover.hidden,false);
   assert.equal(status.textContent,'A prior request needs recovery before another change.');
 });
+
+test('transcript and product rails live in one labelled scroll region; composer sits outside it',()=>{
+  const messages=Array.from({length:30},(_,i)=>({role:i%2?'model' as const:'user' as const,text:'m'+i,results:i%2?[{query:'q'+i,response:found}]:[]}));
+  const page=renderShoppingPage(messages,'csrf',false,true);
+  const start=page.indexOf('<div id="chat-scroll"');
+  assert(start>0);
+  assert.match(page.slice(start,start+200),/role="region" aria-label="Conversation and shopping results" tabindex="0"/);
+  const composer=page.indexOf('<form id="composer"');
+  const scrollEnd=page.lastIndexOf('</div>',composer);
+  assert(scrollEnd>start&&scrollEnd+'</div>'.length===composer,'scroll region closes immediately before the composer');
+  for(const marker of ['id="transcript"','id="shop-block"','class="product-rail"']){
+    const at=page.indexOf(marker);assert(at>start&&at<composer,marker+' inside scroll region');
+  }
+  assert((page.match(/<div class="product-rail"[^>]*tabindex="0"/g)??[]).length>=1);
+  assert.match(page,/<div class="app-shell"><main id="content"/);
+  assert.match(page,/height:100dvh/);
+  assert.match(shoppingScript,/getElementById\('chat-scroll'\)/);assert.match(shoppingScript,/scrollTop=chatScroll\.scrollHeight/);
+});
