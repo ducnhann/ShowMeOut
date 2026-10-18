@@ -66,8 +66,13 @@ app.get('/', async (request, reply) => {
   const cart = z.string().uuid().optional().parse((request.query as { cart?: string }).cart);
   if (options.guestShopping && journal && !cart) {
     const session = guestClientSession(journal, request);
+    const requested = z.string().uuid().optional().parse((request.query as { c?: string }).c);
+    if (session && requested && !journal.ownsConversation(session.owner, requested)) return reply.code(404).type('text/plain').send('Conversation not found');
+    // Reopening a saved conversation only reads the journal; the cart panel is the current shopping state, as on any page load.
     const state = session ? await loadShoppingState(journal, config, session) : undefined;
-    return reply.type('text/html').send(renderShoppingPage(session ? journal.chat(session.owner) : [], session?.csrf, Boolean(session && pending(session.owner)), chatAvailable, state));
+    const selected = session ? requested ?? journal.latestConversation(session.owner) : undefined;
+    return reply.type('text/html').send(renderShoppingPage(session ? journal.chat(session.owner, selected) : [], session?.csrf, Boolean(session && pending(session.owner)), chatAvailable, state,
+      { conversations: session ? journal.conversations(session.owner) : [], ...(selected ? { selected } : {}) }));
   }
   return reply.type('text/html').send(page('Search', `<p>${commerce ? '' : 'Commerce disabled: enable the synthetic commerce demo to shop.'}</p>${cart ? '<p>Choose a product to add to your cart.</p>' : ''}<form action="/search" method="get">${cart ? `<input type="hidden" name="cart" value="${cart}">` : ''}<label for="q">Tìm sản phẩm</label><br><input id="q" name="q" required maxlength="200" placeholder="áo thun"><button>Search</button></form>${mappingPreview}`, request));
 });

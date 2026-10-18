@@ -154,7 +154,7 @@ test('transcript and product rails live in one labelled scroll region; composer 
     const at=page.indexOf(marker);assert(at>start&&at<composer,marker+' inside scroll region');
   }
   assert((page.match(/<div class="product-rail"[^>]*tabindex="0"/g)??[]).length>=1);
-  assert.match(page,/<div class="app-shell"><main id="content"/);
+  assert.match(page,/<div class="app-shell"><aside id="sidebar"[\s\S]*?<\/aside><main id="content"/);
   assert.match(page,/height:100dvh/);
   assert.match(shoppingScript,/getElementById\('chat-scroll'\)/);assert.match(shoppingScript,/scrollTop=chatScroll\.scrollHeight/);
 });

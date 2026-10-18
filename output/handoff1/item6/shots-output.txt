@@ -1,0 +1,4 @@
+desktop welcome {"docScroll":false,"sidebarOpen":true,"composerBottom":773,"vh":800}
+desktop saved {"docScroll":false,"sidebarOpen":true,"composerBottom":773,"vh":800}
+mobile welcome {"docScroll":false,"sidebarOpen":false,"composerBottom":817,"vh":844}
+mobile saved {"docScroll":false,"sidebarOpen":false,"composerBottom":817,"vh":844}

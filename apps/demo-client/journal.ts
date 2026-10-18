@@ -1,12 +1,18 @@
 import { mkdirSync, openSync, closeSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
 import type { AgentTurnResult } from './chat.ts';
 
+// Saved-chat bounds (per guest owner; guests already expire after 24h, which also removes their chats).
+export const MAX_MESSAGES_PER_CONVERSATION = 40;
+export const MAX_CONVERSATIONS_PER_OWNER = 20;
+export type ConversationSummary = { id: string; title: string; updated: number };
 export type ChatMessage = { role: 'user' | 'model'; text: string; results?: AgentTurnResult['results'] };
 
 export type JournalRequest = { key: string; owner: string; endpoint: string; method: 'POST' | 'PUT'; path: string; body: unknown; expectedRevision?: number; actionInput?: unknown };
 export type JournalEntry = JournalRequest & { response?: { status: number; body: any; etag?: string }; created: number };
+const titleOf = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 60);
 export class CommerceJournal {
   readonly db: DatabaseSync;
   private closed = false;
@@ -20,24 +26,71 @@ export class CommerceJournal {
       CREATE TABLE IF NOT EXISTS guests(id TEXT PRIMARY KEY,csrf TEXT NOT NULL,expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS logins(id TEXT PRIMARY KEY,verifier TEXT NOT NULL,nonce TEXT NOT NULL,expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS chat_messages(id INTEGER PRIMARY KEY,owner TEXT NOT NULL,role TEXT NOT NULL,text TEXT NOT NULL,results TEXT);
+      CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY,owner TEXT NOT NULL,title TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL,updated INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS shopping_state(owner TEXT PRIMARY KEY,cart TEXT,cart_etag TEXT,checkout TEXT,checkout_etag TEXT,summary TEXT);`);
     if (!this.db.prepare('PRAGMA table_info(sessions)').all().some(column => column.name === 'account'))
       this.db.exec("ALTER TABLE sessions ADD COLUMN account TEXT NOT NULL DEFAULT ''");
+    if (!this.db.prepare('PRAGMA table_info(chat_messages)').all().some(column => column.name === 'conversation_id'))
+      this.db.exec('ALTER TABLE chat_messages ADD COLUMN conversation_id TEXT');
+    this.db.exec('CREATE INDEX IF NOT EXISTS chat_messages_conversation ON chat_messages(conversation_id,id); CREATE INDEX IF NOT EXISTS conversations_owner ON conversations(owner,updated)');
+    this.adoptLegacyMessages();
     if (!this.db.prepare('PRAGMA table_info(requests)').all().some(column => column.name === 'expected_revision'))
       this.db.exec('ALTER TABLE requests ADD COLUMN expected_revision INTEGER');
     if (!this.db.prepare('PRAGMA table_info(requests)').all().some(column => column.name === 'action_input'))
       this.db.exec('ALTER TABLE requests ADD COLUMN action_input TEXT');
   }
-  chat(owner: string): ChatMessage[] {
-    return this.db.prepare('SELECT m.* FROM chat_messages m JOIN guests g ON g.id=m.owner WHERE m.owner=? AND g.expires>? ORDER BY m.id').all(owner, Date.now())
-      .map(row => ({ role: row.role === 'model' ? 'model' : 'user', text: String(row.text), ...(row.results ? { results: JSON.parse(String(row.results)) } : {}) }));
+  // Upgrade path: an older journal has one flat per-owner transcript; it becomes that owner's single conversation.
+  private adoptLegacyMessages() {
+    const owners = this.db.prepare('SELECT DISTINCT owner FROM chat_messages WHERE conversation_id IS NULL').all();
+    for (const row of owners) {
+      const owner = String(row.owner), id = randomUUID();
+      const first = this.db.prepare("SELECT text FROM chat_messages WHERE owner=? AND conversation_id IS NULL AND role='user' ORDER BY id LIMIT 1").get(owner);
+      const now = Date.now();
+      this.db.prepare('INSERT INTO conversations(id,owner,title,created,updated) VALUES(?,?,?,?,?)').run(id, owner, first ? titleOf(String(first.text)) : '', now, now);
+      this.db.prepare('UPDATE chat_messages SET conversation_id=? WHERE owner=? AND conversation_id IS NULL').run(id, owner);
+    }
   }
-  appendChat(owner: string, message: ChatMessage) {
+  /** Unexpired guests only; newest first. */
+  conversations(owner: string): ConversationSummary[] {
+    return this.db.prepare('SELECT c.id,c.title,c.updated FROM conversations c JOIN guests g ON g.id=c.owner WHERE c.owner=? AND g.expires>? ORDER BY c.updated DESC,c.rowid DESC')
+      .all(owner, Date.now()).map(row => ({ id: String(row.id), title: String(row.title), updated: Number(row.updated) }));
+  }
+  ownsConversation(owner: string, id: string) {
+    return Boolean(this.db.prepare('SELECT 1 FROM conversations c JOIN guests g ON g.id=c.owner WHERE c.id=? AND c.owner=? AND g.expires>?').get(id, owner, Date.now()));
+  }
+  latestConversation(owner: string) { return this.conversations(owner)[0]?.id; }
+  /** Creates a conversation, reusing the newest one when it is still empty. Oldest conversations beyond the cap are removed. */
+  createConversation(owner: string): string {
     if (!this.db.prepare('SELECT 1 FROM guests WHERE id=? AND expires>?').get(owner, Date.now())) throw new Error('shopping_session_required');
+    const latest = this.latestConversation(owner);
+    if (latest && !this.db.prepare('SELECT 1 FROM chat_messages WHERE conversation_id=?').get(latest)) return latest;
+    const id = randomUUID(), now = Date.now();
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      this.db.prepare('INSERT INTO chat_messages(owner,role,text,results) VALUES(?,?,?,?)').run(owner, message.role, message.text, message.results ? JSON.stringify(message.results) : null);
-      this.db.prepare('DELETE FROM chat_messages WHERE owner=? AND id NOT IN (SELECT id FROM chat_messages WHERE owner=? ORDER BY id DESC LIMIT 40)').run(owner, owner);
+      this.db.prepare('INSERT INTO conversations(id,owner,title,created,updated) VALUES(?,?,?,?,?)').run(id, owner, '', now, now);
+      const stale = `SELECT id FROM conversations WHERE owner=? ORDER BY updated DESC,rowid DESC LIMIT -1 OFFSET ${MAX_CONVERSATIONS_PER_OWNER}`;
+      this.db.prepare(`DELETE FROM chat_messages WHERE conversation_id IN (${stale})`).run(owner);
+      this.db.prepare(`DELETE FROM conversations WHERE id IN (${stale})`).run(owner);
+      this.db.exec('COMMIT');
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+    return id;
+  }
+  /** Transcript of one conversation (default: the owner's newest). Unknown or foreign ids yield nothing. */
+  chat(owner: string, conversationId?: string): ChatMessage[] {
+    const id = conversationId ?? this.latestConversation(owner);
+    if (!id || !this.ownsConversation(owner, id)) return [];
+    return this.db.prepare('SELECT * FROM chat_messages WHERE conversation_id=? AND owner=? ORDER BY id').all(id, owner)
+      .map(row => ({ role: row.role === 'model' ? 'model' : 'user', text: String(row.text), ...(row.results ? { results: JSON.parse(String(row.results)) } : {}) }));
+  }
+  appendChat(owner: string, message: ChatMessage, conversationId?: string) {
+    if (!this.db.prepare('SELECT 1 FROM guests WHERE id=? AND expires>?').get(owner, Date.now())) throw new Error('shopping_session_required');
+    const id = conversationId ?? this.latestConversation(owner) ?? this.createConversation(owner);
+    if (!this.ownsConversation(owner, id)) throw new Error('conversation_not_found');
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.prepare('INSERT INTO chat_messages(owner,role,text,results,conversation_id) VALUES(?,?,?,?,?)').run(owner, message.role, message.text, message.results ? JSON.stringify(message.results) : null, id);
+      this.db.prepare('DELETE FROM chat_messages WHERE conversation_id=? AND id NOT IN (SELECT id FROM chat_messages WHERE conversation_id=? ORDER BY id DESC LIMIT ?)').run(id, id, MAX_MESSAGES_PER_CONVERSATION);
+      this.db.prepare("UPDATE conversations SET updated=?,title=CASE WHEN title='' THEN ? ELSE title END WHERE id=?").run(Date.now(), message.role === 'user' ? titleOf(message.text) : 'Shopping activity', id);
       this.db.exec('COMMIT');
     } catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
