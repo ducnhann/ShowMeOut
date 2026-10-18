@@ -164,6 +164,57 @@ test('review preview renders at most 20 rows while approval and counts use every
   assert.equal(approvedBody.length,1);
 });
 
+test('Catalog actions redirect to section anchors and failures re-render the catalog page with an alert at the section',async()=>{
+  const row={item:{title:'Item',variantId:'v1',priceMinor:1000,currency:'VND',availability:'in_stock'},issue:null};
+  const mappingId=randomUUID();
+  let lastMapping:unknown;
+  const mode={previewFails:false,approveFails:false,importFails:false};
+  const app=await retailerPortal({origin:'https://operator.example',middlewareOrigin:'https://api.example',journalPath:path.resolve('.cache/r2',randomUUID()+'.sqlite'),
+    login:{issuer:'https://identity.example/',clientId:'portal',clientSecret:'secret-client',audience:'api'},
+    registerLogin:(app,journal)=>{app.get('/login',async(_req,reply)=>{
+      const raw=randomBytes(32).toString('base64url');
+      journal.db.prepare('INSERT INTO sessions(id,owner,access_token,csrf,expires,account) VALUES(?,?,?,?,?,?)').run(createHash('sha256').update(raw).digest('hex'),'operator','tok','csrf-fixture',Date.now()+60000,'op');
+      return reply.header('set-cookie',`__Host-smo_operator=${raw}; Path=/; Secure; HttpOnly; SameSite=Lax`).redirect('/catalog');
+    });},
+    remote:async(endpoint,_token,method,body)=>{
+      const p=endpoint.pathname;if(p==='/admin/mappings'&&method==='POST'&&!mode.approveFails)lastMapping=body;
+      if(p==='/admin/source')return {status:200,body:{state:'connected',fields:['a']}};
+      if(p==='/admin/imports')return method==='POST'?(mode.importFails?{status:500,body:{error:'boom'}}:{status:200,body:{id:randomUUID()}}):{status:200,body:{catalog:null,imports:[],jobs:[],quarantine:[]}};
+      if(p==='/admin/mappings')return method==='POST'?(mode.approveFails?{status:409,body:{error:'mapping_conflict'}}:{status:200,body:{id:mappingId}}):{status:200,body:{mappings:[]}};
+      if(p==='/admin/mappings/'+mappingId)return {status:200,body:{id:mappingId,definition:lastMapping}};
+      if(p==='/admin/source/preview')return mode.previewFails?{status:500,body:{error:'boom'}}:{status:200,body:{rows:[row],total:1,sampled:1,revision:1}};
+      return {status:403,body:{error:'insufficient_scope'}};
+    }});
+  try{
+    const headers={host:'operator.example',origin:'https://operator.example','content-type':'application/x-www-form-urlencoded'};
+    const cookie=String((await app.inject({url:'/login',headers:{host:'operator.example'}})).headers['set-cookie']).split(';')[0]!;
+    const fields=Object.fromEntries([...Object.keys(englishMapping.fields),'inStock','outOfStock'].map(k=>[k,'a']));
+    const post=(name:string,form:Record<string,string>={})=>app.inject({method:'POST',url:'/actions/'+name,headers:{...headers,cookie},payload:new URLSearchParams({csrf:'csrf-fixture',...form}).toString()});
+    const failed=async(response:Awaited<ReturnType<typeof post>>,status:number)=>{
+      assert.equal(response.statusCode,status);
+      assert.match(response.body,/<h1[^>]*>Catalog connection<\/h1>/);assert.doesNotMatch(response.body,/Request could not finish<\/h1>/);
+      assert.match(response.body,/<section class="card" id="action-error"><p tabindex="-1" autofocus role="alert">/);
+      assert.match(response.body,/<form method="post" action="\/actions\/preview">/);
+    };
+    // Preview failure: full page, alert at the source section, no preview yet.
+    mode.previewFails=true;const failedPreview=await post('preview',{...fields,inStock:'x',outOfStock:'y'});
+    await failed(failedPreview,502);assert.match(failedPreview.body,/Preview could not finish/);assert.doesNotMatch(failedPreview.body,/id="preview"/);
+    mode.previewFails=false;
+    const ok=await post('preview',{...fields,inStock:'x',outOfStock:'y'});
+    assert.equal(ok.statusCode,302);assert.equal(ok.headers.location,'/catalog#preview');
+    const page=(await app.inject({url:'/catalog',headers:{host:'operator.example',cookie}})).body;
+    for(const id of ['source','preview','approval','status'])assert.match(page,new RegExp(`id="${id}" tabindex="-1"`));
+    mode.approveFails=true;const failedApprove=await post('approve');
+    await failed(failedApprove,409);assert.match(failedApprove.body,/Approval could not finish/);assert.match(failedApprove.body,/id="preview"/);assert.match(failedApprove.body,/mapping_conflict/);
+    mode.approveFails=false;
+    const approved=await post('approve');assert.equal(approved.statusCode,302);assert.equal(approved.headers.location,'/catalog#approval');
+    mode.importFails=true;const failedImport=await post('import');await failed(failedImport,502);assert.match(failedImport.body,/Import request could not finish/);
+    mode.importFails=false;
+    const imported=await post('import');assert.equal(imported.statusCode,302);assert.equal(imported.headers.location,'/catalog#import');
+    assert.match((await app.inject({url:'/catalog',headers:{host:'operator.example',cookie}})).body,/id="import" tabindex="-1"/);
+  }finally{await app.close();}
+});
+
 test('production portal login requests catalog scopes, isolated PKCE cookie and managed callback',async()=>{
   const app=await retailerPortal({origin:'https://operator.example',middlewareOrigin:'https://api.example',journalPath:path.resolve('.cache/r2',randomUUID()+'.sqlite'),login:{issuer:'https://identity.example/',clientId:'operator-client',clientSecret:'private-client-secret',audience:'https://api.example/mcp'}});
   try{

@@ -75,13 +75,13 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       if(action==='channels'){
         if(Object.keys(body).some(key=>!['csrf','expectedRevision','claude','web_agent'].includes(key))||['claude','web_agent'].some(key=>body[key]!==undefined&&body[key]!=='on'))throw new AppError('invalid_input');
         ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels','PUT',{expectedRevision:Number(body.expectedRevision),channels:{claude:body.claude==='on',web_agent:body.web_agent==='on'}}));
-        return reply.redirect('/channels');
+        return reply.redirect('/channels#channel-settings');
       }
       if(action==='checkout-policy'){
         if(Object.keys(body).some(key=>!['csrf','expectedRevision','mode',...recipientFields].includes(key)))throw new AppError('invalid_input',400);
         const policy=CheckoutPolicyWriteSchema.parse({expectedRevision:Number(body.expectedRevision),mode:body.mode,fields:Object.fromEntries(recipientFields.map(field=>[field,body[field]]))});
         z.object({state:z.literal('connected'),policy:CheckoutPolicySchema}).parse(await call(session.accessToken,'/admin/checkout-policy','PUT',policy));
-        return reply.redirect('/checkout');
+        return reply.redirect('/checkout#checkout-settings');
       }
       const state=load(session.owner);
       if(action==='preview'){
@@ -91,6 +91,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
         save(session.owner,{mapping});
         const result=previewSchema.parse(await call(session.accessToken,'/admin/source/preview','POST',{mapping}));
         save(session.owner,{mapping,preview:result});
+        return reply.redirect('/catalog#preview');
       }else{
         z.object({csrf:z.string()}).strict().parse(body);
         if(!state.mapping||!state.preview)throw new AppError('preview_required',409);
@@ -98,21 +99,32 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
           if(state.preview.total>0&&!state.preview.rows.some(row=>row.item))throw new AppError('valid_preview_required',409);
           const approved=z.object({id:z.string().uuid()}).parse(await call(session.accessToken,'/admin/mappings','POST',state.mapping));
           save(session.owner,{...state,approvedId:approved.id,jobId:undefined});
+          return reply.redirect('/catalog#approval');
         }else{
           if(!state.approvedId)throw new AppError('approval_required',409);
           const approved=z.object({id:z.string().uuid(),definition:MappingSchema}).parse(await call(session.accessToken,'/admin/mappings/'+state.approvedId));
           if(approved.id!==state.approvedId||JSON.stringify(approved.definition)!==JSON.stringify(state.mapping))throw new AppError('mapping_not_found',404);
           const job=z.object({id:z.string().uuid()}).parse(await call(session.accessToken,'/admin/imports','POST',{mappingId:state.approvedId}));
           save(session.owner,{...state,jobId:job.id});
+          return reply.redirect('/catalog#import');
         }
       }
-      return reply.redirect('/catalog');
     }finally{busy.delete(session.owner);}
   });
-  app.setErrorHandler((error,request,reply)=>{
+  app.setErrorHandler(async(error,request,reply)=>{
     const message=error instanceof Error?error.message:'';
     const code=error instanceof AppError?error.code:error instanceof ZodError?'invalid_input':message==='csrf_denied'?'csrf_denied':message==='sign_in_required'?'sign_in_required':'portal_request_failed';
     const status=error instanceof AppError?error.status:code==='csrf_denied'?403:code==='sign_in_required'?401:code==='invalid_input'?400:502;
+    const failedAction=/^\/actions\/(preview|approve|import)$/.exec(request.url)?.[1] as 'preview'|'approve'|'import'|undefined;
+    const session=failedAction?clientSession(journal,request,'operator'):undefined;
+    if(failedAction&&session){
+      // Re-render the whole Catalog connection page so form, preview and status stay in place and the alert sits at the failed section.
+      const attempt=async<T>(route:string,schema:z.ZodType<T>):Promise<T|undefined>=>{try{return schema.parse(await call(session.accessToken,route));}catch{return undefined;}};
+      const source=await attempt('/admin/source',sourceSchema)??{state:'unavailable',fields:[]};
+      const imports=await attempt('/admin/imports',statusSchema);
+      const mappings=await attempt('/admin/mappings',z.object({mappings:z.array(z.object({id:z.string().uuid(),definition:MappingSchema,approved_at:z.string()})).max(20)}));
+      return reply.code(status).type('text/html').send(portalPage('/catalog',session,load(session.owner),source,imports,mappings?.mappings??[],code,undefined,undefined,undefined,failedAction));
+    }
     reply.code(status).type('text/html').send(portalPage(request.url==='/actions/checkout-policy'?'/checkout':request.url==='/actions/channels'?'/channels':'/error',undefined,{},{state:'unavailable',fields:[]},undefined,[],code));
   });
   return app;
