@@ -1,0 +1,11 @@
+ok 1 - portal keeps tokens private, separates cookies and enforces session, Origin and CSRF
+ok 2 - signed-in operator can navigate Overview, Catalog, Checkout and AI channels
+ok 3 - wire-bounded 100-row preview reaches explicit approval and real worker import with full URLs
+ok 4 - production portal login requests catalog scopes, isolated PKCE cookie and managed callback
+ok 5 - source preview validates unsafe URLs before projection and keeps invalid row issues
+ok 6 - real HTTP adapter/API and PostgreSQL worker: preview, approval, pending, activation, quarantine and foreign IDs
+ok 7 - JSON requests accept query parameters while retaining HTTPS address checks
+ok 8 - UCP profile URLs still reject query parameters and fragments
+# tests 8
+# pass 8
+# fail 0

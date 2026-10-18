@@ -1,0 +1,4 @@
+HEAD~ (pre-e520576) https://localhost/admin/sales?days=7 -> invalid_ucp_profile_url
+HEAD~ (pre-e520576) https://localhost/admin/source -> unsafe_ucp_profile_address
+HEAD (current) https://localhost/admin/sales?days=7 -> unsafe_ucp_profile_address
+HEAD (current) https://localhost/admin/source -> unsafe_ucp_profile_address
