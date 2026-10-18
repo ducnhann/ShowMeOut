@@ -158,3 +158,15 @@ test('transcript and product rails live in one labelled scroll region; composer 
   assert.match(page,/height:100dvh/);
   assert.match(shoppingScript,/getElementById\('chat-scroll'\)/);assert.match(shoppingScript,/scrollTop=chatScroll\.scrollHeight/);
 });
+
+test('visual system: shared tokens, dark scheme, no unprompted motion, ledger totals and upright tags',()=>{
+  const page=renderShoppingPage([{role:'model',text:'ok',results:[{query:'q',response:found}]}],'csrf',false,true);
+  for(const token of ['--paper','--surface','--ink','--muted','--tag','--blue','--stripe-white','--line','--ok','--warn','--warn-bg','--focus'])assert(page.includes(token+':'),token);
+  assert.match(page,/@media\(prefers-color-scheme:dark\)\{:root\{[^}]*--paper:/);
+  assert.match(page,/@media\(prefers-reduced-motion:reduce\)\{\*\{animation:none!important/);
+  assert.doesNotMatch(page,/@keyframes|transform:rotate/);
+  assert.match(page,/header::before\{[^}]*repeating-linear-gradient/);
+  assert.match(page,/\.product-rail\{display:flex;[^}]*overflow-x:auto/);
+  assert.match(page,/:focus-visible\{outline:3px solid var\(--focus\)/);
+  assert.doesNotMatch(page,/text-transform:uppercase/);
+});
