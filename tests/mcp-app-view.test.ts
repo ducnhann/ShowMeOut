@@ -434,8 +434,10 @@ test('MCP App view: a completed order shows what was bought, the sellers and the
     checkout: { id: ITEM, status: 'completed', total: 150000, currency: 'VND', expiresAt: '2026-10-20T12:00:00Z' }, order: { id: 'order-7' } } });
   assert.match(view.text(), /Đơn giả lập đã được đặt/); assert.match(view.text(), /Áo polo basic/); assert.match(view.text(), /Bán bởi VESNA/);
   assert.match(view.text(), /Dự kiến giao/); assert.match(view.text(), /Mã đơn order-7/); assert.match(view.text(), /Không thu tiền/);
-  // The only way on from a finished order is back to the shop.
-  assert.deepEqual(all(view, node => node.tag === 'button').filter(node => node.className !== 'icon').map(node => node.textContent), ['Quay lại cửa hàng']);
+  // From a finished order: the rest of a split bill (other sellers stay in the open cart), or back to the shop.
+  assert.deepEqual(all(view, node => node.tag === 'button').filter(node => node.className !== 'icon').map(node => node.textContent), ['Xem giỏ còn lại', 'Quay lại cửa hàng']);
+  button(view, 'Xem giỏ còn lại').fire('click');
+  assert.deepEqual(await nextCall(view, 'get_active_cart'), { shoppingSession: SESSION });
 });
 
 test('MCP App view: picking size, seller and quantity is a notification (local only); adding is a tool_call; a view without tool access sends a prompt', async () => {

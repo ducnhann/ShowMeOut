@@ -9,12 +9,13 @@ import { catalogCall, platformProfile, type ClientTransport } from './ucp.ts';
 import { defaultMapping } from '../../packages/contracts/catalog.ts';
 import { CommerceJournal } from './journal.ts';
 import { clientSession, registerClientLogin, requireClientSession, type LoginConfig } from './auth.ts';
-import { readCommerce, redactExchange, responseRevision } from './commerce.ts';
+import { bootstrapGuest, readCommerce, redactExchange, responseRevision } from './commerce.ts';
 import { loadShoppingState, performShoppingAction, recoverShoppingAction, shoppingActionSchema, shoppingContext } from './shopping-controller.ts';
 import { gemini, type Content, type ModelReply } from './agent.ts';
 import { registerShoppingChat } from './chat.ts';
 import { renderShoppingPage, shoppingScript } from './shopping-view.ts';
 import { productArt } from '../../packages/contracts/product-art.ts';
+import { guestIdleMinutes } from '../../packages/contracts/guest-session.ts';
 
 export async function demoClient(options: { origin: string; businessProfileUrl: string; guestShopping?: boolean; remote?: ClientTransport; login?: Omit<LoginConfig, 'origin'>; journalPath?: string;
   model?: (contents: Content[], forced: boolean) => Promise<ModelReply> }) {
@@ -52,7 +53,20 @@ app.addHook('onRequest', async (request, reply) => {
     .header('referrer-policy', 'same-origin')
     .header('content-security-policy', "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 });
-if (journal && options.guestShopping) registerGuestClient(app, journal);
+if (journal && options.guestShopping) {
+  registerGuestClient(app, journal);
+  // Pages that do not read the cart (search, product) still count as activity: replaying the guest bootstrap keeps the API's
+  // guest session (and cart) alive as long as this guest is (at most one touch per guest a minute, best effort).
+  const touched = new Map<string, number>();
+  app.addHook('preHandler', async request => {
+    if (request.method !== 'GET' || !/^\/(search|product\/)/.test(request.url)) return;
+    const session = guestClientSession(journal, request);
+    if (!session || Date.now() - (touched.get(session.owner) ?? 0) < 60000) return;
+    if (touched.size >= 2000) touched.clear();
+    touched.set(session.owner, Date.now());
+    await bootstrapGuest(config, session.accessToken).catch(() => undefined);
+  });
+}
 app.get('/.well-known/ucp', async () => platformProfile(commerce));
 app.get('/assets/product-placeholder.svg', async (_request, reply) => reply.type('image/svg+xml').send(productPlaceholder));
 app.get('/assets/shopping.js', async (_request, reply) => reply.type('text/javascript').send(shoppingScript));
@@ -181,6 +195,7 @@ return app;
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { CLIENT_ORIGIN, BUSINESS_PROFILE_URL } = process.env;
+  guestIdleMinutes(); // A bad GUEST_IDLE_MINUTES fails at startup, not on every guest request.
   if (!CLIENT_ORIGIN || !BUSINESS_PROFILE_URL) throw new Error('Demo client HTTPS origins are required');
   const enabled = process.env.UCP_COMMERCE_DEMO === 'enabled';
   const app = await demoClient({ origin: CLIENT_ORIGIN.trim(), businessProfileUrl: BUSINESS_PROFILE_URL.trim(),

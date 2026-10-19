@@ -130,7 +130,8 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
   // host.tools: 'yes' = the host advertised serverTools, 'unknown' = try it once, 'no' = it failed, use ui/message instead.
   var host = { tools: 'unknown', context: false };
   // The shopping session lives only here. own = this view started it (so Claude must be told); otherwise Claude's call supplied it.
-  var S = { session: null, own: false, cart: null, lastCart: null, products: null, groups: null, query: '', op: null, busy: false };
+  // checkouts: the checkouts this view saw, by id. The bill is split per seller, so several can wait for confirmation at once.
+  var S = { session: null, own: false, cart: null, lastCart: null, products: null, groups: null, query: '', op: null, busy: false, checkouts: {} };
   var noticeEl = null;
   var CART_STATUS = { active: 'Đang mở', canceled: 'Đã hủy', checked_out: 'Đã chuyển sang bước thanh toán' };
   var CHECKOUT_STATUS = { requires_buyer: 'Chờ bạn xác nhận trên trang của retailer', completed: 'Đã đặt đơn giả lập, không thu tiền', canceled: 'Đã hủy' };
@@ -375,7 +376,10 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
   function applyState(data) {
     if (data.kind === 'cart') { S.cart = data.cart && data.cart.status === 'active' ? data.cart : null; if (S.cart) S.lastCart = S.cart; S.op = null; }
     // The checked-out lines moved on to checkout (lines of other sellers, if any, stay in the open cart: "Xem giỏ còn lại" reads it).
-    else if (data.kind === 'checkout' && data.checkout) { S.op = null; S.cart = null; if (data.cart) S.lastCart = data.cart; }
+    else if (data.kind === 'checkout' && data.checkout) {
+      S.op = null; S.cart = null; if (data.cart) S.lastCart = data.cart;
+      S.checkouts[data.checkout.id] = data.checkout;
+    }
     else if (data.kind === 'status' && data.state !== 'unknown_outcome') S.op = null;
   }
   // Tell Claude what the view just did, so a later chat request works on the same session and cart (best effort).
@@ -823,7 +827,32 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
   function noCart() {
     header('Giỏ hàng', { nobag: true, back: S.products && S.products.length ? backToProducts : null });
     add(app, el('p', '', 'Phiên mua sắm này chưa có giỏ hàng nào đang mở.'));
+    pendingCheckouts();
     add(app, shopLink(false));
+  }
+  // Checkouts of the split bill still waiting for the shopper: each one opens its own seller's retailer page.
+  function openLink(url) {
+    request('ui/open-link', { url: url }).catch(function () {
+      setNotice('Claude chưa mở được liên kết. Hãy sao chép địa chỉ dưới đây vào trình duyệt.', 'muted');
+      var input = el('input'); input.readOnly = true; input.value = url;
+      input.addEventListener('focus', function () { input.select(); });
+      if (noticeEl) add(noticeEl, input);
+      schedule();
+    });
+  }
+  function pendingCheckouts() {
+    var list = Object.keys(S.checkouts).map(function (id) { return S.checkouts[id]; }).filter(function (c) {
+      return c.status === 'requires_buyer' && typeof c.continueUrl === 'string' && /^https:\/\//.test(c.continueUrl) &&
+        !(c.expiresAt && new Date(c.expiresAt).getTime() <= Date.now());
+    });
+    if (!list.length) return;
+    var box = el('div', 'grp');
+    add(box, el('div', 'ttl', 'Đơn chờ bạn xác nhận'));
+    list.forEach(function (c) {
+      var name = c.seller && c.seller.name ? c.seller.name : 'retailer';
+      add(box, button('Mở trang xác nhận của ' + name + ' · ' + vnd(c.total), 'ghost', function () { openLink(c.continueUrl); }));
+    });
+    add(app, box);
   }
 
   // --- cart: lines grouped by seller, edited in place through prepare/execute; totals always come from the retailer ---
@@ -942,6 +971,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
       });
       add(app, pay);
     }
+    pendingCheckouts();
     add(app, shopLink(false));
     add(app, el('p', 'note muted', (editable ? 'Tổng tiền do retailer tính; giá và tồn kho được kiểm tra lại mỗi lần bạn thay đổi.' :
       'Tổng tiền do retailer tính. Muốn đổi số lượng hoặc áp mã, hãy nhắn cho Claude.') + ' Tổng chưa gồm phí giao của nhà bán (giả lập).'));
@@ -1021,6 +1051,10 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     if (d.order) add(rows, row('Mã đơn', String(d.order.id)));
     add(app, rows);
     add(app, el('p', 'note muted', 'Không thu tiền: đây là đơn giả lập của retailer thử nghiệm.'));
+    // Other sellers of the split bill may still be in the open cart or waiting for their own confirmation.
+    if (S.session && host.tools !== 'no') add(app, add(el('div', 'acts'), button('Xem giỏ còn lại', 'ghost', function () {
+      act('Đang tải giỏ', activeCart, 'Hãy cho tôi xem giỏ hàng đang mở. Dùng phiên mua sắm hiện tại.');
+    })));
     add(app, shopLink(true));
   }
 

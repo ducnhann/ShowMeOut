@@ -36,6 +36,28 @@ test('active-cart HTTP failure is shown safely and keeps cart actions disabled',
   }
 });
 
+test('a guest whose API session ended for inactivity is forgotten, so the next page starts a new guest', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'shopping-session-ended-'));
+  const journal = new CommerceJournal(path.join(directory, 'journal.sqlite'));
+  const session = { id: 'owner', owner: 'owner', csrf: 'csrf', accessToken: 'Guest ended-guest-proof', account: 'Guest shopper' };
+  journal.db.prepare('INSERT INTO guests(id,csrf,expires) VALUES(?,?,?)').run('owner', 'csrf', Date.now() + 60000);
+  journal.db.prepare('INSERT INTO shopping_state(owner) VALUES(?)').run('owner');
+  try {
+    const state = await loadShoppingState(journal, {
+      businessProfileUrl: 'https://business.example/.well-known/ucp', platformProfileUrl: 'https://platform.example/.well-known/ucp',
+      loadProfile: async () => businessProfile('https://business.example', true),
+      transport: async () => ({ status: 401, body: { error: 'shopping_session_expired' } }),
+    }, session);
+    assert.deepEqual(state.failure, { step: 'shopping_session', category: 'http_error', httpStatus: 401 });
+    assert.equal(journal.db.prepare('SELECT count(*) AS n FROM guests WHERE id=?').get('owner')!.n, 0);
+    const page = renderShoppingPage([], session.csrf, false, true, state);
+    assert.match(page, /Your guest shopping session ended after 30 minutes without activity/);
+  } finally {
+    journal.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('401 active-cart read reboots the same guest session once and retries once', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'shopping-session-recovery-'));
   const journal = new CommerceJournal(path.join(directory, 'journal.sqlite'));

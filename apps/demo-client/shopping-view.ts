@@ -75,7 +75,9 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
   const failureStatus = Number.isInteger(status) && status! >= 100 && status! <= 599 ? ' (HTTP ' + status + ')' : '';
   const commerce = '<section id="shopping-state" data-csrf="' + escape(csrf) + '" data-revision="' + escape(revision) + '"><div class="shop-heading"><h2>Your retailer cart</h2><a href="/">Refresh status / Back to shop</a></div>' +
     (state?.summary ? '<p role="status">' + escape(state.summary) + '</p>' : '') +
-    (state?.unavailable ? '<p role="alert">Current shopping state is unavailable. Changes are disabled. Refresh to review confirmed state.' +
+    (state?.unavailable && failureInfo?.step === 'shopping_session' && status === 401 ? '<p role="alert">Your guest shopping session ended after ' +
+      guestIdleMinutes() + ' minutes without activity, so its cart was cleared. Refresh the page to start a new session.</p>' :
+      state?.unavailable ? '<p role="alert">Current shopping state is unavailable. Changes are disabled. Refresh to review confirmed state.' +
       (failure ? ' ' + escape(failure + failureStatus) + '.' : '') + '</p>' : '') +
     (state?.cart ? shoppingResource(state.cart, 'cart', disabled) : '<p>Your active cart is empty. Select an offer, then add it.</p>') +
     (checkoutsOf(state ?? {}).length > 1 ? '<h3 class="split-note">Your bill is split per shop: confirm each checkout on the retailer page of that shop.</h3>' : '') +

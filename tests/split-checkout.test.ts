@@ -59,6 +59,10 @@ test('a multi-seller cart is checked out one seller at a time, each on its own s
 
     const kho = await run({ type: 'create_checkout', cartId: cart.id, expectedRevision: 2, sellerId: 'kho-24h' }) as Record<string, any>;
     assert.equal(kho.checkout.seller.name, 'Kho Thời Trang 24h'); assert.equal(kho.checkout.sourceCartId, cart.id);
+    // A seller's checkout cannot take another seller's lines (its page would confirm them under the wrong shop).
+    assert.deepEqual(await run({ type: 'update_checkout', checkoutId: kho.checkout.id, expectedRevision: kho.checkout.revision,
+      items: [{ variantId: 'shirt-01-L~kho-24h', quantity: 1 }, { variantId: 'shirt-01-M~tiem-ao-pho', quantity: 1 }] }),
+    { status: 'failed_confirmed', error: 'seller_mismatch' });
     const khoUrl = new URL(kho.checkout.continueUrl);
     const khoPage = await retailer.inject({ method: 'GET', url: khoUrl.pathname + khoUrl.search, headers: { accept: 'text/html' } });
     assert.match(khoPage.body, /<p class="shop-name">Kho Thời Trang 24h<\/p>/);

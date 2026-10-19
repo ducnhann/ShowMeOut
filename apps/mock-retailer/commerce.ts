@@ -159,6 +159,8 @@ async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: str
     if (!input.items.length) return failed('empty_checkout');
     const priced = await priceLines(db, input.items);
     if ('error' in priced) return failed(priced.error);
+    // A checkout belongs to one seller (its hosted page carries that shop's name): it cannot take another seller's lines.
+    if (checkout.seller_id && priced.sellers.some(seller => seller.id !== checkout.seller_id)) return failed('seller_mismatch');
     const voucher = discounts(input.codes ?? [], priced.subtotal, priced.promotions);
     await db.query(`UPDATE carts SET items=$1,subtotal=$2,total=$2::bigint-$3::bigint,discount=$3,voucher_codes=$4,voucher_results=$5,
       promotions=$7,revision=revision+1,updated_at=now() WHERE id=$6`,
