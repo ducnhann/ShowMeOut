@@ -99,7 +99,9 @@ export function retailerOperations(origin: string, token: string, allowLocal = f
     if ('checkout' in outcome) {
       checkoutResult(outcome.checkout);
       if (operation && (!checkoutOperation || ('checkoutId' in operation && outcome.checkout.id !== operation.checkoutId) ||
-        ('cartId' in operation && outcome.checkout.cartId !== operation.cartId) ||
+        // A per-seller checkout of a multi-seller cart names the split-off cart and the open cart it came from.
+        ('cartId' in operation && (outcome.checkout.sourceCartId ?? outcome.checkout.cartId) !== operation.cartId) ||
+        (outcome.checkout.sourceCartId !== undefined && (operation.type !== 'create_checkout' || outcome.checkout.cartId === operation.cartId)) ||
         (operation.type === 'create_checkout' && !outcome.checkout.continueUrl) ||
         ('checkoutId' in operation && outcome.checkout.revision !== operation.expectedRevision + 1) ||
         (operation.type === 'cancel_checkout' ? outcome.checkout.status !== 'canceled' : outcome.checkout.status !== 'requires_buyer')))
