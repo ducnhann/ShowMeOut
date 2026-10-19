@@ -217,7 +217,8 @@ test('real UCP HTTP active cart, preconditions, replay and one-cart admission', 
       assert.equal((await performShoppingAction(journal,config,session,{...add,key:randomUUID(),expectedRevision:Number(state.cart!.etag!.slice(1,-1))})).state,'confirmed');state=await loadShoppingState(journal,config,session);assert.equal(state.cart!.body.id,currentId);
       assert.equal((await edit('checkout')).state,'confirmed');assert(!state.cart);assert.equal(state.checkout!.body.status,'requires_escalation');assert(!state.checkout!.body.order);
       assert.equal((await performShoppingAction(journal,config,session,{action:'cancel',kind:'checkout',id:state.checkout!.body.id,key:randomUUID(),expectedRevision:Number(state.checkout!.etag!.slice(1,-1))})).state,'confirmed');
-      state=await loadShoppingState(journal,config,session);assert.equal(state.checkout!.body.status,'canceled');assert(!state.cart);
+      // A canceled checkout leaves the panel; a one-line summary says so.
+      state=await loadShoppingState(journal,config,session);assert.equal(state.checkout,undefined);assert.equal(state.summary,'Checkout canceled. No payment was collected.');assert(!state.cart);
       await scoped(pool,scope,db=>db.query('DELETE FROM shopping_limits'));
       await seedRetailer(retailerDb,retailerItems.map(item=>({...item,gia_ban:'180000'})),2);
       assert.equal((await performShoppingAction(journal,config,session,{...add,key:randomUUID()})).state,'confirmed');state=await loadShoppingState(journal,config,session);assert.equal(state.cart!.body.line_items[0].item.price,180000);
