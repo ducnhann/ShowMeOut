@@ -3,6 +3,7 @@ import type { ClientSession } from './auth.ts';
 import type { ClientTransport } from './ucp.ts';
 import { catalogCall } from './ucp.ts';
 import { CommerceJournal, type JournalEntry } from './journal.ts';
+import { endGuest } from './guest.ts';
 import { bootstrapGuest, CommerceReadError, dispatchCommerce, prepareCommerce, readActiveCommerce, readCommerce, responseRevision } from './commerce.ts';
 
 type Config = { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport;
@@ -86,8 +87,12 @@ export async function loadShoppingState(journal: CommerceJournal, config: Config
     saveState(journal, session.owner, state);
     if (dropped) journal.db.prepare('UPDATE shopping_state SET dismissed_checkout=? WHERE owner=?').run(dropped, session.owner);
     return state;
-  } catch (error) { return { ...state, unavailable: true,
-    failure: error instanceof CommerceReadError ? error.failure : { step: 'shopping_state', category: 'request_failed' } }; }
+  } catch (error) {
+    // The API ended this idle guest session; the next page load starts a new guest with an empty cart.
+    if (session.accessToken.startsWith('Guest ') && error instanceof CommerceReadError && error.failure.step === 'shopping_session' &&
+      error.failure.httpStatus === 401) endGuest(journal, session.owner);
+    return { ...state, unavailable: true,
+      failure: error instanceof CommerceReadError ? error.failure : { step: 'shopping_state', category: 'request_failed' } }; }
 }
 export function shoppingContext(state: ShoppingState) {
   if (state.unavailable) return 'Shopping state is unavailable. Do not claim any cart change or order confirmation.';

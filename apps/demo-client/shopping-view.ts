@@ -3,6 +3,7 @@ import type { AgentTurnResult } from './chat.ts';
 import type { ChatMessage } from './journal.ts';
 import { randomUUID } from 'node:crypto';
 import { responseRevision } from './commerce.ts';
+import { guestIdleMinutes } from '../../packages/contracts/guest-session.ts';
 import { checkoutsOf, type ShoppingState } from './shopping-controller.ts';
 
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
@@ -58,7 +59,7 @@ const failureSteps = { profile: 'UCP profile', shopping_session: 'Shopping sessi
 const failureCategories = { http_error: 'returned an HTTP error', invalid_response: 'returned an invalid response', invalid_profile: 'could not be negotiated', request_failed: 'request failed' } as const;
 export type ConversationList = { conversations: { id: string; title: string }[]; selected?: string };
 const onboarding = '<section class="onboarding" aria-label="Welcome"><span class="speaker">SMO</span><div class="message-body"><p><strong>Welcome to ShowMeOut.</strong> I am your synthetic shopping assistant. Ask for a product or category, for example “a blue shirt”, “running shoes under 500.000 VND”, or “a gift for my mother”, and I will search the catalog and show product cards you can open.</p>' +
-  '<ul><li>Nothing is bought or paid here: selecting a product is separate from adding it to the retailer cart.</li><li>Your conversations are saved on this device for 24 hours. Use New chat to start another one.</li></ul></div></section>';
+  '<ul><li>Nothing is bought or paid here: selecting a product is separate from adding it to the retailer cart.</li><li>As a guest, your conversations and cart last until you close the browser or stay inactive for ' + guestIdleMinutes() + ' minutes. Use New chat to start another one.</li></ul></div></section>';
 export function renderShoppingPage(messages: ChatMessage[], csrf: string | undefined, pending: boolean, available: boolean, state?: ShoppingState, history?: ConversationList) {
   const sidebar = '<aside id="sidebar" class="sidebar"><details id="sidebar-box" open><summary>Conversations</summary>' +
     (csrf ? '<form class="new-chat" method="post" action="/conversations"><input type="hidden" name="csrf" value="' + escape(csrf) + '"><button type="submit">+ New chat</button></form>' : '') +

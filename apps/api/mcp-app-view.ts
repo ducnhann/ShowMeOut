@@ -138,7 +138,9 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
   // Error codes the tools return (the text of an isError result), in words a shopper can act on.
   var ERRORS = {
     shopping_session_required: 'Thiếu phiên mua sắm. Hãy nhắn Claude dùng lại phiên mua sắm hiện tại.',
-    shopping_session_expired: 'Phiên mua sắm đã hết hạn (24 giờ). Hãy nhờ Claude bắt đầu phiên mới.',
+    shopping_session_expired: 'Phiên mua sắm đã kết thúc vì không hoạt động một thời gian, giỏ hàng cũ không còn. Hãy nhờ Claude bắt đầu phiên mới.',
+    seller_required: 'Giỏ có hàng của nhiều nhà bán: hãy thanh toán riêng từng nhà bán.',
+    seller_not_in_cart: 'Nhà bán này không còn hàng trong giỏ. Hãy tải lại giỏ hàng.',
     ownership_denied: 'Giỏ hàng hoặc thao tác này không thuộc phiên mua sắm hiện tại. Hãy nhắn Claude dùng lại phiên mua sắm hiện tại.',
     grant_inactive: 'Quyền mua sắm của phiên này đang bị tạm dừng.',
     variant_unavailable: 'Sản phẩm đã hết hàng hoặc giá chưa được cập nhật. Hãy tìm lại sản phẩm.',

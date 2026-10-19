@@ -5,6 +5,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Scope } from '../../packages/contracts/catalog.ts';
 import { SellerIdSchema } from '../../packages/contracts/commerce.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
+import { guestIdleMinutes } from '../../packages/contracts/guest-session.ts';
 import { catalogLinesByRetailerVariant, getCatalogItem } from './catalog.ts';
 import { enrichedViews, toolResult, viewTool } from './mcp-app.ts';
 import { executeOperation, getOperation, listRecentOperations, prepareOperation, readActiveCart, readCart, recoverOperation, syncCheckout,
@@ -66,7 +67,7 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
   };
   server.registerTool('start_shopping_session', {
     title: 'Start guest shopping', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    description: 'Start anonymous shopping without a buyer login. Call this once per conversation, before the first search, and reuse the returned shoppingSession: keep it private and pass it to every later tool call, including search_products and get_product, so the shopping view and you work on one cart. Do not start another session while this one is valid (24 hours). Buyer information is collected only on the retailer page. A cart ID alone grants no access.',
+    description: 'Start anonymous shopping without a buyer login. Call this once per conversation, before the first search, and reuse the returned shoppingSession: keep it private and pass it to every later tool call, including search_products and get_product, so the shopping view and you work on one cart. Do not start another session while this one is valid: it ends after ' + guestIdleMinutes() + ' minutes without any shopping tool call, and its cart and checkouts are deleted then (start a new one only after shopping_session_expired). Buyer information is collected only on the retailer page. A cart ID alone grants no access.',
     inputSchema: z.object({}).strict(),
   }, () => result(() => issueGuestSession(pool, scope, 'mcp', guestIp)));
   server.registerTool('prepare_mutation', {
