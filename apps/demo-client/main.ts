@@ -13,7 +13,7 @@ import { bootstrapGuest, readCommerce, redactExchange, responseRevision } from '
 import { loadShoppingState, performShoppingAction, recoverShoppingAction, shoppingActionSchema, shoppingContext } from './shopping-controller.ts';
 import { gemini, type Content, type ModelReply } from './agent.ts';
 import { registerShoppingChat } from './chat.ts';
-import { renderShoppingPage, shoppingScript } from './shopping-view.ts';
+import { endedConversationPage, renderShoppingPage, shoppingScript } from './shopping-view.ts';
 import { productArt } from '../../packages/contracts/product-art.ts';
 import { guestIdleMinutes } from '../../packages/contracts/guest-session.ts';
 
@@ -82,8 +82,7 @@ app.get('/', async (request, reply) => {
     const session = guestClientSession(journal, request);
     const requested = z.string().uuid().optional().parse((request.query as { c?: string }).c);
     // A chat link from an ended guest (idle too long, or the browser was closed) belongs to nobody now: explain it and start over.
-    if (session && requested && !journal.ownsConversation(session.owner, requested)) return reply.code(404).type('text/html').send(page('Conversation ended',
-      `<h2>This conversation is no longer available</h2><p>Guest conversations and carts end when the browser is closed or after ${guestIdleMinutes()} minutes without activity.</p><p><a href="/">Start a new chat</a></p>`, request));
+    if (session && requested && !journal.ownsConversation(session.owner, requested)) return reply.code(404).type('text/html').send(endedConversationPage());
     // Reopening a saved conversation only reads the journal; the cart panel is the current shopping state, as on any page load.
     const state = session ? await loadShoppingState(journal, config, session) : undefined;
     const selected = session ? requested ?? journal.latestConversation(session.owner) : undefined;

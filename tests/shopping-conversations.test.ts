@@ -96,7 +96,11 @@ test('another owner cannot read or write a conversation: 404', async t => {
   assert.equal(read.statusCode, 404); assert.doesNotMatch(read.body, /PRIVATE_A/);
   const write = await app.inject({ method: 'POST', url: '/chat', headers: b.headers, payload: { prompt: 'x', csrf: b.csrf, conversationId: id } });
   assert.equal(write.statusCode, 404);
-  assert.equal((await app.inject({ url: '/?c=00000000-0000-4000-8000-000000000000', headers: a.headers })).statusCode, 404);
+  const ended = await app.inject({ url: '/?c=00000000-0000-4000-8000-000000000000', headers: a.headers });
+  assert.equal(ended.statusCode, 404);
+  // An unknown or ended chat: a small card with one line and one button to start over.
+  assert.match(ended.body, /<h1>This chat has ended<\/h1>/); assert.match(ended.body, /<a class="start" href="\/">Start a new chat<\/a>/);
+  assert.equal((ended.body.match(/<a /g) ?? []).length, 1);
   assert.doesNotMatch((await app.inject({ url: '/', headers: b.headers })).body, /PRIVATE_A/);
 });
 

@@ -60,6 +60,18 @@ const failureCategories = { http_error: 'returned an HTTP error', invalid_respon
 export type ConversationList = { conversations: { id: string; title: string }[]; selected?: string };
 const onboarding = '<section class="onboarding" aria-label="Welcome"><span class="speaker">SMO</span><div class="message-body"><p><strong>Welcome to ShowMeOut.</strong> I am your synthetic shopping assistant. Ask for a product or category, for example “a blue shirt”, “running shoes under 500.000 VND”, or “a gift for my mother”, and I will search the catalog and show product cards you can open.</p>' +
   '<ul><li>Nothing is bought or paid here: selecting a product is separate from adding it to the retailer cart.</li><li>As a guest, your conversations and cart last until you close the browser or stay inactive for ' + guestIdleMinutes() + ' minutes. Use New chat to start another one.</li></ul></div></section>';
+// A chat link from an ended guest session: one short line and one button to start over, in the shop's own look.
+export function endedConversationPage() {
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chat ended · ShowMeOut</title><style>' +
+    ':root{color-scheme:light;--ink:#222624;--muted:#69716a;--line:#dce1d9;--paper:#f7f8f4;--yellow:#eeef79}*{box-sizing:border-box}' +
+    'body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:16px;background:var(--paper);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif}' +
+    '.ended{width:100%;max-width:360px;background:white;border:1px solid var(--line);border-radius:18px;box-shadow:0 8px 24px rgba(34,38,36,.06);padding:32px 24px;text-align:center}' +
+    '.mark{display:inline-block;background:var(--yellow);padding:6px 9px;border-radius:8px;font-size:12px;font-weight:650;margin-bottom:18px}h1{font-size:20px;font-weight:600;margin:0 0 6px}' +
+    'p{margin:0 0 22px;color:var(--muted);font-size:14px}a.start{display:block;background:var(--ink);color:white;text-decoration:none;font-weight:600;padding:12px 16px;border-radius:12px}' +
+    'a.start:focus-visible{outline:3px solid #566e40;outline-offset:3px}</style></head><body><main class="ended"><span class="mark">SMO</span><h1>This chat has ended</h1>' +
+    '<p>Start a new chat to keep shopping.</p><a class="start" href="/">Start a new chat</a></main></body></html>';
+}
+
 export function renderShoppingPage(messages: ChatMessage[], csrf: string | undefined, pending: boolean, available: boolean, state?: ShoppingState, history?: ConversationList) {
   const sidebar = '<aside id="sidebar" class="sidebar"><details id="sidebar-box" open><summary>Conversations</summary>' +
     (csrf ? '<form class="new-chat" method="post" action="/conversations"><input type="hidden" name="csrf" value="' + escape(csrf) + '"><button type="submit">+ New chat</button></form>' : '') +

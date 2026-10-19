@@ -15,7 +15,7 @@ import { enqueueImport } from '../worker/jobs.ts';
 import type { Principal } from './auth.ts';
 import { registerUcp, type UcpConfig } from './ucp.ts';
 import { registerMcpCommerce } from './mcp-commerce.ts';
-import { NO_MATCH_NOTICE, NO_PRICE_MATCH_NOTICE, productsView, productView, registerMcpApp, toolResult, viewTool } from './mcp-app.ts';
+import { MCP_APP_VERSION, NO_MATCH_NOTICE, NO_PRICE_MATCH_NOTICE, productsView, productView, registerMcpApp, toolResult, viewTool } from './mcp-app.ts';
 import type { RetailerCommerce } from './operations.ts';
 import { registerUcpCommerce } from './ucp-commerce.ts';
 import { commerceCapabilities } from '../../packages/contracts/ucp/commerce.ts';
@@ -183,7 +183,8 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   });
   registerRetailerAdmin(app,pool,config.scope,adminPrincipal,config.catalogSource,config.checkoutPolicy);
   app.route({ method: ['GET','POST','DELETE'], url: '/mcp', handler: async (request, reply) => {
-    const server = new McpServer({ name: 'showmeout', version: '0.1.0' }, { instructions: mcpInstructions(Boolean(config.commerce)) });
+    // The server version names the view too, for hosts that key their cached views by server version rather than by URI.
+    const server = new McpServer({ name: 'showmeout', version: `0.1.0-view.${MCP_APP_VERSION}` }, { instructions: mcpInstructions(Boolean(config.commerce)) });
     const toolErrors: string[] = []; const onError = (code: string) => { toolErrors.push(code); };
     const result = toolResult('catalog_unavailable', onError);
     registerMcpApp(server, () => catalogImageOrigins(pool, config.scope));

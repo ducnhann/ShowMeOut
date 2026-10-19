@@ -589,6 +589,9 @@ test('MCP App view: every result the server builds renders (never the "no view" 
   }
   // The multi-seller result stays a plain checkout (an older cached view shows its first seller) and lists every seller.
   assert.equal(results.split.kind, 'checkout'); assert.equal((results.split as { checkouts: unknown[] }).checkouts.length, 2);
+  // Its top-level checkout, lines and total all belong to the same (first) seller; other sellers are only in checkouts.
+  const split = results.split as { checkout: { seller: { id: string }; total: number }; cart: { items: { variantId: string }[]; total: number } };
+  assert.equal(split.checkout.seller.id, 'one'); assert.deepEqual(split.cart.items.map(line => line.variantId), ['a']); assert.equal(split.cart.total, split.checkout.total);
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-result', { structuredContent: results.split }); await tick();
   assert(button(view, 'Mở trang xác nhận của one')); assert(button(view, 'Mở trang xác nhận của two'));
