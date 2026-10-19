@@ -10,6 +10,7 @@ import { retailerOperations, catalogSource,retailerCheckoutPolicy } from '../app
 import { enqueueImport, runImportJob } from '../apps/worker/jobs.ts';
 import { defaultMapping, MappingSchema, ScopeSchema } from '../packages/contracts/catalog.ts';
 import { marketplaceRetailerItems } from '../packages/contracts/retailer-fixture.ts';
+import { retailerPortal } from '../apps/retailer-portal/server.ts';
 import { fetchUcpProfile } from '../packages/contracts/ucp/remote.ts';
 
 const { PUBLIC_ORIGIN, AUTH_ISSUER, AUTH_AUDIENCE, AUTH_CLIENT_IDS } = process.env;
@@ -56,13 +57,13 @@ const fresh = process.argv.includes('--fresh') || process.env.LIVE_FRESH === '1'
 const reset = process.argv.includes('--reset') || process.env.LIVE_RESET === '1';
 if (fresh && reset) throw new Error('Use either --fresh or --reset, not both');
 const pg = fresh ? await localPostgres() : await persistentPostgres({ reset });
-console.log(fresh ? 'Database: disposable (--fresh); it is deleted on the next start.'
+console.log(fresh ? 'Database: disposable (--fresh); it is not kept.'
   : `Database: saved in .cache/live (${'created' in pg && pg.created ? 'new' : 'reused'}). Use --reset to start over.`);
 if (Boolean(process.env.DEMO_BUYER_SUBJECT) !== Boolean(process.env.DEMO_BUYER_SECRET)) throw new Error('Set both optional retailer buyer credentials or neither');
 const pool = database(pg.databaseUrl); const retailerDb = database(pg.retailerUrl);
 const retailerToken = 'retailerToken' in pg && typeof pg.retailerToken === 'string' ? pg.retailerToken : randomUUID();
 const retailer = retailerServer(retailerDb, retailerToken, { hostedOrigin: anyCommerce ? hostedOrigin : undefined });
-let api: ReturnType<typeof apiServer> | undefined; let refresh: NodeJS.Timeout | undefined; let refreshing = false;
+let api: ReturnType<typeof apiServer> | undefined; let portal: Awaited<ReturnType<typeof retailerPortal>> | undefined; let refresh: NodeJS.Timeout | undefined; let refreshing = false;
 try {
   // The first start seeds the fixture. A saved database keeps its retailer data; only a changed fixture (for example a new
   // RETAILER_HOSTED_ORIGIN in the picture addresses) is added as the next snapshot revision.
@@ -88,6 +89,19 @@ try {
     ucpCommerce: ucpCommerceEnabled ? { retailer: commerceRetailer!, clients: [] } : undefined,
     requestLog: entry => console.log(JSON.stringify(entry)) });
   await api.listen({ host: '127.0.0.1', port: 3100 });
+  // The operator portal runs with the stack, so its Auth0 sign-in is there on the portal's own HTTPS origin (not on 127.0.0.1:3201).
+  const { PORTAL_ORIGIN, PORTAL_CLIENT_ID, PORTAL_CLIENT_SECRET } = process.env;
+  if (PORTAL_ORIGIN && PORTAL_CLIENT_ID && PORTAL_CLIENT_SECRET && !process.argv.includes('--no-portal')) {
+    try {
+      portal = await retailerPortal({ origin: PORTAL_ORIGIN, middlewareOrigin: PUBLIC_ORIGIN,
+        login: { issuer: AUTH_ISSUER, audience: AUTH_AUDIENCE, clientId: PORTAL_CLIENT_ID, clientSecret: PORTAL_CLIENT_SECRET } });
+      await portal.listen({ host: '127.0.0.1', port: 3201 });
+      console.log(`Retailer portal is ready: open ${PORTAL_ORIGIN} (its HTTPS tunnel must point at 127.0.0.1:3201 and keep the Host header).`);
+    } catch (error) {
+      await portal?.close().catch(() => {}); portal = undefined;
+      console.warn(`Retailer portal not started (${error instanceof Error ? error.message : 'unknown'}); run pnpm dev:retailer-portal separately or pass --no-portal.`);
+    }
+  } else console.log('Retailer portal not started: set PORTAL_ORIGIN, PORTAL_CLIENT_ID and PORTAL_CLIENT_SECRET (or run pnpm dev:retailer-portal).');
   refresh = setInterval(async () => {
     if (refreshing) return;
     refreshing = true;
@@ -101,5 +115,5 @@ try {
   });
 } finally {
   if (refresh) clearInterval(refresh);
-  await api?.close(); await retailer.close(); await pool.end(); await retailerDb.end(); await pg.postgres.stop();
+  await portal?.close(); await api?.close(); await retailer.close(); await pool.end(); await retailerDb.end(); await pg.postgres.stop();
 }
