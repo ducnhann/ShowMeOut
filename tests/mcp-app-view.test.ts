@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { mcpAppHtml } from '../apps/api/mcp-app-view.ts';
+import { cartView, checkoutView, operationView, productsView, productView, viewOutputSchema } from '../apps/api/mcp-app.ts';
 
 // Runs the real view script against a minimal DOM and a fake host speaking the MCP Apps postMessage protocol.
 class FakeNode {
@@ -562,4 +563,33 @@ test('MCP App view: one "Thanh toán" on a two-seller cart makes one checkout pe
   view.reply('ui/open-link', {}); await tick();
   button(view, 'Mở trang xác nhận của Archive 31').fire('click');
   assert.equal(last(view.posted, 'ui/open-link').params!.url, 'https://retailer.example/checkout/continue?token=Archive 31');
+});
+
+test('MCP App view: every result the server builds renders (never the "no view" fallback), including a multi-seller checkout', async () => {
+  const cartLike = (id: string, variantId: string) => ({ id, status: 'checked_out', revision: 2, currency: 'VND', subtotal: 150000, discount: 0, total: 150000,
+    items: [{ variantId, title: 'Áo thun', quantity: 1, unitPrice: 150000 }], vouchers: [] });
+  const checkoutLike = (id: string, seller: string, cart?: ReturnType<typeof cartLike>) => ({ id, cartId: cart?.id ?? CART, status: 'requires_buyer', revision: 1,
+    currency: 'VND', total: 150000, expiresAt: '2099-01-01T00:00:00Z', continueUrl: `https://retailer.example/checkout/continue?token=${seller}`,
+    seller: { id: seller, name: seller }, ...(cart ? { cart } : {}) });
+  const item = { id: ITEM, title: 'Áo polo M', priceMinor: 150000, currency: 'VND', availability: 'in_stock', snapshotFresh: true };
+  const results = {
+    products: productsView([item]), groups: productsView({ groups: [{ query: 'áo', items: [item] }] }), empty: productsView([]), product: productView(item),
+    cart: cartView(cartLike(CART, 'a')), noCart: { v: 1, kind: 'cart' }, status: operationView({ state: 'failed_confirmed', outcome: { status: 'failed_confirmed', error: 'revision_conflict' } }),
+    checkout: checkoutView({ checkout: checkoutLike(OFFER(1), 'one') }),
+    completed: checkoutView({ checkout: { ...checkoutLike(OFFER(1), 'one'), status: 'completed' }, order: { id: 'order-1' } }),
+    split: operationView({ state: 'succeeded', outcome: { status: 'succeeded', checkout: checkoutLike(OFFER(1), 'one', cartLike(OFFER(3), 'a')) },
+      more: [{ state: 'succeeded', outcome: { status: 'succeeded', checkout: checkoutLike(OFFER(2), 'two', cartLike(OFFER(4), 'b')) } }] }),
+  };
+  for (const [name, structured] of Object.entries(results)) {
+    assert(viewOutputSchema.safeParse(structured).success, name); // The SDK validates every view result against this schema.
+    const view = mountView(); await connected(view);
+    view.notify('ui/notifications/tool-input', { arguments: { shoppingSession: SESSION } });
+    view.notify('ui/notifications/tool-result', { structuredContent: structured }); await tick();
+    assert.doesNotMatch(view.text(), /chưa có giao diện/, name);
+  }
+  // The multi-seller result stays a plain checkout (an older cached view shows its first seller) and lists every seller.
+  assert.equal(results.split.kind, 'checkout'); assert.equal((results.split as { checkouts: unknown[] }).checkouts.length, 2);
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-result', { structuredContent: results.split }); await tick();
+  assert(button(view, 'Mở trang xác nhận của one')); assert(button(view, 'Mở trang xác nhận của two'));
 });

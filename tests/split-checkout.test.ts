@@ -177,7 +177,8 @@ test('MCP: create_checkout without a seller on a two-seller cart returns both ch
     const cart = (await mutate({ type: 'create_cart', items: [{ variantId: official.id, quantity: 1 }, { variantId: kho.id, quantity: 1 }] })).value.outcome.cart;
     // As a model would: one create_checkout, no seller named.
     const done = await mutate({ type: 'create_checkout', cartId: cart.id, expectedRevision: cart.revision });
-    assert.equal(done.structured.kind, 'checkouts');
+    // Kind 'checkout' (the first seller) keeps older cached copies of the view working; checkouts lists every seller.
+    assert.equal(done.structured.kind, 'checkout'); assert.equal(done.structured.checkouts.length, 2);
     assert.deepEqual(done.structured.checkouts.map((entry: any) => entry.checkout.seller.name).sort(), ['Kho Thời Trang 24h', 'ShowMeOut Official']);
     const links = done.structured.checkouts.map((entry: any) => entry.checkout.continueUrl);
     assert.equal(new Set(links).size, 2); assert(links.every((url: string) => url.startsWith('https://retailer.example/checkout/continue?token=')));

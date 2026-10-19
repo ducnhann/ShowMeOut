@@ -379,6 +379,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     else if (data.kind === 'checkout' && data.checkout) {
       S.op = null; S.cart = null; if (data.cart) S.lastCart = data.cart;
       S.checkouts[data.checkout.id] = data.checkout;
+      if (Array.isArray(data.checkouts)) data.checkouts.forEach(function (d) { S.checkouts[d.checkout.id] = d.checkout; });
     } else if (data.kind === 'checkouts' && Array.isArray(data.checkouts)) {
       S.op = null; S.cart = null;
       data.checkouts.forEach(function (d) { S.checkouts[d.checkout.id] = d.checkout; });
@@ -433,8 +434,8 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     else if (data.kind === 'product') { S.products = data.item ? [data.item] : []; S.groups = null; products(S.products, true, null); }
     else if (data.kind === 'cart' && data.cart) cart(data.cart);
     else if (data.kind === 'cart') noCart();
+    else if ((data.kind === 'checkout' || data.kind === 'checkouts') && Array.isArray(data.checkouts) && data.checkouts.length > 1) splitCheckouts(data);
     else if (data.kind === 'checkout' && data.checkout) checkout(data);
-    else if (data.kind === 'checkouts' && Array.isArray(data.checkouts)) splitCheckouts(data);
     else if (data.kind === 'status') status(data);
     else add(app, el('p', 'muted', 'Kết quả này chưa có giao diện. Xem nội dung văn bản ở trên.'));
     add(app, noticeEl);

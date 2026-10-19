@@ -78,7 +78,8 @@ export const viewOutputSchema = z.object({
   cart: cartOutput.optional(),
   // kind 'checkout' may carry cart: the lines of that checkout (one seller's lines), and seller: whose retailer page confirms it.
   checkout: checkoutOutput.optional(),
-  // kind 'checkouts': the bill split per seller, one checkout (and its lines) per seller; error names a seller that could not be done.
+  // The bill split per seller (kind 'checkout' carrying more than one, or the view's own 'checkouts'): one checkout and its lines per
+  // seller; error names a step that could not be done.
   checkouts: z.array(z.object({ checkout: checkoutOutput, cart: cartOutput.optional() })).optional(),
   order: z.object({ id: z.string() }).optional(), state: z.string().optional(), error: z.string().optional(),
   // Said to the model after an empty search, in the part of the result hosts do pass on (the view ignores it).
@@ -147,10 +148,10 @@ export const operationView = (value: OperationLike, lines?: ReadonlyMap<string, 
       .filter(entry => entry?.status === 'succeeded' && entry.checkout);
     const failed = all.find(entry => entry.state !== 'succeeded');
     const error = failed ? (failed.outcome as { error?: string } | null)?.error ?? failed.state : undefined;
-    return { v: 1, kind: 'checkouts', checkouts: done.map(entry => {
-      const view = checkoutView({ checkout: entry!.checkout! }, lines) as { checkout: unknown; cart?: unknown };
-      return { checkout: view.checkout, ...(view.cart ? { cart: view.cart } : {}) };
-    }), ...(error ? { error } : {}) } as View;
+    // Still kind 'checkout' (the first seller), so any copy of the view a host has cached can show it; checkouts adds every seller.
+    const views = done.map(entry => checkoutView({ checkout: entry!.checkout! }, lines) as { checkout: unknown; cart?: unknown });
+    return { ...views[0]!, checkouts: views.map(view => ({ checkout: view.checkout, ...(view.cart ? { cart: view.cart } : {}) })),
+      ...(error ? { error } : {}) } as View;
   }
   if (outcome?.status === 'succeeded' && outcome.cart) return cartView(outcome.cart, lines);
   if (outcome?.status === 'succeeded' && outcome.checkout) return checkoutView({ checkout: outcome.checkout }, lines);
