@@ -3,9 +3,10 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Scope } from '../../packages/contracts/catalog.ts';
+import { SellerIdSchema } from '../../packages/contracts/commerce.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { catalogLinesByRetailerVariant, getCatalogItem } from './catalog.ts';
-import { checkoutView, enrichedViews, toolResult, viewTool } from './mcp-app.ts';
+import { enrichedViews, toolResult, viewTool } from './mcp-app.ts';
 import { executeOperation, getOperation, listRecentOperations, prepareOperation, readActiveCart, readCart, recoverOperation, syncCheckout,
   type RetailerCommerce, type RetailerIntent } from './operations.ts';
 
@@ -14,7 +15,7 @@ const input = z.object({
   type: z.enum(['create_cart','replace_cart','set_vouchers','cancel_cart','create_checkout','cancel_checkout']),
   items: z.array(line).min(1).max(50).optional(), cartId: z.string().uuid().optional(),
   checkoutId: z.string().uuid().optional(), expectedRevision: z.number().int().positive().optional(),
-  codes: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
+  codes: z.array(z.string().trim().min(1).max(40)).max(10).optional(), sellerId: SellerIdSchema.optional(),
 }).strict();
 const id = z.object({ id: z.string().uuid() }).strict();
 
@@ -31,14 +32,15 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
     return { ...owner, channel: 'claude' as const };
   };
   const result = toolResult('commerce_unavailable', onError);
-  const { cartView, operationView } = enrichedViews(ids => catalogLinesByRetailerVariant(pool, scope, ids));
+  const { cartView, checkoutView, operationView } = enrichedViews(ids => catalogLinesByRetailerVariant(pool, scope, ids));
   // Annotations describe the synthetic retailer as a closed domain. Only execute_mutation changes retailer state, and it can cancel.
   const read = { readOnlyHint: true, openWorldHint: false };
   const intentFor = async (raw: z.infer<typeof input>): Promise<RetailerIntent> => {
     const allowed = raw.type === 'create_cart' ? ['type','items'] : raw.type === 'cancel_checkout' ?
       ['type','checkoutId','expectedRevision'] : raw.type === 'replace_cart' ?
       ['type','cartId','expectedRevision','items'] : raw.type === 'set_vouchers' ?
-      ['type','cartId','expectedRevision','codes'] : ['type','cartId','expectedRevision'];
+      ['type','cartId','expectedRevision','codes'] : raw.type === 'create_checkout' ?
+      ['type','cartId','expectedRevision','sellerId'] : ['type','cartId','expectedRevision'];
     if (Object.keys(raw).some(key => !allowed.includes(key))) throw new AppError('invalid_mutation_input');
     const lines = async () => {
       if (!raw.items?.length) throw new AppError('items_required');
@@ -58,6 +60,8 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
     if (!raw.cartId || !raw.expectedRevision) throw new AppError('cart_revision_required');
     if (raw.type === 'replace_cart') return { type: raw.type, cartId: raw.cartId, expectedRevision: raw.expectedRevision, items: await lines() };
     if (raw.type === 'set_vouchers') return { type: raw.type, cartId: raw.cartId, expectedRevision: raw.expectedRevision, codes: raw.codes ?? [] };
+    if (raw.type === 'create_checkout') return { type: raw.type, cartId: raw.cartId, expectedRevision: raw.expectedRevision,
+      ...(raw.sellerId ? { sellerId: raw.sellerId } : {}) };
     return { type: raw.type, cartId: raw.cartId, expectedRevision: raw.expectedRevision };
   };
   server.registerTool('start_shopping_session', {
@@ -67,7 +71,7 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
   }, () => result(() => issueGuestSession(pool, scope, 'mcp', guestIp)));
   server.registerTool('prepare_mutation', {
     title: 'Prepare cart or checkout change', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    description: 'For guest shopping, pass the private shoppingSession returned by start_shopping_session to every commerce tool. Supply a stable operationId UUID to replay preparation after a lost response. Prepare one synthetic cart, voucher or checkout change. Use canonical variant UUIDs from search_products; no charge or order is placed here. Then call execute_mutation with the returned operation ID. A pending slot is reused for the same request and conflicts for a changed one. One session has at most one open cart: call get_active_cart first; when it returns a cart, add items with replace_cart (all existing lines plus the new ones, its revision as expectedRevision), otherwise create_cart. create_cart fails with active_cart_exists while a cart is open. A revision_conflict outcome means the cart changed: read get_active_cart again and retry.',
+    description: 'For guest shopping, pass the private shoppingSession returned by start_shopping_session to every commerce tool. Supply a stable operationId UUID to replay preparation after a lost response. Prepare one synthetic cart, voucher or checkout change. Use canonical variant UUIDs from search_products; no charge or order is placed here. Then call execute_mutation with the returned operation ID. A pending slot is reused for the same request and conflicts for a changed one. One session has at most one open cart: call get_active_cart first; when it returns a cart, add items with replace_cart (all existing lines plus the new ones, its revision as expectedRevision), otherwise create_cart. create_cart fails with active_cart_exists while a cart is open. A revision_conflict outcome means the cart changed: read get_active_cart again and retry. Checkout is per seller: when the cart holds lines from several sellers (seller.id on each line), call create_checkout once per seller with its sellerId; each checkout gets its own retailer page, and the lines of the other sellers stay in the open cart (with a new revision). create_checkout without sellerId fails with seller_required on such a cart.',
     inputSchema: mutationSchema,
   }, args => result(async () => {
     const owner = await ownerFor(args, true);
@@ -75,7 +79,7 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
     return prepareOperation(pool, scope, owner, await intentFor(mutation), operationId, { singleCart: true });
   }));
   server.registerTool('execute_mutation', {
-    description: 'Execute a prepared synthetic operation once. If the result is unknown_outcome, use recover_mutation or recent_operations; never prepare a new operation to work around uncertainty. Creating a checkout returns a retailer-hosted continueUrl for buyer confirmation. A succeeded result already contains (and on supporting hosts displays) the updated cart or checkout, so do not call get_cart or get_checkout just to show it again.',
+    description: 'Execute a prepared synthetic operation once. If the result is unknown_outcome, use recover_mutation or recent_operations; never prepare a new operation to work around uncertainty. Creating a checkout returns a retailer-hosted continueUrl (the confirmation page of that seller) for buyer confirmation. A succeeded result already contains (and on supporting hosts displays) the updated cart or checkout, so do not call get_cart or get_checkout just to show it again.',
     title: 'Apply prepared change', annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     inputSchema: ownedSchema, ...viewTool,
   }, args => result(async () => executeOperation(pool, scope, await ownerFor(args, true), args.id, retailer), operationView));

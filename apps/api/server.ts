@@ -37,7 +37,7 @@ const rpcCalls = (body: unknown) => (Array.isArray(body) ? body : [body]).slice(
 });
 
 // Server instructions: hosts give them to the model with the tool list. The commerce part keeps one session and one cart per
-// conversation, which the tool descriptions repeat for hosts that ignore instructions.
+// conversation, checked out one seller at a time, which the tool descriptions repeat for hosts that ignore instructions.
 const mcpInstructions = (commerce: boolean) => 'ShowMeOut searches the catalog of one synthetic retailer; prices and stock are snapshots the retailer rechecks.' +
   ' When the shopper asks for several kinds of products in one message, call search_products once with queries instead of one call per kind.' +
   ' If a search finds nothing, tell the shopper this shop does not have it and stop: do not search again with other words or synonyms and do not' +
@@ -47,7 +47,8 @@ const mcpInstructions = (commerce: boolean) => 'ShowMeOut searches the catalog o
     ' shoppingSession to every later tool call, including search_products and get_product. Never start a second session while one is valid.' +
     ' A session has exactly one open cart: before adding items call get_active_cart; if it returns a cart, use replace_cart with all of its' +
     ' lines plus the new ones, otherwise create_cart. Never create a second cart. On revision_conflict read get_active_cart again and retry.' +
-    ' The buyer confirms the order on the retailer page; you never place it.' : '');
+    ' The bill is split per seller: when the cart holds lines from several sellers, create one checkout per seller (create_checkout with its' +
+    ' sellerId); each has its own retailer page. The buyer confirms each order on that retailer page; you never place it.' : '');
 
 export type ApiConfig = {
   guestShopping?: boolean;

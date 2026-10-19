@@ -38,6 +38,9 @@ export class CommerceJournal {
       this.db.exec('ALTER TABLE requests ADD COLUMN expected_revision INTEGER');
     if (!this.db.prepare('PRAGMA table_info(shopping_state)').all().some(column => column.name === 'dismissed_checkout'))
       this.db.exec('ALTER TABLE shopping_state ADD COLUMN dismissed_checkout TEXT');
+    // One checkout per seller: every checkout of the split bill, newest last (checkout keeps the newest for older readers).
+    if (!this.db.prepare('PRAGMA table_info(shopping_state)').all().some(column => column.name === 'checkouts'))
+      this.db.exec('ALTER TABLE shopping_state ADD COLUMN checkouts TEXT');
     if (!this.db.prepare('PRAGMA table_info(requests)').all().some(column => column.name === 'action_input'))
       this.db.exec('ALTER TABLE requests ADD COLUMN action_input TEXT');
   }

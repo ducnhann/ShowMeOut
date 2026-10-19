@@ -388,7 +388,13 @@ test('MCP App view: the cart groups lines by seller with pictures and options, a
   assert.match(groups[0]!.textContent, /VESNA/); assert.match(groups[0]!.textContent, /Áo polo basic/); assert.match(groups[0]!.textContent, /trắng · Size M/);
   assert.match(groups[0]!.textContent, /xanh denim · Size L/); assert.match(groups[1]!.textContent, /Archive 31/);
   assert.equal(all(view, node => node.tag === 'svg').length, 3); // One drawn illustration per line.
-  assert.match(button(view, 'Tạo thanh toán').textContent, /Thanh toán 600[.\s ]?000/);
+  // The bill is split per seller: no whole-cart checkout, one checkout button per seller with that seller's subtotal.
+  assert.equal(button(view, 'Tạo thanh toán'), undefined);
+  assert.match(button(view, 'Thanh toán riêng Archive 31').textContent, /Thanh toán Archive 31\s*150[.\s ]?000/);
+  button(view, 'Thanh toán riêng VESNA').fire('click');
+  assert.match(button(view, 'Thanh toán riêng VESNA').textContent, /Thanh toán VESNA\s*450[.\s ]?000/);
+  assert.deepEqual(await nextCall(view, 'prepare_mutation'), { shoppingSession: SESSION, operationId: last(view.posted, 'tools/call').params!.arguments!.operationId,
+    type: 'create_checkout', cartId: CART, expectedRevision: 1, sellerId: 'vesna' });
 });
 
 test('MCP App view: pictures are drawn locally, and a retailer picture is used only when it is https', async () => {

@@ -372,7 +372,8 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
   }
   function applyState(data) {
     if (data.kind === 'cart') { S.cart = data.cart && data.cart.status === 'active' ? data.cart : null; if (S.cart) S.lastCart = S.cart; S.op = null; }
-    else if (data.kind === 'checkout' && data.checkout) { S.op = null; S.cart = null; } // the cart moved on to checkout, so the bag starts empty again
+    // The checked-out lines moved on to checkout (lines of other sellers, if any, stay in the open cart: "Xem giỏ còn lại" reads it).
+    else if (data.kind === 'checkout' && data.checkout) { S.op = null; S.cart = null; if (data.cart) S.lastCart = data.cart; }
     else if (data.kind === 'status' && data.state !== 'unknown_outcome') S.op = null;
   }
   // Tell Claude what the view just did, so a later chat request works on the same session and cart (best effort).
@@ -548,16 +549,20 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
       chosen.map(function (c) { return c.qty + ' × ' + c.title + ' (variantId: ' + c.id + ')'; }).join('; ') + '. Dùng phiên mua sắm hiện tại.';
     act('Đang thêm vào giỏ', function () { return addLines(chosen, 2); }, fallback, true);
   }
-  // "Mua ngay": add, then create the checkout of the whole cart (the cart is one per session, so it says so on the screen).
+  // "Mua ngay": add, then create the checkout of the chosen offer's seller (the bill is split per seller; other sellers' lines stay in the cart).
   function buyNow(chosen) {
     var fallback = 'Hãy thêm vào giỏ hàng hiện có của tôi: ' +
       chosen.map(function (c) { return c.qty + ' × ' + c.title + ' (variantId: ' + c.id + ')'; }).join('; ') +
-      ', rồi tạo checkout cho giỏ đó. Dùng phiên mua sắm hiện tại.';
+      ', rồi tạo checkout riêng cho nhà bán của món đó. Dùng phiên mua sắm hiện tại.';
     act('Đang chuẩn bị thanh toán', function () {
       return addLines(chosen, 2).then(function (d) {
         if (d.kind !== 'cart' || !d.cart) return d;
         applyState(d);
-        return mutate({ type: 'create_checkout', cartId: d.cart.id, expectedRevision: d.cart.revision });
+        var intent = { type: 'create_checkout', cartId: d.cart.id, expectedRevision: d.cart.revision };
+        var shops = groupBySeller(d.cart.items || []);
+        var line = (d.cart.items || []).filter(function (l) { return l.catalogId === chosen[0].id; })[0];
+        if (shops.length > 1 && line && line.seller && typeof line.seller.id === 'string') intent.sellerId = line.seller.id;
+        return mutate(intent);
       });
     }, fallback, true);
   }
@@ -841,7 +846,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
       if (!Object.prototype.hasOwnProperty.call(map, key)) { map[key] = []; order.push(key); }
       map[key].push(l);
     });
-    return order.map(function (key) { return { name: map[key][0].seller ? map[key][0].seller.name : null, lines: map[key] }; });
+    return order.map(function (key) { return { id: key === '_' ? null : key, name: map[key][0].seller ? map[key][0].seller.name : null, lines: map[key] }; });
   }
   function groupBox(g, build) {
     var box = el('div', 'grp');
@@ -872,8 +877,10 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     header('Giỏ hàng', { nobag: true, back: S.products && S.products.length ? backToProducts : null });
     add(app, el('p', 'muted', (CART_STATUS[c.status] || String(c.status || '')) + (c.revision ? ' · phiên bản ' + c.revision : '')));
     if (!items.length) add(app, add(el('div', 'rows'), row('Giỏ hàng trống', '')));
-    groupBySeller(items).forEach(function (g) {
-      add(app, groupBox(g, function (l) {
+    var shops = groupBySeller(items);
+    if (shops.length > 1) add(app, el('p', 'note muted', 'Giỏ có hàng của ' + shops.length + ' nhà bán: mỗi nhà bán thanh toán riêng và bạn xác nhận trên trang của từng nhà bán.'));
+    shops.forEach(function (g) {
+      var box = groupBox(g, function (l) {
         if (!editable) return lineRow(l, null);
         var ctl = el('div', 'ctl');
         var less = button('−', 'ghost mini', function () { change('Đang cập nhật', withQty(l, l.quantity - 1), 'Hãy giảm số lượng "' + l.title + '" còn ' + (l.quantity - 1) + ' trong ' + where + '. Dùng phiên mua sắm hiện tại.'); }, 'Giảm số lượng ' + l.title);
@@ -882,7 +889,19 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
         less.disabled = l.quantity <= 1; more.disabled = l.quantity >= 20;
         add(ctl, less, el('span', 'qty', l.quantity), more, drop);
         return lineRow(l, ctl);
-      }));
+      });
+      // One checkout per seller: each group pays separately and opens that seller's own retailer page.
+      if (editable && shops.length > 1 && g.id) {
+        var sub = g.lines.reduce(function (sum, l) { return sum + l.quantity * l.unitPrice; }, 0);
+        var payShop = el('button', 'cta split'); payShop.setAttribute('aria-label', 'Thanh toán riêng ' + (g.name || 'nhà bán này'));
+        add(payShop, el('span', '', 'Thanh toán ' + (g.name || 'nhà bán này')), el('span', '', vnd(sub)));
+        payShop.addEventListener('click', function () {
+          act('Đang tạo thanh toán', function () { return mutate({ type: 'create_checkout', cartId: c.id, expectedRevision: c.revision, sellerId: g.id }); },
+            'Hãy tạo checkout riêng cho nhà bán ' + (g.name || g.id) + ' (sellerId: ' + g.id + ') trong ' + where + '. Dùng phiên mua sắm hiện tại.', true);
+        });
+        add(box, payShop);
+      }
+      add(app, box);
     });
     // Discounts the retailer applied: automatic bundle promotions with their amounts, then voucher codes.
     var promotions = Array.isArray(c.promotions) ? c.promotions : [];
@@ -912,7 +931,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     var acts = el('div', 'acts');
     if (direct) add(acts, button('Làm mới giỏ', 'ghost', function () { act('Đang tải giỏ', read('get_cart', c.id), 'Hãy cho tôi xem ' + where + '. Dùng phiên mua sắm hiện tại.'); }));
     if (acts.firstChild) add(app, acts);
-    if (editable && items.length) {
+    if (editable && items.length && shops.length <= 1) {
       var pay = el('button', 'cta split'); pay.setAttribute('aria-label', 'Tạo thanh toán');
       add(pay, el('span', '', 'Thanh toán'), el('span', '', vnd(c.total)));
       pay.addEventListener('click', function () {
@@ -951,12 +970,13 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     return names.join(', ');
   }
   function checkout(d) {
-    var c = d.checkout; var snap = S.lastCart;
+    var c = d.checkout; var snap = d.cart || S.lastCart;
     if (c.status === 'completed') { complete(d, snap); return; }
     header('Thanh toán', { nobag: true });
     add(app, el('p', '', CHECKOUT_STATUS[c.status] || String(c.status || '')));
     var sum = summary(snap); if (sum) add(app, sum);
     var rows = el('div', 'rows');
+    if (c.seller && c.seller.name) add(rows, row('Nhà bán', c.seller.name));
     add(rows, row('Tổng cộng', vnd(c.total), 'tot'));
     if (c.status === 'requires_buyer' && c.expiresAt) add(rows, row('Link hết hạn lúc', when(c.expiresAt)));
     if (d.order) add(rows, row('Mã đơn', String(d.order.id)));
@@ -977,6 +997,10 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     if (c.status === 'requires_buyer' && S.session && host.tools !== 'no') {
       add(acts, button('Kiểm tra trạng thái đơn', 'ghost', function () {
         act('Đang kiểm tra', read('get_checkout', c.id), 'Hãy kiểm tra trạng thái checkout ' + c.id + '. Dùng phiên mua sắm hiện tại.');
+      }));
+      // Lines of other sellers stay in the open cart, each checked out on its own.
+      add(acts, button('Xem giỏ còn lại', 'ghost', function () {
+        act('Đang tải giỏ', activeCart, 'Hãy cho tôi xem giỏ hàng đang mở. Dùng phiên mua sắm hiện tại.');
       }));
     }
     if (acts.firstChild) add(app, acts);

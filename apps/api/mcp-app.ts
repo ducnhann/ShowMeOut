@@ -72,8 +72,9 @@ export const viewOutputSchema = z.object({
   item: itemOutput.optional(),
   // kind 'cart' without cart: the session has no open cart (get_active_cart).
   cart: cartOutput.optional(),
+  // kind 'checkout' may carry cart: the lines of that checkout (one seller's lines), and seller: whose retailer page confirms it.
   checkout: z.object({ id: z.string(), status: z.string(), total: z.number(), currency: z.string(), expiresAt: z.string(),
-    continueUrl: z.string().optional() }).optional(),
+    continueUrl: z.string().optional(), seller: z.object({ id: z.string(), name: z.string() }).optional() }).optional(),
   order: z.object({ id: z.string() }).optional(), state: z.string().optional(), error: z.string().optional(),
   // Said to the model after an empty search, in the part of the result hosts do pass on (the view ignores it).
   notice: z.string().optional(),
@@ -87,7 +88,8 @@ export type LineInfo = Look & { id: string; productId?: string };
 type CartLike = { id: string; status: string; revision: number; currency: string; subtotal: number; discount: number; total: number;
   items: { variantId: string; title: string; quantity: number; unitPrice: number }[]; vouchers: { code: string; status: string }[];
   promotions?: { code: string; title: string; amount: number }[] };
-type CheckoutLike = { id: string; status: string; total: number; currency: string; expiresAt: string; continueUrl?: string; orderId?: string };
+type CheckoutLike = { id: string; status: string; total: number; currency: string; expiresAt: string; continueUrl?: string; orderId?: string;
+  seller?: { id: string; name: string }; cart?: CartLike };
 
 // Display-only copy of the offer facts: only https pictures are passed on, and nothing here is a credential.
 const look = (value: Look) => ({
@@ -120,18 +122,21 @@ export const productsView = (value: readonly ItemLike[] | { groups: { query: str
 export const productView = (value: ItemLike): View => ({ v: 1, kind: 'product', item: item(value) });
 // The core returns validated retailer records typed as plain objects; these builders narrow them (and copy only the shown fields).
 export const cartView = (raw: unknown, lines?: ReadonlyMap<string, LineInfo>): View => ({ v: 1, kind: 'cart', cart: cart(raw as CartLike, lines) });
-export const checkoutView = (raw: unknown): View => {
+export const checkoutView = (raw: unknown, lines?: ReadonlyMap<string, LineInfo>): View => {
   const value = raw as { checkout: CheckoutLike; order?: { id: string } };
+  const seller = value.checkout.seller;
   return { v: 1, kind: 'checkout',
     checkout: { id: value.checkout.id, status: value.checkout.status, total: value.checkout.total, currency: value.checkout.currency,
-      expiresAt: value.checkout.expiresAt, ...(value.checkout.continueUrl ? { continueUrl: value.checkout.continueUrl } : {}) },
+      expiresAt: value.checkout.expiresAt, ...(value.checkout.continueUrl ? { continueUrl: value.checkout.continueUrl } : {}),
+      ...(seller ? { seller: { id: seller.id, name: seller.name } } : {}) },
+    ...(value.checkout.cart ? { cart: cart(value.checkout.cart, lines) } : {}),
     ...(value.order ? { order: { id: String(value.order.id) } } : {}) };
 };
 // Mutation and recovery results: show the cart or checkout when the retailer confirmed one, otherwise a short state line.
 export const operationView = (value: { state?: string; outcome?: unknown }, lines?: ReadonlyMap<string, LineInfo>): View => {
   const outcome = value.outcome as { status?: string; error?: string; cart?: CartLike; checkout?: CheckoutLike & { cart?: CartLike } } | null | undefined;
   if (outcome?.status === 'succeeded' && outcome.cart) return cartView(outcome.cart, lines);
-  if (outcome?.status === 'succeeded' && outcome.checkout) return checkoutView({ checkout: outcome.checkout });
+  if (outcome?.status === 'succeeded' && outcome.checkout) return checkoutView({ checkout: outcome.checkout }, lines);
   return { v: 1, kind: 'status', state: value.state ?? 'unknown', ...(outcome?.error ? { error: outcome.error } : {}) };
 };
 
@@ -146,7 +151,10 @@ export const enrichedViews = (lookup: CatalogLineLookup) => {
   };
   return {
     cartView: async (raw: unknown): Promise<View> => cartView(raw, await idsFor(raw as CartLike)),
-    operationView: async (value: { state?: string; outcome?: unknown }): Promise<View> =>
-      operationView(value, await idsFor((value.outcome as { cart?: CartLike } | null | undefined)?.cart)),
+    operationView: async (value: { state?: string; outcome?: unknown }): Promise<View> => {
+      const outcome = value.outcome as { cart?: CartLike; checkout?: { cart?: CartLike } } | null | undefined;
+      return operationView(value, await idsFor(outcome?.cart ?? outcome?.checkout?.cart));
+    },
+    checkoutView: async (raw: unknown): Promise<View> => checkoutView(raw, await idsFor((raw as { checkout: CheckoutLike }).checkout.cart)),
   };
 };
