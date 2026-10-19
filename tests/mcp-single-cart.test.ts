@@ -74,6 +74,9 @@ test('one MCP shopping session keeps one cart: grouped search, active cart, refu
     assert(narrowed[1]!.items.length > 0 && narrowed[1]!.items.every(item => /^Áo/.test(item.title) && item.priceMinor >= 100000));
     const capped = (await run('search_products', { queries: ['áo thun', 'áo thun đen'], maxPrice: 100000 })).value.groups as { items: Item[] }[];
     assert(capped.every(group => group.items.length > 0 && group.items.every(item => item.priceMinor <= 100000)));
+    // Nothing in the price range is not "the shop does not sell it".
+    const pricey = await run('search_products', { query: 'áo trên 5 triệu', shoppingSession: session });
+    assert.deepEqual(pricey.structured?.items, []); assert.match(String(pricey.structured?.notice), /that price/);
     // Nothing matches: the part of the result hosts pass to the model says to report it and stop, so it does not retry.
     const nothing = await run('search_products', { query: 'kinh mat', shoppingSession: session });
     assert.deepEqual(nothing.structured?.items, []); assert.match(String(nothing.structured?.notice), /does not sell it/);

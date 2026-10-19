@@ -18,14 +18,14 @@ export const wordStartPattern = (term: string) => {
 // product must contain. The query is already normalized (lowercase, no accents, d for đ); VND has no fractional unit.
 export type PriceQuery = { text: string; min?: number; max?: number };
 const unitFactor: Record<string, number> = { k: 1e3, nghin: 1e3, ngan: 1e3, tr: 1e6, trieu: 1e6, vnd: 1, dong: 1, d: 1 };
-const amount = String.raw`(\d{1,3}(?:\.\d{3})+|\d+(?:[.,]\d+)?)\s*(k|nghin|ngan|trieu|tr|vnd|dong|d)?(?![a-z0-9])`;
-const start = String.raw`(?:^|\s)(?:gia\s+)?`;
+const amount = String.raw`(\d{1,3}(?:\.\d{3})+|\d+(?:[.,]\d+)?)\s*(k|nghin|ngan|trieu|tr|vnd|dong|d)?(?:\s*(?:dong|vnd|d))?(?![a-z0-9])`;
+const start = String.raw`(?:^|\s)(?:gia\s+)?(?:khoang\s+|tam\s+)?`;
 const pattern = (source: string) => new RegExp(source);
 const rangeFrom = pattern(String.raw`${start}tu\s+${amount}\s*(?:den|toi|-)\s*${amount}`);
 const rangeDash = pattern(String.raw`(?:^|\s)${amount}\s*-\s*${amount}`);
-const minBefore = pattern(String.raw`${start}(?:tren|tu|hon|lon hon|it nhat|toi thieu)\s+${amount}`);
+const minBefore = pattern(String.raw`${start}(?:tren|lon hon|dat hon|cao hon|nhieu hon|it nhat|toi thieu|tu|hon)\s+${amount}`);
 const minAfter = pattern(String.raw`(?:^|\s)${amount}\s*(?:tro len|tro nen)`);
-const maxBefore = pattern(String.raw`${start}(?:duoi|re hon|it hon|nho hon|khong qua|toi da)\s+${amount}`);
+const maxBefore = pattern(String.raw`${start}(?:duoi|re hon|it hon|nho hon|thap hon|khong qua|toi da)\s+${amount}`);
 const maxAfter = pattern(String.raw`(?:^|\s)${amount}\s*tro xuong`);
 function toVnd(digits: string, unit: string | undefined, fallbackUnit?: string) {
   const grouped = /^\d{1,3}(\.\d{3})+$/.test(digits);
@@ -49,10 +49,14 @@ export function parsePriceQuery(normalized: string): PriceQuery {
   };
   take(rangeFrom, range);
   take(rangeDash, match => (match[2] || match[4]) ? range(match) : false);
-  take(minBefore, match => { min = toVnd(match[1]!, match[2]); return true; });
-  take(minAfter, match => { min = toVnd(match[1]!, match[2]); return true; });
+  // Comparatives first: "re hon 200k" must not be read as the bare "hon 200k" (a minimum).
   take(maxBefore, match => { max = toVnd(match[1]!, match[2]); return true; });
   take(maxAfter, match => { max = toVnd(match[1]!, match[2]); return true; });
+  take(minBefore, match => { min = toVnd(match[1]!, match[2]); return true; });
+  take(minAfter, match => { min = toVnd(match[1]!, match[2]); return true; });
+  // Filler around a colour or a price is not a product word: "quan mau den", "gia tren 200k".
+  text = text.replace(/\s(?:mau)(?=\s)/g, ' ');
+  if (min !== undefined || max !== undefined) text = text.replace(/\sgia(?=\s)/g, ' ');
   return { text: text.replace(/\s+/g, ' ').trim(), ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) };
 }
 // Both bounds a search is held to: the ones typed into the query and the ones passed as arguments or UCP filters.

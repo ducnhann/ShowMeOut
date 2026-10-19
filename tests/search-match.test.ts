@@ -42,6 +42,11 @@ test('a price condition in the query becomes a bound, not a search word', () => 
     ['quan den duoi 1,5 trieu', 'quan den', undefined, 1500000],
     ['ao khong qua 200', 'ao', undefined, 200000],
     ['ao 200k tro len', 'ao', 200000, undefined],
+    ['ao re hon 200k', 'ao', undefined, 200000],
+    ['ao dat hon 200k', 'ao', 200000, undefined],
+    ['quan mau den', 'quan den', undefined, undefined],
+    ['ao tren 200 nghin dong', 'ao', 200000, undefined],
+    ['ao gia khoang tren 200k', 'ao', 200000, undefined],
     ['tu quan ao', 'tu quan ao', undefined, undefined],
     ['ao shirt-01', 'ao shirt-01', undefined, undefined],
   ];

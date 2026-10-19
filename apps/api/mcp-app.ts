@@ -108,6 +108,8 @@ const cart = (value: CartLike, lines?: ReadonlyMap<string, LineInfo>) => ({ id: 
 
 // After a search that finds nothing the model must report it, not retry: every retry would add another card to the chat.
 export const NO_MATCH_NOTICE = 'No product matched. This shop does not sell it. Tell the shopper that and stop: do not search again with other words or synonyms and do not suggest other products unless the shopper asks. The shopping card has its own search box.';
+// A search with a price bound that finds nothing: the shop may well sell the item, only not in that price range.
+export const NO_PRICE_MATCH_NOTICE = 'No product matched that price. The shop may sell the item at other prices. Tell the shopper that nothing was found in that price range and stop: do not search again with other words, and offer another price range only if the shopper asks.';
 export const productsView = (value: readonly ItemLike[] | { groups: { query: string; items: ItemLike[] }[]; notice?: string }): View => {
   if (!('groups' in value)) return { v: 1, kind: 'products', items: value.map(item), ...(value.length ? {} : { notice: NO_MATCH_NOTICE }) };
   const unique = new Map<string, ItemLike>();

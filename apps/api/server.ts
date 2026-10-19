@@ -7,14 +7,15 @@ import { z, ZodError } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { AppError } from '../../packages/contracts/errors.ts';
-import { ScopeSchema, MappingSchema, type Scope } from '../../packages/contracts/catalog.ts';
+import { ScopeSchema, MappingSchema, normalizeSearch, type Scope } from '../../packages/contracts/catalog.ts';
+import { mergeBounds, parsePriceQuery } from '../../packages/contracts/search.ts';
 import { approveMapping, catalogImageOrigins, getCatalogItem, preview, searchCatalog } from './catalog.ts';
 import { scoped } from './db.ts';
 import { enqueueImport } from '../worker/jobs.ts';
 import type { Principal } from './auth.ts';
 import { registerUcp, type UcpConfig } from './ucp.ts';
 import { registerMcpCommerce } from './mcp-commerce.ts';
-import { NO_MATCH_NOTICE, productsView, productView, registerMcpApp, toolResult, viewTool } from './mcp-app.ts';
+import { NO_MATCH_NOTICE, NO_PRICE_MATCH_NOTICE, productsView, productView, registerMcpApp, toolResult, viewTool } from './mcp-app.ts';
 import type { RetailerCommerce } from './operations.ts';
 import { registerUcpCommerce } from './ucp-commerce.ts';
 import { commerceCapabilities } from '../../packages/contracts/ucp/commerce.ts';
@@ -202,10 +203,15 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       const { query, queries, limit, minPrice, maxPrice } = args;
       if ((query === undefined) === (queries === undefined)) throw new AppError('invalid_search');
       const price = { ...(minPrice === undefined ? {} : { min: minPrice }), ...(maxPrice === undefined ? {} : { max: maxPrice }) };
+      const bounded = (text: string) => Object.keys(price).length > 0 || Object.keys(mergeBounds(parsePriceQuery(normalizeSearch(text)))).length > 0;
       try {
-      if (query !== undefined) return await searchCatalog(pool, config.scope, query, limit, 'claude', price);
+      if (query !== undefined) {
+        const items = await searchCatalog(pool, config.scope, query, limit, 'claude', price);
+        return items.length || !bounded(query) ? items : { groups: [{ query, items }], notice: NO_PRICE_MATCH_NOTICE };
+      }
       const groups = [];
       for (const each of queries!) groups.push({ query: each, items: await searchCatalog(pool, config.scope, each, limit, 'claude', price) });
+      if (groups.every(group => group.items.length === 0) && queries!.some(bounded)) return { groups, notice: NO_PRICE_MATCH_NOTICE };
       return { groups };
       } catch (error) {
         if (!(error instanceof AppError) || error.code !== 'channel_disabled') throw error;
