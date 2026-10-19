@@ -2,8 +2,8 @@ import {AppError} from '../../packages/contracts/errors.ts';
 import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
-import { normalizeSearch, type Scope } from '../../packages/contracts/catalog.ts';
-import { matchesSearch, searchTerms } from '../../packages/contracts/search.ts';
+import { normalizeSearch, searchableText, type Scope } from '../../packages/contracts/catalog.ts';
+import { matchesSearch, mergeBounds, parsePriceQuery, searchTerms } from '../../packages/contracts/search.ts';
 import { ucpValidator } from '../../packages/contracts/ucp/validate.ts';
 import { currentGeneration, listCatalogItems } from './catalog.ts';
 import { commerceCapabilities } from '../../packages/contracts/ucp/commerce.ts';
@@ -119,7 +119,7 @@ export function registerUcp(app: FastifyInstance, pool: Pool, scope: Scope, orig
       let result: Record<string, unknown>;
       if (path === 'search') {
         const query = typeof body.query === 'string' ? body.query : '';
-        if ((!query.trim() && !Object.keys(filters).length) || query.length > 200) {
+        if ((!normalizeSearch(query) && !Object.keys(filters).length) || query.length > 200) {
           const denied = error(capability, 'invalid_request', 'A query or supported filter is required');
           return reply.code(denied.status).send(denied.body);
         }
@@ -129,9 +129,14 @@ export function registerUcp(app: FastifyInstance, pool: Pool, scope: Scope, orig
           const denied = error(capability, 'invalid_request', 'Page limit must be between 1 and 50');
           return reply.code(denied.status).send(denied.body);
         }
-        const terms = searchTerms(normalizeSearch(query));
-        const matching = all.filter(group => group.some(item => matchesSearch(normalizeSearch(`${item.title} ${item.retailerVariantId}`), terms) &&
-          matchesPrice(item)));
+        // A price typed into the query ("ao tren 200k") is a bound too; it joins filters.price. Each product keeps only the
+        // variants that match, so "quan den" does not show the white ones.
+        const parsed = parsePriceQuery(normalizeSearch(query));
+        const bounds = mergeBounds(parsed, { ...(price.min === undefined ? {} : { min: Number(price.min) }), ...(price.max === undefined ? {} : { max: Number(price.max) }) });
+        const terms = searchTerms(parsed.text);
+        const matching = all.map(group => group.filter(item => matchesSearch(searchableText({ ...item, variantId: item.retailerVariantId }), terms) &&
+          (bounds.min === undefined || (item.priceMinor as number) >= bounds.min) &&
+          (bounds.max === undefined || (item.priceMinor as number) <= bounds.max))).filter(group => group.length);
         const generation = await currentGeneration(pool, scope) ?? 0;
         const fingerprint = createHash('sha256').update(JSON.stringify({ query, filters })).digest('hex').slice(0, 16);
         let offset = 0;

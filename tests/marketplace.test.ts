@@ -67,6 +67,18 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     assert(tops.length > 0 && tops.every(row => row.category === 'ao'));
     assert((await searchCatalog(pool, scope, 'quan', 50)).every(row => row.category === 'quan'));
     assert.equal((await searchCatalog(pool, scope, 'tiem pho', 50)).length, 0);
+    // A colour narrows to that colour ("den" is black, not denim); a price in the query is a bound, not a word to find.
+    const black = await searchCatalog(pool, scope, 'quần đen', 50);
+    assert(black.length > 0 && black.every(row => row.category === 'quan' && row.options?.color === 'đen'));
+    const dear = await searchCatalog(pool, scope, 'áo trên 200k', 50);
+    assert(dear.length > 0 && dear.every(row => row.category === 'ao' && row.priceMinor! >= 200000));
+    const cheap = await searchCatalog(pool, scope, 'quần dưới 200 nghìn', 50);
+    assert(cheap.length > 0 && cheap.every(row => row.category === 'quan' && row.priceMinor! <= 200000));
+    const range = await searchCatalog(pool, scope, 'áo từ 150k đến 190k', 50);
+    assert(range.length > 0 && range.every(row => row.category === 'ao' && row.priceMinor! >= 150000 && row.priceMinor! <= 190000));
+    assert.equal((await searchCatalog(pool, scope, 'áo', 50, undefined, { min: 200000 })).every(row => row.priceMinor! >= 200000), true);
+    assert.equal((await searchCatalog(pool, scope, 'áo trên 5 triệu', 50)).length, 0);
+    assert.equal((await searchCatalog(pool, scope, 'áo khoác den', 50)).length, 0); // The "denim" jacket is not black.
     assert.equal((await searchCatalog(pool, scope, 'hoodie den', 1)).find(row => row.seller?.id === 'tiem-ao-pho' && row.options?.size === 'L')?.availability, 'out_of_stock');
 
     // The retailer prices each offer from its own snapshot and applies the bundle before SAVE10.
@@ -119,6 +131,17 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     assert.deepEqual(offer.options, [{ name: 'size', label: fast.options!.size }, { name: 'color', label: fast.options!.color }]);
     assert.equal(offer.seller.name, fast.seller!.name); assert.equal(offer.price.amount, fast.priceMinor);
     assert.deepEqual(offer.metadata.showmeout.delivery, fast.delivery); assert.equal(offer.metadata.showmeout.snapshotFresh, true);
+    // UCP answers the same questions: only the matching variants of a product, and a price in the query or in filters.price bounds them.
+    const ucpSearch = async (payload: unknown) => (await api!.inject({ method: 'POST', url: '/ucp/catalog/search',
+      headers: { host: 'business.example', 'ucp-agent': `profile="${platformUrl}"`, 'request-id': randomUUID() }, payload: payload as object })).json().products as
+      { title: string; variants: { price: { amount: number }; options: { name: string; label: string }[] }[] }[];
+    const ucpBlack = await ucpSearch({ query: 'quần đen' });
+    assert(ucpBlack.length > 0 && ucpBlack.every(item => /^Quần/.test(item.title) && item.variants.every(each => each.options.some(option => option.name === 'color' && option.label === 'đen'))));
+    const ucpDear = await ucpSearch({ query: 'áo trên 200k' });
+    assert(ucpDear.length > 0 && ucpDear.every(item => /^Áo/.test(item.title) && item.variants.every(each => each.price.amount >= 200000)));
+    const ucpFiltered = await ucpSearch({ query: 'áo', filters: { price: { max: 100000 } }, context: { currency: 'VND' } });
+    assert(ucpFiltered.length > 0 && ucpFiltered.every(item => item.variants.every(each => each.price.amount <= 100000)));
+    assert.deepEqual(await ucpSearch({ query: 'áo dưới 50k' }), []);
     const proof = guestToken();
     const headers = () => ({ host: 'business.example', 'content-type': 'application/json', 'ucp-agent': `profile="${platformUrl}"`,
       'x-shopping-session': proof, 'request-id': randomUUID(), 'idempotency-key': randomUUID() });

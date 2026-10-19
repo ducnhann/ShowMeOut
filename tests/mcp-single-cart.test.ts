@@ -68,6 +68,12 @@ test('one MCP shopping session keeps one cart: grouped search, active cart, refu
     assert.equal(found.structured?.items.length, new Set(groups.flatMap(group => group.items.map(item => item.id))).size);
     const shirt = groups[0]!.items[0]!; const jeans = groups[1]!.items[0]!;
     assert.match(shirt.title, /Áo thun/); assert.match(jeans.title, /Quần jean/);
+    // Colour and price stated in a query narrow the answer, also in a grouped call; explicit bounds apply to every query.
+    const narrowed = (await run('search_products', { queries: ['quần đen', 'áo trên 100k'], shoppingSession: session })).value.groups as { items: Item[] }[];
+    assert(narrowed[0]!.items.length > 0 && narrowed[0]!.items.every(item => /^Quần.* đen /.test(item.title)));
+    assert(narrowed[1]!.items.length > 0 && narrowed[1]!.items.every(item => /^Áo/.test(item.title) && item.priceMinor >= 100000));
+    const capped = (await run('search_products', { queries: ['áo thun', 'áo thun đen'], maxPrice: 100000 })).value.groups as { items: Item[] }[];
+    assert(capped.every(group => group.items.length > 0 && group.items.every(item => item.priceMinor <= 100000)));
     // Nothing matches: the part of the result hosts pass to the model says to report it and stop, so it does not retry.
     const nothing = await run('search_products', { query: 'kinh mat', shoppingSession: session });
     assert.deepEqual(nothing.structured?.items, []); assert.match(String(nothing.structured?.notice), /does not sell it/);
