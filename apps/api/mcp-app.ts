@@ -66,8 +66,10 @@ const cartOutput = z.object({ id: z.string(), status: z.string(), revision: z.nu
   vouchers: z.array(z.object({ code: z.string(), status: z.string() })),
   // Automatic bundle promotions the retailer applied; they are part of discount.
   promotions: z.array(z.object({ code: z.string(), title: z.string(), amount: z.number() })).optional() });
+const checkoutOutput = z.object({ id: z.string(), status: z.string(), total: z.number(), currency: z.string(), expiresAt: z.string(),
+  continueUrl: z.string().optional(), seller: z.object({ id: z.string(), name: z.string() }).optional() });
 export const viewOutputSchema = z.object({
-  v: z.literal(1), kind: z.enum(['products', 'product', 'cart', 'checkout', 'status']),
+  v: z.literal(1), kind: z.enum(['products', 'product', 'cart', 'checkout', 'checkouts', 'status']),
   items: z.array(itemOutput).optional(),
   // A multi-query search: items holds each product once, groups list them per query in result order.
   groups: z.array(z.object({ query: z.string(), itemIds: z.array(z.string()) })).optional(),
@@ -75,8 +77,9 @@ export const viewOutputSchema = z.object({
   // kind 'cart' without cart: the session has no open cart (get_active_cart).
   cart: cartOutput.optional(),
   // kind 'checkout' may carry cart: the lines of that checkout (one seller's lines), and seller: whose retailer page confirms it.
-  checkout: z.object({ id: z.string(), status: z.string(), total: z.number(), currency: z.string(), expiresAt: z.string(),
-    continueUrl: z.string().optional(), seller: z.object({ id: z.string(), name: z.string() }).optional() }).optional(),
+  checkout: checkoutOutput.optional(),
+  // kind 'checkouts': the bill split per seller, one checkout (and its lines) per seller; error names a seller that could not be done.
+  checkouts: z.array(z.object({ checkout: checkoutOutput, cart: cartOutput.optional() })).optional(),
   order: z.object({ id: z.string() }).optional(), state: z.string().optional(), error: z.string().optional(),
   // Said to the model after an empty search, in the part of the result hosts do pass on (the view ignores it).
   notice: z.string().optional(),
@@ -135,8 +138,20 @@ export const checkoutView = (raw: unknown, lines?: ReadonlyMap<string, LineInfo>
     ...(value.order ? { order: { id: String(value.order.id) } } : {}) };
 };
 // Mutation and recovery results: show the cart or checkout when the retailer confirmed one, otherwise a short state line.
-export const operationView = (value: { state?: string; outcome?: unknown }, lines?: ReadonlyMap<string, LineInfo>): View => {
+type OperationLike = { state?: string; outcome?: unknown; more?: { state?: string; outcome?: unknown }[] };
+export const operationView = (value: OperationLike, lines?: ReadonlyMap<string, LineInfo>): View => {
   const outcome = value.outcome as { status?: string; error?: string; cart?: CartLike; checkout?: CheckoutLike & { cart?: CartLike } } | null | undefined;
+  if (outcome?.status === 'succeeded' && outcome.checkout && value.more?.length) {
+    const all = [value, ...value.more];
+    const done = all.map(entry => entry.outcome as { status?: string; error?: string; checkout?: CheckoutLike & { cart?: CartLike } } | null | undefined)
+      .filter(entry => entry?.status === 'succeeded' && entry.checkout);
+    const failed = all.find(entry => entry.state !== 'succeeded');
+    const error = failed ? (failed.outcome as { error?: string } | null)?.error ?? failed.state : undefined;
+    return { v: 1, kind: 'checkouts', checkouts: done.map(entry => {
+      const view = checkoutView({ checkout: entry!.checkout! }, lines) as { checkout: unknown; cart?: unknown };
+      return { checkout: view.checkout, ...(view.cart ? { cart: view.cart } : {}) };
+    }), ...(error ? { error } : {}) } as View;
+  }
   if (outcome?.status === 'succeeded' && outcome.cart) return cartView(outcome.cart, lines);
   if (outcome?.status === 'succeeded' && outcome.checkout) return checkoutView({ checkout: outcome.checkout }, lines);
   return { v: 1, kind: 'status', state: value.state ?? 'unknown', ...(outcome?.error ? { error: outcome.error } : {}) };
@@ -153,9 +168,11 @@ export const enrichedViews = (lookup: CatalogLineLookup) => {
   };
   return {
     cartView: async (raw: unknown): Promise<View> => cartView(raw, await idsFor(raw as CartLike)),
-    operationView: async (value: { state?: string; outcome?: unknown }): Promise<View> => {
-      const outcome = value.outcome as { cart?: CartLike; checkout?: { cart?: CartLike } } | null | undefined;
-      return operationView(value, await idsFor(outcome?.cart ?? outcome?.checkout?.cart));
+    operationView: async (value: OperationLike): Promise<View> => {
+      const carts = [value, ...(value.more ?? [])].map(entry => {
+        const outcome = entry.outcome as { cart?: CartLike; checkout?: { cart?: CartLike } } | null | undefined;
+        return outcome?.cart ?? outcome?.checkout?.cart; }).filter((cart): cart is CartLike => Boolean(cart));
+      return operationView(value, await idsFor(carts.length ? { ...carts[0]!, items: carts.flatMap(cart => cart.items) } : undefined));
     },
     checkoutView: async (raw: unknown): Promise<View> => checkoutView(raw, await idsFor((raw as { checkout: CheckoutLike }).checkout.cart)),
   };

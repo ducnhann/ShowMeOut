@@ -379,9 +379,9 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     else if (data.kind === 'checkout' && data.checkout) {
       S.op = null; S.cart = null; if (data.cart) S.lastCart = data.cart;
       S.checkouts[data.checkout.id] = data.checkout;
-    } else if (data.kind === 'checkouts') {
+    } else if (data.kind === 'checkouts' && Array.isArray(data.checkouts)) {
       S.op = null; S.cart = null;
-      data.list.forEach(function (d) { S.checkouts[d.checkout.id] = d.checkout; });
+      data.checkouts.forEach(function (d) { S.checkouts[d.checkout.id] = d.checkout; });
     }
     else if (data.kind === 'status' && data.state !== 'unknown_outcome') S.op = null;
   }
@@ -434,7 +434,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     else if (data.kind === 'cart' && data.cart) cart(data.cart);
     else if (data.kind === 'cart') noCart();
     else if (data.kind === 'checkout' && data.checkout) checkout(data);
-    else if (data.kind === 'checkouts') splitCheckouts(data);
+    else if (data.kind === 'checkouts' && Array.isArray(data.checkouts)) splitCheckouts(data);
     else if (data.kind === 'status') status(data);
     else add(app, el('p', 'muted', 'Kết quả này chưa có giao diện. Xem nội dung văn bản ở trên.'));
     add(app, noticeEl);
@@ -1020,11 +1020,11 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
   function checkoutEach(c, shops) {
     var made = [];
     function next(i, revision) {
-      if (i >= shops.length) return Promise.resolve({ v: 1, kind: 'checkouts', list: made });
+      if (i >= shops.length) return Promise.resolve({ v: 1, kind: 'checkouts', checkouts: made });
       return mutate({ type: 'create_checkout', cartId: c.id, expectedRevision: revision, sellerId: shops[i].id }).then(function (d) {
         if (d.kind !== 'checkout' || !d.checkout) {
           if (!made.length) return d;
-          return { v: 1, kind: 'checkouts', list: made, error: d.error || d.state };
+          return { v: 1, kind: 'checkouts', checkouts: made, error: d.error || d.state };
         }
         made.push(d);
         return next(i + 1, revision + 1);
@@ -1035,10 +1035,10 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
   // The bill split per seller: every checkout with its own lines, total and button to that seller's retailer page.
   function splitCheckouts(d) {
     header('Thanh toán theo từng nhà bán', { nobag: true });
-    add(app, el('p', '', 'Đơn được tách thành ' + d.list.length + ' phần, mỗi nhà bán một trang xác nhận riêng. Hãy xác nhận lần lượt từng trang.'));
+    add(app, el('p', '', 'Đơn được tách thành ' + d.checkouts.length + ' phần, mỗi nhà bán một trang xác nhận riêng. Hãy xác nhận lần lượt từng trang.'));
     if (d.error) add(app, el('p', 'bad', 'Chưa tạo được hết: ' + describeError(d.error) + ' Phần còn lại vẫn ở trong giỏ.'));
     var grand = 0;
-    d.list.forEach(function (one) {
+    d.checkouts.forEach(function (one) {
       var c = one.checkout; grand += c.total;
       var name = c.seller && c.seller.name ? c.seller.name : 'Retailer';
       var box = el('div', 'grp');

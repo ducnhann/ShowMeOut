@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
-import { localPostgres } from '../scripts/local-postgres.ts';
+import { localPostgres, availablePort } from '../scripts/local-postgres.ts';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { AppError } from '../packages/contracts/errors.ts';
 import { database } from '../apps/api/db.ts';
 import { marketplaceRetailerItems, retailerItems } from '../packages/contracts/retailer-fixture.ts';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
@@ -135,6 +138,59 @@ test('UCP names the seller on every line and checks a multi-seller cart out per 
     assert.equal((await call('GET', '/active-cart')).body.cart, null);
   } finally {
     await api?.close(); await retailer.close(); await pool.end(); await retailerDb.end();
+    await pg.postgres.stop(); await rm(pg.directory, { recursive: true, force: true });
+  }
+});
+
+test('MCP: create_checkout without a seller on a two-seller cart returns both checkouts, each with its own retailer link', { timeout: 120000 }, async () => {
+  const pg = await localPostgres(); const pool = database(pg.databaseUrl); const retailerDb = database(pg.retailerUrl);
+  const scope: Scope = { tenant: randomUUID(), environment: 'test' }; const token = randomUUID() + randomUUID();
+  const retailer = retailerServer(retailerDb, token, { hostedOrigin: 'https://retailer.example' });
+  let mcp: ReturnType<typeof apiServer> | undefined; let agent: Client | undefined;
+  try {
+    await seedRetailer(retailerDb, marketplaceRetailerItems(), 3);
+    const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: 0 });
+    const mapping = await approveMapping(pool, scope, defaultMapping, 'split-mcp-test');
+    await enqueueImport(pool, scope, mapping); await runImportJob(pool, scope, retailerOrigin, token, true);
+    const shirts = await searchCatalog(pool, scope, 'ao thun xanh', 1);
+    const official = shirts.find(row => row.seller?.id === 'smo-official' && row.options?.size === 'M')!;
+    const kho = shirts.find(row => row.seller?.id === 'kho-24h' && row.options?.size === 'M')!;
+    const port = await availablePort(); const origin = `http://127.0.0.1:${port}`;
+    mcp = apiServer(pool, { origin, issuer: 'https://identity.example/', scope, guestShopping: true,
+      authenticate: async () => { throw new AppError('unauthorized', 401); },
+      commerce: { retailer: retailerOperations(retailerOrigin, token, true, 'https://retailer.example') } });
+    await mcp.listen({ host: '127.0.0.1', port });
+    agent = new Client({ name: 'split-mcp', version: '1' });
+    await agent.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`)));
+    const client = agent;
+    const run = async (name: string, args: Record<string, unknown> = {}) => {
+      const result = await client.callTool({ name, arguments: args });
+      const text = (result.content as { text: string }[])[0]!.text;
+      assert(!result.isError, `${name}: ${text}`);
+      return { value: JSON.parse(text), structured: result.structuredContent as Record<string, any> };
+    };
+    const { shoppingSession } = (await run('start_shopping_session')).value;
+    const mutate = async (args: Record<string, unknown>) => {
+      const prepared = (await run('prepare_mutation', { shoppingSession, ...args })).value;
+      return run('execute_mutation', { shoppingSession, id: prepared.id });
+    };
+    const cart = (await mutate({ type: 'create_cart', items: [{ variantId: official.id, quantity: 1 }, { variantId: kho.id, quantity: 1 }] })).value.outcome.cart;
+    // As a model would: one create_checkout, no seller named.
+    const done = await mutate({ type: 'create_checkout', cartId: cart.id, expectedRevision: cart.revision });
+    assert.equal(done.structured.kind, 'checkouts');
+    assert.deepEqual(done.structured.checkouts.map((entry: any) => entry.checkout.seller.name).sort(), ['Kho Thời Trang 24h', 'ShowMeOut Official']);
+    const links = done.structured.checkouts.map((entry: any) => entry.checkout.continueUrl);
+    assert.equal(new Set(links).size, 2); assert(links.every((url: string) => url.startsWith('https://retailer.example/checkout/continue?token=')));
+    assert(done.structured.checkouts.every((entry: any) => entry.cart.items.length === 1));
+    assert.equal(done.value.more.length, 1);
+    assert.equal((await run('get_active_cart', { shoppingSession })).value.cart, null); // Every seller checked out.
+    // A retried execute of the same operation sends nothing new and still lists both.
+    const checkouts = (await retailerDb.query('SELECT count(*)::int AS n FROM checkouts')).rows[0].n;
+    const again = await run('execute_mutation', { shoppingSession, id: done.value.id });
+    assert.equal(again.structured.checkouts.length, 2);
+    assert.equal((await retailerDb.query('SELECT count(*)::int AS n FROM checkouts')).rows[0].n, checkouts);
+  } finally {
+    await agent?.close(); await mcp?.close(); await retailer.close(); await pool.end(); await retailerDb.end();
     await pg.postgres.stop(); await rm(pg.directory, { recursive: true, force: true });
   }
 });

@@ -8,7 +8,8 @@ import { AppError } from '../../packages/contracts/errors.ts';
 import { guestIdleMinutes } from '../../packages/contracts/guest-session.ts';
 import { catalogLinesByRetailerVariant, getCatalogItem } from './catalog.ts';
 import { enrichedViews, toolResult, viewTool } from './mcp-app.ts';
-import { executeOperation, getOperation, listRecentOperations, prepareOperation, readActiveCart, readCart, recoverOperation, syncCheckout,
+import { createHash } from 'node:crypto';
+import { executeOperation, getOperation, listRecentOperations, operationInput, prepareOperation, readActiveCart, readCart, recoverOperation, syncCheckout,
   type RetailerCommerce, type RetailerIntent } from './operations.ts';
 
 const line = z.object({ variantId: z.string().uuid(), quantity: z.number().int().min(1).max(20) }).strict();
@@ -79,11 +80,49 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
     const { shoppingSession: _session, operationId, ...mutation } = args;
     return prepareOperation(pool, scope, owner, await intentFor(mutation), operationId, { singleCart: true });
   }));
+  // A checkout without a seller on a cart with several sellers: the retailer checks out the first seller, and the remaining
+  // sellers are checked out here in turn, so one action gives every seller its own checkout and retailer page. Each follow-up
+  // has an operation id derived from the first, so a retried execute_mutation finds and reuses them instead of sending more.
+  const derivedId = (id: string, n: number) => {
+    const bytes = createHash('sha256').update(`${id}:seller:${n}`).digest(); bytes[6] = (bytes[6]! & 15) | 80; bytes[8] = (bytes[8]! & 63) | 128;
+    const hex = bytes.subarray(0, 16).toString('hex'); return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+  };
+  const checkoutEverySeller = async (owner: Awaited<ReturnType<typeof ownerFor>>, id: string, first: { state: string; outcome: unknown }) => {
+    const outcome = first.outcome as { checkout?: { sourceCartId?: string } } | null;
+    if (first.state !== 'succeeded' || !outcome?.checkout?.sourceCartId) return first;
+    const input = await operationInput(pool, scope, owner, id);
+    if (input?.type !== 'create_checkout' || input.sellerId) return first;
+    const more = []; let last = outcome;
+    for (let n = 1; n < 10 && last?.checkout?.sourceCartId; n++) {
+      const next = derivedId(id, n);
+      const known = await getOperation(pool, scope, owner, next).then(() => true, error => {
+        if (error instanceof AppError && error.code === 'operation_not_found') return false; throw error; });
+      if (!known) {
+        const cart = await readCart(pool, scope, owner, input.cartId, retailer);
+        if (cart.status !== 'active') break;
+        await prepareOperation(pool, scope, owner, { type: 'create_checkout', cartId: input.cartId, expectedRevision: cart.revision as number }, next, { singleCart: true });
+      }
+      const step = await executeOperation(pool, scope, owner, next, retailer);
+      more.push(step);
+      if (step.state !== 'succeeded') break;
+      last = step.outcome as typeof outcome;
+    }
+    // The last seller's checkout takes the open cart itself and comes back without its lines: read them for the view.
+    for (const step of more) {
+      const checkout = (step.outcome as { checkout?: { id: string; cart?: unknown } } | null)?.checkout;
+      if (step.state === 'succeeded' && checkout && !checkout.cart)
+        step.outcome = { ...(step.outcome as object), checkout: { ...checkout, cart: (await syncCheckout(pool, scope, owner, checkout.id, retailer)).checkout.cart } };
+    }
+    return { ...first, more };
+  };
   server.registerTool('execute_mutation', {
-    description: 'Execute a prepared synthetic operation once. If the result is unknown_outcome, use recover_mutation or recent_operations; never prepare a new operation to work around uncertainty. Creating a checkout returns a retailer-hosted continueUrl (the confirmation page of that seller) for buyer confirmation. A succeeded result already contains (and on supporting hosts displays) the updated cart or checkout, so do not call get_cart or get_checkout just to show it again.',
+    description: 'Execute a prepared synthetic operation once. If the result is unknown_outcome, use recover_mutation or recent_operations; never prepare a new operation to work around uncertainty. Creating a checkout returns a retailer-hosted continueUrl (the confirmation page of that seller) for buyer confirmation; a create_checkout without sellerId on a cart with several sellers checks out every seller and returns them all under more, each with its own continueUrl: give the shopper every link. A succeeded result already contains (and on supporting hosts displays) the updated cart or checkout, so do not call get_cart or get_checkout just to show it again.',
     title: 'Apply prepared change', annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     inputSchema: ownedSchema, ...viewTool,
-  }, args => result(async () => executeOperation(pool, scope, await ownerFor(args, true), args.id, retailer), operationView));
+  }, args => result(async () => {
+    const owner = await ownerFor(args, true);
+    return checkoutEverySeller(owner, args.id, await executeOperation(pool, scope, owner, args.id, retailer));
+  }, operationView));
   server.registerTool('recover_mutation', {
     description: 'Look up the retailer outcome of an uncertain operation without sending another mutation.', inputSchema: ownedSchema,
     title: 'Recover uncertain change', annotations: read, ...viewTool,
