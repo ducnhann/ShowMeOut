@@ -73,15 +73,25 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
   const failure = failureInfo ? stepLabel + (failureInfo.step === 'active_cart' ? ' read ' : ' ') + categoryLabel : '';
   const status = failureInfo?.httpStatus;
   const failureStatus = Number.isInteger(status) && status! >= 100 && status! <= 599 ? ' (HTTP ' + status + ')' : '';
-  const commerce = '<section id="shopping-state" data-csrf="' + escape(csrf) + '" data-revision="' + escape(revision) + '"><div class="shop-heading"><h2>Your retailer cart</h2><a href="/">Refresh status / Back to shop</a></div>' +
-    (state?.summary ? '<p role="status">' + escape(state.summary) + '</p>' : '') +
-    (state?.unavailable && failureInfo?.step === 'shopping_session' && status === 401 ? '<p role="alert">Your guest shopping session ended after ' +
+  const checkouts = [...checkoutsOf(state ?? {})].reverse();
+  const items = (state?.cart?.body.line_items ?? []) as any[];
+  const count = items.reduce((sum: number, line: any) => sum + Number(line.quantity ?? 0), 0);
+  const shopCount = sellerGroups(items).length;
+  // The cart is one card: a header with the item count, one block per shop, totals and actions, then the checkouts waiting for
+  // confirmation (one per shop, each with its own retailer page).
+  const commerce = '<section id="shopping-state" class="cart-card" aria-labelledby="cart-title" data-csrf="' + escape(csrf) + '" data-revision="' + escape(revision) + '">' +
+    '<div class="cart-head"><span class="cart-icon" aria-hidden="true">' + bagIcon + '</span><div class="cart-heading"><h2 id="cart-title">Your retailer cart</h2><p>' +
+    (count ? count + (count === 1 ? ' item' : ' items') + (shopCount > 1 ? ' from ' + shopCount + ' shops' : '') : 'No items yet') +
+    '</p></div><a class="cart-refresh" href="/">Refresh status</a></div>' +
+    (state?.summary ? '<p class="cart-note" role="status">' + escape(state.summary) + '</p>' : '') +
+    (state?.unavailable && failureInfo?.step === 'shopping_session' && status === 401 ? '<p class="cart-alert" role="alert">Your guest shopping session ended after ' +
       guestIdleMinutes() + ' minutes without activity, so its cart was cleared. Refresh the page to start a new session.</p>' :
-      state?.unavailable ? '<p role="alert">Current shopping state is unavailable. Changes are disabled. Refresh to review confirmed state.' +
+      state?.unavailable ? '<p class="cart-alert" role="alert">Current shopping state is unavailable. Changes are disabled. Refresh to review confirmed state.' +
       (failure ? ' ' + escape(failure + failureStatus) + '.' : '') + '</p>' : '') +
-    (state?.cart ? shoppingResource(state.cart, 'cart', disabled) : '<p>Your active cart is empty. Select an offer, then add it.</p>') +
-    (checkoutsOf(state ?? {}).length > 1 ? '<h3 class="split-note">Your bill is split per shop: confirm each checkout on the retailer page of that shop.</h3>' : '') +
-    [...checkoutsOf(state ?? {})].reverse().map(checkout => shoppingResource(checkout, 'checkout', disabled)).join('') +
+    (state?.cart && items.length ? shoppingResource(state.cart, 'cart', disabled) :
+      '<div class="cart-empty"><p><strong>Your cart is empty.</strong></p><p>Pick an offer on a product card, then add it to the cart.</p></div>') +
+    (checkouts.length ? '<div class="checkouts"><h3 class="split-note">' + (checkouts.length > 1 ? 'Your bill is split per shop: confirm each checkout on the retailer page of that shop.' :
+      'Checkout') + '</h3>' + checkouts.map(checkout => shoppingResource(checkout, 'checkout', disabled)).join('') + '</div>' : '') +
     '<p id="commerce-status" role="status" aria-live="polite">' + (pending ? 'Outcome pending. Recover the original request before another change.' : '') + '</p>' +
     '<button id="recover-shopping" data-key="' + escape(state?.pending?.key) + '"' + (pending ? '' : ' hidden') + '>Recover original request</button></section>';
   const latest = [...messages].reverse().find(message => message.results?.length)?.results ?? [];
@@ -112,28 +122,48 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
     '></textarea><button type="submit" aria-label="Send message"' + (!available || !csrf ? ' disabled' : '') + '>↑</button></div><p id="chat-status" role="status" aria-live="polite"></p><small>Synthetic shopping. No payment collected. Selection is separate from adding.</small></form></main></div><footer>Powered by your independent UCP client</footer></body></html>';
 }
 
+const statusLabels: Record<string, string> = { requires_escalation: 'Waiting for your confirmation', completed: 'Order placed', incomplete: 'Expired', canceled: 'Canceled' };
+const totalLabels: Record<string, string> = { subtotal: 'Subtotal', discount: 'Discount', total: 'Total' };
+const bagIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/></svg>';
 function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'cart'|'checkout', disabled: boolean) {
   const body = resource.body;
-  const editable = kind === 'cart' || body.status === 'requires_escalation';
-  const messages = (body.messages ?? []).map((message: any) => '<p>' + escape(message.content) + '</p>').join('');
-  const totals = (body.totals ?? []).map((total: any) => '<p>' + escape(total.type) + ': ' + escape(money({amount:total.amount,currency:body.currency})) + '</p>').join('');
-  const line = (line: any) => '<div class="cart-line"><label>' + escape(line.item.title) + ' · ' + escape(money({amount:line.item.price,currency:body.currency})) +
-    ' each <input name="quantity_' + escape(line.item.id) + '" aria-label="Quantity for ' + escape(line.item.title) + '" type="number" min="0" max="20" value="' + line.quantity + '" required' + (!editable ? ' disabled' : '') + '></label>' +
-    (editable ? '<button type="button" data-remove="' + escape(line.item.id) + '">Remove item</button>' : '') + '</div>';
-  // The bill is split per shop (seller): the cart shows one section per shop, each with its own checkout and retailer page.
+  const cart = kind === 'cart';
+  const editable = cart || body.status === 'requires_escalation';
+  const amount = (value: number) => escape(money({amount:value,currency:body.currency}));
+  const messages = (body.messages ?? []).map((message: any) => '<p class="cart-msg">' + escape(message.content) + '</p>').join('');
+  const line = (line: any) => '<div class="cart-line"><div class="line-info"><span class="line-title">' + escape(line.item.title) + '</span><span class="line-unit">' +
+    amount(line.item.price) + ' each</span></div>' +
+    (cart ? '<input class="line-qty" name="quantity_' + escape(line.item.id) + '" aria-label="Quantity for ' + escape(line.item.title) + '" type="number" min="0" max="20" value="' + line.quantity + '" required>' :
+      '<span class="line-qty-read">× ' + escape(line.quantity) + '</span>') +
+    '<span class="line-total">' + amount(line.item.price * line.quantity) + '</span>' +
+    (cart ? '<button type="button" class="line-remove" data-remove="' + escape(line.item.id) + '" aria-label="Remove ' + escape(line.item.title) + '">×</button>' : '') + '</div>';
+  // The bill is split per shop (seller): one block per shop; with several shops in the cart each block has its own checkout.
   const shops = sellerGroups(body.line_items);
-  const lines = shops.length > 1 ? shops.map(group => '<section class="shop-group"><h4>' + escape(group.name ?? 'Retailer') +
-    '</h4>' + group.lines.map(line).join('') + '<p class="muted">Shop subtotal: ' + escape(money({amount:group.lines.reduce((sum: number, entry: any) => sum + entry.item.price * entry.quantity, 0),currency:body.currency})) + '</p>' +
-    (kind === 'cart' && editable && group.id ? '<button name="action" value="checkout:' + escape(group.id) + '">Create checkout with ' + escape(group.name ?? 'this shop') + '</button>' : '') +
-    '</section>').join('') : body.line_items.map(line).join('');
   const shop = shops.length === 1 && shops[0]!.name ? shops[0]!.name : undefined;
-  return '<article class="owned-resource"><h3>' + (kind === 'cart' ? 'Active cart' : 'Checkout' + (shop ? ' · ' + escape(shop) : '') + ' · ' + escape(body.status)) + '</h3>' + messages + totals +
-    '<form class="commerce-form" data-kind="' + kind + '" data-id="' + escape(body.id) + '" data-revision="' + escape(responseRevision(resource)) + '" data-key="' + randomUUID() + '"><fieldset' + (disabled || !editable ? ' disabled' : '') + '><legend>Retailer-confirmed items' + (kind === 'cart' && shop ? ' from ' + escape(shop) : '') + '</legend>' + lines +
-    (editable ? '<label>Voucher codes, separated by commas <input name="codes" maxlength="400" value="' + escape((body.discounts?.codes ?? []).join(',')) + '" placeholder="SAVE10"></label><div class="commerce-buttons"><button name="action" value="update">Update quantities and vouchers</button><button type="button" data-clear-vouchers>Remove vouchers</button><button name="action" value="cancel">Cancel ' + kind + '</button>' +
-      (kind === 'cart' && shops.length <= 1 ? '<button name="action" value="checkout">Create checkout</button>' : '') + '</div>' : '') + '</fieldset></form>' +
-    (kind === 'checkout' && body.status === 'requires_escalation' && body.continue_url ? '<p><a href="/shopping/handoff/' + escape(body.id) + '" target="_blank" rel="noopener noreferrer">Open ' + (shop ? escape(shop) + ' · ' : '') + 'retailer page to confirm purchase (new tab)</a><br><small>Close the retailer tab (Ctrl+W) to return here, then refresh retailer status.</small></p>' : '') +
-    (body.status === 'completed' && body.order ? '<p role="status">Order placed: ' + escape(body.order.id) + '. No payment was collected.</p>' : '') +
-    '<a href="/">Refresh retailer status / Back to shop</a></article>';
+  // A checkout is one shop already (named in its head), so its lines are listed without a shop block.
+  const groups = !cart ? '<div class="checkout-lines">' + body.line_items.map(line).join('') + '</div>' : shops.map(group => '<section class="shop-group"><div class="shop-head"><span class="shop-mark" aria-hidden="true">' +
+    escape([...(group.name ?? 'Shop').trim()][0]?.toUpperCase() ?? 'S') + '</span><h4>' + escape(group.name ?? 'Retailer') + '</h4>' +
+    (shops.length > 1 ? '<span class="shop-subtotal">Shop subtotal: ' + amount(group.lines.reduce((sum: number, entry: any) => sum + entry.item.price * entry.quantity, 0)) + '</span>' : '') +
+    '</div>' + group.lines.map(line).join('') +
+    (cart && shops.length > 1 && group.id ? '<button class="primary shop-checkout" name="action" value="checkout:' + escape(group.id) + '">Create checkout with ' + escape(group.name ?? 'this shop') + '</button>' : '') +
+    '</section>').join('');
+  const total = (body.totals ?? []).find((entry: any) => entry.type === 'total')?.amount;
+  const totals = '<dl class="cart-totals">' + (body.totals ?? []).map((entry: any) => '<div class="total-' + escape(entry.type) + '"><dt>' + escape(totalLabels[entry.type] ?? entry.type) +
+    '</dt><dd>' + amount(entry.amount) + '</dd></div>').join('') + '</dl>';
+  const codes = escape((body.discounts?.codes ?? []).join(','));
+  const head = cart ? '' : '<div class="checkout-head"><h4>Checkout' + (shop ? ' · ' + escape(shop) : '') + '</h4><span class="pill pill-' + escape(body.status) + '">' +
+    escape(statusLabels[body.status] ?? body.status) + '</span></div>';
+  return '<article class="owned-resource ' + (cart ? 'cart-body' : 'checkout-card') + '">' + head + messages +
+    '<form class="commerce-form" data-kind="' + kind + '" data-id="' + escape(body.id) + '" data-revision="' + escape(responseRevision(resource)) + '" data-key="' + randomUUID() + '"><fieldset' + (disabled || !editable ? ' disabled' : '') + '><legend class="sr">Retailer-confirmed items' + (cart && shop ? ' from ' + escape(shop) : '') + '</legend>' +
+    groups + totals +
+    (cart ? '<div class="voucher"><label for="codes-' + escape(body.id) + '">Voucher codes</label><div class="voucher-row"><input id="codes-' + escape(body.id) + '" name="codes" maxlength="400" value="' + codes + '" placeholder="SAVE10"><button type="button" class="link" data-clear-vouchers>Remove vouchers</button></div></div>' +
+      '<div class="commerce-buttons"><button class="secondary" name="action" value="update">Update quantities and vouchers</button><button class="link danger" name="action" value="cancel">Cancel cart</button>' +
+      (shops.length <= 1 ? '<button class="primary" name="action" value="checkout">Create checkout' + (total !== undefined ? ' · ' + amount(total) : '') + '</button>' : '') + '</div>' :
+      '<input type="hidden" name="codes" value="' + codes + '">' + (editable ? '<div class="commerce-buttons"><button class="link danger" name="action" value="cancel">Cancel checkout</button></div>' : '')) +
+    '</fieldset></form>' +
+    (kind === 'checkout' && body.status === 'requires_escalation' && body.continue_url ? '<p class="handoff"><a href="/shopping/handoff/' + escape(body.id) + '" class="cta-link" target="_blank" rel="noopener noreferrer">Open ' + (shop ? escape(shop) + ' · ' : '') + 'retailer page to confirm purchase (new tab)</a><small>Close the retailer tab (Ctrl+W) to return here, then refresh retailer status.</small></p>' : '') +
+    (body.status === 'completed' && body.order ? '<p class="order-done" role="status">Order placed: ' + escape(body.order.id) + '. No payment was collected.</p>' : '') +
+    '</article>';
 }
 
 // Lines grouped by the seller the API names on each line (a ShowMeOut extension); lines without one form one group.
@@ -164,7 +194,18 @@ button{border:1px solid var(--line);border-radius:8px;padding:8px 12px;backgroun
 .offers{border:0;padding:0;min-width:0}.offers legend{font-size:12px;color:var(--muted);margin:10px 0}.offer{display:flex;gap:10px;padding:10px;border:1px solid var(--line);border-radius:8px;margin-bottom:8px}.offer input{accent-color:#334532}.offer strong{font-size:13px}.offer small{display:block;font-size:11px;margin-top:3px}.offer:has(input:checked){border-color:#334532;background:#f0f3e7}.quantity{display:flex;align-items:center;gap:12px;font-size:13px;margin:14px 0}.quantity input{width:65px;padding:5px;border:1px solid var(--line);border-radius:6px}.select-button{background:var(--ink);color:white}.direct-product{font-size:13px}.selection-status{color:#40532d}
 #composer{flex:none;margin:0;z-index:3;background:var(--paper);padding:10px 0 8px;border-top:1px solid var(--line)}#composer>label{font-size:12px;display:block;margin-bottom:8px}.composer-box{display:flex;gap:8px;align-items:flex-end;background:white;border:1px solid #cbd1c4;border-radius:16px;padding:12px}.composer-box textarea{width:100%;min-width:0;resize:vertical;border:0;background:transparent;max-height:180px;padding:4px}.composer-box button{background:var(--ink);color:white;flex:none;width:36px;height:36px;padding:0;border-radius:50%;font-size:23px}#composer small{font-size:10px;display:block;margin-top:10px;text-align:center}#chat-status{font-size:13px;margin:8px 0}.notice{padding:12px;background:#eef0dc;font-size:13px;border-radius:8px}
 footer{flex:none;text-align:center;font-size:10px;color:var(--muted);padding:6px}.skip{position:absolute;left:-9999px}.skip:focus{left:12px;top:8px;background:white;padding:6px;z-index:5}[hidden]{display:none!important}
-.owned-resource{background:white;border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}.commerce-form fieldset{min-width:0;border:0;padding:0}.commerce-form input{max-width:100%;padding:6px}.cart-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}.shop-group{border-top:1px solid var(--line);padding:6px 0 10px}.shop-group h4{margin:10px 0 0}.shop-group>button{background:var(--ink);color:white}.split-note{font-weight:500;color:var(--muted)}.cart-line input{width:70px}.commerce-buttons{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}#shopping-state{margin-top:25px}#shopping-state .shop-heading{flex-wrap:wrap}#shopping-state a{font-size:13px}
+#shopping-state{margin-top:25px}.cart-card{background:white;border:1px solid var(--line);border-radius:18px;box-shadow:0 1px 2px rgba(34,38,36,.05),0 8px 24px rgba(34,38,36,.06);padding:18px;display:flex;flex-direction:column;gap:14px}
+.cart-head{display:flex;align-items:center;gap:12px}.cart-icon{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--yellow);color:var(--ink)}.cart-heading{flex:1;min-width:0}.cart-heading h2{margin:0;font-size:17px}.cart-heading p{margin:0;font-size:12px;color:var(--muted)}#shopping-state a.cart-refresh{font-size:12px;white-space:nowrap}
+.cart-note{margin:0;padding:10px 12px;border-radius:10px;background:#f0f2eb;font-size:13px}.cart-alert{margin:0;padding:10px 12px;border-radius:10px;background:#fbeaea;color:#8a1c1c;font-size:13px}.cart-empty{padding:18px;border:1px dashed var(--line);border-radius:12px;text-align:center;font-size:13px;color:var(--muted)}.cart-empty p{margin:2px 0}.cart-empty strong{color:var(--ink)}
+.owned-resource{margin:0}.commerce-form fieldset{min-width:0;border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:12px}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.shop-group{border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:#fbfcf9}.shop-head{display:flex;align-items:center;gap:10px;padding-bottom:6px;border-bottom:1px solid var(--line)}.shop-head h4{flex:1;margin:0;font-size:14px}.shop-mark{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:8px;background:var(--ink);color:white;font-size:12px;font-weight:650}.shop-subtotal{font-size:12px;color:var(--muted);white-space:nowrap}
+.cart-line{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;gap:10px;padding:10px 0;border-bottom:1px dashed var(--line)}.cart-line:last-of-type{border-bottom:0}.line-info{display:flex;flex-direction:column;min-width:0}.line-title{font-size:14px;font-weight:550}.line-unit{font-size:12px;color:var(--muted)}.line-qty{width:58px;padding:6px;border:1px solid var(--line);border-radius:8px;text-align:center}.line-qty-read{font-size:13px;color:var(--muted)}.line-total{font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}.line-remove{border:0;background:transparent;font-size:18px;line-height:1;padding:4px 6px;color:var(--muted)}.line-remove:hover{color:#8a1c1c}
+.shop-checkout{width:100%;margin-top:8px}.cart-totals{margin:0;padding:10px 0 0;border-top:1px solid var(--line)}.cart-totals div{display:flex;justify-content:space-between;padding:3px 0;font-size:13px;color:var(--muted)}.cart-totals dd{margin:0;font-variant-numeric:tabular-nums}.cart-totals .total-discount dd{color:#2f6b3a}.cart-totals .total-total{padding-top:6px;font-size:16px;color:var(--ink);font-weight:650}
+.voucher label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}.voucher-row{display:flex;gap:8px}.voucher-row input{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.commerce-buttons{display:flex;gap:8px;flex-wrap:wrap;align-items:center}button.primary{background:var(--ink);color:white;border-color:var(--ink);font-weight:600;padding:10px 14px}.commerce-buttons .primary{margin-left:auto}button.secondary{background:#f0f2eb}button.link{border:0;background:transparent;padding:6px 4px;text-decoration:underline;text-underline-offset:3px;font-size:13px}button.danger{color:#8a1c1c}
+.checkouts{display:flex;flex-direction:column;gap:12px}.checkouts>h3{margin:4px 0 0;font-size:13px;font-weight:600}.checkout-card{border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px}.checkout-head{display:flex;align-items:center;gap:10px}.checkout-head h4{flex:1;margin:0;font-size:14px}.pill{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;background:#eef0dc;white-space:nowrap}.pill-completed{background:#e3f1e6;color:#2f6b3a}.pill-incomplete,.pill-canceled{background:#f3e9e9;color:#8a1c1c}
+.cart-msg{margin:0;font-size:12px;color:var(--muted)}.handoff{margin:0;display:flex;flex-direction:column;gap:6px}#shopping-state a.cta-link{display:block;text-align:center;background:var(--ink);color:white;text-decoration:none;font-weight:600;font-size:14px;padding:11px 14px;border-radius:10px}.handoff small{font-size:11px;text-align:center}.order-done{margin:0;padding:10px 12px;border-radius:10px;background:#e3f1e6;color:#2f6b3a;font-size:13px}
+@media(max-width:600px){.cart-card{padding:14px;border-radius:14px}.cart-line{grid-template-columns:minmax(0,1fr) auto auto}.line-total{grid-column:1/-1;justify-self:end;margin-top:-6px}.commerce-buttons .primary{margin-left:0;width:100%}}
 @media(max-width:800px){.app-shell{flex-direction:column}.sidebar nav{display:block}.sidebar{width:auto;border-right:0;border-bottom:1px solid var(--line);max-height:34vh;padding:4px 14px}}
 @media(max-width:600px){header{padding:16px;align-items:flex-start}.brand{font-size:14px}nav{gap:8px;font-size:11px;flex-wrap:wrap;justify-content:flex-end}main{padding:0 14px}#chat-scroll{padding-top:14px}.welcome{padding:8px 0}.detail-layout{grid-template-columns:1fr;padding:14px}.detail-image{height:160px}.product-card img{height:120px}.shop-heading span{max-width:80px;text-align:right}}
 @media(prefers-reduced-motion:no-preference){.message,.product-card{animation:arrive .2s ease-out}@keyframes arrive{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}}

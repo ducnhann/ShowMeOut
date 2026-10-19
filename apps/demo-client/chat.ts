@@ -5,6 +5,7 @@ import { catalogCall, type ClientTransport } from './ucp.ts';
 import type { FastifyInstance } from 'fastify';
 import type { CommerceJournal } from './journal.ts';
 import { requireGuestClientSession } from './guest.ts';
+import { startFreshShoppingPanel } from './shopping-controller.ts';
 import type { ClientSession } from './auth.ts';
 
 export type AgentTurnResult = { answer: string; calls: number; results: { query: string; response: unknown }[] };
@@ -131,6 +132,7 @@ export function registerShoppingChat(app: FastifyInstance, journal: CommerceJour
   app.post('/conversations', async (request, reply) => {
     const body = z.object({ csrf: z.string().min(1).max(128) }).strict().parse(request.body);
     const session = requireGuestClientSession(journal, request, body.csrf);
+    startFreshShoppingPanel(journal, session.owner);
     return reply.redirect(`/?c=${journal.createConversation(session.owner)}`, 303);
   });
   const active = new Set<string>();

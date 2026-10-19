@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { businessProfile } from '../apps/api/ucp.ts';
 import { CommerceJournal } from '../apps/demo-client/journal.ts';
-import { loadShoppingState } from '../apps/demo-client/shopping-controller.ts';
+import { loadShoppingState, startFreshShoppingPanel } from '../apps/demo-client/shopping-controller.ts';
 import { renderShoppingPage } from '../apps/demo-client/shopping-view.ts';
 import { catalogSearchResponseFixture } from '../packages/contracts/ucp/fixtures.ts';
 
@@ -150,6 +150,25 @@ test('unreadable saved checkout (403) is dropped once and does not lock the cart
     assert.equal(second.unavailable, undefined);
     assert.equal(second.checkout, undefined);
     assert.equal(checkoutReads, 1);
+  } finally {
+    journal.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('a new chat starts with a clean cart panel: only checkouts still waiting for confirmation stay', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'shopping-fresh-'));
+  const journal = new CommerceJournal(path.join(directory, 'journal.sqlite'));
+  const future = new Date(Date.now() + 600000).toISOString(), past = new Date(Date.now() - 1000).toISOString();
+  const checkout = (id: string, status: string, expires = future) => ({ body: { id, status, expires_at: expires } });
+  journal.db.prepare('INSERT INTO shopping_state(owner,summary,checkouts) VALUES(?,?,?)').run('owner', 'Checkout expired or incomplete. No payment was collected.',
+    JSON.stringify([checkout('done', 'completed'), checkout('old', 'requires_escalation', past), checkout('gone', 'incomplete', past), checkout('open', 'requires_escalation')]));
+  try {
+    startFreshShoppingPanel(journal, 'owner');
+    const row = journal.db.prepare('SELECT summary,checkout,checkouts FROM shopping_state WHERE owner=?').get('owner')!;
+    assert.equal(row.summary, null);
+    assert.deepEqual(JSON.parse(String(row.checkouts)).map((entry: { body: { id: string } }) => entry.body.id), ['open']);
+    assert.equal(JSON.parse(String(row.checkout)).id, 'open');
   } finally {
     journal.close();
     await rm(directory, { recursive: true, force: true });

@@ -15,7 +15,7 @@ export const RetailerOperationSchema = z.discriminatedUnion('type', [
   cartMutation.extend({ type: z.literal('set_vouchers'), codes: z.array(z.string().trim().min(1).max(40)).max(10) }).strict(),
   cartMutation.extend({ type: z.literal('cancel_cart') }).strict(),
   cartMutation.extend({ type: z.literal('create_checkout'), buyerSubject: z.string().min(1).max(200).optional(),
-    // Checks out only this seller's lines; required when the cart holds lines from more than one seller.
+    // Checks out only this seller's lines; without it, the seller of the cart's first line is checked out.
     sellerId: SellerIdSchema.optional() }).strict(),
   base.extend({ type: z.literal('cancel_checkout'), checkoutId: z.string().uuid(), expectedRevision: z.number().int().positive() }).strict(),
   base.extend({ type: z.literal('update_checkout'), checkoutId: z.string().uuid(), expectedRevision: z.number().int().positive(), items: lines, codes: codes.optional() }).strict(),

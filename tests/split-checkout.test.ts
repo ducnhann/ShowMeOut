@@ -31,8 +31,7 @@ test('a multi-seller cart is checked out one seller at a time, each on its own s
     assert.equal(created.status, 'succeeded');
     const cart = (created as unknown as { cart: { id: string; revision: number; total: number } }).cart;
 
-    // Without a seller a mixed cart cannot be checked out; an unknown seller is refused too.
-    assert.deepEqual(await run({ type: 'create_checkout', cartId: cart.id, expectedRevision: 1 }), { status: 'failed_confirmed', error: 'seller_required' });
+    // An unknown seller is refused.
     assert.deepEqual(await run({ type: 'create_checkout', cartId: cart.id, expectedRevision: 1, sellerId: 'nobody' }),
       { status: 'failed_confirmed', error: 'seller_not_in_cart' });
 
@@ -67,7 +66,7 @@ test('a multi-seller cart is checked out one seller at a time, each on its own s
     const khoPage = await retailer.inject({ method: 'GET', url: khoUrl.pathname + khoUrl.search, headers: { accept: 'text/html' } });
     assert.match(khoPage.body, /<p class="shop-name">Kho Thời Trang 24h<\/p>/);
 
-    // The last seller takes the open cart itself: no seller id is needed once one seller is left.
+    // Without a seller id the seller of the first line is checked out; the last seller takes the open cart itself.
     const last = await run({ type: 'create_checkout', cartId: cart.id, expectedRevision: 3 }) as Record<string, any>;
     assert.equal(last.checkout.cartId, cart.id); assert.equal(last.checkout.sourceCartId, undefined);
     assert.deepEqual(last.checkout.seller, { id: 'smo-official', name: 'ShowMeOut Official' });
@@ -75,6 +74,12 @@ test('a multi-seller cart is checked out one seller at a time, each on its own s
     const read = await client.getCheckout(pho.checkout.id, ownerKey) as Record<string, any>;
     assert.equal(read.seller.name, 'Tiệm Áo Phố'); assert.equal(read.cart.items.length, 1);
 
+    // A client that sends no seller id (an older shopping card) still gets one checkout: the seller of the first line.
+    const mixed = await client.execute({ operationId: randomUUID(), ownerKey: 'old-client', type: 'create_cart',
+      items: [{ variantId: 'shirt-01-L~kho-24h', quantity: 1 }, { variantId: 'shirt-01-M~tiem-ao-pho', quantity: 1 }] }) as Record<string, any>;
+    const first = await client.execute({ operationId: randomUUID(), ownerKey: 'old-client', type: 'create_checkout', cartId: mixed.cart.id,
+      expectedRevision: 1 }) as Record<string, any>;
+    assert.equal(first.checkout.seller.id, 'kho-24h'); assert.equal(first.checkout.sourceCartId, mixed.cart.id);
     // Catalog items without a seller belong to the retailer's own store, named on its page.
     await seedRetailer(retailerDb, retailerItems, 4);
     const plain = await executeRetailerOperation(retailerDb, { operationId: randomUUID(), ownerKey: 'plain-owner', type: 'create_cart',
@@ -119,14 +124,13 @@ test('UCP names the seller on every line and checks a multi-seller cart out per 
     assert.equal(cart.status, 201, JSON.stringify(cart.body));
     assert.deepEqual(cart.body.line_items.map((line: any) => line.seller), [{ id: 'smo-official', name: 'ShowMeOut Official' }, { id: 'tiem-ao-pho', name: 'Tiệm Áo Phố' }]);
     await validateCommerceResponse('cart', cart.body); // The seller extension still validates as a UCP cart (the demo client checks this).
-    assert.equal((await call('POST', '/checkout-sessions', { cart_id: cart.body.id, line_items: [] })).status, 409); // seller_required
     const split = await call('POST', '/checkout-sessions', { cart_id: cart.body.id, line_items: [], seller_id: 'tiem-ao-pho' });
     assert.equal(split.status, 201, JSON.stringify(split.body)); await validateCommerceResponse('checkout', split.body);
     assert.deepEqual(split.body.line_items.map((line: any) => [line.item.id, line.quantity, line.seller.id]), [[pho.id, 2, 'tiem-ao-pho']]);
     assert.match(split.body.continue_url, /^https:\/\/retailer\.example\/checkout\/continue\?token=/);
     const open = await call('GET', '/active-cart');
     assert.deepEqual(open.body.cart.line_items.map((line: any) => line.item.id), [official.id]);
-    const rest = await call('POST', '/checkout-sessions', { cart_id: cart.body.id, line_items: [] });
+    const rest = await call('POST', '/checkout-sessions', { cart_id: cart.body.id, line_items: [] }); // No seller_id: the first line's seller.
     assert.equal(rest.status, 201, JSON.stringify(rest.body)); assert.notEqual(rest.body.id, split.body.id);
     assert.equal((await call('GET', '/active-cart')).body.cart, null);
   } finally {

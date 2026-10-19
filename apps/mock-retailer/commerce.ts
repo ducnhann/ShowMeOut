@@ -116,9 +116,10 @@ async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: str
     if (current.subtotal !== Number(cart.subtotal)) return failed('price_changed');
     // One checkout per seller: a cart holding several sellers' lines is checked out one seller at a time, and the shopper
     // confirms each on that seller's hosted page.
+    // Without a sellerId (a client unaware of the split), the seller of the cart's first line is checked out; the shopper then
+    // checks out the remaining sellers the same way.
     const sellerIds = [...new Set(current.sellers.map(seller => seller.id))];
-    const sellerId = input.sellerId ?? (sellerIds.length === 1 ? sellerIds[0]! : undefined);
-    if (!sellerId) return failed('seller_required');
+    const sellerId = input.sellerId ?? current.sellers[0]!.id;
     const seller = current.sellers.find(entry => entry.id === sellerId);
     if (!seller) return failed('seller_not_in_cart');
     let target = cart;

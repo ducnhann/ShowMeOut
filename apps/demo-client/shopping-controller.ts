@@ -37,6 +37,22 @@ function savedState(journal: CommerceJournal, owner: string): ShoppingState {
     ...(waiting ? { pending: { key: String(waiting.key) } } : {}), ...(row?.summary ? { summary: String(row.summary) } : {}) };
 }
 const MAX_CHECKOUTS = 8;
+// Expired or canceled checkouts are over: the panel says so once (summary) instead of keeping their cards.
+const finished = (checkout: OwnedResource) => ['incomplete', 'canceled'].includes(String(checkout.body.status));
+const awaiting = (checkout: OwnedResource) => checkout.body.status === 'requires_escalation' &&
+  !(checkout.body.expires_at && new Date(String(checkout.body.expires_at)).getTime() <= Date.now());
+// A new chat starts with a clean shopping panel: only checkouts still waiting for the shopper's confirmation (and the open
+// retailer cart, which is live retailer state) stay.
+export function startFreshShoppingPanel(journal: CommerceJournal, owner: string) {
+  const state = savedState(journal, owner);
+  const kept = checkoutsOf(state).filter(awaiting);
+  const newest = journal.recent(owner).find(entry => entry.path.startsWith('/checkout-sessions') && entry.response?.status! < 300 && entry.response?.body?.id)?.response;
+  delete state.summary; state.checkouts = kept; state.checkout = kept.at(-1);
+  if (!state.checkout) delete state.checkout;
+  saveState(journal, owner, state);
+  if (newest && !kept.some(entry => entry.body.id === newest.body.id))
+    journal.db.prepare('UPDATE shopping_state SET dismissed_checkout=? WHERE owner=?').run(String(newest.body.id), owner);
+}
 // Every known checkout, newest last; a single stored checkout (older journals) counts as the list.
 export const checkoutsOf = (state: ShoppingState) => state.checkouts?.length ? state.checkouts : state.checkout ? [state.checkout] : [];
 function rememberCheckout(state: ShoppingState, checkout: OwnedResource) {
@@ -77,13 +93,14 @@ export async function loadShoppingState(journal: CommerceJournal, config: Config
         delete state.summary; dropped = id;
       }
     }
-    state.checkouts = refreshed; state.checkout = refreshed.at(-1);
+    const newest = refreshed.at(-1);
+    if (newest && !state.cart && newest.body.status === 'completed' && newest.body.order) state.summary = 'Order placed. No payment was collected.';
+    if (newest && !state.cart && newest.body.status === 'incomplete') state.summary = 'Checkout expired or incomplete. No payment was collected.';
+    if (newest && !state.cart && newest.body.status === 'canceled') state.summary = 'Checkout canceled. No payment was collected.';
+    state.checkouts = refreshed.filter(entry => !finished(entry)); state.checkout = state.checkouts.at(-1);
     if (!state.checkout) delete state.checkout;
-    if (state.checkout) {
-      if (!state.cart && state.checkout.body.status === 'completed' && state.checkout.body.order) state.summary = 'Order placed. No payment was collected.';
-      if (!state.cart && state.checkout.body.status === 'incomplete') state.summary = 'Checkout expired or incomplete. No payment was collected.';
-      if (!state.cart && state.checkout.body.status === 'canceled') state.summary = 'Checkout canceled. No payment was collected.';
-    }
+    const over = refreshed.filter(finished).at(-1);
+    if (over) dropped = String(over.body.id);
     saveState(journal, session.owner, state);
     if (dropped) journal.db.prepare('UPDATE shopping_state SET dismissed_checkout=? WHERE owner=?').run(dropped, session.owner);
     return state;

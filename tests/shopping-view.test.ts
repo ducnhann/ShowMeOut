@@ -12,10 +12,13 @@ test('a cart with several shops shows one section and one checkout per shop, and
     totals:[{type:'subtotal',amount:445000},{type:'total',amount:445000}],messages:[],discounts:{codes:[]}},etag:'"3"'};
   const checkout=(id:string,seller:{id:string;name:string})=>({body:{...handoff,id,line_items:[line('3',seller,150000)]},etag:'"1"'});
   const page=renderShoppingPage([],'csrf',false,true,{cart,checkouts:[checkout('22222222-2222-4222-8222-222222222222',pho),checkout('33333333-3333-4333-8333-333333333333',kho)]});
-  assert.equal((page.match(/<section class="shop-group">/g)??[]).length,2);
-  assert.match(page,/<button name="action" value="checkout:tiem-ao-pho">Create checkout with Tiệm Áo Phố<\/button>/);
-  assert.match(page,/<button name="action" value="checkout:kho-24h">Create checkout with Kho Thời Trang 24h<\/button>/);
-  assert(!page.includes('<button name="action" value="checkout">'));
+  assert.equal((page.match(/<section class="shop-group">/g)??[]).length,2); // One block per shop in the cart; a checkout is one shop already.
+  assert.match(page,/<button class="primary shop-checkout" name="action" value="checkout:tiem-ao-pho">Create checkout with Tiệm Áo Phố<\/button>/);
+  assert.match(page,/<button class="primary shop-checkout" name="action" value="checkout:kho-24h">Create checkout with Kho Thời Trang 24h<\/button>/);
+  assert(!page.includes('value="checkout">'));
+  // The cart is one card: header with the item count, totals, and the checkouts inside it.
+  assert.match(page,/<section id="shopping-state" class="cart-card"/);assert.match(page,/3 items from 2 shops/);
+  assert.match(page,/<span class="pill pill-requires_escalation">Waiting for your confirmation<\/span>/);
   assert.match(page,/Shop subtotal: 280\.000 VND/);
   assert.match(page,/Your bill is split per shop/);
   assert.match(page,/href="\/shopping\/handoff\/22222222-2222-4222-8222-222222222222"[^>]*>Open Tiệm Áo Phố · retailer page/);
