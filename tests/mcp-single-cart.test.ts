@@ -8,6 +8,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { localPostgres, availablePort } from '../scripts/local-postgres.ts';
 import { database } from '../apps/api/db.ts';
 import { apiServer, type RequestLogEntry } from '../apps/api/server.ts';
+import { MCP_APP_URI } from '../apps/api/mcp-app.ts';
 import { defaultMapping, type Scope } from '../packages/contracts/catalog.ts';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
 import { retailerOperations } from '../apps/api/retailer.ts';
@@ -51,7 +52,7 @@ test('one MCP shopping session keeps one cart: grouped search, active cart, refu
     const listed = (await client.listTools()).tools;
     const activeTool = listed.find(tool => tool.name === 'get_active_cart')!;
     assert.equal(activeTool.annotations?.readOnlyHint, true);
-    assert.equal((activeTool._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri, 'ui://showmeout/shop.html');
+    assert.equal((activeTool._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri, MCP_APP_URI);
     for (const name of ['search_products', 'get_product']) assert(listed.find(tool => tool.name === name)?.inputSchema.properties?.shoppingSession, name);
     assert.deepEqual(listed.find(tool => tool.name === 'search_products')?.inputSchema.properties?.queries, {
       type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, minItems: 1, maxItems: 5 });

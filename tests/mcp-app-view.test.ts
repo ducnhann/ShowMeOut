@@ -539,3 +539,27 @@ test('MCP App view: tapping the detail picture opens a large viewer in the same 
   button(view, 'Size L - Áo polo basic').fire('click'); hero().fire('click'); button(view, 'Đóng ảnh').fire('click');
   assert.equal(button(view, 'Size L - Áo polo basic').attributes['aria-pressed'], 'true');
 });
+
+test('MCP App view: one "Thanh toán" on a two-seller cart makes one checkout per seller, each with its own retailer button', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-input', { arguments: { shoppingSession: SESSION } });
+  view.notify('ui/notifications/tool-result', { structuredContent: cartOf([
+    { quantity: 1, catalogId: ITEM, title: 'Áo polo M', ...lookOf('Áo polo basic', 'VESNA', 'M', 'trắng') },
+    { quantity: 1, catalogId: OFFER(2), title: 'Áo khoác', ...lookOf('Áo khoác', 'Archive 31', 'S', 'đen') }]) });
+  button(view, 'Thanh toán, tách theo 2 nhà bán').fire('click');
+  const checkoutOf = (id: string, seller: string, total: number) => ({ v: 1, kind: 'checkout', checkout: { id, status: 'requires_buyer', total, currency: 'VND',
+    expiresAt: '2099-10-12T10:00:00Z', continueUrl: `https://retailer.example/checkout/continue?token=${seller}`, seller: { id: seller.toLowerCase(), name: seller } } });
+  // Each seller in turn on the same cart; every split bumps the cart revision by one.
+  const first = await nextCall(view, 'prepare_mutation');
+  assert.deepEqual([first.type, first.cartId, first.expectedRevision, first.sellerId], ['create_checkout', CART, 1, 'vesna']);
+  ok(view); await nextCall(view, 'execute_mutation'); ok(view, checkoutOf(OFFER(7), 'VESNA', 150000));
+  const second = await nextCall(view, 'prepare_mutation');
+  assert.deepEqual([second.expectedRevision, second.sellerId], [2, 'archive 31']);
+  ok(view); await nextCall(view, 'execute_mutation'); ok(view, checkoutOf(OFFER(8), 'Archive 31', 150000)); await tick();
+  assert.match(view.text(), /Thanh toán theo từng nhà bán/); assert.match(view.text(), /Tổng tất cả/);
+  button(view, 'Mở trang xác nhận của VESNA').fire('click');
+  assert.equal(last(view.posted, 'ui/open-link').params!.url, 'https://retailer.example/checkout/continue?token=VESNA');
+  view.reply('ui/open-link', {}); await tick();
+  button(view, 'Mở trang xác nhận của Archive 31').fire('click');
+  assert.equal(last(view.posted, 'ui/open-link').params!.url, 'https://retailer.example/checkout/continue?token=Archive 31');
+});

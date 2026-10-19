@@ -4,13 +4,14 @@ import { existsSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { MCP_APP_URI } from '../apps/api/mcp-app.ts';
 
 // One-command setup for trying the MCP Apps view in real Claude: opens two public HTTPS tunnels (API 3100 and retailer 3101),
 // starts the disposable live stack with guest MCP commerce enabled, then checks the public /mcp endpoint like a host would.
 // Needs `cloudflared` (winget install --id Cloudflare.cloudflared; found on PATH, at its default install location or via CLOUDFLARED_PATH)
 // unless TUNNEL_API_URL and TUNNEL_RETAILER_URL are set.
 // Synthetic data only. The tunnels are public while this runs; Ctrl+C stops everything.
-const VIEW_URI = 'ui://showmeout/shop.html';
+const VIEW_URI = MCP_APP_URI;
 const VIEW_MIME = 'text/html;profile=mcp-app';
 const viewTools = ['search_products', 'get_product', 'execute_mutation', 'recover_mutation', 'get_cart', 'get_checkout'];
 const tunnels: ChildProcess[] = [];

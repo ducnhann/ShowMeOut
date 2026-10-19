@@ -1,12 +1,14 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { createHash } from 'node:crypto';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { mcpAppHtml } from './mcp-app-view.ts';
 
 // MCP Apps layer: one ui:// view shared by catalog, cart and checkout results. The existing tools keep their JSON text
 // (the fallback for hosts without Apps support); structuredContent adds a small display-only copy for the view.
 // Nothing here carries a shopping proof or ownership credential, and no view code can reach the retailer or the database.
-export const MCP_APP_URI = 'ui://showmeout/shop.html';
+// The URI names the view's content: hosts cache a ui:// resource by URI, so a changed view gets a new URI and is fetched again.
+export const MCP_APP_URI = `ui://showmeout/shop-${createHash('sha256').update(mcpAppHtml).digest('hex').slice(0, 12)}.html`;
 export const MCP_APP_MIME = 'text/html;profile=mcp-app';
 // The flat key is the deprecated spelling some hosts still read.
 export const appToolMeta = { ui: { resourceUri: MCP_APP_URI }, 'ui/resourceUri': MCP_APP_URI };
