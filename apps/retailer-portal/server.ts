@@ -16,6 +16,11 @@ const statusSchema=z.object({catalog:z.object({generation:z.number(),source_revi
   imports:z.array(z.object({id:z.string().uuid(),accepted:z.number(),quarantined:z.number(),created_at:z.string(),generation:z.number()})).max(20),
   jobs:z.array(z.object({id:z.string().uuid(),mapping_id:z.string().uuid(),state:z.enum(['pending','running','succeeded','dead']),attempts:z.number(),error_code:z.string().nullable()})).max(20),
   quarantine:z.array(z.object({import_id:z.string().uuid(),source_id:z.string().max(120),reason:z.string().max(200)})).max(100)});
+const channelSchema=z.enum(['claude','web_agent','unknown']),isoSchema=z.string().datetime();
+const ordersSchema=z.object({synthetic:z.literal(true),days:z.union([z.literal(7),z.literal(30),z.literal(90)]),channel:channelSchema.nullable(),status:z.enum(['placed','canceled']).nullable(),from:isoSchema,to:isoSchema,
+  orders:z.array(z.object({order_id:z.string().uuid(),status:z.enum(['placed','canceled']),amount:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),currency:z.literal('VND'),placed_at:isoSchema,channel:channelSchema}).strict()).max(100),truncated:z.boolean(),
+  uncertain:z.array(z.object({id:z.string().uuid(),state:z.enum(['executing','unknown_outcome']),channel:channelSchema,dispatched_at:isoSchema}).strict()).max(100),uncertainTruncated:z.boolean()}).strict();
+export type Orders=z.infer<typeof ordersSchema>;
 export async function retailerPortal(options:{origin:string;middlewareOrigin:string;login:Omit<LoginConfig,'origin'|'scopes'|'returnPath'|'namespace'>;journalPath?:string;
   registerLogin?:typeof registerClientLogin;remote?:(endpoint:URL,token:string,method:'GET'|'POST'|'PUT',body?:unknown)=>Promise<{status:number;body:unknown}>}) {
   let origin:URL,middleware:URL;
@@ -61,9 +66,10 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const mappings=z.object({mappings:z.array(z.object({id:z.string().uuid(),definition:MappingSchema,approved_at:z.string()})).max(20)}).parse(await call(session.accessToken,'/admin/mappings'));
     const policy=route==='/checkout'?z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policy:CheckoutPolicySchema}),z.object({state:z.literal('not_configured')})]).parse(await call(session.accessToken,'/admin/checkout-policy')):undefined;
     const channels=route==='/channels'?ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels')):undefined;
-    const query=z.object({days:z.enum(['7','30','90']).optional()}).strict().parse(request.query);
+    const query=z.object({days:z.enum(['7','30','90']).optional(),...(route==='/orders'?{channel:z.enum(['','claude','web_agent','unknown']).optional(),status:z.enum(['','placed','canceled']).optional()}:{})}).strict().parse(request.query);
     const sales=route==='/'?SalesSchema.parse(await call(session.accessToken,'/admin/sales?days='+(query.days??'7'))):undefined;
-    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy,channels,sales));
+    const orders=route==='/orders'?ordersSchema.parse(await call(session.accessToken,'/admin/orders?'+new URLSearchParams(Object.entries({days:query.days??'7',channel:query.channel,status:query.status}).filter((entry):entry is [string,string]=>Boolean(entry[1]))))):undefined;
+    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy,channels,sales,undefined,orders));
   });
   app.post('/actions/:action',async(request,reply)=>{
     const body=z.record(z.string(),z.string().max(200)).parse(request.body);
