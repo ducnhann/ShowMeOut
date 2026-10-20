@@ -60,7 +60,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const status=statusSchema.parse(await call(session.accessToken,'/admin/imports'));
     const mappings=z.object({mappings:z.array(z.object({id:z.string().uuid(),definition:MappingSchema,approved_at:z.string()})).max(20)}).parse(await call(session.accessToken,'/admin/mappings'));
     const policy=route==='/checkout'?z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policy:CheckoutPolicySchema}),z.object({state:z.literal('not_configured')})]).parse(await call(session.accessToken,'/admin/checkout-policy')):undefined;
-    const channels=route==='/channels'?ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels')):undefined;
+    const channels=route==='/channels'||route==='/'?ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels')):undefined;
     const query=z.object({days:z.enum(['7','30','90']).optional()}).strict().parse(request.query);
     const sales=route==='/'?SalesSchema.parse(await call(session.accessToken,'/admin/sales?days='+(query.days??'7'))):undefined;
     return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy,channels,sales));
