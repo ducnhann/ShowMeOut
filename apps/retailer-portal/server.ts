@@ -63,7 +63,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const policy=route==='/checkout'?z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policy:CheckoutPolicySchema}),z.object({state:z.literal('not_configured')})]).parse(await call(session.accessToken,'/admin/checkout-policy')):undefined;
     const optional=async<T>(path:string,schema:z.ZodType<T>):Promise<T|undefined>=>{try{return schema.parse(await call(session.accessToken,path));}catch{return undefined;}};
     // Readiness facts other than the saved policy are optional: an unreadable fact renders as a failed check, not a page error.
-    const channels=route==='/channels'?{policy:ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels')),history:(await optional('/admin/channels/history',ChannelHistorySchema))?.history,
+    const channels=route==='/channels'||route==='/'?{policy:ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels')),history:(await optional('/admin/channels/history',ChannelHistorySchema))?.history,
       readiness:{catalogActivated:!!status.catalog?.activated_at,sourceState:source.state,checkoutState:(await optional('/admin/checkout-policy',z.object({state:z.enum(['connected','not_configured'])})))?.state,
         commerceControls:(await optional('/admin/commerce-controls',z.object({controls:z.array(z.object({capability:z.enum(['cart','checkout']),writesEnabled:z.boolean()})).max(10)})))?.controls}}:undefined;
     const query=z.object({days:z.enum(['7','30','90']).optional()}).strict().parse(request.query);
