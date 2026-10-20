@@ -100,38 +100,38 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
       const preview = await retailer.inject({ method: 'GET', url: `${continuation.pathname}${continuation.search}` });
       assert.equal(preview.statusCode, 200);
       assert.equal((await retailerDb.query('SELECT continuation_redeemed_at FROM checkouts WHERE id=$1', [hostedCheckout.id])).rows[0].continuation_redeemed_at, null);
-      const preCookie = String(preview.headers['set-cookie']).match(/__Host-smo_pre=([^;]+)/)![1]!;
+      const preCookie = String(preview.headers['set-cookie']).split(';')[0]!;
       const csrf = preview.body.match(/name="csrf" value="([^"]+)"/)![1]!;
       const reference = continuation.searchParams.get('token')!;
       const form = (buyer: string, secret: string, csrfValue = csrf) => new URLSearchParams({ token: reference, csrf: csrfValue, buyer, secret }).toString();
       assert.equal((await retailer.inject({ method: 'POST', url: '/checkout/continue', headers: {
-        cookie: `__Host-smo_pre=${preCookie}`, 'content-type': 'application/x-www-form-urlencoded',
+        cookie: preCookie, 'content-type': 'application/x-www-form-urlencoded',
       }, payload: form('user-wrong', wrongSecret) })).statusCode, 403);
 
       const freshPreview = await retailer.inject({ method: 'GET', url: `${continuation.pathname}${continuation.search}` });
-      const freshPre = String(freshPreview.headers['set-cookie']).match(/__Host-smo_pre=([^;]+)/)![1]!;
+      const freshPre = String(freshPreview.headers['set-cookie']).split(';')[0]!;
       const freshCsrf = freshPreview.body.match(/name="csrf" value="([^"]+)"/)![1]!;
       const login = await retailer.inject({ method: 'POST', url: '/checkout/continue', headers: {
-        cookie: `__Host-smo_pre=${freshPre}`, 'content-type': 'application/x-www-form-urlencoded',
+        cookie: freshPre, 'content-type': 'application/x-www-form-urlencoded',
       }, payload: form('user-a', buyerSecret, freshCsrf) });
       assert.equal(login.statusCode, 303, login.body);
-      const sessionCookie = String(login.headers['set-cookie']).match(/__Host-smo_session=([^;]+)/)![1]!;
+      const sessionCookie = String(login.headers['set-cookie']).split(';')[0]!;
       assert.equal((await retailer.inject({ method: 'GET', url: `${continuation.pathname}${continuation.search}` })).statusCode, 404);
       assert.equal((await retailer.inject({ method: 'GET', url: `/checkout/${hostedCheckout.id}` })).statusCode, 401);
 
-      const checkout = await reviewWithRecipient(retailer,hostedCheckout.id,`__Host-smo_session=${sessionCookie}`);
+      const checkout = await reviewWithRecipient(retailer,hostedCheckout.id,sessionCookie);
       assert.equal(checkout.statusCode, 200);
       const confirmCsrf = checkout.body.match(/name="csrf" value="([^"]+)"/)![1]!;
       assert.equal((await retailer.inject({ method: 'POST', url: `/checkout/${hostedCheckout.id}/confirm`, headers: {
-        cookie: `__Host-smo_session=${sessionCookie}`, 'content-type': 'application/x-www-form-urlencoded',
+        cookie: sessionCookie, 'content-type': 'application/x-www-form-urlencoded',
       }, payload: new URLSearchParams({ csrf: 'wrong-token-that-is-long-enough' }).toString() })).statusCode, 403);
       const confirm = () => retailer.inject({ method: 'POST', url: `/checkout/${hostedCheckout!.id}/confirm`, headers: {
-        cookie: `__Host-smo_session=${sessionCookie}`, 'content-type': 'application/x-www-form-urlencoded',
+        cookie: sessionCookie, 'content-type': 'application/x-www-form-urlencoded',
       }, payload: new URLSearchParams({ csrf: confirmCsrf }).toString() });
       const placed = await confirm();
       assert.equal(placed.statusCode, 303);
       assert.equal((await confirm()).headers.location, placed.headers.location);
-      const order = await retailer.inject({ method: 'GET', url: String(placed.headers.location), headers: { cookie: `__Host-smo_session=${sessionCookie}` } });
+      const order = await retailer.inject({ method: 'GET', url: String(placed.headers.location), headers: { cookie: sessionCookie } });
       assert.equal(order.statusCode, 200); assert.match(order.body, /placed/);
       assert.equal((await retailerDb.query('SELECT count(*)::int AS count FROM orders')).rows[0].count, 1);
 
@@ -294,16 +294,16 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
         assert.equal((await call('get_checkout', { id: checkout.id })).checkout.status, 'requires_buyer');
         const continueUrl = new URL(checkout.continueUrl);
         const preview = await retailer.inject({ method: 'GET', url: `${continueUrl.pathname}${continueUrl.search}` });
-        const pre = String(preview.headers['set-cookie']).match(/__Host-smo_pre=([^;]+)/)![1]!;
+        const pre = String(preview.headers['set-cookie']).split(';')[0]!;
         const csrf = preview.body.match(/name="csrf" value="([^"]+)"/)![1]!;
         const login = await retailer.inject({ method: 'POST', url: '/checkout/continue', headers: {
-          cookie: `__Host-smo_pre=${pre}`, 'content-type': 'application/x-www-form-urlencoded',
+          cookie: pre, 'content-type': 'application/x-www-form-urlencoded',
         }, payload: new URLSearchParams({ token: continueUrl.searchParams.get('token')!, csrf, buyer: 'mcp-buyer', secret }).toString() });
         assert.equal(login.statusCode, 303);
-        const session = String(login.headers['set-cookie']).match(/__Host-smo_session=([^;]+)/)![1]!;
-        const page = await reviewWithRecipient(retailer,checkout.id,`__Host-smo_session=${session}`);
+        const session = String(login.headers['set-cookie']).split(';')[0]!;
+        const page = await reviewWithRecipient(retailer,checkout.id,session);
         const confirmation = await retailer.inject({ method: 'POST', url: `/checkout/${checkout.id}/confirm`, headers: {
-          cookie: `__Host-smo_session=${session}`, 'content-type': 'application/x-www-form-urlencoded',
+          cookie: session, 'content-type': 'application/x-www-form-urlencoded',
         }, payload: new URLSearchParams({ csrf: page.body.match(/name="csrf" value="([^"]+)"/)![1]! }).toString() });
         assert.equal(confirmation.statusCode, 303);
         assert.equal((await call('get_checkout', { id: checkout.id })).order.status, 'placed');

@@ -94,9 +94,11 @@ export async function loadShoppingState(journal: CommerceJournal, config: Config
       }
     }
     const newest = refreshed.at(-1);
-    if (newest && !state.cart && newest.body.status === 'completed' && newest.body.order) state.summary = 'Order placed. No payment was collected.';
-    if (newest && !state.cart && newest.body.status === 'incomplete') state.summary = 'Checkout expired or incomplete. No payment was collected.';
-    if (newest && !state.cart && newest.body.status === 'canceled') state.summary = 'Checkout canceled. No payment was collected.';
+    // One summary line serves the whole panel, so it only speaks while no other shop's checkout is still waiting for the shopper.
+    const othersWaiting = refreshed.some(entry => entry !== newest && entry.body.status === 'requires_escalation');
+    if (newest && !state.cart && !othersWaiting && newest.body.status === 'completed' && newest.body.order) state.summary = 'Order placed. No payment was collected.';
+    if (newest && !state.cart && !othersWaiting && newest.body.status === 'incomplete') state.summary = 'Checkout expired or incomplete. No payment was collected.';
+    if (newest && !state.cart && !othersWaiting && newest.body.status === 'canceled') state.summary = 'Checkout canceled. No payment was collected.';
     state.checkouts = refreshed.filter(entry => !finished(entry)); state.checkout = state.checkouts.at(-1);
     if (!state.checkout) delete state.checkout;
     const over = refreshed.filter(finished).at(-1);

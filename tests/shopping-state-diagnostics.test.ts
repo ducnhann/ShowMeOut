@@ -7,7 +7,7 @@ import { businessProfile } from '../apps/api/ucp.ts';
 import { CommerceJournal } from '../apps/demo-client/journal.ts';
 import { loadShoppingState, startFreshShoppingPanel } from '../apps/demo-client/shopping-controller.ts';
 import { renderShoppingPage } from '../apps/demo-client/shopping-view.ts';
-import { catalogSearchResponseFixture } from '../packages/contracts/ucp/fixtures.ts';
+import { catalogSearchResponseFixture, completed, handoff } from '../packages/contracts/ucp/fixtures.ts';
 
 test('active-cart HTTP failure is shown safely and keeps cart actions disabled', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'shopping-state-diagnostics-'));
@@ -169,6 +169,40 @@ test('a new chat starts with a clean cart panel: only checkouts still waiting fo
     assert.equal(row.summary, null);
     assert.deepEqual(JSON.parse(String(row.checkouts)).map((entry: { body: { id: string } }) => entry.body.id), ['open']);
     assert.equal(JSON.parse(String(row.checkout)).id, 'open');
+  } finally {
+    journal.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+// The one summary line of the cart panel must not speak for a shop whose checkout is still waiting.
+test('an order placed at one shop does not hide that another shop is still waiting for confirmation', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'shopping-two-shops-'));
+  const journal = new CommerceJournal(path.join(directory, 'journal.sqlite'));
+  const session = { id: 'owner', owner: 'owner', csrf: 'csrf', accessToken: 'Guest proof', account: 'Guest shopper' };
+  journal.db.prepare('INSERT INTO guests(id,csrf,expires) VALUES(?,?,?)').run('owner', 'csrf', Date.now() + 60000);
+  const remembered = (ids: string[]) => JSON.stringify(ids.map(id => ({ body: { id, status: 'requires_escalation' } })));
+  const config = (bodies: Record<string, object>) => ({
+    businessProfileUrl: 'https://business.example/.well-known/ucp', platformProfileUrl: 'https://platform.example/.well-known/ucp',
+    loadProfile: async () => businessProfile('https://business.example', true),
+    transport: async (address: string) => {
+      const endpoint = new URL(address).pathname;
+      if (endpoint === '/ucp/active-cart') return { status: 200, body: { cart: null } };
+      const body = bodies[endpoint.split('/').at(-1)!];
+      if (body) return { status: 200, body };
+      assert.fail('Unexpected request: ' + endpoint);
+    },
+  });
+  try {
+    // Shop B (the newest checkout) is done; shop A is still waiting.
+    journal.db.prepare('INSERT INTO shopping_state(owner,checkouts) VALUES(?,?)').run('owner', remembered(['shop-a', 'shop-b']));
+    const mixed = await loadShoppingState(journal, config({ 'shop-a': { ...handoff, id: 'shop-a' }, 'shop-b': { ...completed, id: 'shop-b' } }), session);
+    assert.equal(mixed.summary, undefined);
+    assert.deepEqual(mixed.checkouts?.map(entry => entry.body.status), ['requires_escalation', 'completed']);
+    // Every shop done: the summary may say so.
+    journal.db.prepare('UPDATE shopping_state SET checkouts=? WHERE owner=?').run(remembered(['shop-a', 'shop-b']), 'owner');
+    const done = await loadShoppingState(journal, config({ 'shop-a': { ...completed, id: 'shop-a' }, 'shop-b': { ...completed, id: 'shop-b' } }), session);
+    assert.equal(done.summary, 'Order placed. No payment was collected.');
   } finally {
     journal.close();
     await rm(directory, { recursive: true, force: true });
