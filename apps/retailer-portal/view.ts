@@ -6,13 +6,14 @@ import {recipientFields,type CheckoutPolicy} from '../../packages/contracts/reta
 import {importsView} from './imports-view.ts';
 import {ordersView} from './orders-view.ts';
 import {overviewView} from './overview-view.ts';
+import type {Orders} from './server.ts';
 
 export type PortalState={mapping?:Mapping;preview?:{rows:{item:{title:string;variantId:string;priceMinor:number;currency:'VND';availability:string}|null;issue:string|null}[];total:number;revision:number;sampled:number};approvedId?:string;jobId?:string};
 type Source={state:string;fields:string[];origin?:string;total?:number;revision?:number;checkedAt?:string};
 export type Status={catalog:{generation:number;source_revision:string|number;activated_at:string|null}|null;imports:{id:string;received:number;accepted:number;quarantined:number;created_at:string;generation:number}[];jobs:{id:string;mapping_id:string;state:string;attempts:number;error_code:string|null;available_at?:string}[];quarantine:{import_id:string;source_id:string;reason:string}[];quarantineReasons?:{reason:string;count:number}[]};
 const escape=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
 export const PREVIEW_DISPLAY_LIMIT=20;
-export function portalPage(route:string,session:ClientSession|undefined,state:PortalState,source:Source,status?:Status,mappings:{id:string;definition:Mapping;approved_at:string}[]=[],error?:string,checkoutPolicy?:{state:'connected';policy:CheckoutPolicy}|{state:'not_configured'},channels?:ChannelsPageData,sales?:Sales,failedAction?:'preview'|'approve'|'import'){
+export function portalPage(route:string,session:ClientSession|undefined,state:PortalState,source:Source,status?:Status,mappings:{id:string;definition:Mapping;approved_at:string}[]=[],error?:string,checkoutPolicy?:{state:'connected';policy:CheckoutPolicy}|{state:'not_configured'},channels?:ChannelsPageData,sales?:Sales,failedAction?:'preview'|'approve'|'import',orders?:Orders){
   const active=route==='/catalog'?'Catalog connection':route==='/imports'?'Import history':route==='/orders'?'Orders':route==='/checkout'?'Checkout':route==='/channels'?'AI channels':'Overview';
   const csrf=`<input type="hidden" name="csrf" value="${escape(session?.csrf)}">`;
   const latest=status?.imports[0];
@@ -22,7 +23,7 @@ export function portalPage(route:string,session:ClientSession|undefined,state:Po
   if(error&&!failedAction)content=`<section class="card"><h1 tabindex="-1" autofocus role="alert">Request could not finish</h1><p>${escape(error)}</p><p>${route==='/channels'?'Reload channel settings before saving again. This response does not confirm a save.':route==='/checkout'?'Reload checkout requirements before saving again. The policy may have changed; this response does not confirm a save.':'Refresh import status before retrying: a request may have reached the worker even when its response is unavailable. Check connection and mapping before another change.'}</p><a href="${route==='/channels'?'/channels':route==='/checkout'?'/checkout':'/catalog'}">${route==='/channels'?'Reload channel settings before saving again. This response does not confirm a save.':route==='/checkout'?'Reload checkout requirements':'Return to catalog connection'}</a> · <a href="/login">Sign in</a></section>`;
   else if(route==='/channels')content=channelsView(channels,csrf);
   else if(route==='/imports')content=importsView(status);
-  else if(route==='/orders')content=ordersView();
+  else if(route==='/orders')content=ordersView(orders);
   else if(route==='/checkout'){
     content='<div class="heading"><div><p class="eyebrow">Retailer checkout</p><h1>Checkout requirements</h1><p class="muted">Choose what buyers provide at your retailer checkout. Browsing remains account-free.</p></div><a class="refresh" href="/checkout">Refresh policy</a></div>';
     if(checkoutPolicy?.state==='connected'){
