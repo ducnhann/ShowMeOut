@@ -14,7 +14,7 @@ import {runImportJob} from '../../apps/worker/jobs.ts';
 import {englishMapping} from './retailer-adapter.ts';
 import {retailerServer,seedRetailer} from '../../apps/mock-retailer/server.ts';
 import {platformProfile} from '../../apps/demo-client/ucp.ts';
-import {retailerOperations,retailerCheckoutPolicy} from '../../apps/api/retailer.ts';
+import {retailerOperations,retailerCheckoutPolicy,retailerStorePolicies} from '../../apps/api/retailer.ts';
 
 // Synthetic login only: actual API JWT validation, HTTP adapter, worker and PostgreSQL remain in use.
 export async function portalFixture(portalOrigin='https://operator.example',checkoutHostedOrigin?:string){
@@ -43,7 +43,7 @@ export async function portalFixture(portalOrigin='https://operator.example',chec
     const apiOrigin='http://127.0.0.1:'+await availablePort();
     const checkoutProof=randomUUID();
     if(checkoutHostedOrigin){checkoutDb=database(pg.retailerUrl);await seedRetailer(checkoutDb);checkoutRetailer=retailerServer(checkoutDb,checkoutProof,{hostedOrigin:checkoutHostedOrigin});checkoutOrigin=await checkoutRetailer.listen({host:'127.0.0.1',port:0});}
-    api=apiServer(pool,{origin:apiOrigin,issuer:'https://identity.example/',scope,operatorSubjects:['operator'],authenticate,catalogSource:{origin:sourceOrigin,token:sourceToken},checkoutPolicy:checkoutOrigin?retailerCheckoutPolicy(checkoutOrigin,checkoutProof,true):undefined,
+    api=apiServer(pool,{origin:apiOrigin,issuer:'https://identity.example/',scope,operatorSubjects:['operator'],authenticate,catalogSource:{origin:sourceOrigin,token:sourceToken},checkoutPolicy:checkoutOrigin?retailerCheckoutPolicy(checkoutOrigin,checkoutProof,true):undefined,storePolicies:checkoutOrigin?retailerStorePolicies(checkoutOrigin,checkoutProof,true):undefined,
       ...(checkoutOrigin?{guestShopping:true,commerce:{retailer:retailerOperations(checkoutOrigin,checkoutProof,true,checkoutHostedOrigin)},ucp:{platformProfileUrl:'https://platform.example/.well-known/ucp',platformProfile:platformProfile(true)},ucpCommerce:{retailer:retailerOperations(checkoutOrigin,checkoutProof,true,checkoutHostedOrigin)}}:{})});
     await api.listen({host:'127.0.0.1',port:Number(new URL(apiOrigin).port)});
     const apiCall=async(route:string,body?:unknown,proof=token)=>{

@@ -9,6 +9,7 @@ import { CommerceJournal } from '../demo-client/journal.ts';
 import { clientSession, registerClientLogin, requireClientSession, type LoginConfig } from '../demo-client/auth.ts';
 import { portalPage, type PortalState } from './view.ts';
 import {CheckoutPolicySchema,CheckoutPolicyWriteSchema,recipientFields} from '../../packages/contracts/retailer-policy.ts';
+import {StorePoliciesSchema,StorePoliciesWriteSchema,storePolicyLimits} from '../../packages/contracts/store-policies.ts';
 
 const sourceSchema=z.object({state:z.enum(['connected','unavailable','not_configured']),origin:z.string().optional(),fields:z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/)).max(100),total:z.number().optional(),revision:z.number().optional(),checkedAt:z.string().optional()});
 const previewSchema=z.object({rows:z.array(z.object({item:z.object({title:z.string().max(200),variantId:z.string().max(120),priceMinor:z.number(),currency:z.literal('VND'),availability:z.enum(['in_stock','out_of_stock'])}).nullable(),issue:z.literal('invalid_source_item').nullable()})).max(100),total:z.number(),revision:z.number(),sampled:z.number()});
@@ -22,6 +23,7 @@ const ordersSchema=z.object({synthetic:z.literal(true),days:z.union([z.literal(7
   orders:z.array(z.object({order_id:z.string().uuid(),status:z.enum(['placed','canceled']),amount:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),currency:z.literal('VND'),placed_at:isoSchema,channel:channelSchema}).strict()).max(100),truncated:z.boolean(),
   uncertain:z.array(z.object({id:z.string().uuid(),state:z.enum(['executing','unknown_outcome']),channel:channelSchema,dispatched_at:isoSchema}).strict()).max(100),uncertainTruncated:z.boolean()}).strict();
 export type Orders=z.infer<typeof ordersSchema>;
+const storePoliciesSchema=z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policies:StorePoliciesSchema}).strict(),z.object({state:z.literal('not_configured')}).strict()]);
 export async function retailerPortal(options:{origin:string;middlewareOrigin:string;login:Omit<LoginConfig,'origin'|'scopes'|'returnPath'|'namespace'>;journalPath?:string;
   registerLogin?:typeof registerClientLogin;remote?:(endpoint:URL,token:string,method:'GET'|'POST'|'PUT',body?:unknown)=>Promise<{status:number;body:unknown}>}) {
   let origin:URL,middleware:URL;
@@ -58,7 +60,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   };
   const save=(owner:string,state:PortalState)=>journal.db.prepare('INSERT INTO portal_drafts VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET state=excluded.state').run(owner,JSON.stringify(state));
   const busy=new Set<string>();
-  for(const route of ['/','/catalog','/imports','/orders','/checkout','/channels'])app.get(route,async(request,reply)=>{
+  for(const route of ['/','/catalog','/imports','/orders','/checkout','/channels','/policies'])app.get(route,async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
     if(!session)return reply.redirect('/login');
     // Every page verifies backend operator authorization.
@@ -66,6 +68,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const status=statusSchema.parse(await call(session.accessToken,'/admin/imports'));
     const mappings=z.object({mappings:z.array(z.object({id:z.string().uuid(),definition:MappingSchema,approved_at:z.string()})).max(20)}).parse(await call(session.accessToken,'/admin/mappings'));
     const policy=route==='/checkout'?z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policy:CheckoutPolicySchema}),z.object({state:z.literal('not_configured')})]).parse(await call(session.accessToken,'/admin/checkout-policy')):undefined;
+    const storePolicies=route==='/policies'?storePoliciesSchema.parse(await call(session.accessToken,'/admin/store-policies')):undefined;
     const optional=async<T>(path:string,schema:z.ZodType<T>):Promise<T|undefined>=>{try{return schema.parse(await call(session.accessToken,path));}catch{return undefined;}};
     // Readiness facts other than the saved policy are optional: an unreadable fact renders as a failed check, not a page error.
     const channels=route==='/channels'||route==='/'?{policy:ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels')),history:(await optional('/admin/channels/history',ChannelHistorySchema))?.history,
@@ -74,12 +77,13 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const query=z.object({days:z.enum(['7','30','90']).optional(),...(route==='/orders'?{channel:z.enum(['','claude','web_agent','unknown']).optional(),status:z.enum(['','placed','canceled']).optional()}:{})}).strict().parse(request.query);
     const sales=route==='/'?SalesSchema.parse(await call(session.accessToken,'/admin/sales?days='+(query.days??'7'))):undefined;
     const orders=route==='/orders'?ordersSchema.parse(await call(session.accessToken,'/admin/orders?'+new URLSearchParams(Object.entries({days:query.days??'7',channel:query.channel,status:query.status}).filter((entry):entry is [string,string]=>Boolean(entry[1]))))):undefined;
-    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy,channels,sales,undefined,orders));
+    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy,channels,sales,undefined,orders,storePolicies));
   });
-  app.post('/actions/:action',async(request,reply)=>{
-    const body=z.record(z.string(),z.string().max(200)).parse(request.body);
+  // Store policy text is longer than other form fields; URL-encoded Vietnamese text takes up to nine bytes per character.
+  app.post('/actions/:action',{bodyLimit:131072},async(request,reply)=>{
+    const action=z.enum(['preview','approve','import','checkout-policy','channels','store-policies']).parse((request.params as {action:string}).action);
+    const body=z.record(z.string(),z.string().max(action==='store-policies'?storePolicyLimits.shipping*2:200)).parse(request.body);
     const session=requireClientSession(journal,request,body.csrf,'operator');
-    const action=z.enum(['preview','approve','import','checkout-policy','channels']).parse((request.params as {action:string}).action);
     if(busy.has(session.owner))throw new AppError('action_in_progress',409);
     busy.add(session.owner);
     try{
@@ -87,6 +91,15 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
         if(Object.keys(body).some(key=>!['csrf','expectedRevision','claude','web_agent'].includes(key))||['claude','web_agent'].some(key=>body[key]!==undefined&&body[key]!=='on'))throw new AppError('invalid_input');
         ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels','PUT',{expectedRevision:Number(body.expectedRevision),channels:{claude:body.claude==='on',web_agent:body.web_agent==='on'}}));
         return reply.redirect('/channels#channel-settings');
+      }
+      if(action==='store-policies'){
+        const rows=Array.from({length:storePolicyLimits.faq},(_,index)=>index);
+        if(Object.keys(body).some(key=>!['csrf','expectedRevision','shipping','returns','contact',...rows.flatMap(index=>['question'+index,'answer'+index])].includes(key)))throw new AppError('invalid_input',400);
+        // A row with both fields empty is removed; a half-filled row fails validation instead of being dropped silently.
+        const faq=rows.map(index=>({question:body['question'+index]??'',answer:body['answer'+index]??''})).filter(entry=>entry.question.trim()||entry.answer.trim());
+        const policies=StorePoliciesWriteSchema.parse({expectedRevision:Number(body.expectedRevision),shipping:body.shipping??'',returns:body.returns??'',contact:body.contact??'',faq});
+        storePoliciesSchema.parse(await call(session.accessToken,'/admin/store-policies','PUT',policies));
+        return reply.redirect('/policies#store-policies');
       }
       if(action==='checkout-policy'){
         if(Object.keys(body).some(key=>!['csrf','expectedRevision','mode',...recipientFields].includes(key)))throw new AppError('invalid_input',400);
@@ -136,7 +149,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       const mappings=await attempt('/admin/mappings',z.object({mappings:z.array(z.object({id:z.string().uuid(),definition:MappingSchema,approved_at:z.string()})).max(20)}));
       return reply.code(status).type('text/html').send(portalPage('/catalog',session,load(session.owner),source,imports,mappings?.mappings??[],code,undefined,undefined,undefined,failedAction));
     }
-    reply.code(status).type('text/html').send(portalPage(request.url==='/actions/checkout-policy'?'/checkout':request.url==='/actions/channels'?'/channels':'/error',undefined,{},{state:'unavailable',fields:[]},undefined,[],code));
+    reply.code(status).type('text/html').send(portalPage(request.url==='/actions/checkout-policy'?'/checkout':request.url==='/actions/channels'?'/channels':request.url==='/actions/store-policies'?'/policies':'/error',undefined,{},{state:'unavailable',fields:[]},undefined,[],code));
   });
   return app;
 }

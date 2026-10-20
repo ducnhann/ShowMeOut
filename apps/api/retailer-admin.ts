@@ -5,13 +5,14 @@ import { MappingSchema, type Scope } from '../../packages/contracts/catalog.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { preview, type CompleteSnapshot } from './catalog.ts';
 import { scoped } from './db.ts';
-import { fetchSnapshot, type CatalogSource,type retailerCheckoutPolicy } from './retailer.ts';
+import { fetchSnapshot, type CatalogSource,type retailerCheckoutPolicy,type retailerStorePolicies } from './retailer.ts';
+import {StorePoliciesWriteSchema} from '../../packages/contracts/store-policies.ts';
 import {CheckoutPolicyWriteSchema} from '../../packages/contracts/retailer-policy.ts';
 import {channelPolicy,channelHistory,setChannelPolicy,sales} from './retailer-settings.ts';
 import type {Principal} from './auth.ts';
 import {orders} from './retailer-orders.ts';
 
-export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: Scope,operator:(request:FastifyRequest)=>Principal, source?: CatalogSource,policy?:ReturnType<typeof retailerCheckoutPolicy>) {
+export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: Scope,operator:(request:FastifyRequest)=>Principal, source?: CatalogSource,policy?:ReturnType<typeof retailerCheckoutPolicy>,storePolicies?:ReturnType<typeof retailerStorePolicies>) {
   app.get('/admin/channels',async request=>{z.object({}).strict().parse(request.query);return channelPolicy(pool,scope);});
   app.get('/admin/channels/history',async request=>{operator(request);z.object({}).strict().parse(request.query);return channelHistory(pool,scope);});
   app.put('/admin/channels',async request=>{const principal=operator(request);return setChannelPolicy(pool,scope,request.body,`${principal.client}:${principal.subject}`);});
@@ -25,6 +26,15 @@ export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: S
     const body=CheckoutPolicyWriteSchema.parse(request.body);
     if(!policy)throw new AppError('checkout_policy_not_configured',409);
     return {state:'connected',policy:await policy.write(body)};
+  });
+  app.get('/admin/store-policies',async request=>{
+    operator(request);z.object({}).strict().parse(request.query);
+    return storePolicies?{state:'connected',policies:await storePolicies.read()}:{state:'not_configured'};
+  });
+  app.put('/admin/store-policies',async request=>{
+    operator(request);const body=StorePoliciesWriteSchema.parse(request.body);
+    if(!storePolicies)throw new AppError('store_policies_not_configured',409);
+    return {state:'connected',policies:await storePolicies.write(body)};
   });
   let cached: { snapshot: CompleteSnapshot; checkedAt: number } | undefined;
   let pending: Promise<CompleteSnapshot> | undefined;

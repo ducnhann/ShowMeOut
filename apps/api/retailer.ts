@@ -10,6 +10,7 @@ import { RetailerOperationSchema, RetailerOutcomeSchema, RetailerCartSchema, Ret
   RetailerOrderSchema, type RetailerOperation } from '../../packages/contracts/commerce.ts';
 import type { RetailerCommerce } from './operations.ts';
 import {CheckoutPolicySchema,CheckoutPolicyWriteSchema} from '../../packages/contracts/retailer-policy.ts';
+import {StorePoliciesSchema,StorePoliciesWriteSchema} from '../../packages/contracts/store-policies.ts';
 
 const blocked = new BlockList();
 export type CatalogSource = {origin:string;token:string};
@@ -76,6 +77,16 @@ export function retailerCheckoutPolicy(origin:string,token:string,allowLocal=fal
     return parseRetailer(CheckoutPolicySchema,response.body);
   };
   return {read:()=>call('GET'),write:(body:unknown)=>call('PUT',CheckoutPolicyWriteSchema.parse(body))};
+}
+// Retailer-owned shipping, returns, contact and FAQ text over the same fixed retailer HTTP configuration as the checkout policy.
+export function retailerStorePolicies(origin:string,token:string,allowLocal=false){
+  const base=catalogSource({CATALOG_SOURCE_ORIGIN:origin,CATALOG_SOURCE_TOKEN:token})!;
+  const call=async(method:'GET'|'PUT',body?:unknown)=>{
+    const response=await requestJson(new URL('/commerce/store-policies',base.origin),base.token,allowLocal,method,body) as {status:number;body:unknown};
+    if(response.status!==200)throw new AppError(response.status===409?'store_policies_conflict':'store_policies_unavailable',response.status===409?409:502);
+    return parseRetailer(StorePoliciesSchema,response.body);
+  };
+  return {read:()=>call('GET'),write:(body:unknown)=>call('PUT',StorePoliciesWriteSchema.parse(body))};
 }
 
 export function retailerOperations(origin: string, token: string, allowLocal = false, hostedOrigin = 'https://retailer.example'): RetailerCommerce {
