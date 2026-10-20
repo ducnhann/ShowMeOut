@@ -4,6 +4,29 @@ import { runInNewContext } from 'node:vm';
 import { catalogGroups, renderShoppingPage, shoppingScript } from '../apps/demo-client/shopping-view.ts';
 import { catalogSearchResponseFixture as found, handoff } from '../packages/contracts/ucp/fixtures.ts';
 
+test('a cart with several shops shows one section and one checkout per shop, and every checkout keeps its own retailer link',()=>{
+  const line=(id:string,seller:{id:string;name:string},price:number,quantity=1)=>({id,item:{id:'00000000-0000-4000-8000-00000000000'+id,title:'Item '+id,price},quantity,
+    totals:[{type:'subtotal',amount:price*quantity},{type:'total',amount:price*quantity}],seller});
+  const pho={id:'tiem-ao-pho',name:'Tiệm Áo Phố'},kho={id:'kho-24h',name:'Kho Thời Trang 24h'};
+  const cart={body:{id:'11111111-1111-4111-8111-111111111111',currency:'VND',line_items:[line('1',pho,140000,2),line('2',kho,165000)],
+    totals:[{type:'subtotal',amount:445000},{type:'total',amount:445000}],messages:[],discounts:{codes:[]}},etag:'"3"'};
+  const checkout=(id:string,seller:{id:string;name:string})=>({body:{...handoff,id,line_items:[line('3',seller,150000)]},etag:'"1"'});
+  const page=renderShoppingPage([],'csrf',false,true,{cart,checkouts:[checkout('22222222-2222-4222-8222-222222222222',pho),checkout('33333333-3333-4333-8333-333333333333',kho)]});
+  assert.equal((page.match(/<section class="shop-group">/g)??[]).length,2); // One block per shop in the cart; a checkout is one shop already.
+  assert.match(page,/<button class="primary shop-checkout" name="action" value="checkout:tiem-ao-pho">Create checkout with Tiệm Áo Phố<\/button>/);
+  assert.match(page,/<button class="primary shop-checkout" name="action" value="checkout:kho-24h">Create checkout with Kho Thời Trang 24h<\/button>/);
+  assert(!page.includes('value="checkout">'));
+  // The cart is one card: header with the item count, totals, and the checkouts inside it.
+  assert.match(page,/<section id="shopping-state" class="cart-card"/);assert.match(page,/3 items from 2 shops/);
+  assert.match(page,/<span class="pill pill-requires_escalation">Waiting for your confirmation<\/span>/);
+  assert.match(page,/Shop subtotal: 280\.000 VND/);
+  assert.match(page,/Your bill is split per shop/);
+  assert.match(page,/href="\/shopping\/handoff\/22222222-2222-4222-8222-222222222222"[^>]*>Open Tiệm Áo Phố · retailer page/);
+  assert.match(page,/href="\/shopping\/handoff\/33333333-3333-4333-8333-333333333333"[^>]*>Open Kho Thời Trang 24h · retailer page/);
+  // The client script turns checkout:<seller> into a checkout action for that seller.
+  assert.match(shoppingScript,/action\.startsWith\('checkout:'\)/);
+});
+
 test('each query has a labelled keyboard scroll region, including single and empty results',()=>{
   const page=renderShoppingPage([{role:'model',text:'Visible answer.',results:[{query:'shirt <script>label</script>',response:found},{query:'empty',response:{products:[]}}]}],'csrf',false,true);
   const regions=[...page.matchAll(/<div class="product-rail"[^>]*>/g)].map(match=>match[0]);
@@ -139,4 +162,22 @@ test('a saved browser request keeps add blocked and explains recovery',()=>{
   }});
   assert.equal(add.disabled,true);assert.equal(recover.hidden,false);
   assert.equal(status.textContent,'A prior request needs recovery before another change.');
+});
+
+test('transcript and product rails live in one labelled scroll region; composer sits outside it',()=>{
+  const messages=Array.from({length:30},(_,i)=>({role:i%2?'model' as const:'user' as const,text:'m'+i,results:i%2?[{query:'q'+i,response:found}]:[]}));
+  const page=renderShoppingPage(messages,'csrf',false,true);
+  const start=page.indexOf('<div id="chat-scroll"');
+  assert(start>0);
+  assert.match(page.slice(start,start+200),/role="region" aria-label="Conversation and shopping results" tabindex="0"/);
+  const composer=page.indexOf('<form id="composer"');
+  const scrollEnd=page.lastIndexOf('</div>',composer);
+  assert(scrollEnd>start&&scrollEnd+'</div>'.length===composer,'scroll region closes immediately before the composer');
+  for(const marker of ['id="transcript"','id="shop-block"','class="product-rail"']){
+    const at=page.indexOf(marker);assert(at>start&&at<composer,marker+' inside scroll region');
+  }
+  assert((page.match(/<div class="product-rail"[^>]*tabindex="0"/g)??[]).length>=1);
+  assert.match(page,/<div class="app-shell"><aside id="sidebar"[\s\S]*?<\/aside><main id="content"/);
+  assert.match(page,/height:100dvh/);
+  assert.match(shoppingScript,/getElementById\('chat-scroll'\)/);assert.match(shoppingScript,/scrollTop=chatScroll\.scrollHeight/);
 });

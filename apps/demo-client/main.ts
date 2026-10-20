@@ -9,12 +9,13 @@ import { catalogCall, platformProfile, type ClientTransport } from './ucp.ts';
 import { defaultMapping } from '../../packages/contracts/catalog.ts';
 import { CommerceJournal } from './journal.ts';
 import { clientSession, registerClientLogin, requireClientSession, type LoginConfig } from './auth.ts';
-import { readCommerce, redactExchange, responseRevision } from './commerce.ts';
+import { bootstrapGuest, readCommerce, redactExchange, responseRevision } from './commerce.ts';
 import { loadShoppingState, performShoppingAction, recoverShoppingAction, shoppingActionSchema, shoppingContext } from './shopping-controller.ts';
 import { gemini, type Content, type ModelReply } from './agent.ts';
 import { registerShoppingChat } from './chat.ts';
-import { renderShoppingPage, shoppingScript } from './shopping-view.ts';
+import { endedConversationPage, renderShoppingPage, shoppingScript } from './shopping-view.ts';
 import { productArt } from '../../packages/contracts/product-art.ts';
+import { guestIdleMinutes } from '../../packages/contracts/guest-session.ts';
 
 export async function demoClient(options: { origin: string; businessProfileUrl: string; guestShopping?: boolean; remote?: ClientTransport; login?: Omit<LoginConfig, 'origin'>; journalPath?: string;
   model?: (contents: Content[], forced: boolean) => Promise<ModelReply> }) {
@@ -52,7 +53,20 @@ app.addHook('onRequest', async (request, reply) => {
     .header('referrer-policy', 'same-origin')
     .header('content-security-policy', "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 });
-if (journal && options.guestShopping) registerGuestClient(app, journal);
+if (journal && options.guestShopping) {
+  registerGuestClient(app, journal);
+  // Pages that do not read the cart (search, product) still count as activity: replaying the guest bootstrap keeps the API's
+  // guest session (and cart) alive as long as this guest is (at most one touch per guest a minute, best effort).
+  const touched = new Map<string, number>();
+  app.addHook('preHandler', async request => {
+    if (request.method !== 'GET' || !/^\/(search|product\/)/.test(request.url)) return;
+    const session = guestClientSession(journal, request);
+    if (!session || Date.now() - (touched.get(session.owner) ?? 0) < 60000) return;
+    if (touched.size >= 2000) touched.clear();
+    touched.set(session.owner, Date.now());
+    await bootstrapGuest(config, session.accessToken).catch(() => undefined);
+  });
+}
 app.get('/.well-known/ucp', async () => platformProfile(commerce));
 app.get('/assets/product-placeholder.svg', async (_request, reply) => reply.type('image/svg+xml').send(productPlaceholder));
 app.get('/assets/shopping.js', async (_request, reply) => reply.type('text/javascript').send(shoppingScript));
@@ -66,8 +80,14 @@ app.get('/', async (request, reply) => {
   const cart = z.string().uuid().optional().parse((request.query as { cart?: string }).cart);
   if (options.guestShopping && journal && !cart) {
     const session = guestClientSession(journal, request);
+    const requested = z.string().uuid().optional().parse((request.query as { c?: string }).c);
+    // A chat link from an ended guest (idle too long, or the browser was closed) belongs to nobody now: explain it and start over.
+    if (session && requested && !journal.ownsConversation(session.owner, requested)) return reply.code(404).type('text/html').send(endedConversationPage());
+    // Reopening a saved conversation only reads the journal; the cart panel is the current shopping state, as on any page load.
     const state = session ? await loadShoppingState(journal, config, session) : undefined;
-    return reply.type('text/html').send(renderShoppingPage(session ? journal.chat(session.owner) : [], session?.csrf, Boolean(session && pending(session.owner)), chatAvailable, state));
+    const selected = session ? requested ?? journal.latestConversation(session.owner) : undefined;
+    return reply.type('text/html').send(renderShoppingPage(session ? journal.chat(session.owner, selected) : [], session?.csrf, Boolean(session && pending(session.owner)), chatAvailable, state,
+      { conversations: session ? journal.conversations(session.owner) : [], ...(selected ? { selected } : {}) }));
   }
   return reply.type('text/html').send(page('Search', `<p>${commerce ? '' : 'Commerce disabled: enable the synthetic commerce demo to shop.'}</p>${cart ? '<p>Choose a product to add to your cart.</p>' : ''}<form action="/search" method="get">${cart ? `<input type="hidden" name="cart" value="${cart}">` : ''}<label for="q">Tìm sản phẩm</label><br><input id="q" name="q" required maxlength="200" placeholder="áo thun"><button>Search</button></form>${mappingPreview}`, request));
 });
@@ -115,8 +135,14 @@ if (journal) {
     const messages = (resource.messages ?? []).map((message: any) => `<p>${escape(message.content)}</p>`).join('');
     const total = resource.totals.find((entry: any) => entry.type === 'total')?.amount;
     const editable = kind === 'cart' ? !(resource.messages ?? []).some((message: any) => ['cart_canceled','cart_checked_out'].includes(message.code)) : resource.status === 'requires_escalation';
-    return reply.type('text/html').send(page(kind, `<p><a href="/shopping">Requests and recovery</a> · <a href="/">Search</a>${kind === 'cart' && editable ? ` · <a href="/?cart=${id}">Add another product</a>` : ''}</p><h2>${escape(kind)} ${escape(id)}</h2><p>Status: ${escape(resource.status ?? 'cart')}</p><p>Total: ${escape(total?.toLocaleString('vi-VN'))} ${escape(resource.currency)}</p>${messages}${editable ? `<form method="post" action="/commerce/action"><input type="hidden" name="csrf" value="${escape(session.csrf)}"><input type="hidden" name="key" value="${randomUUID()}"><input type="hidden" name="kind" value="${kind}"><input type="hidden" name="id" value="${id}"><input type="hidden" name="expectedRevision" value="${responseRevision(response) ?? ''}">${items}<p><label>Voucher codes, separated by commas <input name="codes" maxlength="400" value="${escape((resource.discounts?.codes ?? []).join(','))}" placeholder="SAVE10"></label></p><button name="action" value="update">Update quantities and vouchers</button> <button name="action" value="cancel">Cancel ${kind}</button> ${kind === 'cart' ? '<button name="action" value="checkout">Continue to checkout</button>' : '<button name="action" value="complete">Ask checkout to complete</button>'}</form>` : ''}${resource.continue_url ? `<p><a href="/shopping/handoff/${id}" target="_blank" rel="noopener noreferrer">Open retailer page to confirm purchase (new tab)</a><br><small>Close the retailer tab (Ctrl+W) to return here, then refresh retailer status.</small></p>` : ''}${resource.order ? `<p>Order placed: ${escape(resource.order.id)} · <a href="${escape(resource.order.permalink_url)}" target="_blank" rel="noopener noreferrer">Retailer order (new tab)</a><br><small>Close the retailer tab (Ctrl+W) to return here, then refresh retailer status.</small></p>` : ''}<p><a href="/shopping/${kind}/${id}">Refresh retailer status</a></p>${commerceInspector(response)}`, request));
+    return reply.type('text/html').send(page(kind, `<p><a href="/shopping">Requests and recovery</a> · <a href="/">Search</a>${kind === 'cart' && editable ? ` · <a href="/?cart=${id}">Add another product</a>` : ''}</p><h2>${escape(kind)} ${escape(id)}</h2><p>Status: ${escape(resource.status ?? 'cart')}</p><p>Total: ${escape(total?.toLocaleString('vi-VN'))} ${escape(resource.currency)}</p>${messages}${editable ? `<form method="post" action="/commerce/action"><input type="hidden" name="csrf" value="${escape(session.csrf)}"><input type="hidden" name="key" value="${randomUUID()}"><input type="hidden" name="kind" value="${kind}"><input type="hidden" name="id" value="${id}"><input type="hidden" name="expectedRevision" value="${responseRevision(response) ?? ''}">${items}<p><label>Voucher codes, separated by commas <input name="codes" maxlength="400" value="${escape((resource.discounts?.codes ?? []).join(','))}" placeholder="SAVE10"></label></p><button name="action" value="update">Update quantities and vouchers</button> <button name="action" value="cancel">Cancel ${kind}</button> ${kind === 'cart' ? shopCheckoutButtons(resource.line_items) : '<button name="action" value="complete">Ask checkout to complete</button>'}</form>` : ''}${resource.continue_url ? `<p><a href="/shopping/handoff/${id}" target="_blank" rel="noopener noreferrer">Open retailer page to confirm purchase (new tab)</a><br><small>Close the retailer tab (Ctrl+W) to return here, then refresh retailer status.</small></p>` : ''}${resource.order ? `<p>Order placed: ${escape(resource.order.id)} · <a href="${escape(resource.order.permalink_url)}" target="_blank" rel="noopener noreferrer">Retailer order (new tab)</a><br><small>Close the retailer tab (Ctrl+W) to return here, then refresh retailer status.</small></p>` : ''}<p><a href="/shopping/${kind}/${id}">Refresh retailer status</a></p>${commerceInspector(response)}`, request));
   });
+  // One checkout per shop: a cart holding several sellers' lines offers one button per seller.
+  const shopCheckoutButtons = (lines: any[] = []) => {
+    const sellers = [...new Map(lines.filter(line => typeof line.seller?.id === 'string').map(line => [line.seller.id, String(line.seller.name ?? line.seller.id)])).entries()];
+    return sellers.length > 1 ? sellers.map(([id, name]) => `<button name="action" value="checkout:${escape(id)}">Checkout with ${escape(name)}</button>`).join(' ') :
+      '<button name="action" value="checkout">Continue to checkout</button>';
+  };
   app.get('/shopping/handoff/:id', async (request, reply) => {
     const id = z.string().uuid().parse((request.params as {id:string}).id);
     const session = requireSession(journal, request);
@@ -136,7 +162,9 @@ if (journal) {
     } else {
       const body = z.record(z.string(), z.string().max(4096)).parse(request.body);
       csrf = body.csrf;
-      input = shoppingActionSchema.parse({action:body.action,key:body.key,
+      // A per-shop checkout button submits action "checkout:<sellerId>".
+      const seller = body.action?.startsWith('checkout:') ? body.action.slice(9) : undefined;
+      input = shoppingActionSchema.parse({action:seller ? 'checkout' : body.action,key:body.key,...(seller ? {sellerId:seller} : {}),
         ...(body.kind ? {kind:body.kind} : {}), ...(body.id ? {id:body.id} : {}),
         ...(body.expectedRevision ? {expectedRevision:Number(body.expectedRevision)} : {}),
         items:Object.entries(body).filter(([name])=>name.startsWith('quantity_')).map(([name,value])=>({variantId:name.slice(9),quantity:Number(value)})),
@@ -168,6 +196,7 @@ return app;
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { CLIENT_ORIGIN, BUSINESS_PROFILE_URL } = process.env;
+  guestIdleMinutes(); // A bad GUEST_IDLE_MINUTES fails at startup, not on every guest request.
   if (!CLIENT_ORIGIN || !BUSINESS_PROFILE_URL) throw new Error('Demo client HTTPS origins are required');
   const enabled = process.env.UCP_COMMERCE_DEMO === 'enabled';
   const app = await demoClient({ origin: CLIENT_ORIGIN.trim(), businessProfileUrl: BUSINESS_PROFILE_URL.trim(),

@@ -34,7 +34,7 @@ test('chat is guest-bound, strict, isolated, expiring and preserves pending comm
   }
   for (const origin of ['null', 'https://evil.example']) assert.equal((await app.inject({ method: 'POST', url: '/chat', headers: { ...headers, origin }, payload: { prompt: 'shirt', csrf: a.csrf } })).statusCode, 403);
   const result = await app.inject({ method: 'POST', url: '/chat', headers, payload: { prompt: 'UNIQUE_GUEST_A', csrf: a.csrf } });
-  assert.equal(result.statusCode, 200, result.body); assert.deepEqual(Object.keys(result.json()).sort(), ['answer', 'results']);
+  assert.equal(result.statusCode, 200, result.body); assert.deepEqual(Object.keys(result.json()).sort(), ['answer', 'conversationId', 'results']);
   assert.match((await app.inject({ url: '/', headers })).body, /UNIQUE_GUEST_A/);
   assert.doesNotMatch((await app.inject({ url: '/', headers: { host: 'platform.example', cookie: b.cookie } })).body, /UNIQUE_GUEST_A/);
   const owner = String(journal.db.prepare('SELECT id FROM guests WHERE csrf=?').get(a.csrf)!.id);

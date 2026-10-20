@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchesSearch, searchTerms, wordStartPattern } from '../packages/contracts/search.ts';
+import { matchesSearch, mergeBounds, parsePriceQuery, searchTerms, wordStartPattern } from '../packages/contracts/search.ts';
 
 const found = (text: string, query: string) => matchesSearch(text, searchTerms(query));
 
@@ -21,7 +21,35 @@ test('every term must start a word, in any order; ids are found by their beginni
   assert(found('anything at all', ''));
 });
 
-test('the SQL pattern anchors on a word start and escapes LIKE wildcards', () => {
-  assert.equal(wordStartPattern('ao'), '% ao%');
+test('the SQL pattern anchors on a word start (a whole word when short) and escapes LIKE wildcards', () => {
+  assert.equal(wordStartPattern('ao'), '% ao %');
+  assert.equal(wordStartPattern('quan'), '% quan%');
   assert.equal(wordStartPattern('50%_'), '% 50\\%\\_%');
+});
+
+test('a short term is a whole word: "den" is black, not denim', () => {
+  assert(found('ao khoac denim xanh denim m', 'den') === false);
+  assert(found('quan jean den m', 'den'));
+});
+
+test('a price condition in the query becomes a bound, not a search word', () => {
+  const cases: [string, string, number | undefined, number | undefined][] = [
+    ['ao tren 200k', 'ao', 200000, undefined],
+    ['quan duoi 300 nghin', 'quan', undefined, 300000],
+    ['ao thun gia tren 150.000', 'ao thun', 150000, undefined],
+    ['ao tu 100k den 250k', 'ao', 100000, 250000],
+    ['quan den 100-300k', 'quan den', 100000, 300000],
+    ['quan den duoi 1,5 trieu', 'quan den', undefined, 1500000],
+    ['ao khong qua 200', 'ao', undefined, 200000],
+    ['ao 200k tro len', 'ao', 200000, undefined],
+    ['ao re hon 200k', 'ao', undefined, 200000],
+    ['ao dat hon 200k', 'ao', 200000, undefined],
+    ['quan mau den', 'quan den', undefined, undefined],
+    ['ao tren 200 nghin dong', 'ao', 200000, undefined],
+    ['ao gia khoang tren 200k', 'ao', 200000, undefined],
+    ['tu quan ao', 'tu quan ao', undefined, undefined],
+    ['ao shirt-01', 'ao shirt-01', undefined, undefined],
+  ];
+  for (const [query, text, min, max] of cases) assert.deepEqual(parsePriceQuery(query), { text, ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) }, query);
+  assert.deepEqual(mergeBounds({ text: '', min: 200000 }, { min: 100000, max: 500000 }), { min: 200000, max: 500000 });
 });

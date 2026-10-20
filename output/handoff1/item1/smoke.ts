@@ -1,0 +1,10 @@
+import { runAgent, gemini } from '../../../apps/demo-client/agent.ts';
+import { catalogSearchResponseFixture as found } from '../../../packages/contracts/ucp/fixtures.ts';
+const base = found.products[0]! as Record<string, any>;
+const products = Array.from({ length: 10 }, (_, i) => ({ ...structuredClone(base), id: `${base.id}_${i}`, title: `Synthetic running shoe ${i + 1}`, variants: base.variants.map((v: any) => ({ ...structuredClone(v), id: `${v.id}_${i}`, sku: `${v.sku}-${i}`, inputs: [{ id: `${v.sku}-${i}`, match: 'exact' }] })) }));
+const resp = { ...found, products, pagination: { has_next_page: false, total_count: 10 } };
+const catalog = async (path: string) => path === 'search' ? resp : (() => { throw new Error('unexpected'); })();
+const r = await runAgent('Tìm giúp tôi giày chạy bộ', gemini, catalog as never);
+const lines = r.answer.split('\n');
+const listLines = lines.filter((l) => /^\s*(\d+[.)]|[-*•])\s/.test(l)).length;
+console.log(JSON.stringify({ calls: r.calls, chars: r.answer.length, lines: lines.length, listLines, answer: r.answer }, null, 1));

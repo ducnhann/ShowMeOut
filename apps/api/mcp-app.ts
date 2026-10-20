@@ -1,12 +1,15 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { createHash } from 'node:crypto';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { mcpAppHtml } from './mcp-app-view.ts';
 
 // MCP Apps layer: one ui:// view shared by catalog, cart and checkout results. The existing tools keep their JSON text
 // (the fallback for hosts without Apps support); structuredContent adds a small display-only copy for the view.
 // Nothing here carries a shopping proof or ownership credential, and no view code can reach the retailer or the database.
-export const MCP_APP_URI = 'ui://showmeout/shop.html';
+// The URI names the view's content: hosts cache a ui:// resource by URI, so a changed view gets a new URI and is fetched again.
+export const MCP_APP_VERSION = createHash('sha256').update(mcpAppHtml).digest('hex').slice(0, 12);
+export const MCP_APP_URI = `ui://showmeout/shop-${MCP_APP_VERSION}.html`;
 export const MCP_APP_MIME = 'text/html;profile=mcp-app';
 // The flat key is the deprecated spelling some hosts still read.
 export const appToolMeta = { ui: { resourceUri: MCP_APP_URI }, 'ui/resourceUri': MCP_APP_URI };
@@ -64,16 +67,21 @@ const cartOutput = z.object({ id: z.string(), status: z.string(), revision: z.nu
   vouchers: z.array(z.object({ code: z.string(), status: z.string() })),
   // Automatic bundle promotions the retailer applied; they are part of discount.
   promotions: z.array(z.object({ code: z.string(), title: z.string(), amount: z.number() })).optional() });
+const checkoutOutput = z.object({ id: z.string(), status: z.string(), total: z.number(), currency: z.string(), expiresAt: z.string(),
+  continueUrl: z.string().optional(), seller: z.object({ id: z.string(), name: z.string() }).optional() });
 export const viewOutputSchema = z.object({
-  v: z.literal(1), kind: z.enum(['products', 'product', 'cart', 'checkout', 'status']),
+  v: z.literal(1), kind: z.enum(['products', 'product', 'cart', 'checkout', 'checkouts', 'status']),
   items: z.array(itemOutput).optional(),
   // A multi-query search: items holds each product once, groups list them per query in result order.
   groups: z.array(z.object({ query: z.string(), itemIds: z.array(z.string()) })).optional(),
   item: itemOutput.optional(),
   // kind 'cart' without cart: the session has no open cart (get_active_cart).
   cart: cartOutput.optional(),
-  checkout: z.object({ id: z.string(), status: z.string(), total: z.number(), currency: z.string(), expiresAt: z.string(),
-    continueUrl: z.string().optional() }).optional(),
+  // kind 'checkout' may carry cart: the lines of that checkout (one seller's lines), and seller: whose retailer page confirms it.
+  checkout: checkoutOutput.optional(),
+  // The bill split per seller (kind 'checkout' carrying more than one, or the view's own 'checkouts'): one checkout and its lines per
+  // seller; error names a step that could not be done.
+  checkouts: z.array(z.object({ checkout: checkoutOutput, cart: cartOutput.optional() })).optional(),
   order: z.object({ id: z.string() }).optional(), state: z.string().optional(), error: z.string().optional(),
   // Said to the model after an empty search, in the part of the result hosts do pass on (the view ignores it).
   notice: z.string().optional(),
@@ -87,7 +95,8 @@ export type LineInfo = Look & { id: string; productId?: string };
 type CartLike = { id: string; status: string; revision: number; currency: string; subtotal: number; discount: number; total: number;
   items: { variantId: string; title: string; quantity: number; unitPrice: number }[]; vouchers: { code: string; status: string }[];
   promotions?: { code: string; title: string; amount: number }[] };
-type CheckoutLike = { id: string; status: string; total: number; currency: string; expiresAt: string; continueUrl?: string; orderId?: string };
+type CheckoutLike = { id: string; status: string; total: number; currency: string; expiresAt: string; continueUrl?: string; orderId?: string;
+  seller?: { id: string; name: string }; cart?: CartLike };
 
 // Display-only copy of the offer facts: only https pictures are passed on, and nothing here is a credential.
 const look = (value: Look) => ({
@@ -108,6 +117,8 @@ const cart = (value: CartLike, lines?: ReadonlyMap<string, LineInfo>) => ({ id: 
 
 // After a search that finds nothing the model must report it, not retry: every retry would add another card to the chat.
 export const NO_MATCH_NOTICE = 'No product matched. This shop does not sell it. Tell the shopper that and stop: do not search again with other words or synonyms and do not suggest other products unless the shopper asks. The shopping card has its own search box.';
+// A search with a price bound that finds nothing: the shop may well sell the item, only not in that price range.
+export const NO_PRICE_MATCH_NOTICE = 'No product matched that price. The shop may sell the item at other prices. Tell the shopper that nothing was found in that price range and stop: do not search again with other words, and offer another price range only if the shopper asks.';
 export const productsView = (value: readonly ItemLike[] | { groups: { query: string; items: ItemLike[] }[]; notice?: string }): View => {
   if (!('groups' in value)) return { v: 1, kind: 'products', items: value.map(item), ...(value.length ? {} : { notice: NO_MATCH_NOTICE }) };
   const unique = new Map<string, ItemLike>();
@@ -118,18 +129,33 @@ export const productsView = (value: readonly ItemLike[] | { groups: { query: str
 export const productView = (value: ItemLike): View => ({ v: 1, kind: 'product', item: item(value) });
 // The core returns validated retailer records typed as plain objects; these builders narrow them (and copy only the shown fields).
 export const cartView = (raw: unknown, lines?: ReadonlyMap<string, LineInfo>): View => ({ v: 1, kind: 'cart', cart: cart(raw as CartLike, lines) });
-export const checkoutView = (raw: unknown): View => {
+export const checkoutView = (raw: unknown, lines?: ReadonlyMap<string, LineInfo>): View => {
   const value = raw as { checkout: CheckoutLike; order?: { id: string } };
+  const seller = value.checkout.seller;
   return { v: 1, kind: 'checkout',
     checkout: { id: value.checkout.id, status: value.checkout.status, total: value.checkout.total, currency: value.checkout.currency,
-      expiresAt: value.checkout.expiresAt, ...(value.checkout.continueUrl ? { continueUrl: value.checkout.continueUrl } : {}) },
+      expiresAt: value.checkout.expiresAt, ...(value.checkout.continueUrl ? { continueUrl: value.checkout.continueUrl } : {}),
+      ...(seller ? { seller: { id: seller.id, name: seller.name } } : {}) },
+    ...(value.checkout.cart ? { cart: cart(value.checkout.cart, lines) } : {}),
     ...(value.order ? { order: { id: String(value.order.id) } } : {}) };
 };
 // Mutation and recovery results: show the cart or checkout when the retailer confirmed one, otherwise a short state line.
-export const operationView = (value: { state?: string; outcome?: unknown }, lines?: ReadonlyMap<string, LineInfo>): View => {
+type OperationLike = { state?: string; outcome?: unknown; more?: { state?: string; outcome?: unknown }[] };
+export const operationView = (value: OperationLike, lines?: ReadonlyMap<string, LineInfo>): View => {
   const outcome = value.outcome as { status?: string; error?: string; cart?: CartLike; checkout?: CheckoutLike & { cart?: CartLike } } | null | undefined;
+  if (outcome?.status === 'succeeded' && outcome.checkout && value.more?.length) {
+    const all = [value, ...value.more];
+    const done = all.map(entry => entry.outcome as { status?: string; error?: string; checkout?: CheckoutLike & { cart?: CartLike } } | null | undefined)
+      .filter(entry => entry?.status === 'succeeded' && entry.checkout);
+    const failed = all.find(entry => entry.state !== 'succeeded');
+    const error = failed ? (failed.outcome as { error?: string } | null)?.error ?? failed.state : undefined;
+    // Still kind 'checkout' (the first seller), so any copy of the view a host has cached can show it; checkouts adds every seller.
+    const views = done.map(entry => checkoutView({ checkout: entry!.checkout! }, lines) as { checkout: unknown; cart?: unknown });
+    return { ...views[0]!, checkouts: views.map(view => ({ checkout: view.checkout, ...(view.cart ? { cart: view.cart } : {}) })),
+      ...(error ? { error } : {}) } as View;
+  }
   if (outcome?.status === 'succeeded' && outcome.cart) return cartView(outcome.cart, lines);
-  if (outcome?.status === 'succeeded' && outcome.checkout) return checkoutView({ checkout: outcome.checkout });
+  if (outcome?.status === 'succeeded' && outcome.checkout) return checkoutView({ checkout: outcome.checkout }, lines);
   return { v: 1, kind: 'status', state: value.state ?? 'unknown', ...(outcome?.error ? { error: outcome.error } : {}) };
 };
 
@@ -144,7 +170,12 @@ export const enrichedViews = (lookup: CatalogLineLookup) => {
   };
   return {
     cartView: async (raw: unknown): Promise<View> => cartView(raw, await idsFor(raw as CartLike)),
-    operationView: async (value: { state?: string; outcome?: unknown }): Promise<View> =>
-      operationView(value, await idsFor((value.outcome as { cart?: CartLike } | null | undefined)?.cart)),
+    operationView: async (value: OperationLike): Promise<View> => {
+      const carts = [value, ...(value.more ?? [])].map(entry => {
+        const outcome = entry.outcome as { cart?: CartLike; checkout?: { cart?: CartLike } } | null | undefined;
+        return outcome?.cart ?? outcome?.checkout?.cart; }).filter((cart): cart is CartLike => Boolean(cart));
+      return operationView(value, await idsFor(carts.length ? { ...carts[0]!, items: carts.flatMap(cart => cart.items) } : undefined));
+    },
+    checkoutView: async (raw: unknown): Promise<View> => checkoutView(raw, await idsFor((raw as { checkout: CheckoutLike }).checkout.cart)),
   };
 };

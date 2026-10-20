@@ -248,3 +248,11 @@ test('Gemini uses the shared instruction, read-only declarations and explicit mo
   assert.doesNotMatch(JSON.stringify(request.contents), /synthetic-key/);
   for (const section of ['Role', 'Evidence', 'Routing', 'Responses', 'Interaction', 'State', 'Recovery', 'Privacy']) assert.match(shoppingSystemInstruction, new RegExp(section));
 });
+
+test('shopping instruction keeps catalog search replies compact (content only, not model behaviour)', () => {
+  assert.match(shoppingSystemInstruction, /Search: keep the reply brief/);
+  assert.match(shoppingSystemInstruction, /point the shopper to the product cards/);
+  assert.match(shoppingSystemInstruction, /Never list products item by item/);
+  assert.match(shoppingSystemInstruction, /result limits or missing data/);
+  assert.match(shoppingSystemInstruction, /up to five queries/);
+});

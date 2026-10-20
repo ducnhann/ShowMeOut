@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { mcpAppHtml } from '../apps/api/mcp-app-view.ts';
+import { cartView, checkoutView, operationView, productsView, productView, viewOutputSchema } from '../apps/api/mcp-app.ts';
 
 // Runs the real view script against a minimal DOM and a fake host speaking the MCP Apps postMessage protocol.
 class FakeNode {
@@ -388,7 +389,13 @@ test('MCP App view: the cart groups lines by seller with pictures and options, a
   assert.match(groups[0]!.textContent, /VESNA/); assert.match(groups[0]!.textContent, /Áo polo basic/); assert.match(groups[0]!.textContent, /trắng · Size M/);
   assert.match(groups[0]!.textContent, /xanh denim · Size L/); assert.match(groups[1]!.textContent, /Archive 31/);
   assert.equal(all(view, node => node.tag === 'svg').length, 3); // One drawn illustration per line.
-  assert.match(button(view, 'Tạo thanh toán').textContent, /Thanh toán 600[.\s ]?000/);
+  // The bill is split per seller: no whole-cart checkout, one checkout button per seller with that seller's subtotal.
+  assert.equal(button(view, 'Tạo thanh toán'), undefined);
+  assert.match(button(view, 'Thanh toán riêng Archive 31').textContent, /Thanh toán Archive 31\s*150[.\s ]?000/);
+  button(view, 'Thanh toán riêng VESNA').fire('click');
+  assert.match(button(view, 'Thanh toán riêng VESNA').textContent, /Thanh toán VESNA\s*450[.\s ]?000/);
+  assert.deepEqual(await nextCall(view, 'prepare_mutation'), { shoppingSession: SESSION, operationId: last(view.posted, 'tools/call').params!.arguments!.operationId,
+    type: 'create_checkout', cartId: CART, expectedRevision: 1, sellerId: 'vesna' });
 });
 
 test('MCP App view: pictures are drawn locally, and a retailer picture is used only when it is https', async () => {
@@ -428,8 +435,10 @@ test('MCP App view: a completed order shows what was bought, the sellers and the
     checkout: { id: ITEM, status: 'completed', total: 150000, currency: 'VND', expiresAt: '2026-10-20T12:00:00Z' }, order: { id: 'order-7' } } });
   assert.match(view.text(), /Đơn giả lập đã được đặt/); assert.match(view.text(), /Áo polo basic/); assert.match(view.text(), /Bán bởi VESNA/);
   assert.match(view.text(), /Dự kiến giao/); assert.match(view.text(), /Mã đơn order-7/); assert.match(view.text(), /Không thu tiền/);
-  // The only way on from a finished order is back to the shop.
-  assert.deepEqual(all(view, node => node.tag === 'button').filter(node => node.className !== 'icon').map(node => node.textContent), ['Quay lại cửa hàng']);
+  // From a finished order: the rest of a split bill (other sellers stay in the open cart), or back to the shop.
+  assert.deepEqual(all(view, node => node.tag === 'button').filter(node => node.className !== 'icon').map(node => node.textContent), ['Xem giỏ còn lại', 'Quay lại cửa hàng']);
+  button(view, 'Xem giỏ còn lại').fire('click');
+  assert.deepEqual(await nextCall(view, 'get_active_cart'), { shoppingSession: SESSION });
 });
 
 test('MCP App view: picking size, seller and quantity is a notification (local only); adding is a tool_call; a view without tool access sends a prompt', async () => {
@@ -530,4 +539,60 @@ test('MCP App view: tapping the detail picture opens a large viewer in the same 
   // The choice made before opening survives the viewer.
   button(view, 'Size L - Áo polo basic').fire('click'); hero().fire('click'); button(view, 'Đóng ảnh').fire('click');
   assert.equal(button(view, 'Size L - Áo polo basic').attributes['aria-pressed'], 'true');
+});
+
+test('MCP App view: one "Thanh toán" on a two-seller cart makes one checkout per seller, each with its own retailer button', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-input', { arguments: { shoppingSession: SESSION } });
+  view.notify('ui/notifications/tool-result', { structuredContent: cartOf([
+    { quantity: 1, catalogId: ITEM, title: 'Áo polo M', ...lookOf('Áo polo basic', 'VESNA', 'M', 'trắng') },
+    { quantity: 1, catalogId: OFFER(2), title: 'Áo khoác', ...lookOf('Áo khoác', 'Archive 31', 'S', 'đen') }]) });
+  button(view, 'Thanh toán, tách theo 2 nhà bán').fire('click');
+  const checkoutOf = (id: string, seller: string, total: number) => ({ v: 1, kind: 'checkout', checkout: { id, status: 'requires_buyer', total, currency: 'VND',
+    expiresAt: '2099-10-12T10:00:00Z', continueUrl: `https://retailer.example/checkout/continue?token=${seller}`, seller: { id: seller.toLowerCase(), name: seller } } });
+  // Each seller in turn on the same cart; every split bumps the cart revision by one.
+  const first = await nextCall(view, 'prepare_mutation');
+  assert.deepEqual([first.type, first.cartId, first.expectedRevision, first.sellerId], ['create_checkout', CART, 1, 'vesna']);
+  ok(view); await nextCall(view, 'execute_mutation'); ok(view, checkoutOf(OFFER(7), 'VESNA', 150000));
+  const second = await nextCall(view, 'prepare_mutation');
+  assert.deepEqual([second.expectedRevision, second.sellerId], [2, 'archive 31']);
+  ok(view); await nextCall(view, 'execute_mutation'); ok(view, checkoutOf(OFFER(8), 'Archive 31', 150000)); await tick();
+  assert.match(view.text(), /Thanh toán theo từng nhà bán/); assert.match(view.text(), /Tổng tất cả/);
+  button(view, 'Mở trang xác nhận của VESNA').fire('click');
+  assert.equal(last(view.posted, 'ui/open-link').params!.url, 'https://retailer.example/checkout/continue?token=VESNA');
+  view.reply('ui/open-link', {}); await tick();
+  button(view, 'Mở trang xác nhận của Archive 31').fire('click');
+  assert.equal(last(view.posted, 'ui/open-link').params!.url, 'https://retailer.example/checkout/continue?token=Archive 31');
+});
+
+test('MCP App view: every result the server builds renders (never the "no view" fallback), including a multi-seller checkout', async () => {
+  const cartLike = (id: string, variantId: string) => ({ id, status: 'checked_out', revision: 2, currency: 'VND', subtotal: 150000, discount: 0, total: 150000,
+    items: [{ variantId, title: 'Áo thun', quantity: 1, unitPrice: 150000 }], vouchers: [] });
+  const checkoutLike = (id: string, seller: string, cart?: ReturnType<typeof cartLike>) => ({ id, cartId: cart?.id ?? CART, status: 'requires_buyer', revision: 1,
+    currency: 'VND', total: 150000, expiresAt: '2099-01-01T00:00:00Z', continueUrl: `https://retailer.example/checkout/continue?token=${seller}`,
+    seller: { id: seller, name: seller }, ...(cart ? { cart } : {}) });
+  const item = { id: ITEM, title: 'Áo polo M', priceMinor: 150000, currency: 'VND', availability: 'in_stock', snapshotFresh: true };
+  const results = {
+    products: productsView([item]), groups: productsView({ groups: [{ query: 'áo', items: [item] }] }), empty: productsView([]), product: productView(item),
+    cart: cartView(cartLike(CART, 'a')), noCart: { v: 1, kind: 'cart' }, status: operationView({ state: 'failed_confirmed', outcome: { status: 'failed_confirmed', error: 'revision_conflict' } }),
+    checkout: checkoutView({ checkout: checkoutLike(OFFER(1), 'one') }),
+    completed: checkoutView({ checkout: { ...checkoutLike(OFFER(1), 'one'), status: 'completed' }, order: { id: 'order-1' } }),
+    split: operationView({ state: 'succeeded', outcome: { status: 'succeeded', checkout: checkoutLike(OFFER(1), 'one', cartLike(OFFER(3), 'a')) },
+      more: [{ state: 'succeeded', outcome: { status: 'succeeded', checkout: checkoutLike(OFFER(2), 'two', cartLike(OFFER(4), 'b')) } }] }),
+  };
+  for (const [name, structured] of Object.entries(results)) {
+    assert(viewOutputSchema.safeParse(structured).success, name); // The SDK validates every view result against this schema.
+    const view = mountView(); await connected(view);
+    view.notify('ui/notifications/tool-input', { arguments: { shoppingSession: SESSION } });
+    view.notify('ui/notifications/tool-result', { structuredContent: structured }); await tick();
+    assert.doesNotMatch(view.text(), /chưa có giao diện/, name);
+  }
+  // The multi-seller result stays a plain checkout (an older cached view shows its first seller) and lists every seller.
+  assert.equal(results.split.kind, 'checkout'); assert.equal((results.split as { checkouts: unknown[] }).checkouts.length, 2);
+  // Its top-level checkout, lines and total all belong to the same (first) seller; other sellers are only in checkouts.
+  const split = results.split as { checkout: { seller: { id: string }; total: number }; cart: { items: { variantId: string }[]; total: number } };
+  assert.equal(split.checkout.seller.id, 'one'); assert.deepEqual(split.cart.items.map(line => line.variantId), ['a']); assert.equal(split.cart.total, split.checkout.total);
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-result', { structuredContent: results.split }); await tick();
+  assert(button(view, 'Mở trang xác nhận của one')); assert(button(view, 'Mở trang xác nhận của two'));
 });

@@ -203,6 +203,12 @@ export async function getOperation(pool: Pool, scope: Scope, owner: CommerceOwne
   });
 }
 
+// The prepared intent of an owned operation (internal: lets a tool continue a checkout it started).
+export async function operationInput(pool: Pool, scope: Scope, owner: CommerceOwner, id: string) {
+  return scoped(pool, scope, async db => (await db.query('SELECT input FROM operation_intents WHERE id=$1 AND subject=$2 AND client_id=$3',
+    [id, owner.subject, owner.client])).rows[0]?.input as RetailerIntent | undefined);
+}
+
 export async function listRecentOperations(pool: Pool, scope: Scope, owner: CommerceOwner) {
   return scoped(pool, scope, async db => {
     await requireGuestLifetime(db, owner);

@@ -1,0 +1,64 @@
+[
+ {
+  "label": "initial",
+  "url": "https://operator.example/catalog",
+  "scrollY": 0,
+  "docHeight": 1478,
+  "viewport": 420,
+  "activeId": "BODY",
+  "targetTop": 0,
+  "targetInViewport": true
+ },
+ {
+  "label": "after preview",
+  "url": "https://operator.example/catalog#preview",
+  "scrollY": 1024,
+  "docHeight": 2648,
+  "viewport": 420,
+  "activeId": "preview",
+  "targetId": "preview",
+  "targetTop": 16,
+  "targetInViewport": true
+ },
+ {
+  "label": "after approve",
+  "url": "https://operator.example/catalog#approval",
+  "scrollY": 2089,
+  "docHeight": 2741,
+  "viewport": 420,
+  "activeId": "approval",
+  "targetId": "approval",
+  "targetTop": 0,
+  "targetInViewport": true
+ },
+ {
+  "label": "after import",
+  "url": "https://operator.example/catalog#import",
+  "scrollY": 2287,
+  "docHeight": 2936,
+  "viewport": 420,
+  "activeId": "import",
+  "targetId": "import",
+  "targetTop": 16,
+  "targetInViewport": true
+ },
+ {
+  "label": "after FAILED approve",
+  "url": "https://operator.example/actions/approve",
+  "scrollY": 877,
+  "docHeight": 2818,
+  "viewport": 420,
+  "activeId": "P",
+  "targetTop": 198,
+  "targetInViewport": true
+ },
+ {
+  "text": "Approval could not finish. mapping_conflict",
+  "top": 198,
+  "inView": true,
+  "focused": true,
+  "h1": "Catalog connection",
+  "formPresent": true,
+  "previewPresent": true
+ }
+]

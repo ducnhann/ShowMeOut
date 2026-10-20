@@ -10,6 +10,7 @@ import { registerHostedCheckout,hostedFailure,secure } from './hosted.ts';
 import { admitHosted } from './admission.ts';
 import { productArt } from '../../packages/contracts/product-art.ts';
 import {registerCheckoutPolicy} from './checkout-policy.ts';
+import {registerStorePolicies} from './store-policies.ts';
 
 export async function seedRetailer(pool: Pool, items = retailerItems, revision = 1) {
   await pool.query('INSERT INTO snapshots(revision,items) VALUES ($1,$2) ON CONFLICT(revision) DO NOTHING', [revision, JSON.stringify(items)]);
@@ -74,6 +75,7 @@ export function retailerServer(pool: Pool, token: string, options: { allowTestFa
   }
   registerRetailerCommerce(app, pool, options.allowTestFaults, hostedOrigin);
   registerCheckoutPolicy(app,pool);
+  registerStorePolicies(app,pool);
   registerHostedCheckout(app, pool);
   return app;
 }

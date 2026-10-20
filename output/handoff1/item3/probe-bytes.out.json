@@ -1,0 +1,23 @@
+{
+ "pageStatus": 200,
+ "limit": 262144,
+ "wire": [
+  {
+   "route": "/admin/source",
+   "bytes": 226
+  },
+  {
+   "route": "/admin/imports",
+   "bytes": 110
+  },
+  {
+   "route": "/admin/mappings",
+   "bytes": 8084
+  },
+  {
+   "route": "/admin/sales",
+   "bytes": 761
+  }
+ ],
+ "h1": "Overview"
+}

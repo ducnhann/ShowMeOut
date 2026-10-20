@@ -7,20 +7,24 @@ import { z, ZodError } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { AppError } from '../../packages/contracts/errors.ts';
-import { ScopeSchema, MappingSchema, type Scope } from '../../packages/contracts/catalog.ts';
+import { ScopeSchema, MappingSchema, normalizeSearch, type Scope } from '../../packages/contracts/catalog.ts';
+import { mergeBounds, parsePriceQuery } from '../../packages/contracts/search.ts';
 import { approveMapping, catalogImageOrigins, getCatalogItem, preview, searchCatalog } from './catalog.ts';
 import { scoped } from './db.ts';
 import { enqueueImport } from '../worker/jobs.ts';
 import type { Principal } from './auth.ts';
 import { registerUcp, type UcpConfig } from './ucp.ts';
 import { registerMcpCommerce } from './mcp-commerce.ts';
-import { NO_MATCH_NOTICE, productsView, productView, registerMcpApp, toolResult, viewTool } from './mcp-app.ts';
+import { MCP_APP_VERSION, NO_MATCH_NOTICE, NO_PRICE_MATCH_NOTICE, productsView, productView, registerMcpApp, toolResult, viewTool } from './mcp-app.ts';
 import type { RetailerCommerce } from './operations.ts';
 import { registerUcpCommerce } from './ucp-commerce.ts';
 import { commerceCapabilities } from '../../packages/contracts/ucp/commerce.ts';
 import { commerceControls, setCommerceControl } from './commerce-controls.ts';
-import type {CatalogSource,retailerCheckoutPolicy} from './retailer.ts';
+import type {CatalogSource,retailerCheckoutPolicy,retailerStorePolicies} from './retailer.ts';
+import { requireChannel } from './retailer-settings.ts';
 import { registerRetailerAdmin } from './retailer-admin.ts';
+import { operationsSummary } from './operations-summary.ts';
+import { REQUEST_LIMIT_PER_MINUTE } from '../../packages/contracts/operations.ts';
 
 // One line per HTTP request, safe to keep: the route pattern (never the query or IDs), status, timing, error code and, for /mcp,
 // the JSON-RPC method and tool name. Arguments, shoppingSession, continuation URLs, Authorization, cookies and buyer data are
@@ -36,8 +40,8 @@ const rpcCalls = (body: unknown) => (Array.isArray(body) ? body : [body]).slice(
 });
 
 // Server instructions: hosts give them to the model with the tool list. The commerce part keeps one session and one cart per
-// conversation, which the tool descriptions repeat for hosts that ignore instructions.
-const mcpInstructions = (commerce: boolean) => 'ShowMeOut searches the catalog of one synthetic retailer; prices and stock are snapshots the retailer rechecks.' +
+// conversation, checked out one seller at a time, which the tool descriptions repeat for hosts that ignore instructions.
+const mcpInstructions = (commerce: boolean, policies = false) => 'ShowMeOut searches the catalog of one synthetic retailer; prices and stock are snapshots the retailer rechecks.' +
   ' When the shopper asks for several kinds of products in one message, call search_products once with queries instead of one call per kind.' +
   ' If a search finds nothing, tell the shopper this shop does not have it and stop: do not search again with other words or synonyms and do not' +
   ' offer unrelated products unless the shopper asks. The shopping card has its own search box, cart and back-to-shop button, so do not call' +
@@ -46,7 +50,10 @@ const mcpInstructions = (commerce: boolean) => 'ShowMeOut searches the catalog o
     ' shoppingSession to every later tool call, including search_products and get_product. Never start a second session while one is valid.' +
     ' A session has exactly one open cart: before adding items call get_active_cart; if it returns a cart, use replace_cart with all of its' +
     ' lines plus the new ones, otherwise create_cart. Never create a second cart. On revision_conflict read get_active_cart again and retry.' +
-    ' The buyer confirms the order on the retailer page; you never place it.' : '');
+    ' The bill is split per seller: when the cart holds lines from several sellers, create one checkout per seller (create_checkout with its' +
+    ' sellerId); each has its own retailer page. The buyer confirms each order on that retailer page; you never place it.' : '') +
+  (policies ? ' For questions about shipping, delivery, returns, exchanges, contacting the shop or other store FAQ, call get_store_policies and answer' +
+    ' only from the retailer\'s text it returns; if it does not cover the question, say so instead of guessing.' : '');
 
 export type ApiConfig = {
   guestShopping?: boolean;
@@ -56,6 +63,7 @@ export type ApiConfig = {
   ucp?: UcpConfig;
   catalogSource?: CatalogSource;
   checkoutPolicy?:ReturnType<typeof retailerCheckoutPolicy>;
+  storePolicies?:ReturnType<typeof retailerStorePolicies>;
   commerce?: { retailer: RetailerCommerce; buyerSubject?: string };
   ucpCommerce?: { retailer: RetailerCommerce; buyerSubject?: string; clients?: string[] };
   requestLog?: (entry: RequestLogEntry) => void;
@@ -111,7 +119,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     const path=request.url.split('?')[0]!;
     if(/^\/admin(?:\/|$)/.test(path)){
       if(!operators.size)throw new AppError('operator_binding_required',403);
-      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/channels','/admin/sales'].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
+      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/store-policies','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/operations-summary'].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
       const principal=await config.authenticate(request.headers.authorization,read?'catalog:read':'catalog:write');
       if(!operators.has(principal.subject))throw new AppError('operator_not_bound',403);
       verifiedAdmins.set(request,principal);
@@ -121,7 +129,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       await db.query("DELETE FROM request_limits WHERE window_start<now()-interval '2 minutes'");
       const row = await db.query(`INSERT INTO request_limits VALUES ($1,$2,$3,date_trunc('minute',now()),1)
         ON CONFLICT(tenant_id,environment,client_key,window_start) DO UPDATE SET requests=request_limits.requests+1 RETURNING requests`, [config.scope.tenant, config.scope.environment, client]);
-      return row.rows[0].requests <= 120;
+      return row.rows[0].requests <= REQUEST_LIMIT_PER_MINUTE;
     });
     if (!allowed) { reply.header('retry-after', '60'); throw new AppError('rate_limited', 429); }
   });
@@ -150,6 +158,11 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       limits: { retainedSessions: 10000, retainedOperations: 50000, activeDispatches: 12, admissionBuckets: 4096 },
     }));
   });
+  app.get('/admin/operations-summary', async request => {
+    adminPrincipal(request);
+    z.object({}).strict().parse(request.query);
+    return operationsSummary(pool, config.scope);
+  });
   app.put('/admin/commerce-controls', async request => {
     const principal = adminPrincipal(request);
     await setCommerceControl(pool, config.scope, request.body, `${principal.client}:${principal.subject}`);
@@ -174,14 +187,18 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     z.object({}).strict().parse(request.query);
     return scoped(pool, config.scope, async db => ({ catalog: (await db.query('SELECT generation,source_revision,activated_at FROM catalogs')).rows[0] ?? null,
       imports: (await db.query('SELECT id,mapping_id,generation,source_revision,received,accepted,quarantined,created_at FROM imports ORDER BY created_at DESC LIMIT 20')).rows,
-      jobs: (await db.query('SELECT id,mapping_id,state,attempts,error_code FROM jobs ORDER BY available_at DESC LIMIT 20')).rows,
+      jobs: (await db.query('SELECT id,mapping_id,state,attempts,error_code,available_at FROM jobs ORDER BY available_at DESC LIMIT 20')).rows,
       quarantine: (await db.query(`SELECT q.import_id,q.source_id,q.reason FROM quarantine q
         JOIN imports i ON (i.tenant_id,i.environment,i.id)=(q.tenant_id,q.environment,q.import_id)
-        ORDER BY i.created_at DESC LIMIT 100`)).rows }));
+        ORDER BY i.created_at DESC,q.source_id LIMIT 100`)).rows,
+      // Complete reason counts for the latest import, independent of the record list's limit.
+      quarantineReasons: (await db.query(`SELECT q.reason,count(*)::int AS count FROM quarantine q
+        WHERE q.import_id=(SELECT id FROM imports ORDER BY created_at DESC LIMIT 1) GROUP BY q.reason ORDER BY count DESC,q.reason LIMIT 50`)).rows }));
   });
-  registerRetailerAdmin(app,pool,config.scope,adminPrincipal,config.catalogSource,config.checkoutPolicy);
+  registerRetailerAdmin(app,pool,config.scope,adminPrincipal,config.catalogSource,config.checkoutPolicy,config.storePolicies);
   app.route({ method: ['GET','POST','DELETE'], url: '/mcp', handler: async (request, reply) => {
-    const server = new McpServer({ name: 'showmeout', version: '0.1.0' }, { instructions: mcpInstructions(Boolean(config.commerce)) });
+    // The server version names the view too, for hosts that key their cached views by server version rather than by URI.
+    const server = new McpServer({ name: 'showmeout', version: `0.1.0-view.${MCP_APP_VERSION}` }, { instructions: mcpInstructions(Boolean(config.commerce), Boolean(config.storePolicies)) });
     const toolErrors: string[] = []; const onError = (code: string) => { toolErrors.push(code); };
     const result = toolResult('catalog_unavailable', onError);
     registerMcpApp(server, () => catalogImageOrigins(pool, config.scope));
@@ -190,19 +207,27 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     const sessionArg = config.commerce ? { shoppingSession: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional() } : {};
     const checkSession = async (session: unknown) => { if (session !== undefined) await guestOwner(pool, config.scope, 'mcp', session); };
     server.registerTool('search_products', {
-      title: 'Search products', description: 'Search synthetic Vietnamese catalog snapshots. Freshness is shown; guest shopping tools are available when the synthetic commerce demo is enabled. Hosts that support MCP Apps also show selectable product cards. Pass either query, or queries (up to 5) when the shopper asks for several kinds of products in one message (for example shirts and trousers): one call returns one result grouped by query, so everything picked goes into the same cart. If it finds nothing, this shop does not sell the item: tell the shopper and stop, do not retry with other words.' +
+      title: 'Search products', description: 'Search synthetic Vietnamese catalog snapshots. Freshness is shown; guest shopping tools are available when the synthetic commerce demo is enabled. Hosts that support MCP Apps also show selectable product cards. Pass either query, or queries (up to 5) when the shopper asks for several kinds of products in one message (for example shirts and trousers): one call returns one result grouped by query, so everything picked goes into the same cart. Keep the colour and price conditions the shopper states in the query itself ("quần đen", "áo trên 200k", "áo thun dưới 300 nghìn"); the price is applied as a bound, not searched as a word. For one price limit across all queries pass minPrice/maxPrice in VND. If it finds nothing, this shop does not sell the item: tell the shopper and stop, do not retry with other words.' +
         (config.commerce ? ' Pass the shoppingSession from start_shopping_session when you have one.' : ''),
       inputSchema: z.object({ query: z.string().max(200).optional(), queries: z.array(z.string().trim().min(1).max(200)).min(1).max(5).optional(),
-        limit: z.number().int().min(1).max(50).default(10).describe('Maximum products per query; every size, colour and seller offer of each product is returned'), ...sessionArg }).strict(),
+        limit: z.number().int().min(1).max(50).default(10).describe('Maximum products per query; every size, colour and seller offer of each product is returned'),
+        minPrice: z.number().int().min(0).optional().describe('Only offers priced at least this many VND'),
+        maxPrice: z.number().int().min(0).optional().describe('Only offers priced at most this many VND'), ...sessionArg }).strict(),
       annotations: { readOnlyHint: true, openWorldHint: false }, ...viewTool,
     }, args => result(async () => {
       await checkSession((args as { shoppingSession?: string }).shoppingSession);
-      const { query, queries, limit } = args;
+      const { query, queries, limit, minPrice, maxPrice } = args;
       if ((query === undefined) === (queries === undefined)) throw new AppError('invalid_search');
+      const price = { ...(minPrice === undefined ? {} : { min: minPrice }), ...(maxPrice === undefined ? {} : { max: maxPrice }) };
+      const bounded = (text: string) => Object.keys(price).length > 0 || Object.keys(mergeBounds(parsePriceQuery(normalizeSearch(text)))).length > 0;
       try {
-      if (query !== undefined) return await searchCatalog(pool, config.scope, query, limit, 'claude');
+      if (query !== undefined) {
+        const items = await searchCatalog(pool, config.scope, query, limit, 'claude', price);
+        return items.length || !bounded(query) ? items : { groups: [{ query, items }], notice: NO_PRICE_MATCH_NOTICE };
+      }
       const groups = [];
-      for (const each of queries!) groups.push({ query: each, items: await searchCatalog(pool, config.scope, each, limit, 'claude') });
+      for (const each of queries!) groups.push({ query: each, items: await searchCatalog(pool, config.scope, each, limit, 'claude', price) });
+      if (groups.every(group => group.items.length === 0) && queries!.some(bounded)) return { groups, notice: NO_PRICE_MATCH_NOTICE };
       return { groups };
       } catch (error) {
         if (!(error instanceof AppError) || error.code !== 'channel_disabled') throw error;
@@ -217,6 +242,20 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       await checkSession((args as { shoppingSession?: string }).shoppingSession);
       return getCatalogItem(pool, config.scope, args.id, 'claude');
     }, productView));
+    if (config.storePolicies) {
+      const storePolicies = config.storePolicies;
+      server.registerTool('get_store_policies', {
+        title: 'Store policies', description: 'Read the retailer\'s current shipping, returns and contact information and its FAQ, as plain text the retailer wrote. Call it when the shopper asks about delivery, shipping fees or times, returns, exchanges, how to contact the shop or other store questions, and answer only from this text. No shopping session is needed.' +
+          (config.commerce ? ' Pass the shoppingSession from start_shopping_session when you have one.' : ''),
+        inputSchema: z.object({ ...sessionArg }).strict(), annotations: { readOnlyHint: true, openWorldHint: false },
+      }, args => result(async () => {
+        await checkSession((args as { shoppingSession?: string }).shoppingSession);
+        // Same channel gate as catalog discovery: a retailer that closed the Claude channel exposes nothing here.
+        await scoped(pool, config.scope, db => requireChannel(db, 'claude'));
+        const { revision, shipping, returns, contact, faq } = await storePolicies.read();
+        return { revision, shipping, returns, contact, faq };
+      }, value => value, value => `Store policies from the retailer (revision ${value.revision}): shipping, returns, contact and ${value.faq.length} FAQ entries. Quote them; do not promise anything they do not state.`));
+    }
     if (config.commerce) registerMcpCommerce(server, pool, config.scope, config.commerce.retailer, request.ip, onError);
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
     await server.connect(transport);

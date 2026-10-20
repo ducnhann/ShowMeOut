@@ -1,0 +1,7 @@
+{
+ "calls": 1,
+ "chars": 248,
+ "lines": 3,
+ "listLines": 0,
+ "answer": "Tôi đã tìm thấy 10 sản phẩm giày chạy bộ phù hợp với từ khóa \"giày chạy bộ\" (ví dụ như mẫu Synthetic running shoe với mức giá từ 150.000 VND).\n\nBạn có thể xem chi tiết thông tin và lựa chọn từng mẫu sản phẩm trên các thẻ sản phẩm hiển thị bên dưới."
+}

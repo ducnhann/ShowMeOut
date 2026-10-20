@@ -52,6 +52,8 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
     const catalog = await listCatalogItems(pool, scope);
     const lines = (cart.items as Row[]).map((line, index) => ({ id: String(index + 1),
       item: { id: catalog.find(item => item.retailerVariantId === line.variantId)?.id ?? line.variantId, title: line.title, price: line.unitPrice },
+      // ShowMeOut extension: the seller of the line, so a client can split the bill into one checkout per seller.
+      ...((seller => seller ? { seller: { id: seller.id, name: seller.name } } : {})(catalog.find(item => item.retailerVariantId === line.variantId)?.seller)),
       quantity: line.quantity, totals: [{ type: 'subtotal', amount: line.unitPrice * line.quantity }, { type: 'total', amount: line.unitPrice * line.quantity }] }));
     const capabilities = [`dev.ucp.shopping.${kind}`, ...(discount ? ['dev.ucp.shopping.discount'] : []),
       ...(kind === 'checkout' && negotiated('dev.ucp.shopping.cart') ? ['dev.ucp.shopping.cart'] : [])];
@@ -189,7 +191,8 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
         if (action === 'complete') resource = await load(); // Buyer confirmation is exclusively retailer-hosted.
         else {
           let createdCart: Row | undefined;
-          if (kind === 'checkout' && action === 'create' && !input.cart_id) {
+          if (input.seller_id !== undefined && !input.cart_id) throw new AppError('invalid_request');
+        if (kind === 'checkout' && action === 'create' && !input.cart_id) {
             if (!input.line_items.length) throw new AppError('empty_checkout', 409);
             const cart = await run(operationId(`${opId}:cart`), async () => ({ type: 'create_cart', items: await mappedLines(), codes: codes() }));
             if (cart.status !== 'succeeded') throw new AppError(String(cart.error), 409);
@@ -200,7 +203,8 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
             if (kind === 'checkout' && action === 'create') {
               const cart = createdCart ?? await readCart(pool, scope, owner, uuid.parse(input.cart_id), config.retailer);
               if (requiresRevision && expectedRevision === undefined) throw new AppError('precondition_required', 428);
-              return { type: 'create_checkout', cartId: cart.id as string, expectedRevision: expectedRevision ?? cart.revision as number };
+              return { type: 'create_checkout', cartId: cart.id as string, expectedRevision: expectedRevision ?? cart.revision as number,
+                ...(input.seller_id ? { sellerId: String(input.seller_id) } : {}) };
             }
             const current: Row = await load();
             if (requiresRevision && expectedRevision === undefined) throw new AppError('precondition_required', 428);

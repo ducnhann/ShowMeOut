@@ -32,7 +32,11 @@ export function requestSchema(ajv: Ajv2020, kind: 'cart' | 'checkout', action: '
   };
   const schema = project(ajv.getSchema(`${root}${kind}.json`)!.schema, `${root}${kind}.json`);
   schema.additionalProperties = false;
-  if (kind === 'checkout' && action === 'create') schema.properties.cart_id = { type: 'string', format: 'uuid' };
+  if (kind === 'checkout' && action === 'create') {
+    schema.properties.cart_id = { type: 'string', format: 'uuid' };
+    // ShowMeOut extension: check out one seller's lines of a multi-seller cart (the bill is split per seller).
+    schema.properties.seller_id = { type: 'string', pattern: '^[a-z0-9][a-z0-9_-]{0,63}$' };
+  }
   if (discount && action !== 'complete') {
     schema.properties.discounts = project(ajv.getSchema(`${root}discount.json#/$defs/discounts_object`)!.schema, `${root}discount.json`);
   }

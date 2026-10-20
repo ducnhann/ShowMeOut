@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { localPostgres } from './local-postgres.ts';
-import { database } from '../apps/api/db.ts';
+import { localPostgres, persistentPostgres } from './local-postgres.ts';
+import { database, scoped } from '../apps/api/db.ts';
 import { authenticator } from '../apps/api/auth.ts';
 import { apiServer } from '../apps/api/server.ts';
 import { approveMapping } from '../apps/api/catalog.ts';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
 import { seedBuyer } from '../apps/mock-retailer/hosted.ts';
-import { retailerOperations, catalogSource,retailerCheckoutPolicy } from '../apps/api/retailer.ts';
+import { retailerOperations, catalogSource,retailerCheckoutPolicy,retailerStorePolicies } from '../apps/api/retailer.ts';
 import { enqueueImport, runImportJob } from '../apps/worker/jobs.ts';
 import { defaultMapping, MappingSchema, ScopeSchema } from '../packages/contracts/catalog.ts';
 import { marketplaceRetailerItems } from '../packages/contracts/retailer-fixture.ts';
+import { retailerPortal } from '../apps/retailer-portal/server.ts';
 import { fetchUcpProfile } from '../packages/contracts/ucp/remote.ts';
 
 const { PUBLIC_ORIGIN, AUTH_ISSUER, AUTH_AUDIENCE, AUTH_CLIENT_IDS } = process.env;
@@ -50,29 +51,57 @@ const ucp = platformProfileUrl ? {
   platformProfile: await fetchUcpProfile(platformProfileUrl) } : undefined;
 if (ucpCommerceEnabled && !ucp) throw new Error('UCP_COMMERCE_DEMO requires a platform profile');
 
-const pg = await localPostgres();
+// By default the databases live in .cache/live and survive restarts (data, carts, orders, the operator's mapping and AI channels).
+// --fresh gives the old disposable stack; --reset deletes the saved data first and starts from the fixture again.
+const fresh = process.argv.includes('--fresh') || process.env.LIVE_FRESH === '1';
+const reset = process.argv.includes('--reset') || process.env.LIVE_RESET === '1';
+if (fresh && reset) throw new Error('Use either --fresh or --reset, not both');
+const pg = fresh ? await localPostgres() : await persistentPostgres({ reset });
+console.log(fresh ? 'Database: disposable (--fresh); it is not kept.'
+  : `Database: saved in .cache/live (${'created' in pg && pg.created ? 'new' : 'reused'}). Use --reset to start over.`);
 if (Boolean(process.env.DEMO_BUYER_SUBJECT) !== Boolean(process.env.DEMO_BUYER_SECRET)) throw new Error('Set both optional retailer buyer credentials or neither');
 const pool = database(pg.databaseUrl); const retailerDb = database(pg.retailerUrl);
-const retailerToken = randomUUID();
+const retailerToken = 'retailerToken' in pg && typeof pg.retailerToken === 'string' ? pg.retailerToken : randomUUID();
 const retailer = retailerServer(retailerDb, retailerToken, { hostedOrigin: anyCommerce ? hostedOrigin : undefined });
-let api: ReturnType<typeof apiServer> | undefined; let refresh: NodeJS.Timeout | undefined; let refreshing = false;
+let api: ReturnType<typeof apiServer> | undefined; let portal: Awaited<ReturnType<typeof retailerPortal>> | undefined; let refresh: NodeJS.Timeout | undefined; let refreshing = false;
 try {
-  await seedRetailer(retailerDb, marketplaceRetailerItems(anyCommerce ? hostedOrigin : undefined), 3);
+  // The first start seeds the fixture. A saved database keeps its retailer data; only a changed fixture (for example a new
+  // RETAILER_HOSTED_ORIGIN in the picture addresses) is added as the next snapshot revision.
+  const items = marketplaceRetailerItems(anyCommerce ? hostedOrigin : undefined);
+  const latest = (await retailerDb.query('SELECT revision::int AS revision, items = $1::jsonb AS same FROM snapshots ORDER BY revision DESC LIMIT 1', [JSON.stringify(items)])).rows[0] as { revision: number; same: boolean } | undefined;
+  if (!latest) await seedRetailer(retailerDb, items, 3);
+  else if (!latest.same) await seedRetailer(retailerDb, items, latest.revision + 1);
   if (anyCommerce && process.env.DEMO_BUYER_SUBJECT && process.env.DEMO_BUYER_SECRET) await seedBuyer(retailerDb, process.env.DEMO_BUYER_SUBJECT!, process.env.DEMO_BUYER_SECRET!);
   const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: anyCommerce ? 3101 : 0 });
   const source=catalogSource({CATALOG_SOURCE_ORIGIN:process.env.CATALOG_SOURCE_ORIGIN,CATALOG_SOURCE_TOKEN:process.env.CATALOG_SOURCE_TOKEN,RETAILER_ORIGIN:retailerOrigin,RETAILER_TOKEN:retailerToken})!;
-  const mapping = await approveMapping(pool, scope, mappingDefinition, 'local-live-bootstrap');
+  // A saved database keeps the mapping the operator approved in the portal; the bootstrap mapping is only for an empty scope.
+  const kept = fresh || ('created' in pg && pg.created) ? undefined
+    : await scoped(pool, scope, async db => (await db.query('SELECT id FROM mappings ORDER BY approved_at DESC LIMIT 1')).rows[0]?.id as string | undefined);
+  const mapping = kept ?? await approveMapping(pool, scope, mappingDefinition, 'local-live-bootstrap');
   await enqueueImport(pool, scope, mapping);
   await runImportJob(pool, scope, source.origin, source.token, true);
   const authenticate = authenticator({ issuer: AUTH_ISSUER, audience: AUTH_AUDIENCE,
     clients: AUTH_CLIENT_IDS.split(',').map(value => value.trim()).filter(Boolean) });
   const commerceRetailer = anyCommerce ? retailerOperations(retailerOrigin, retailerToken, true, hostedOrigin!) : undefined;
   api = apiServer(pool, { origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, scope, operatorSubjects, authenticate, ucp, catalogSource:source, guestShopping: anyCommerce,
-    checkoutPolicy:retailerCheckoutPolicy(retailerOrigin,retailerToken,true),
+    checkoutPolicy:retailerCheckoutPolicy(retailerOrigin,retailerToken,true),storePolicies:retailerStorePolicies(retailerOrigin,retailerToken,true),
     commerce: commerceEnabled ? { retailer: commerceRetailer! } : undefined,
     ucpCommerce: ucpCommerceEnabled ? { retailer: commerceRetailer!, clients: [] } : undefined,
     requestLog: entry => console.log(JSON.stringify(entry)) });
   await api.listen({ host: '127.0.0.1', port: 3100 });
+  // The operator portal runs with the stack, so its Auth0 sign-in is there on the portal's own HTTPS origin (not on 127.0.0.1:3201).
+  const { PORTAL_ORIGIN, PORTAL_CLIENT_ID, PORTAL_CLIENT_SECRET } = process.env;
+  if (PORTAL_ORIGIN && PORTAL_CLIENT_ID && PORTAL_CLIENT_SECRET && !process.argv.includes('--no-portal')) {
+    try {
+      portal = await retailerPortal({ origin: PORTAL_ORIGIN, middlewareOrigin: PUBLIC_ORIGIN,
+        login: { issuer: AUTH_ISSUER, audience: AUTH_AUDIENCE, clientId: PORTAL_CLIENT_ID, clientSecret: PORTAL_CLIENT_SECRET } });
+      await portal.listen({ host: '127.0.0.1', port: 3201 });
+      console.log(`Retailer portal is ready: open ${PORTAL_ORIGIN} (its HTTPS tunnel must point at 127.0.0.1:3201 and keep the Host header).`);
+    } catch (error) {
+      await portal?.close().catch(() => {}); portal = undefined;
+      console.warn(`Retailer portal not started (${error instanceof Error ? error.message : 'unknown'}); run pnpm dev:retailer-portal separately or pass --no-portal.`);
+    }
+  } else console.log('Retailer portal not started: set PORTAL_ORIGIN, PORTAL_CLIENT_ID and PORTAL_CLIENT_SECRET (or run pnpm dev:retailer-portal).');
   refresh = setInterval(async () => {
     if (refreshing) return;
     refreshing = true;
@@ -86,5 +115,5 @@ try {
   });
 } finally {
   if (refresh) clearInterval(refresh);
-  await api?.close(); await retailer.close(); await pool.end(); await retailerDb.end(); await pg.postgres.stop();
+  await portal?.close(); await api?.close(); await retailer.close(); await pool.end(); await retailerDb.end(); await pg.postgres.stop();
 }

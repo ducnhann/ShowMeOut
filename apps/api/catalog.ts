@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import { MappingSchema, mapItem, sourceIdentity, normalizeSearch, defaultMapping, type Mapping, type Scope, type CatalogItem } from '../../packages/contracts/catalog.ts';
-import { searchTerms, wordStartPattern } from '../../packages/contracts/search.ts';
+import { MappingSchema, mapItem, sourceIdentity, normalizeSearch, searchableText, defaultMapping, type Mapping, type Scope, type CatalogItem } from '../../packages/contracts/catalog.ts';
+import { mergeBounds, parsePriceQuery, searchTerms, wordStartPattern } from '../../packages/contracts/search.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { requireChannel, type Channel } from './retailer-settings.ts';
 import { scoped } from './db.ts';
@@ -97,8 +97,7 @@ export async function activate(pool: Pool, scope: Scope, mappingId: string, expe
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),now()+interval '15 minutes',now()+interval '24 hours',$9)
         ON CONFLICT(tenant_id,environment,source_id) DO UPDATE SET item=excluded.item,search_text=excluded.search_text,mapping_id=excluded.mapping_id,
           observed_at=excluded.observed_at,commercial_expires_at=excluded.commercial_expires_at,descriptive_expires_at=excluded.descriptive_expires_at,generation=excluded.generation`,
-      [scope.tenant, scope.environment, row.sourceId, variantId, productId, mappingId, item, normalizeSearch([item.title, item.variantId,
-        item.productTitle, item.options?.color, item.options?.size].filter(Boolean).join(' ')), generation]);
+      [scope.tenant, scope.environment, row.sourceId, variantId, productId, mappingId, item, searchableText(item), generation]);
     }
     for (const sourceId of tombstones) {
       const previous = (await db.query('SELECT item,tombstone_revision FROM variants WHERE source_id=$1 FOR UPDATE', [sourceId])).rows[0];
@@ -116,16 +115,22 @@ export async function activate(pool: Pool, scope: Scope, mappingId: string, expe
 
 // limit counts products, not rows: every matching offer (size, colour, seller) of the first `limit` products is returned, so a
 // product card can offer all of its variants and sellers. Rows of one product stay together, in source order.
-export async function searchCatalog(pool: Pool, scope: Scope, query: string, limit = 10, channel?: Channel) {
+// A price condition in the query ("ao tren 200k") or in `price` (VND) bounds the offers; only offers with a fresh price can satisfy it.
+export async function searchCatalog(pool: Pool, scope: Scope, query: string, limit = 10, channel?: Channel, price: { min?: number; max?: number } = {}) {
   if (query.length > 200 || !Number.isInteger(limit) || limit < 1 || limit > 50) throw new AppError('invalid_search');
-  const terms = searchTerms(normalizeSearch(query)).map(wordStartPattern);
+  const parsed = parsePriceQuery(normalizeSearch(query));
+  const bounds = mergeBounds(parsed, price);
+  const terms = searchTerms(parsed.text).map(wordStartPattern);
   return scoped(pool, scope, async db => {
     if (channel) await requireChannel(db, channel);
     const result = await db.query(`WITH matched AS (SELECT canonical_id AS id, product_id, source_id, item, mapping_id, generation, observed_at,
         commercial_expires_at, commercial_expires_at>now() AS fresh
-        FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND (' ' || search_text) LIKE ALL($1::text[])),
+        FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND (' ' || search_text || ' ') LIKE ALL($1::text[])
+          AND ($3::bigint IS NULL OR (commercial_expires_at>now() AND (item->>'priceMinor')::bigint >= $3))
+          AND ($4::bigint IS NULL OR (commercial_expires_at>now() AND (item->>'priceMinor')::bigint <= $4))),
       products AS (SELECT product_id, min(source_id) AS first FROM matched GROUP BY product_id ORDER BY first LIMIT $2)
-      SELECT matched.* FROM matched JOIN products USING (product_id) ORDER BY products.first, matched.source_id LIMIT 600`, [terms, limit]);
+      SELECT matched.* FROM matched JOIN products USING (product_id) ORDER BY products.first, matched.source_id LIMIT 600`,
+    [terms, limit, bounds.min ?? null, bounds.max ?? null]);
     return result.rows.map(publicItem);
   });
 }

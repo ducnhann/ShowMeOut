@@ -1,4 +1,4 @@
-import { mkdir, cp, access } from 'node:fs/promises';
+import { mkdir, cp, access, readFile, writeFile, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import path from 'node:path';
@@ -18,6 +18,19 @@ export async function availablePort() {
   await new Promise<void>((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
   return port;
 }
+// On Windows the bundled stop is not reliable; stop through pg_ctl for exactly this data directory.
+async function windowsStop(postgres: EmbeddedPostgres, directory: string) {
+  if (process.platform !== 'win32') return;
+  const require = createRequire(createRequire(import.meta.url).resolve('embedded-postgres'));
+  const { pg_ctl } = await import(pathToFileURL(require.resolve('@embedded-postgres/windows-x64')).href);
+  let stopped = false;
+  postgres.stop = async () => {
+    if (stopped) return;
+    // Target only this instance's data directory; avoid taskkill and unrelated live clusters.
+    await promisify(execFile)(pg_ctl, ['stop','-D',directory,'-m','fast','-w','-t','15'], { windowsHide: true, timeout: 20000 });
+    stopped = true;
+  };
+}
 export async function localPostgres(snapshot?: { directory: string; password: string }) {
   const port = await availablePort();
   const directory = path.resolve('.cache', 'postgres', randomUUID());
@@ -34,22 +47,51 @@ export async function localPostgres(snapshot?: { directory: string; password: st
     persistent: true, authMethod: 'scram-sha-256', createPostgresUser: false,
     initdbFlags: ['--locale=C', '--encoding=UTF8'],
     postgresFlags: ['-c', 'listen_addresses=127.0.0.1'], onLog: () => {}, onError: () => {} });
-  if (process.platform === 'win32') {
-    const require = createRequire(createRequire(import.meta.url).resolve('embedded-postgres'));
-    const { pg_ctl } = await import(pathToFileURL(require.resolve('@embedded-postgres/windows-x64')).href);
-    let stopped = false;
-    postgres.stop = async () => {
-      if (stopped) return;
-      // Target only this instance's data directory; avoid taskkill and unrelated live clusters.
-      await promisify(execFile)(pg_ctl, ['stop','-D',directory,'-m','fast','-w','-t','15'], { windowsHide: true, timeout: 20000 });
-      stopped = true;
-    };
-  }
+  await windowsStop(postgres, directory);
   if (!snapshot) await postgres.initialise();
   await postgres.start();
   const adminUrl = `postgres://postgres:${password}@127.0.0.1:${port}/postgres`;
   try { if (!snapshot) await migrate(adminUrl); } catch (error) { await postgres.stop(); throw error; }
   return { postgres, adminUrl, directory,
+    databaseUrl: `postgres://showmeout_app:local-app-only@127.0.0.1:${port}/showmeout`,
+    retailerUrl: `postgres://retailer_app:local-retailer-only@127.0.0.1:${port}/showmeout_retailer`,
+  };
+}
+
+// A local database that survives restarts, for the live stack: one fixed data directory under .cache/live plus a state file
+// holding its (random, never committed) password and the retailer token. The first start creates it; later starts only reopen
+// it and re-run the idempotent migrations, so retailer data, carts, orders and the operator's channel settings are kept.
+// Pass reset to delete everything and start over. Only for local development: .cache is ignored by git.
+export type LiveState = { password: string; retailerToken: string };
+export const parseLiveState = (text: string): LiveState | undefined => {
+  try {
+    const value = JSON.parse(text) as Partial<LiveState>;
+    return typeof value.password === 'string' && value.password.length >= 16 && typeof value.retailerToken === 'string' && value.retailerToken.length >= 32
+      ? { password: value.password, retailerToken: value.retailerToken } : undefined;
+  } catch { return undefined; }
+};
+export async function persistentPostgres(options: { root?: string; reset?: boolean } = {}) {
+  const root = options.root ?? path.resolve('.cache', 'live');
+  const directory = path.join(root, 'postgres'); const statePath = path.join(root, 'state.json');
+  if (options.reset) await rm(root, { recursive: true, force: true });
+  await mkdir(root, { recursive: true });
+  const existing = await access(path.join(directory, 'PG_VERSION')).then(() => true, () => false);
+  const saved = parseLiveState(await readFile(statePath, 'utf8').catch(() => ''));
+  if (existing && !saved) throw new Error('The saved live database has no readable state file. Start once with --reset to recreate it (this deletes its data).');
+  // A leftover data directory without state cannot be opened, and a state without data is stale: both start clean.
+  const state: LiveState = existing && saved ? saved : { password: randomUUID(), retailerToken: randomUUID() };
+  if (!existing) { await rm(directory, { recursive: true, force: true }); await writeFile(statePath, JSON.stringify(state), { mode: 0o600 }); }
+  const port = await availablePort();
+  const postgres = new EmbeddedPostgres({ databaseDir: directory, user: 'postgres', password: state.password, port,
+    persistent: true, authMethod: 'scram-sha-256', createPostgresUser: false,
+    initdbFlags: ['--locale=C', '--encoding=UTF8'],
+    postgresFlags: ['-c', 'listen_addresses=127.0.0.1'], onLog: () => {}, onError: () => {} });
+  await windowsStop(postgres, directory);
+  if (!existing) await postgres.initialise();
+  await postgres.start();
+  const adminUrl = `postgres://postgres:${state.password}@127.0.0.1:${port}/postgres`;
+  try { await migrate(adminUrl); } catch (error) { await postgres.stop(); throw error; }
+  return { postgres, adminUrl, directory, created: !existing, retailerToken: state.retailerToken,
     databaseUrl: `postgres://showmeout_app:local-app-only@127.0.0.1:${port}/showmeout`,
     retailerUrl: `postgres://retailer_app:local-retailer-only@127.0.0.1:${port}/showmeout_retailer`,
   };

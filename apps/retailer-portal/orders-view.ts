@@ -1,0 +1,20 @@
+import type {Orders} from './server.ts';
+
+const escape=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
+const channels={claude:'Claude / MCP',web_agent:'Web agent / UCP',unknown:'Unknown provenance'} as const;
+const amount=(value:number)=>new Intl.NumberFormat('en-US').format(value)+' VND';
+const utc=(value:string)=>value.slice(0,16).replace('T',' ')+' UTC';
+
+// Read-only order tracking: ShowMeOut-confirmed order summaries and dispatched checkout creation without a known outcome.
+// There is no seller column: the middleware does not record a seller per order. No retailer order link: the hosted order page
+// is scoped to the buyer's retailer session, not the operator.
+export function ordersView(orders?:Orders){
+  const heading='<div class="heading"><div><p class="eyebrow">Commerce</p><h1>Orders</h1><p class="muted">Orders the retailer confirmed through ShowMeOut, read-only.</p></div><a class="refresh" href="/orders">Refresh orders</a></div>';
+  if(!orders)return heading+'<section class="card"><p role="status">Order tracking is unavailable.</p></section>';
+  const select=(name:string,label:string,options:[string,string][],selected:string)=>`<label>${label}<select name="${name}">${options.map(([value,text])=>`<option value="${value}" ${value===selected?'selected':''}>${text}</option>`).join('')}</select></label>`;
+  const filters=`<form method="get" action="/orders"><div class="fields">${select('days','UTC calendar window',[['7','Last 7 days'],['30','Last 30 days'],['90','Last 90 days']],String(orders.days))}${select('channel','Channel',[['','All channels'],...Object.entries(channels)],orders.channel??'')}${select('status','Order status',[['','All statuses'],['placed','Placed'],['canceled','Canceled']],orders.status??'')}</div><button>Apply filters</button></form>`;
+  const span=`${escape(orders.from.slice(0,10))} to ${escape(orders.to.slice(0,10))}`;
+  const list=orders.orders.length?`<div class="table-scroll"><table><caption>Orders · ${span}, newest first</caption><thead><tr><th>Order</th><th>Status</th><th>Order amount</th><th>Placed (retailer time)</th><th>Channel</th></tr></thead><tbody>${orders.orders.map(row=>`<tr><td class="mono">${escape(row.order_id)}</td><td>${escape(row.status)}</td><td>${amount(row.amount)}</td><td>${escape(utc(row.placed_at))}</td><td>${channels[row.channel]}</td></tr>`).join('')}</tbody></table></div>${orders.truncated?`<p role="status">Showing the newest ${orders.orders.length} orders. Narrow the window or filters to see older ones.</p>`:''}`:'<p role="status">No ShowMeOut-confirmed orders match this window and these filters.</p>';
+  const uncertain=orders.uncertain.length?`<div class="table-scroll"><table><caption>Uncertain checkout requests · dispatched ${span}</caption><thead><tr><th>Request</th><th>State</th><th>Channel</th><th>Dispatched</th></tr></thead><tbody>${orders.uncertain.map(row=>`<tr><td class="mono">${escape(row.id)}</td><td>${row.state==='executing'?'executing':'unknown outcome'}</td><td>${channels[row.channel]}</td><td>${escape(utc(row.dispatched_at))}</td></tr>`).join('')}</tbody></table></div>${orders.uncertainTruncated?`<p role="status">Showing the newest ${orders.uncertain.length} uncertain requests.</p>`:''}`:'<p role="status">No uncertain checkout requests in this window.</p>';
+  return heading+`<section class="card" id="orders"><div class="split"><div><p class="eyebrow">Synthetic · no payment collected</p><h2>ShowMeOut-confirmed orders</h2></div><span class="badge">Synthetic orders; no payment collected</span></div>${filters}<p class="muted">Only orders the retailer confirmed and ShowMeOut observed, using the retailer's order creation time. This is a subset of retailer orders, not payment or revenue reporting. Seller is not shown: ShowMeOut does not record it per order.</p>${list}</section><section class="card" id="uncertain"><h2>Uncertain checkout requests</h2><p>Dispatched checkout creation without a known outcome; not an order or payment.</p>${uncertain}</section>`;
+}
