@@ -7,7 +7,7 @@ import {ordersView} from './orders-view.ts';
 
 export type PortalState={mapping?:Mapping;preview?:{rows:{item:{title:string;variantId:string;priceMinor:number;currency:'VND';availability:string}|null;issue:string|null}[];total:number;revision:number;sampled:number};approvedId?:string;jobId?:string};
 type Source={state:string;fields:string[];origin?:string;total?:number;revision?:number;checkedAt?:string};
-export type Status={catalog:{generation:number;source_revision:string|number;activated_at:string|null}|null;imports:{id:string;accepted:number;quarantined:number;created_at:string;generation:number}[];jobs:{id:string;mapping_id:string;state:string;attempts:number;error_code:string|null}[];quarantine:{import_id:string;source_id:string;reason:string}[]};
+export type Status={catalog:{generation:number;source_revision:string|number;activated_at:string|null}|null;imports:{id:string;received:number;accepted:number;quarantined:number;created_at:string;generation:number}[];jobs:{id:string;mapping_id:string;state:string;attempts:number;error_code:string|null;available_at?:string}[];quarantine:{import_id:string;source_id:string;reason:string}[];quarantineReasons?:{reason:string;count:number}[]};
 const escape=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
 export const PREVIEW_DISPLAY_LIMIT=20;
 export function portalPage(route:string,session:ClientSession|undefined,state:PortalState,source:Source,status?:Status,mappings:{id:string;definition:Mapping;approved_at:string}[]=[],error?:string,checkoutPolicy?:{state:'connected';policy:CheckoutPolicy}|{state:'not_configured'},channels?:ChannelPolicy,sales?:Sales,failedAction?:'preview'|'approve'|'import'){

@@ -13,9 +13,10 @@ import {CheckoutPolicySchema,CheckoutPolicyWriteSchema,recipientFields} from '..
 const sourceSchema=z.object({state:z.enum(['connected','unavailable','not_configured']),origin:z.string().optional(),fields:z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/)).max(100),total:z.number().optional(),revision:z.number().optional(),checkedAt:z.string().optional()});
 const previewSchema=z.object({rows:z.array(z.object({item:z.object({title:z.string().max(200),variantId:z.string().max(120),priceMinor:z.number(),currency:z.literal('VND'),availability:z.enum(['in_stock','out_of_stock'])}).nullable(),issue:z.literal('invalid_source_item').nullable()})).max(100),total:z.number(),revision:z.number(),sampled:z.number()});
 const statusSchema=z.object({catalog:z.object({generation:z.number(),source_revision:z.union([z.string(),z.number()]),activated_at:z.string().nullable()}).nullable(),
-  imports:z.array(z.object({id:z.string().uuid(),accepted:z.number(),quarantined:z.number(),created_at:z.string(),generation:z.number()})).max(20),
-  jobs:z.array(z.object({id:z.string().uuid(),mapping_id:z.string().uuid(),state:z.enum(['pending','running','succeeded','dead']),attempts:z.number(),error_code:z.string().nullable()})).max(20),
-  quarantine:z.array(z.object({import_id:z.string().uuid(),source_id:z.string().max(120),reason:z.string().max(200)})).max(100)});
+  imports:z.array(z.object({id:z.string().uuid(),received:z.number(),accepted:z.number(),quarantined:z.number(),created_at:z.string(),generation:z.number()})).max(20),
+  jobs:z.array(z.object({id:z.string().uuid(),mapping_id:z.string().uuid(),state:z.enum(['pending','running','succeeded','dead']),attempts:z.number(),error_code:z.string().nullable(),available_at:z.string().optional()})).max(20),
+  quarantine:z.array(z.object({import_id:z.string().uuid(),source_id:z.string().max(120),reason:z.string().max(200)})).max(100),
+  quarantineReasons:z.array(z.object({reason:z.string().max(200),count:z.number().int().nonnegative()})).max(50).optional()});
 export async function retailerPortal(options:{origin:string;middlewareOrigin:string;login:Omit<LoginConfig,'origin'|'scopes'|'returnPath'|'namespace'>;journalPath?:string;
   registerLogin?:typeof registerClientLogin;remote?:(endpoint:URL,token:string,method:'GET'|'POST'|'PUT',body?:unknown)=>Promise<{status:number;body:unknown}>}) {
   let origin:URL,middleware:URL;

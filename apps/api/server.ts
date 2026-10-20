@@ -176,10 +176,13 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     z.object({}).strict().parse(request.query);
     return scoped(pool, config.scope, async db => ({ catalog: (await db.query('SELECT generation,source_revision,activated_at FROM catalogs')).rows[0] ?? null,
       imports: (await db.query('SELECT id,mapping_id,generation,source_revision,received,accepted,quarantined,created_at FROM imports ORDER BY created_at DESC LIMIT 20')).rows,
-      jobs: (await db.query('SELECT id,mapping_id,state,attempts,error_code FROM jobs ORDER BY available_at DESC LIMIT 20')).rows,
+      jobs: (await db.query('SELECT id,mapping_id,state,attempts,error_code,available_at FROM jobs ORDER BY available_at DESC LIMIT 20')).rows,
       quarantine: (await db.query(`SELECT q.import_id,q.source_id,q.reason FROM quarantine q
         JOIN imports i ON (i.tenant_id,i.environment,i.id)=(q.tenant_id,q.environment,q.import_id)
-        ORDER BY i.created_at DESC LIMIT 100`)).rows }));
+        ORDER BY i.created_at DESC,q.source_id LIMIT 100`)).rows,
+      // Complete reason counts for the latest import, independent of the record list's limit.
+      quarantineReasons: (await db.query(`SELECT q.reason,count(*)::int AS count FROM quarantine q
+        WHERE q.import_id=(SELECT id FROM imports ORDER BY created_at DESC LIMIT 1) GROUP BY q.reason ORDER BY count DESC,q.reason LIMIT 50`)).rows }));
   });
   registerRetailerAdmin(app,pool,config.scope,adminPrincipal,config.catalogSource,config.checkoutPolicy);
   app.route({ method: ['GET','POST','DELETE'], url: '/mcp', handler: async (request, reply) => {
