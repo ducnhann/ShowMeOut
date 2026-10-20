@@ -12,6 +12,10 @@ const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
 const token=()=>randomBytes(32).toString('base64url');
 const equal=(left:string,right:string)=>{const a=Buffer.from(left),b=Buffer.from(right);return a.length===b.length&&timingSafeEqual(a,b);};
 const cookie=(request:FastifyRequest,name:string)=>request.headers.cookie?.split(';').map(value=>value.trim().split('=')).find(([key])=>key===name)?.slice(1).join('=');
+// Cookies are named per checkout (session) and per continuation (pre-sign-in), so hosted pages of several shops open in one
+// browser keep independent state. The __Host- prefix forces Path=/, so scoping is by name, not by path.
+const sessionName=(checkoutId:string)=>'__Host-smo_session_'+checkoutId;
+const preName=(reference:string)=>'__Host-smo_pre_'+hash(reference).slice(0,32);
 const escape=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
 // Every page of one checkout is branded with the shop (marketplace seller) the checkout belongs to.
 const shopName=(row?:{seller_name?:string|null}):string=>row?.seller_name||defaultSeller.name;
@@ -27,11 +31,11 @@ export async function seedBuyer(pool:Pool,subject:string,secret:string){
   if(!subject||subject.length>200||secret.length<32)throw new AppError('invalid_buyer');
   await pool.query('INSERT INTO buyers(subject,secret_hash) VALUES($1,$2) ON CONFLICT(subject) DO UPDATE SET secret_hash=excluded.secret_hash',[subject,hash(secret)]);
 }
-async function session(db:Pool|PoolClient,request:FastifyRequest,checkoutId?:string){
-  const raw=cookie(request,'__Host-smo_session');if(!raw||!/^[-\w]{43}$/.test(raw))throw new AppError('buyer_session_required',401);
+async function session(db:Pool|PoolClient,request:FastifyRequest,checkoutId:string){
+  const raw=cookie(request,sessionName(checkoutId));if(!raw||!/^[-\w]{43}$/.test(raw))throw new AppError('buyer_session_required',401);
   const row=(await db.query(`SELECT s.id AS session_id,s.subject,s.csrf_hash,s.reviewed_revision,s.reviewed_policy_revision,b.is_guest,c.* FROM checkout_sessions s
     JOIN checkouts c ON c.id=s.checkout_id JOIN buyers b ON b.subject=s.subject
-    WHERE s.token_hash=$1 AND s.expires_at>now() AND c.buyer_subject=s.subject AND ($2::uuid IS NULL OR c.id=$2)`,[hash(raw),checkoutId??null])).rows[0];
+    WHERE s.token_hash=$1 AND s.expires_at>now() AND c.buyer_subject=s.subject AND c.id=$2`,[hash(raw),checkoutId])).rows[0];
   if(!row)throw new AppError('buyer_session_required',401);return row;
 }
 async function ownedCheckout<T>(pool:Pool,request:FastifyRequest,id:string,csrf:string|undefined,work:(db:PoolClient,active:any,policy:CheckoutPolicy)=>Promise<T>){
@@ -51,7 +55,7 @@ async function newSession(db:PoolClient,id:string,subject:string){
   const raw=token();await db.query('DELETE FROM checkout_sessions WHERE checkout_id=$1',[id]);
   await db.query("INSERT INTO checkout_sessions(checkout_id,subject,token_hash,expires_at) VALUES($1,$2,$3,now()+interval '30 minutes')",[id,subject,hash(raw)]);return raw;
 }
-const sessionCookie=(raw:string)=>`__Host-smo_session=${raw}; Path=/; Secure; HttpOnly; SameSite=Lax`;
+const sessionCookie=(checkoutId:string,raw:string)=>`${sessionName(checkoutId)}=${raw}; Path=/; Secure; HttpOnly; SameSite=Lax`;
 const labels={name:'Recipient name',phone:'Phone',address:'Shipping address',email:'Email',deliveryNote:'Delivery note'};
 const bounds={name:[2,100],phone:[7,20],address:[5,300],email:[0,254],deliveryNote:[0,500]} as const;
 const recipientInputs=(policy:CheckoutPolicy,values:Record<string,string>={})=>recipientFields.filter(field=>policy.fields[field]!=='off').map(field=>{
@@ -77,7 +81,7 @@ export function registerHostedCheckout(app:FastifyInstance,pool:Pool){
       if(!checkout)throw new AppError('continuation_invalid',404);
       checkout.items=(await db.query('SELECT items FROM carts WHERE id=$1',[checkout.cart_id])).rows[0]?.items;await db.query('COMMIT');
     }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
-    secure(reply);reply.header('set-cookie',`__Host-smo_pre=${csrf}; Path=/; Secure; HttpOnly; SameSite=Lax`);
+    secure(reply);reply.header('set-cookie',`${preName(reference)}=${csrf}; Path=/; Secure; HttpOnly; SameSite=Lax`);
     const hidden=`<input type="hidden" name="token" value="${escape(reference)}">${csrfInput(csrf)}`;
     const guestForm=!checkout.buyer_subject&&policy.mode==='guest_allowed'?`<h2>Checkout without an account</h2><form method="post" action="/checkout/guest">${hidden}${recipientInputs(policy)}<button>Continue to review</button></form><h2>Or sign in to the retailer</h2>`:'<h2>Existing retailer login required</h2>';
     return reply.type('text/html').send(page('Continue checkout',`<p>Use synthetic information only. No payment is collected.</p>${itemsSummary(checkout.items)}${guestForm}<form method="post" action="/checkout/continue">${hidden}${loginInputs}<button>Sign in and continue</button></form>`,shopName(checkout)));
@@ -85,7 +89,7 @@ export function registerHostedCheckout(app:FastifyInstance,pool:Pool){
   const redeem=async(request:FastifyRequest,reply:any,guest:boolean)=>{
     const base=z.object({token:z.string().min(20).max(200),csrf:z.string().min(20).max(200)});
     const body=(guest?base.extend(RecipientInputSchema.shape):base.extend({buyer:z.string().min(1).max(200),secret:z.string().min(32).max(500)})).strict().parse(request.body) as any;
-    const pre=cookie(request,'__Host-smo_pre');if(!pre||!equal(pre,body.csrf))throw new AppError('csrf_denied',403);
+    const pre=cookie(request,preName(body.token));if(!pre||!equal(pre,body.csrf))throw new AppError('csrf_denied',403);
     const db=await pool.connect();let id:string,raw:string;
     try{
       await db.query('BEGIN');const policy=await checkoutPolicy(db,true);
@@ -105,7 +109,7 @@ export function registerHostedCheckout(app:FastifyInstance,pool:Pool){
       await db.query('UPDATE checkouts SET buyer_subject=$2,recipient_information=$3,continuation_redeemed_at=now(),preauth_hash=NULL WHERE id=$1',[id,subject,information]);
       await db.query('COMMIT');
     }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
-    secure(reply);return reply.header('set-cookie',sessionCookie(raw)).code(303).header('location','/checkout/'+id).send();
+    secure(reply);return reply.header('set-cookie',sessionCookie(id,raw)).code(303).header('location','/checkout/'+id).send();
   };
   app.post('/checkout/continue',{bodyLimit:16384},(request,reply)=>redeem(request,reply,false));
   app.post('/checkout/guest',{bodyLimit:16384},(request,reply)=>redeem(request,reply,true));
@@ -140,7 +144,7 @@ export function registerHostedCheckout(app:FastifyInstance,pool:Pool){
       if(!buyer||!equal(buyer.secret_hash,hash(body.secret)))throw new AppError('buyer_authorization_denied',403);
       await db.query('UPDATE checkouts SET buyer_subject=$2,revision=revision+1,updated_at=now() WHERE id=$1',[id,body.buyer]);
       return newSession(db,id,body.buyer);
-    });secure(reply);return reply.header('set-cookie',sessionCookie(raw)).code(303).header('location','/checkout/'+id).send();
+    });secure(reply);return reply.header('set-cookie',sessionCookie(id,raw)).code(303).header('location','/checkout/'+id).send();
   });
   app.post('/checkout/:id/confirm',{bodyLimit:16384},async(request,reply)=>{
     const id=z.string().uuid().parse((request.params as {id:string}).id),body=z.object({csrf:z.string().min(20).max(200)}).strict().parse(request.body);
@@ -160,7 +164,8 @@ export function registerHostedCheckout(app:FastifyInstance,pool:Pool){
     });secure(reply);return reply.code(303).header('location','/orders/'+orderId).send();
   });
   app.get('/orders/:id',async(request,reply)=>{
-    const id=z.string().uuid().parse((request.params as {id:string}).id),active=await session(pool,request);
+    const id=z.string().uuid().parse((request.params as {id:string}).id),orderCheckout=(await pool.query('SELECT checkout_id FROM orders WHERE id=$1',[id])).rows[0]?.checkout_id;
+    if(!orderCheckout)throw new AppError('order_not_found',404);const active=await session(pool,request,orderCheckout);
     const order=(await pool.query('SELECT o.*,c.seller_name FROM orders o JOIN checkouts c ON c.id=o.checkout_id WHERE o.id=$1 AND c.buyer_subject=$2',[id,active.subject])).rows[0];
     if(!order)throw new AppError('order_not_found',404);secure(reply);return reply.type('text/html').send(page('Order placed',`<p>Synthetic order placed. No payment was collected or processed.</p><dl class="ledger"><div><dt>Order</dt><dd class="mono">${escape(order.id)}</dd></div><div><dt>Status</dt><dd><span class="stamp">${escape(order.status)}</span></dd></div></dl>`,shopName(order)));
   });
