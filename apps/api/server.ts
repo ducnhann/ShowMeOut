@@ -113,7 +113,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     const path=request.url.split('?')[0]!;
     if(/^\/admin(?:\/|$)/.test(path)){
       if(!operators.size)throw new AppError('operator_binding_required',403);
-      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/channels','/admin/sales'].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
+      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/channels','/admin/channels/history','/admin/sales'].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
       const principal=await config.authenticate(request.headers.authorization,read?'catalog:read':'catalog:write');
       if(!operators.has(principal.subject))throw new AppError('operator_not_bound',403);
       verifiedAdmins.set(request,principal);

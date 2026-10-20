@@ -1,4 +1,4 @@
-import {ChannelPolicySchema,SalesSchema} from '../../packages/contracts/retailer-settings.ts';
+import {ChannelHistorySchema,ChannelPolicySchema,SalesSchema} from '../../packages/contracts/retailer-settings.ts';
 import Fastify from 'fastify';
 import path from 'node:path';
 import { z, ZodError } from 'zod';
@@ -61,7 +61,11 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const status=statusSchema.parse(await call(session.accessToken,'/admin/imports'));
     const mappings=z.object({mappings:z.array(z.object({id:z.string().uuid(),definition:MappingSchema,approved_at:z.string()})).max(20)}).parse(await call(session.accessToken,'/admin/mappings'));
     const policy=route==='/checkout'?z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policy:CheckoutPolicySchema}),z.object({state:z.literal('not_configured')})]).parse(await call(session.accessToken,'/admin/checkout-policy')):undefined;
-    const channels=route==='/channels'?ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels')):undefined;
+    const optional=async<T>(path:string,schema:z.ZodType<T>):Promise<T|undefined>=>{try{return schema.parse(await call(session.accessToken,path));}catch{return undefined;}};
+    // Readiness facts other than the saved policy are optional: an unreadable fact renders as a failed check, not a page error.
+    const channels=route==='/channels'?{policy:ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels')),history:(await optional('/admin/channels/history',ChannelHistorySchema))?.history,
+      readiness:{catalogActivated:!!status.catalog?.activated_at,sourceState:source.state,checkoutState:(await optional('/admin/checkout-policy',z.object({state:z.enum(['connected','not_configured'])})))?.state,
+        commerceControls:(await optional('/admin/commerce-controls',z.object({controls:z.array(z.object({capability:z.enum(['cart','checkout']),writesEnabled:z.boolean()})).max(10)})))?.controls}}:undefined;
     const query=z.object({days:z.enum(['7','30','90']).optional()}).strict().parse(request.query);
     const sales=route==='/'?SalesSchema.parse(await call(session.accessToken,'/admin/sales?days='+(query.days??'7'))):undefined;
     return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy,channels,sales));

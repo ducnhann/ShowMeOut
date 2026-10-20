@@ -7,11 +7,12 @@ import { preview, type CompleteSnapshot } from './catalog.ts';
 import { scoped } from './db.ts';
 import { fetchSnapshot, type CatalogSource,type retailerCheckoutPolicy } from './retailer.ts';
 import {CheckoutPolicyWriteSchema} from '../../packages/contracts/retailer-policy.ts';
-import {channelPolicy,setChannelPolicy,sales} from './retailer-settings.ts';
+import {channelPolicy,channelHistory,setChannelPolicy,sales} from './retailer-settings.ts';
 import type {Principal} from './auth.ts';
 
 export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: Scope,operator:(request:FastifyRequest)=>Principal, source?: CatalogSource,policy?:ReturnType<typeof retailerCheckoutPolicy>) {
   app.get('/admin/channels',async request=>{z.object({}).strict().parse(request.query);return channelPolicy(pool,scope);});
+  app.get('/admin/channels/history',async request=>{operator(request);z.object({}).strict().parse(request.query);return channelHistory(pool,scope);});
   app.put('/admin/channels',async request=>{const principal=operator(request);return setChannelPolicy(pool,scope,request.body,`${principal.client}:${principal.subject}`);});
   app.get('/admin/sales',async request=>{const query=z.object({days:z.enum(['7','30','90']).default('7')}).strict().parse(request.query);return sales(pool,scope,Number(query.days) as 7|30|90);});
   app.get('/admin/checkout-policy',async request=>{
