@@ -52,7 +52,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   };
   const save=(owner:string,state:PortalState)=>journal.db.prepare('INSERT INTO portal_drafts VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET state=excluded.state').run(owner,JSON.stringify(state));
   const busy=new Set<string>();
-  for(const route of ['/','/catalog','/checkout','/channels'])app.get(route,async(request,reply)=>{
+  for(const route of ['/','/catalog','/imports','/orders','/checkout','/channels'])app.get(route,async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
     if(!session)return reply.redirect('/login');
     // Every page verifies backend operator authorization.
