@@ -6,12 +6,17 @@ import {RetailerOrderSchema} from '../../packages/contracts/commerce.ts';
 import {AppError} from '../../packages/contracts/errors.ts';
 import {scoped} from './db.ts';
 import {shoppingLock} from './guest-shopping.ts';
-import {ChannelSchema,ChannelPolicySchema,type Channel} from '../../packages/contracts/retailer-settings.ts';
+import {ChannelSchema,ChannelPolicySchema,ChannelHistorySchema,type Channel} from '../../packages/contracts/retailer-settings.ts';
 export {ChannelSchema,ChannelPolicySchema,type Channel} from '../../packages/contracts/retailer-settings.ts';
 const writeSchema=ChannelPolicySchema.omit({revision:true}).extend({expectedRevision:ChannelPolicySchema.shape.revision});
 export async function channelPolicy(pool:Pool,scope:Scope){
   return scoped(pool,scope,async db=>{const row=(await db.query('SELECT revision,claude,web_agent FROM retailer_settings')).rows[0];
     return ChannelPolicySchema.parse({revision:row?Number(row.revision):1,channels:{claude:row?.claude??false,web_agent:row?.web_agent??false}});});
+}
+export async function channelHistory(pool:Pool,scope:Scope,limit=20){
+  if(!Number.isSafeInteger(limit)||limit<1||limit>20)throw new AppError('invalid_history_limit');
+  return scoped(pool,scope,async db=>ChannelHistorySchema.parse({history:(await db.query('SELECT revision,claude,web_agent,actor_hash,changed_at FROM retailer_setting_events ORDER BY changed_at DESC,revision DESC LIMIT $1',[limit])).rows
+    .map(row=>({revision:Number(row.revision),channels:{claude:row.claude,web_agent:row.web_agent},changedAt:new Date(row.changed_at).toISOString(),actor:String(row.actor_hash).slice(0,8)}))}));
 }
 export async function channelEnabled(db:PoolClient,channel:Channel){
   const row=(await db.query('SELECT claude,web_agent FROM retailer_settings FOR SHARE')).rows[0];return row?.[channel]===true;
