@@ -62,7 +62,7 @@ test('Overview fetches channels and sales and lists only real problems, each lin
     remote:async endpoint=>{calls.push(endpoint.pathname+endpoint.search);const healthy=state==='healthy';
       if(endpoint.pathname==='/admin/source')return {status:200,body:healthy?{state:'connected',origin:'https://source.example',fields:['ten'],total:12,revision:4,checkedAt:'2026-10-20T09:59:00.000Z'}:{state:'unavailable',fields:[]}};
       if(endpoint.pathname==='/admin/imports')return {status:200,body:{catalog:{generation:3,source_revision:4,activated_at:'2026-10-20T09:00:00.000Z'},
-        imports:[{id:randomUUID(),accepted:10,quarantined:healthy?0:2,created_at:'2026-10-20T09:00:00.000Z',generation:3}],
+        imports:[{id:randomUUID(),received:healthy?10:12,accepted:10,quarantined:healthy?0:2,created_at:'2026-10-20T09:00:00.000Z',generation:3}],
         jobs:healthy?[job('succeeded'),job('dead')]:[job('dead'),job('pending'),job('succeeded'),job('dead')],quarantine:[]}};
       if(endpoint.pathname==='/admin/mappings')return {status:200,body:{mappings:[]}};
       if(endpoint.pathname==='/admin/channels')return {status:200,body:{revision:2,channels:healthy?{claude:true,web_agent:false}:{claude:false,web_agent:false}}};
