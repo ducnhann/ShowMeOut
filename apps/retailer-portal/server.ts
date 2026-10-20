@@ -8,6 +8,7 @@ import { requestUcpJson } from '../../packages/contracts/ucp/remote.ts';
 import { CommerceJournal } from '../demo-client/journal.ts';
 import { clientSession, registerClientLogin, requireClientSession, type LoginConfig } from '../demo-client/auth.ts';
 import { portalPage, type PortalState } from './view.ts';
+import {loadOperations} from './operations-view.ts';
 import {CheckoutPolicySchema,CheckoutPolicyWriteSchema,recipientFields} from '../../packages/contracts/retailer-policy.ts';
 
 const sourceSchema=z.object({state:z.enum(['connected','unavailable','not_configured']),origin:z.string().optional(),fields:z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/)).max(100),total:z.number().optional(),revision:z.number().optional(),checkedAt:z.string().optional()});
@@ -58,7 +59,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   };
   const save=(owner:string,state:PortalState)=>journal.db.prepare('INSERT INTO portal_drafts VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET state=excluded.state').run(owner,JSON.stringify(state));
   const busy=new Set<string>();
-  for(const route of ['/','/catalog','/imports','/orders','/checkout','/channels'])app.get(route,async(request,reply)=>{
+  for(const route of ['/','/catalog','/imports','/orders','/checkout','/channels','/operations'])app.get(route,async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
     if(!session)return reply.redirect('/login');
     // Every page verifies backend operator authorization.
@@ -74,7 +75,8 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const query=z.object({days:z.enum(['7','30','90']).optional(),...(route==='/orders'?{channel:z.enum(['','claude','web_agent','unknown']).optional(),status:z.enum(['','placed','canceled']).optional()}:{})}).strict().parse(request.query);
     const sales=route==='/'?SalesSchema.parse(await call(session.accessToken,'/admin/sales?days='+(query.days??'7'))):undefined;
     const orders=route==='/orders'?ordersSchema.parse(await call(session.accessToken,'/admin/orders?'+new URLSearchParams(Object.entries({days:query.days??'7',channel:query.channel,status:query.status}).filter((entry):entry is [string,string]=>Boolean(entry[1]))))):undefined;
-    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy,channels,sales,undefined,orders));
+    const operations=route==='/operations'?await loadOperations(path=>call(session.accessToken,path)):undefined;
+    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy,channels,sales,undefined,orders,operations));
   });
   app.post('/actions/:action',async(request,reply)=>{
     const body=z.record(z.string(),z.string().max(200)).parse(request.body);

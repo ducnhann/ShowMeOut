@@ -22,6 +22,8 @@ import { commerceCapabilities } from '../../packages/contracts/ucp/commerce.ts';
 import { commerceControls, setCommerceControl } from './commerce-controls.ts';
 import type {CatalogSource,retailerCheckoutPolicy} from './retailer.ts';
 import { registerRetailerAdmin } from './retailer-admin.ts';
+import { operationsSummary } from './operations-summary.ts';
+import { REQUEST_LIMIT_PER_MINUTE } from '../../packages/contracts/operations.ts';
 
 // One line per HTTP request, safe to keep: the route pattern (never the query or IDs), status, timing, error code and, for /mcp,
 // the JSON-RPC method and tool name. Arguments, shoppingSession, continuation URLs, Authorization, cookies and buyer data are
@@ -113,7 +115,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     const path=request.url.split('?')[0]!;
     if(/^\/admin(?:\/|$)/.test(path)){
       if(!operators.size)throw new AppError('operator_binding_required',403);
-      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders'].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
+      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/operations-summary'].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
       const principal=await config.authenticate(request.headers.authorization,read?'catalog:read':'catalog:write');
       if(!operators.has(principal.subject))throw new AppError('operator_not_bound',403);
       verifiedAdmins.set(request,principal);
@@ -123,7 +125,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       await db.query("DELETE FROM request_limits WHERE window_start<now()-interval '2 minutes'");
       const row = await db.query(`INSERT INTO request_limits VALUES ($1,$2,$3,date_trunc('minute',now()),1)
         ON CONFLICT(tenant_id,environment,client_key,window_start) DO UPDATE SET requests=request_limits.requests+1 RETURNING requests`, [config.scope.tenant, config.scope.environment, client]);
-      return row.rows[0].requests <= 120;
+      return row.rows[0].requests <= REQUEST_LIMIT_PER_MINUTE;
     });
     if (!allowed) { reply.header('retry-after', '60'); throw new AppError('rate_limited', 429); }
   });
@@ -151,6 +153,11 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       admission: (await db.query('SELECT count(*)::int AS buckets,COALESCE(max(requests),0)::int AS busiest_bucket FROM shopping_limits')).rows[0],
       limits: { retainedSessions: 10000, retainedOperations: 50000, activeDispatches: 12, admissionBuckets: 4096 },
     }));
+  });
+  app.get('/admin/operations-summary', async request => {
+    adminPrincipal(request);
+    z.object({}).strict().parse(request.query);
+    return operationsSummary(pool, config.scope);
   });
   app.put('/admin/commerce-controls', async request => {
     const principal = adminPrincipal(request);
