@@ -1,166 +1,166 @@
-# Kế hoạch đưa ShowMeOut MCP lên Claude web — 2026-10-10
+# Plan to bring ShowMeOut MCP to Claude web — 2026-10-10
 
-## Mục tiêu và phạm vi
+## Goal and scope
 
-Đưa MCP hiện có của ShowMeOut lên HTTPS, thêm vào Claude web bằng URL và chứng minh Claude gọi backend thật. Người dùng tìm sản phẩm, chọn biến thể, tạo/sửa giỏ, áp voucher, nhận link checkout, xác nhận trên website retailer rồi quay về Claude đọc trạng thái. Kết quả cuối là endpoint ổn định, luôn chạy trên hosting, dữ liệu còn sau restart và một lượt nghiệm thu đầy đủ trong Claude web.
+Put ShowMeOut's existing MCP on HTTPS, add it to Claude web by URL and prove that Claude calls the real backend. The user finds a product, picks a variant, creates/edits the cart, applies a voucher, gets a checkout link, confirms on the retailer website and comes back to Claude to read the status. The end result is a stable endpoint, always running on hosting, data that survives restarts and one full acceptance run in Claude web.
 
-Người dùng đã xác nhận: Claude web, chưa có VPS/hosting. Chỉ sử dụng dự án ShowMeOut. Gói Claude và domain chưa xác nhận; kế hoạch chưa chọn nhà cung cấp hoặc phát sinh chi phí.
+The user confirmed: Claude web, no VPS/hosting yet. Only the ShowMeOut project is used. The Claude plan and domain are not confirmed; the plan does not pick a provider or incur costs.
 
-Backend ban đầu vẫn là mock retailer hiện có: server, HTTP, database và việc gọi tool chạy thật; catalog/đơn hàng là giả lập, không thu tiền. Thay bằng cửa hàng và thanh toán thật là một phạm vi tiếp theo cần hợp đồng API/credential retailer. UI nhúng MCP Apps là phần mở rộng sau khi connector tool đã chạy ổn định.
+The initial backend is still the existing mock retailer: the server, HTTP, database and tool calls run for real; the catalog/orders are synthetic and no money is taken. Replacing it with a real shop and real payment is a later scope that needs a retailer API contract/credentials. The embedded MCP Apps UI is an extension after the connector tools run reliably.
 
-Claude hỗ trợ remote Streamable HTTP và custom connector nhập bằng URL, không cần đăng Directory. Server phải có URL công khai vì yêu cầu đến từ hạ tầng Anthropic. [Claude server docs](https://claude.com/docs/connectors/building), [real-client testing](https://claude.com/docs/connectors/building/testing).
+Claude supports remote Streamable HTTP and custom connectors added by URL, without a Directory listing. The server needs a public URL because requests come from Anthropic's infrastructure. [Claude server docs](https://claude.com/docs/connectors/building), [real-client testing](https://claude.com/docs/connectors/building/testing).
 
-## Nền tảng hiện có
+## Existing foundation
 
-| Phần | Code hiện tại | Cách dùng trong triển khai |
+| Part | Current code | Use in the deployment |
 |---|---|---|
-| Remote MCP | `apps/api/server.ts` | Giữ endpoint `/mcp`, SDK transport và JSON response |
-| Catalog | `search_products`, `get_product` | Catalog công khai; trả freshness và canonical variant ID |
-| Guest commerce | `apps/api/mcp-commerce.ts` | 8 tool: session, prepare/execute/recover, operation/recent, cart, checkout |
-| Quyền sở hữu và chống thực thi lặp | `operations.ts`, `guest-shopping.ts`, migrations | Giữ proof, grants, RLS, durable ledger, revision và lookup recovery |
-| Retailer | `apps/mock-retailer/**`, `apps/api/retailer.ts` | HTTP nội bộ có bearer credential; trang checkout công khai riêng |
-| Catalog refresh | `apps/worker/main.ts` | Một worker nhập lại mỗi 5 phút |
-| Operator/admin | `apps/api/auth.ts`, `main.ts` | Giữ Auth0 cho quản trị; không bắt shopper đăng nhập Auth0 |
-| Nền kiểm tra | tests, `pnpm demo` | Lượt trước đạt 70/70 test, typecheck/contracts/demo; SDK 1.31.0 |
+| Remote MCP | `apps/api/server.ts` | Keep the `/mcp` endpoint, SDK transport and JSON response |
+| Catalog | `search_products`, `get_product` | Public catalog; returns freshness and canonical variant ID |
+| Guest commerce | `apps/api/mcp-commerce.ts` | 8 tools: session, prepare/execute/recover, operation/recent, cart, checkout |
+| Ownership and replay protection | `operations.ts`, `guest-shopping.ts`, migrations | Keep proofs, grants, RLS, durable ledger, revisions and lookup recovery |
+| Retailer | `apps/mock-retailer/**`, `apps/api/retailer.ts` | Internal HTTP with a bearer credential; separate public checkout pages |
+| Catalog refresh | `apps/worker/main.ts` | One worker re-imports every 5 minutes |
+| Operator/admin | `apps/api/auth.ts`, `main.ts` | Keep Auth0 for administration; shoppers are not asked to log in with Auth0 |
+| Check baseline | tests, `pnpm demo` | Previous run passed 70/70 tests, typecheck/contracts/demo; SDK 1.31.0 |
 
-Hiện chưa có cấu hình deploy app, process supervisor, reverse proxy hoặc bằng chứng kết nối Claude thật. `/ready` chỉ kiểm tra database; cần kiểm tra catalog đã nhập và retailer hoạt động riêng.
+There is no app deploy configuration, process supervisor, reverse proxy or evidence of a real Claude connection yet. `/ready` only checks the database; whether the catalog was imported and the retailer works needs a separate check.
 
-## Kiến trúc đích nhỏ nhất
+## Smallest target architecture
 
-Một VPS Linux, một PostgreSQL cluster chứa hai database tách vai trò, ba Node process: API, retailer và worker. Các Node process chạy trên host, giữ bind loopback hiện tại; process supervisor tự khởi động/restart. Gateway HTTPS là cửa vào duy nhất.
+One Linux VPS, one PostgreSQL cluster holding two databases with separate roles, three Node processes: API, retailer and worker. The Node processes run on the host and keep the current loopback binding; a process supervisor starts/restarts them. An HTTPS gateway is the only way in.
 
 ```mermaid
 flowchart LR
-    C[Claude web] -->|HTTPS /mcp| G[Gateway HTTPS]
+    C[Claude web] -->|HTTPS /mcp| G[HTTPS gateway]
     G --> A[API 127.0.0.1:3100]
     A -->|HTTP + retailer credential| R[Retailer 127.0.0.1:3101]
-    B[Người mua trên trình duyệt] -->|HTTPS checkout| G
-    G -->|checkout và trang đơn| R
+    B[Shopper in the browser] -->|HTTPS checkout| G
+    G -->|checkout and order pages| R
     W[Import worker] --> R
     A --> D[(Middleware DB)]
     W --> D
     R --> E[(Retailer DB)]
 ```
 
-Dùng hai hostname ổn định thuộc cùng domain: một cho MCP/API, một cho hosted checkout. Tên `mcp.<domain>` và `checkout.<domain>` là placeholder, chưa phải domain đã provision.
+Use two stable hostnames on the same domain: one for MCP/API, one for hosted checkout. The names `mcp.<domain>` and `checkout.<domain>` are placeholders, not provisioned domains.
 
-Public MCP gateway cho phép `/mcp` và health cần thiết; admin truy cập qua đường quản trị hạn chế và vẫn cần JWT. Public retailer gateway chỉ cho `/checkout/*`, `/orders/*`, `/policies/*`. `/catalog/*`, `/commerce/*`, cổng app và PostgreSQL giữ nội bộ. Không cần chạy UCP client ở port 3200 cho phạm vi MCP này.
+The public MCP gateway allows `/mcp` and the necessary health checks; admin is reached through a restricted administration path and still needs a JWT. The public retailer gateway allows only `/checkout/*`, `/orders/*`, `/policies/*`. `/catalog/*`, `/commerce/*`, the app ports and PostgreSQL stay internal. The UCP client on port 3200 is not needed for this MCP scope.
 
-## Thứ tự triển khai
+## Deployment order
 
-### 1. Chuẩn bị bản chạy và cấu hình
+### 1. Prepare the build and configuration
 
-**Công việc:**
+**Work:**
 
-- Chốt release gồm SDK 1.31.0/lockfile và các kiểm tra đã đạt; cập nhật trạng thái README/HANDOFF về code hiện hành. Không commit các file cấu hình riêng hoặc database.
-- Kiểm tra tài khoản Claude có quyền thêm custom connector. Theo tài liệu hiện tại, Free có một slot; Team/Enterprise có yêu cầu quyền tổ chức. Chưa cần mua gói trả phí chỉ để thử một connector. [Claude custom connector guide](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
-- Thiết lập Auth0 cho operator theo code hiện có: issuer, audience bằng public API origin cộng `/mcp`, allowed client IDs và scope/permission `catalog:write` để kiểm thử admin. Audience này là hợp đồng startup hiện tại, không có nghĩa shopper MCP cần OAuth.
-- Tạo `.env` riêng, tenant UUID và token retailer ngẫu nhiên. Không dùng issuer giả hoặc tắt auth admin để vượt qua startup.
-- Bổ sung log tối thiểu cho request/tool name, mã lỗi, thời gian và correlation ID. Không ghi toàn bộ request/response, `shoppingSession`, continuation query, Authorization, cookie hay thông tin người nhận. Hiện API để `logger: false`.
+- Settle a release with SDK 1.31.0/lockfile and the checks that passed; update the README/HANDOFF status to the current code. Do not commit private configuration files or databases.
+- Check that the Claude account can add a custom connector. According to the current documentation, Free has one slot; Team/Enterprise have organization permission requirements. There is no need to buy a paid plan just to try one connector. [Claude custom connector guide](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
+- Set up Auth0 for the operator as the existing code expects: issuer, audience equal to the public API origin plus `/mcp`, allowed client IDs and the `catalog:write` scope/permission to test admin. This audience is the current startup contract; it does not mean shopper MCP needs OAuth.
+- Create a private `.env`, a tenant UUID and a random retailer token. Do not use a fake issuer or turn off admin auth to get past startup.
+- Add minimal logging of request/tool name, error code, time and correlation ID. Do not log full requests/responses, `shoppingSession`, continuation queries, Authorization, cookies or recipient details. The API currently has `logger: false`.
 
-**Hoàn thành khi:** API khởi động đúng cấu hình, catalog nhập được, 10 tool hiện đủ và mọi kiểm tra liên quan đạt. Nếu chưa đủ Auth0/operator config, ghi đúng phần thiếu; không giả vờ đã deploy.
+**Done when:** the API starts with the right configuration, the catalog imports, all 10 tools are listed and every relevant check passes. If the Auth0/operator configuration is incomplete, record exactly what is missing; do not pretend it is deployed.
 
-### 2. Nối HTTPS tạm thời để kiểm chứng Claude web
+### 2. Temporary HTTPS to verify Claude web
 
-**Công việc:**
+**Work:**
 
-- Chạy stack giả lập trên máy hiện tại; `dev:live` chỉ dùng cho buổi thử có kiểm soát. Không restart stack khi đang thực hiện checkout và không dùng dữ liệu của nó làm dữ liệu hosting lâu dài.
-- Tạo hai HTTPS tunnel qua gateway có lọc route: MCP và hosted checkout. Không expose toàn bộ retailer API trực tiếp. Ghi hai URL vào cấu hình trước khi chạy hành trình.
-- Có thể thử Cloudflare Quick Tunnel vì chưa có domain/hosting. Dịch vụ này tạo URL tạm không cần account/domain, nhưng không hỗ trợ SSE, URL đổi khi khởi động lại và không bảo đảm uptime. [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
-- Code hiện dùng JSON response qua Streamable HTTP, nên Quick Tunnel là ứng viên cho smoke test; đây là suy luận cần kiểm chứng bằng initialize/list/call và Claude thật. Nếu cần SSE hoặc gặp lỗi transport, chuyển tunnel phù hợp thay vì đổi giao thức hoặc tắt validation chỉ để qua test.
-- Giữ `Host` đúng `PUBLIC_ORIGIN`, không cache MCP/checkout. Kiểm tra Origin thực tế từ Claude; nếu strict check hiện tại từ chối một Origin hợp lệ, bổ sung allowlist nhỏ có test và vẫn từ chối Origin khác. Không dùng `*` hoặc tin mọi forwarded header.
-- Không đặt email/PIN/browser challenge trước `/mcp`: client server-to-server không hoàn tất được bước tương tác đó. Áp dụng giới hạn request/route tại gateway và giữ proof ownership cho commerce.
-- Kiểm tra public endpoint bằng SDK smoke client hoặc Inspector có runtime tương thích. `GET /mcp` trả 405 có thể hợp lệ khi không có stream GET; health 200 chưa chứng minh MCP hoạt động. [MCP transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports).
+- Run the synthetic stack on the current machine; `dev:live` is only for a controlled test session. Do not restart the stack during a checkout and do not use its data as long-term hosting data.
+- Create two HTTPS tunnels through a route-filtering gateway: MCP and hosted checkout. Do not expose the whole retailer API directly. Put the two URLs into the configuration before running the journey.
+- Cloudflare Quick Tunnel can be tried because there is no domain/hosting yet. It creates a temporary URL without an account/domain, but does not support SSE, the URL changes on restart and uptime is not guaranteed. [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+- The code currently uses JSON responses over Streamable HTTP, so Quick Tunnel is a candidate for a smoke test; this is an inference to verify with initialize/list/call and real Claude. If SSE is needed or transport errors appear, switch to a suitable tunnel instead of changing the protocol or turning off validation just to pass the test.
+- Keep `Host` equal to `PUBLIC_ORIGIN` and do not cache MCP/checkout. Check the actual Origin from Claude; if the current strict check refuses a valid Origin, add a small tested allowlist and keep refusing other Origins. Do not use `*` or trust every forwarded header.
+- Do not put an email/PIN/browser challenge in front of `/mcp`: a server-to-server client cannot complete that interactive step. Apply request/route limits at the gateway and keep ownership proofs for commerce.
+- Check the public endpoint with the SDK smoke client or an Inspector with a compatible runtime. `GET /mcp` returning 405 can be valid when there is no GET stream; a health 200 does not prove MCP works. [MCP transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports).
 
-**Hoàn thành khi:** endpoint bên ngoài đi qua initialize → tools/list → tools/call và trả sản phẩm đúng; Origin giả bị từ chối, internal retailer routes không truy cập được qua gateway. Đây là kết nối tạm, chưa phải hosting luôn chạy.
+**Done when:** an external endpoint goes through initialize → tools/list → tools/call and returns the right products; a fake Origin is refused and the internal retailer routes are not reachable through the gateway. This is a temporary connection, not always-on hosting.
 
-### 3. Nghiệm thu trực tiếp trên Claude web
+### 3. Acceptance directly on Claude web
 
-Thêm custom connector tại Customize/Settings → Connectors với URL MCP đầy đủ. Chọn luồng không đăng nhập cho public guest endpoint; để trống OAuth client ID/secret của shopper. Nếu đã lưu connector OAuth cũ, tạo lại sạch. No-auth được Claude hỗ trợ; quyền tài nguyên riêng vẫn do ShowMeOut kiểm tra. [Claude authentication](https://claude.com/docs/connectors/building/authentication).
+Add a custom connector under Customize/Settings → Connectors with the full MCP URL. Choose the no-login flow for the public guest endpoint; leave the shopper OAuth client ID/secret empty. If an old OAuth connector was saved, recreate it cleanly. No-auth is supported by Claude; access to private resources is still checked by ShowMeOut. [Claude authentication](https://claude.com/docs/connectors/building/authentication).
 
-Kiểm tra trạng thái Connected, danh sách 10 tool, bật connector trong cuộc trò chuyện và chấp thuận tool call khi Claude yêu cầu. Kết quả phải có cả quan sát trong Claude và log server đã lọc secret; không lấy câu trả lời do model tự viết làm bằng chứng backend.
+Check the Connected status, the list of 10 tools, enable the connector in the conversation and approve tool calls when Claude asks. Results must include both observations in Claude and server logs with secrets filtered; an answer written by the model itself is not evidence of the backend.
 
-| Lượt thử trong Claude | Điều cần chứng minh |
+| Turn in Claude | What must be shown |
 |---|---|
-| “Dùng ShowMeOut tìm áo thun xanh, cho tôi giá và tình trạng còn hàng.” | Claude gọi `search_products`/`get_product`; không bịa giá/biến thể |
-| “Thêm một áo size M vào giỏ.” | Session được tạo; prepare → execute; đọc giỏ có đúng variant, số lượng, revision và total |
-| “Áp SAVE10; thử SALE10 và báo kết quả.” | Voucher hợp lệ có tổng retailer xác nhận; voucher sai không hạ giá |
-| “Cho tôi link xem lại và xác nhận đơn.” | Checkout được tạo, có URL đúng hosted origin; chưa phát sinh order trước xác nhận |
-| Người dùng mở link, dùng thông tin giả lập và xác nhận | Browser/CSRF/review hoạt động; gửi lại không tạo đơn thứ hai |
-| “Kiểm tra trạng thái đơn vừa rồi.” | Claude gọi `get_checkout`; có đúng order reference và nhãn không thu tiền |
+| "Use ShowMeOut to find a blue tee, and give me the price and stock status." | Claude calls `search_products`/`get_product`; it does not invent prices/variants |
+| "Add one size M tee to the cart." | A session is created; prepare → execute; reading the cart shows the right variant, quantity, revision and total |
+| "Apply SAVE10; try SALE10 and tell me the result." | A valid voucher has a retailer-confirmed total; a wrong voucher does not lower the price |
+| "Give me the link to review and confirm the order." | A checkout is created with a URL on the right hosted origin; no order exists before confirmation |
+| The user opens the link, uses synthetic details and confirms | Browser/CSRF/review work; resubmitting does not create a second order |
+| "Check the status of that order." | Claude calls `get_checkout`; the right order reference and the "no money taken" label |
 
-Kiểm tra thêm hai guest riêng, denied access khi thiếu/sai/expired proof, revision conflict và recovery của cùng operation ID. Dùng fault injection trong test riêng, không mở route lỗi trên public server.
+Also check two separate guests, denied access with a missing/wrong/expired proof, revision conflicts and recovery of the same operation ID. Use fault injection in separate tests; do not open an error route on the public server.
 
-`shoppingSession` hiện đi qua tool result/argument và context Claude; nó không phải secret được giấu khỏi host/model. Không xuất chat/tool dump chứa proof làm bằng chứng công khai. Nếu người dùng mất proof sau context/reconnect, thử session mới cho mua sắm mới; không tự gán lại quyền từ cart ID và không hứa khôi phục qua conversation mới. Phần identity/private-state cho nhiều người dùng cần quyết định riêng trước mở rộng.
+`shoppingSession` currently passes through tool results/arguments and Claude's context; it is not a secret hidden from the host/model. Do not export chat/tool dumps containing the proof as public evidence. If the user loses the proof after a context change/reconnect, try a new session for a new shopping trip; do not reassign access from a cart ID and do not promise recovery through a new conversation. Identity/private state for many users needs its own decision before scaling.
 
-**Hoàn thành khi:** một hành trình đầy đủ do Claude web gọi thật đạt các bước trên; test thứ hai không đọc được tài nguyên của guest thứ nhất. Ghi source revision, phiên bản client nếu quan sát được, kết quả, total, order count và bằng chứng đã lọc secret. Chưa tuyên bố hosting thành công ở bước này.
+**Done when:** one full journey called for real by Claude web passes the steps above; a second test cannot read the first guest's resources. Record the source revision, the client version if observable, results, totals, order count and secret-filtered evidence. Do not claim hosting success at this step.
 
-### 4. Đưa bản đã nghiệm thu lên hosting bền vững
+### 4. Move the accepted build to durable hosting
 
-Sau bước 3 mới chọn/thuê một VPS và domain theo ngân sách; kiểm tra Linux và giá thực tế của nhà cung cấp tại lúc chọn. Không định trước cấu hình mua khi chưa đo workload.
+Only after step 3, choose/rent a VPS and domain within budget; check Linux and the provider's actual prices at the time of choosing. Do not fix the purchase configuration before measuring the workload.
 
-**Công việc:**
+**Work:**
 
-- Chuẩn bị release bất biến, remote Linux CI và frozen install trên máy chủ. Runtime nằm trong engines repo; giữ pnpm 11.19.0. Tách runtime của công cụ Inspector nếu công cụ yêu cầu Node mới hơn.
-- Provision PostgreSQL với credential mới, hai database và runtime role không superuser/không bypass RLS; apply SQL migrations đang có. `scripts/migrate.ts` và `compose.yaml` hiện dùng password cố định cho local development: không đưa nguyên chúng lên public deployment. Tạo provisioning dành cho deploy, đọc secret an toàn và tái sử dụng các SQL migration; không sửa schema cho đẹp.
-- Tạo tenant/mapping đã duyệt, seed retailer một lần theo lifecycle hiện có và import catalog. Không khởi tạo database mới mỗi lần service chạy.
-- Chạy API/retailer/worker bằng service supervisor với user hạn chế, working directory đúng, secret ngoài Git và restart policy. PostgreSQL/backup dùng storage bền vững.
-- Thiết lập HTTPS, DNS hai hostname, route filters, ingress limits và origin firewall. Giữ Host/Origin checks; do `trustProxy: false`, cần đo quota khi các yêu cầu nhìn cùng IP gateway, không bật trustProxy toàn phần.
-- Dùng các entry point riêng của API/worker/retailer, không dùng `dev:live` trên VPS. Giữ `APP_ENVIRONMENT=demo` vì backend vẫn synthetic và startup hiện chặn `production`; không xóa gate này chỉ để gọi deploy là production.
-- Cập nhật connector Claude về hostname ổn định; nghiệm thu lại hành trình trên endpoint cuối. URL đổi cũng có thể làm các liên kết checkout cũ không còn phù hợp, nên quiesce/hoàn tất lượt thử tạm trước chuyển đổi.
+- Prepare an immutable release, remote Linux CI and a frozen install on the server. The runtime is within the repo's engines; keep pnpm 11.19.0. Keep the Inspector tool's runtime separate if it needs a newer Node.
+- Provision PostgreSQL with new credentials, two databases and a runtime role that is not a superuser and does not bypass RLS; apply the existing SQL migrations. `scripts/migrate.ts` and `compose.yaml` currently use fixed passwords for local development: do not take them as they are to a public deployment. Create deployment provisioning that reads secrets safely and reuses the SQL migrations; do not change the schema for looks.
+- Create the tenant/approved mapping, seed the retailer once following the existing lifecycle and import the catalog. Do not initialise a new database every time a service starts.
+- Run API/retailer/worker under a service supervisor with a restricted user, the right working directory, secrets outside Git and a restart policy. PostgreSQL/backups use durable storage.
+- Set up HTTPS, DNS for the two hostnames, route filters, ingress limits and an origin firewall. Keep the Host/Origin checks; because `trustProxy: false`, measure quotas when requests all see the gateway IP, and do not turn on full trustProxy.
+- Use the separate API/worker/retailer entry points, not `dev:live`, on the VPS. Keep `APP_ENVIRONMENT=demo` because the backend is still synthetic and startup currently blocks `production`; do not remove this gate just to call the deployment production.
+- Move the Claude connector to the stable hostname; run acceptance again on the final endpoint. A changed URL can also make old checkout links invalid, so quiesce/finish the temporary test runs before switching.
 
-**Hoàn thành khi:** tắt máy cá nhân mà Claude vẫn gọi được; restart API, retailer và cả host vẫn giữ catalog UUID, giỏ/ledger và checkout đang còn hiệu lực; người không có proof không đọc được giỏ.
+**Done when:** with the personal machine turned off, Claude can still call it; restarting the API, retailer and the whole host keeps the catalog UUIDs, carts/ledger and still-valid checkouts; someone without a proof cannot read a cart.
 
-### 5. Hoàn tất vận hành và bàn giao pilot
+### 5. Finish operations and hand over the pilot
 
-- Monitor readiness, catalog freshness, worker errors/dead jobs, rate rejection, retailer latency, unknown outcomes và các row caps hiện có. Có cảnh báo khi gần giới hạn lưu session/operation; không xóa lịch sử chưa rõ kết quả để lấy chỗ.
-- Đo một workload pilot nhỏ đã thống nhất và chỉnh quota từ bằng chứng. Không gọi local load test là phép đo deployed topology.
-- Backup phối hợp cả hai database tại cùng điểm quiesced; thử restore vào môi trường tách biệt, giữ nguyên IDs/idempotency và đóng write switches khi reconcile. Đo thời gian phục hồi thay vì suy đoán.
-- Thử shutdown qua admin: cart/checkout writes bị chặn nhưng đọc/recovery vẫn hoạt động. Nếu cần dừng xác nhận của các link đã phát hành, dừng riêng hosted confirmation; middleware switch không hủy những link đó.
-- Bàn giao URL connector, release SHA, cấu hình đã lọc secret, lệnh start/stop/deploy/rollback, lịch backup, các kết quả Claude thực tế và giới hạn pilot. Không ghi credential vào report.
+- Monitor readiness, catalog freshness, worker errors/dead jobs, rate rejections, retailer latency, unknown outcomes and the existing row caps. Alert when nearing the session/operation storage limits; do not delete history with unknown outcomes to make room.
+- Measure a small agreed pilot workload and tune quotas from the evidence. Do not call a local load test a measurement of the deployed topology.
+- Back up both databases together at the same quiesced point; try a restore into a separate environment, keep IDs/idempotency and close the write switches while reconciling. Measure recovery time instead of guessing.
+- Try shutdown through admin: cart/checkout writes are blocked but reads/recovery still work. If confirmation of already-issued links must stop, stop hosted confirmation separately; the middleware switch does not cancel those links.
+- Hand over the connector URL, release SHA, secret-filtered configuration, start/stop/deploy/rollback commands, backup schedule, real Claude results and pilot limits. Do not put credentials in the report.
 
-**Hoàn thành khi:** người dùng có thể dùng connector sau restart mà không cần người phát triển giữ terminal/máy cá nhân; có đường tắt writes, khôi phục và quay lại bản trước đã diễn tập.
+**Done when:** the user can use the connector after a restart without the developer keeping a terminal/personal machine running; there is a rehearsed path to turn off writes, restore and roll back to the previous build.
 
-## Hạng mục code và file cần chạm khi triển khai
+## Code areas and files to touch during deployment
 
-| Khu vực | Thay đổi có mục đích |
+| Area | Intended change |
 |---|---|
-| `apps/api/server.ts`, `mcp-commerce.ts` | Log có lọc secret; chỉ chỉnh Origin/tool description khi test Claude chứng minh cần |
-| `tests/server.test.ts`, `guest-shopping.test.ts`, `integration.test.ts` | Regression cho Origin/log và host behavior thay đổi; giữ các test commerce hiện tại |
-| `deploy/` dự kiến | Gateway route config, service units, provisioning/runbook nhỏ cho topology đã chọn |
-| `.env.example`/deployment example | Phân biệt local và hosted config; không chứa secret thật |
-| README/HANDOFF/release evidence | Trạng thái release đúng và kết quả Claude web có thể kiểm tra |
-| package/lockfile | Giữ SDK 1.31.0; chỉ thêm dependency khi một bước có nhu cầu thật |
+| `apps/api/server.ts`, `mcp-commerce.ts` | Secret-filtered logging; change Origin/tool descriptions only when a Claude test shows it is needed |
+| `tests/server.test.ts`, `guest-shopping.test.ts`, `integration.test.ts` | Regressions for Origin/log and changed host behaviour; keep the current commerce tests |
+| `deploy/` (planned) | Gateway route config, service units, small provisioning/runbook for the chosen topology |
+| `.env.example`/deployment example | Separate local and hosted config; no real secrets |
+| README/HANDOFF/release evidence | Correct release status and verifiable Claude web results |
+| package/lockfile | Keep SDK 1.31.0; add a dependency only when a step really needs it |
 
-Các đường dẫn `deploy/` là dự kiến, chưa có file thực thi. Không thay core ledger, ownership, retailer price authority hoặc UCP vì việc deploy MCP.
+The `deploy/` paths are planned; there are no executable files yet. Do not change the core ledger, ownership, retailer price authority or UCP for the sake of deploying MCP.
 
-## Cấu hình MCP-only cần thiết
+## Required MCP-only configuration
 
-| Biến | Giá trị theo deployment |
+| Variable | Value per deployment |
 |---|---|
-| `PUBLIC_ORIGIN` | HTTPS origin MCP/API đã provision |
-| `AUTH_ISSUER`, `AUTH_AUDIENCE`, `AUTH_CLIENT_IDS` | Operator Auth0 thật; audience theo hợp đồng startup hiện tại |
-| `TENANT_ID`, `APP_ENVIRONMENT` | UUID cố định cho pilot; `demo` |
-| `DATABASE_URL`, `RETAILER_DATABASE_URL` | Hai database/role runtime, credential private mới |
-| `RETAILER_ORIGIN` | `http://127.0.0.1:3101` cho topology cùng host hiện tại |
-| `RETAILER_TOKEN` | Secret ngẫu nhiên tối thiểu 32 ký tự, đồng bộ retailer/API/worker |
-| `RETAILER_HOSTED_ORIGIN` | HTTPS origin checkout công khai riêng |
-| `MAPPING_ID` | Mapping thực sự đã approve/import, giữ bền vững |
-| `MCP_COMMERCE_DEMO` | Bật sau kiểm tra catalog/admin; `enabled` cho nghiệm thu commerce |
-| `UCP_COMMERCE_DEMO`, `UCP_PLATFORM_PROFILE_URL` | `disabled` và để trống cho MCP-only |
+| `PUBLIC_ORIGIN` | The provisioned MCP/API HTTPS origin |
+| `AUTH_ISSUER`, `AUTH_AUDIENCE`, `AUTH_CLIENT_IDS` | Real operator Auth0; audience per the current startup contract |
+| `TENANT_ID`, `APP_ENVIRONMENT` | A fixed UUID for the pilot; `demo` |
+| `DATABASE_URL`, `RETAILER_DATABASE_URL` | Two databases/runtime roles, new private credentials |
+| `RETAILER_ORIGIN` | `http://127.0.0.1:3101` for the current same-host topology |
+| `RETAILER_TOKEN` | A random secret of at least 32 characters, shared by retailer/API/worker |
+| `RETAILER_HOSTED_ORIGIN` | A separate public HTTPS checkout origin |
+| `MAPPING_ID` | The mapping actually approved/imported, kept durable |
+| `MCP_COMMERCE_DEMO` | Turned on after the catalog/admin check; `enabled` for commerce acceptance |
+| `UCP_COMMERCE_DEMO`, `UCP_PLATFORM_PROFILE_URL` | `disabled` and empty for MCP-only |
 
-Claude web là model/client thực hiện tool calls. Không cần dựng `demo-client`/Gemini để làm cầu nối Claude; suy luận từ luồng connector chính thức là không cần developer Anthropic Messages API key cho mô hình này. Các credential backend/admin vẫn cần riêng. [Connector setup](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities).
+Claude web is the model/client that makes the tool calls. There is no need to stand up `demo-client`/Gemini as a bridge to Claude; the inference from the official connector flow is that no developer Anthropic Messages API key is needed for this model. Backend/admin credentials are still needed separately. [Connector setup](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities).
 
-## MCP Apps sau connector cơ bản
+## MCP Apps after the basic connector
 
-Nếu cần cards/variant picker/cart editor ngay trong chat, thêm milestone riêng: pin ext-apps tương thích, một `ui://` resource, `_meta.ui.resourceUri`, structured result, text fallback, CSP và private-session bridge được kiểm chứng trên Claude web. Không coi HTML của retailer là MCP App; không giả định iframe có cookie/identity.
+If cards/variant picker/cart editor are needed right in the chat, add a separate milestone: pin a compatible ext-apps, one `ui://` resource, `_meta.ui.resourceUri`, structured results, a text fallback, CSP and a private-session bridge verified on Claude web. Do not treat the retailer's HTML as an MCP App; do not assume the iframe has cookies/identity.
 
-Claude không hỗ trợ purchases qua third-party interactive connectors. Vì vậy UI có thể hỗ trợ lựa chọn và handoff; xác nhận cuối/thanh toán ở website retailer. Điều này không phải sự chấp thuận sản phẩm của Anthropic và không thay thế nghiệm thu. [Claude interactive connectors](https://support.claude.com/en/articles/13454812-use-interactive-connectors-in-claude).
+Claude does not support purchases through third-party interactive connectors. So the UI can support choosing and the handoff; final confirmation/payment is on the retailer website. This is not product approval from Anthropic and does not replace acceptance. [Claude interactive connectors](https://support.claude.com/en/articles/13454812-use-interactive-connectors-in-claude).
 
-## Định nghĩa xong và những phần chưa thực hiện
+## Definition of done and what is not done yet
 
-Xong phạm vi này khi URL ổn định hoạt động từ Claude web, 10 tool được kiểm chứng, checkout hosted tạo đúng một đơn giả lập sau xác nhận, ownership/recovery giữ đúng qua restart và có runbook vận hành/restore. Kết quả phải ghi đúng là hosted synthetic pilot trên Claude.
+This scope is done when a stable URL works from Claude web, the 10 tools are verified, hosted checkout creates exactly one synthetic order after confirmation, ownership/recovery hold across restarts and there is an operations/restore runbook. The result must be recorded accurately as a hosted synthetic pilot on Claude.
 
-Kế hoạch chưa chọn/mua hosting, chưa cài tunnel hoặc sửa runtime, chưa deploy hoặc thao tác tài khoản Claude/Auth0. Không yêu cầu làm UCP chat, native payment, Directory publication hoặc MCP Apps trước khi kết nối tool chạy được. Chưa có retailer thật, nên chưa có bằng chứng bán hàng hoặc thu tiền thật.
+The plan has not chosen/bought hosting, installed a tunnel or changed the runtime, and has not deployed or touched Claude/Auth0 accounts. It does not require UCP chat, native payment, Directory publication or MCP Apps before the tool connection works. There is no real retailer yet, so there is no evidence of real sales or real payment.
 
-Nguồn cập nhật và các điều kiện tài khoản/host chi tiết: [research ngày 2026-10-10](CLAUDE_REMOTE_MCP_RESEARCH_2026-10-10.md). Repo baseline và các kiểm tra trước kế hoạch: [project check](PROJECT_CHECK_2026-10-10.md).
+Sources and detailed account/host conditions: [research of 2026-10-10](CLAUDE_REMOTE_MCP_RESEARCH_2026-10-10.md). Repo baseline and checks before the plan: [project check](PROJECT_CHECK_2026-10-10.md).

@@ -50,7 +50,7 @@ try {
   await setChannelPolicy(pool,scope,{expectedRevision:policy.revision,channels:{claude:true,web_agent:true}},'synthetic-release-load-opt-in');
   const refresh = async () => { await enqueueImport(pool, scope, mapping); await runImportJob(pool, scope, retailerOrigin, token, true); refreshes++; };
   await refresh();
-  const variant = (await searchCatalog(pool, scope, 'ao thun xanh'))[0]!;
+  const variant = (await searchCatalog(pool, scope, 'blue tee'))[0]!;
   const clients = Array.from({ length: shoppers }, () => guestToken());
   const profileUrl = 'https://load-platform.example/.well-known/ucp';
   const port = await availablePort();
@@ -85,7 +85,7 @@ try {
     for (let next = start + index * cycle * 1000 / shoppers; next < end; next += cycle * 1000) {
       await pause(Math.max(0, next - performance.now()));
       try {
-        await call(client, 'POST', '/catalog/search', { query: 'áo thun xanh' });
+        await call(client, 'POST', '/catalog/search', { query: 'blue tee' });
         await call(client, 'POST', '/catalog/product', { id: variant.id });
         const lines = [{ item: { id: variant.id }, quantity: 1 }];
         const cart = await call(client, 'POST', '/carts', { line_items: lines });

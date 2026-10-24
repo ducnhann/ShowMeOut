@@ -58,34 +58,34 @@ test('one MCP shopping session keeps one cart: grouped search, active cart, refu
       type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, minItems: 1, maxItems: 5 });
 
     const session = (await run('start_shopping_session')).value.shoppingSession as string;
-    // "Áo và quần" in one message: one call, one result grouped by query.
-    const found = await run('search_products', { queries: ['áo thun', 'quần jean'], limit: 3, shoppingSession: session });
+    // "Tees and jeans" in one message: one call, one result grouped by query.
+    const found = await run('search_products', { queries: ['tee', 'jeans'], limit: 3, shoppingSession: session });
     const groups = found.value.groups as { query: string; items: Item[] }[];
-    assert.deepEqual(groups.map(group => group.query), ['áo thun', 'quần jean']);
+    assert.deepEqual(groups.map(group => group.query), ['tee', 'jeans']);
     // limit counts products: each group has at most 3 products, with all of their offers.
     assert(groups.every(group => group.items.length > 0 && new Set(group.items.map(item => (item as Item & { productId: string }).productId)).size <= 3));
     assert.equal(found.structured?.kind, 'products');
     assert.deepEqual(found.structured?.groups, groups.map(group => ({ query: group.query, itemIds: group.items.map(item => item.id) })));
     assert.equal(found.structured?.items.length, new Set(groups.flatMap(group => group.items.map(item => item.id))).size);
     const shirt = groups[0]!.items[0]!; const jeans = groups[1]!.items[0]!;
-    assert.match(shirt.title, /Áo thun/); assert.match(jeans.title, /Quần jean/);
+    assert.match(shirt.title, /tee/); assert.match(jeans.title, /jeans/);
     // Colour and price stated in a query narrow the answer, also in a grouped call; explicit bounds apply to every query.
-    const narrowed = (await run('search_products', { queries: ['quần đen', 'áo trên 100k'], shoppingSession: session })).value.groups as { items: Item[] }[];
-    assert(narrowed[0]!.items.length > 0 && narrowed[0]!.items.every(item => /^Quần.* đen /.test(item.title)));
-    assert(narrowed[1]!.items.length > 0 && narrowed[1]!.items.every(item => /^Áo/.test(item.title) && item.priceMinor >= 100000));
-    const capped = (await run('search_products', { queries: ['áo thun', 'áo thun đen'], maxPrice: 100000 })).value.groups as { items: Item[] }[];
+    const narrowed = (await run('search_products', { queries: ['black jeans', 'tee over 100k'], shoppingSession: session })).value.groups as { items: Item[] }[];
+    assert(narrowed[0]!.items.length > 0 && narrowed[0]!.items.every(item => /^Black jeans /.test(item.title)));
+    assert(narrowed[1]!.items.length > 0 && narrowed[1]!.items.every(item => /tee/.test(item.title) && item.priceMinor >= 100000));
+    const capped = (await run('search_products', { queries: ['tee', 'black tee'], maxPrice: 100000 })).value.groups as { items: Item[] }[];
     assert(capped.every(group => group.items.length > 0 && group.items.every(item => item.priceMinor <= 100000)));
     // Nothing in the price range is not "the shop does not sell it".
-    const pricey = await run('search_products', { query: 'áo trên 5 triệu', shoppingSession: session });
+    const pricey = await run('search_products', { query: 'tee over 5 million', shoppingSession: session });
     assert.deepEqual(pricey.structured?.items, []); assert.match(String(pricey.structured?.notice), /that price/);
     // Nothing matches: the part of the result hosts pass to the model says to report it and stop, so it does not retry.
-    const nothing = await run('search_products', { query: 'kinh mat', shoppingSession: session });
+    const nothing = await run('search_products', { query: 'sunglasses', shoppingSession: session });
     assert.deepEqual(nothing.structured?.items, []); assert.match(String(nothing.structured?.notice), /does not sell it/);
     assert.equal(found.structured?.notice, undefined);
-    assert.equal((await run('search_products', { query: 'ao', queries: ['ao'] })).text, 'invalid_search');
+    assert.equal((await run('search_products', { query: 'tee', queries: ['tee'] })).text, 'invalid_search');
     assert.equal((await run('search_products', {})).text, 'invalid_search');
     assert((await run('search_products', { queries: ['a', 'b', 'c', 'd', 'e', 'f'] })).error);
-    assert.equal((await run('search_products', { query: 'ao', shoppingSession: guestToken() })).text, 'shopping_session_required');
+    assert.equal((await run('search_products', { query: 'tee', shoppingSession: guestToken() })).text, 'shopping_session_required');
     assert.equal((await run('get_product', { id: shirt.id, shoppingSession: session })).value.id, shirt.id);
     assert.equal((await run('get_product', { id: shirt.id })).value.id, shirt.id); // The session stays optional.
 
@@ -129,7 +129,7 @@ test('one MCP shopping session keeps one cart: grouped search, active cart, refu
 
     // Neither the session nor the queries reach the request log.
     const logText = JSON.stringify(logged);
-    for (const hidden of [session, other, 'quần jean', shirt.id]) assert(!logText.includes(hidden), hidden);
+    for (const hidden of [session, other, 'jeans', shirt.id]) assert(!logText.includes(hidden), hidden);
     assert(logged.some(entry => entry.rpc?.[0]?.tool === 'prepare_mutation' && entry.toolErrors?.includes('active_cart_exists')));
   } finally {
     await agent?.close(); await mcp?.close(); await retailer.close();

@@ -1,69 +1,69 @@
-# Giao diện MCP App của ShowMeOut
+# ShowMeOut MCP App view
 
-Tài liệu này mô tả lớp giao diện (view) chạy trong khung chat của Claude và cách thử nó mà không cần Claude. Phần retailer, giỏ hàng và thanh toán nằm ở lõi commerce dùng chung; view chỉ là một màn hình trên lõi đó.
+This document describes the view layer that runs inside Claude's chat frame and how to try it without Claude. The retailer, cart and checkout live in the shared commerce core; the view is only a screen on top of that core.
 
-## Cấu trúc file
+## Files
 
-| File | Vai trò |
+| File | Role |
 |---|---|
-| `apps/api/mcp-app.ts` | Đăng ký resource `ui://` (mime `text/html;profile=mcp-app`), `_meta.ui.csp`, và schema `structuredContent` của từng tool có giao diện. |
-| `apps/api/mcp-app-view.ts` | Một trang HTML tự chứa (CSS + script, không script ngoài, không gọi mạng). Mọi chuỗi từ retailer đi vào `textContent`. |
-| `apps/api/mcp-commerce.ts` | Các tool mua sắm mà view gọi qua host. |
-| `scripts/view-playground.ts` | Host thử nghiệm cục bộ (`pnpm dev:view`): render view trong iframe sandbox, trả lời JSON-RPC, ghi nhật ký sự kiện. |
-| `tests/mcp-app-view.test.ts` | Chạy script thật của view trên DOM giả và host giả. |
+| `apps/api/mcp-app.ts` | Registers the `ui://` resource (mime `text/html;profile=mcp-app`), `_meta.ui.csp`, and the `structuredContent` schema of every tool that has a view. |
+| `apps/api/mcp-app-view.ts` | One self-contained HTML page (CSS + script, no external script, no network calls). Every string from the retailer goes into `textContent`. |
+| `apps/api/mcp-commerce.ts` | The shopping tools the view calls through the host. |
+| `scripts/view-playground.ts` | Local test host (`pnpm dev:view`): renders the view in a sandboxed iframe, answers JSON-RPC and logs events. |
+| `tests/mcp-app-view.test.ts` | Runs the view's real script against a fake DOM and a fake host. |
 
-## Một khung duy nhất: tìm kiếm ngay trong view
+## One frame: search inside the view
 
-Mỗi lần Claude gọi `search_products`, host dựng thêm một khung mới trong chat. Để người dùng chỉ làm việc trong một khung, view có ô **Tìm sản phẩm** (ở trang Cửa hàng và đầu danh sách kết quả) và các lối tắt Áo, Quần, Váy, Vớ, Mũ, Túi. Tìm trong view là một `tool_call` tới chính `search_products` (nhiều loại cách nhau bằng dấu phẩy, ví dụ "áo, quần", đi vào `queries`), kết quả thay màn hiện tại thay vì thêm khung. Khi không có kết quả, view nói "Không có sản phẩm phù hợp với ..." và dừng; không tự thử từ khác. Phía server cũng dặn Claude (instructions của server, mô tả tool, và trường `notice` trong chính dữ liệu kết quả rỗng, vì host có thể chỉ chuyển dữ liệu có cấu trúc cho model) rằng nếu tìm không thấy thì báo lại rồi dừng, và không gọi lại `search_products` chỉ để làm mới kết quả. Các lối tắt là danh sách cố định cho catalog demo.
+Every time Claude calls `search_products`, the host adds a new frame to the chat. So that the shopper works in one frame only, the view has a **Search products** box (on the Shop page and above the results) and the shortcuts Tops, Pants, Skirts, Socks, Caps, Bags. A search in the view is a `tool_call` to `search_products` itself (several kinds separated by commas, for example "tee, jeans", go into `queries`), and its result replaces the current screen instead of adding a frame. With no results the view says "No matching products for ..." and stops; it does not try other words on its own. The server also tells Claude (in its instructions, the tool description, and a `notice` field inside the empty result itself, because a host may pass only the structured data to the model) to report an empty search and stop, and not to call `search_products` again just to refresh results. The shortcuts are a fixed list for the demo catalog.
 
-## Cách khớp khi tìm kiếm
+## How search matches
 
-Một từ khóa chỉ khớp đầu một từ của tên sản phẩm, màu hoặc size (đã bỏ dấu, không phân biệt hoa thường), nên "ao" khớp "Áo thun" nhưng không khớp "tiem-ao-pho", "cao" hay "giao". Trước đây catalog khớp chuỗi con trên cả mã biến thể của retailer, mà mã đó có đuôi mã nhà bán (`~tiem-ao-pho`), nên tìm "áo" trả về cả quần của Tiệm Áo Phố. Quy tắc nằm ở `packages/contracts/search.ts`, dùng chung cho `searchCatalog` (MCP) và `/ucp/catalog/search`. Dữ liệu đã nạp không cần nạp lại vì quy tắc nằm ở truy vấn.
+A term matches only the start of a word of the product name, colour or size (accents removed, case ignored), so "tee" matches "Blue tee" but not "street-style" or "steel". Earlier the catalog matched substrings across the retailer's variant id as well, and that id ends with the seller code (`~street-style`), so a search could return every product of one seller. The rule lives in `packages/contracts/search.ts` and is shared by `searchCatalog` (MCP) and `/ucp/catalog/search`. Imported data does not need re-importing because the rule is in the query.
 
-## Ba loại sự kiện giữa view và host
+## Three kinds of events between view and host
 
-View không gọi retailer hay API nào khác. Mọi thứ ra khỏi iframe đi qua `postMessage` theo JSON-RPC của MCP Apps (phiên bản 2026-01-26), gom thành ba loại:
+The view calls no retailer and no other API. Everything that leaves the iframe goes through `postMessage` using MCP Apps JSON-RPC (version 2026-01-26), grouped into three kinds:
 
-| Loại | Việc | Thông điệp thực tế | Ví dụ trong view |
+| Kind | Purpose | Actual messages | Examples in the view |
 |---|---|---|---|
-| `notification` | Chỉ đổi trạng thái giao diện cục bộ, không gửi gì ra ngoài. | (không có) và `ui/notifications/size-changed`, `ui/notifications/initialized` cho host biết kích thước và trạng thái | chọn size, chọn nhà bán, đổi số lượng, mở/đóng ảnh lớn |
-| `tool_call` | Nhờ host chạy một MCP tool và trả kết quả. | `tools/call` | `get_active_cart`, `prepare_mutation` + `execute_mutation` khi bấm **Thêm vào giỏ**, **Thanh toán** |
-| `prompt` | Nhờ host gửi một câu ngôn ngữ tự nhiên thay người dùng. | `ui/message` | chỉ dùng khi host không cho chạy tool, hoặc khi cần Claude xử lý tiếp |
+| `notification` | Changes only local view state; nothing is sent out. | (none), plus `ui/notifications/size-changed` and `ui/notifications/initialized`, which tell the host the size and state | pick a size, a seller, a quantity, open/close the large picture |
+| `tool_call` | Asks the host to run an MCP tool and return its result. | `tools/call` | `get_active_cart`, `prepare_mutation` + `execute_mutation` when **Add to cart** or **Check out** is pressed |
+| `prompt` | Asks the host to send a natural-language message on the shopper's behalf. | `ui/message` | only when the host does not let the view run tools, or when Claude needs to take over |
 
-Trong `mcp-app-view.ts` ba loại này là object `events` (`events.notification`, `events.tool_call`, `events.prompt`); mã giao diện không gọi `postMessage` ở chỗ nào khác ngoài lớp này.
+In `mcp-app-view.ts` these three kinds are the `events` object (`events.notification`, `events.tool_call`, `events.prompt`); no other view code calls `postMessage`.
 
-Hướng ngược lại (host → view, "state hydration"): `ui/notifications/tool-input` (đối số của tool đang chạy, để hiện "Đang tìm ..."), `ui/notifications/tool-result` (kết quả `structuredContent`), `ui/notifications/host-context-changed` (sáng/tối), `ui/notifications/tool-cancelled`.
+The other direction (host → view, "state hydration"): `ui/notifications/tool-input` (the arguments of the running tool, to show "Searching for ..."), `ui/notifications/tool-result` (the `structuredContent` result), `ui/notifications/host-context-changed` (light/dark), `ui/notifications/tool-cancelled`.
 
-Ngoài ba loại trên, view còn dùng `ui/open-link` (mở trang xác nhận của retailer, chỉ https) và `ui/update-model-context` (cho Claude biết giỏ và phiên hiện tại để lượt chat sau làm việc trên cùng một giỏ).
+Besides these, the view uses `ui/open-link` (opens the retailer's confirmation page, https only) and `ui/update-model-context` (tells Claude the current cart and session so the next chat turn works on the same cart).
 
-## Về thư viện `@modelcontextprotocol/ext-apps`
+## About the `@modelcontextprotocol/ext-apps` package
 
-Repo hiện dùng cầu nối viết tay theo đúng đặc tả (resource, `_meta.ui`, `ui/initialize`, `tools/call`, `ui/message`). Chưa thêm gói `@modelcontextprotocol/ext-apps` vì: view là một trang HTML duy nhất không qua bước build, còn gói đó dành cho view được bundle; và việc cài gói cần chạy `pnpm add` trên máy có mạng cùng với `pnpm check` và `pnpm test`, điều chưa làm được trong phiên này. Nếu muốn chuyển: thêm bước bundle (ví dụ Vite + single file) cho view, dùng `App` của gói để thay `request`/`notify`, và dùng `registerAppTool`/`registerAppResource` ở `mcp-app.ts`. Hành vi và test hiện có là bản đối chiếu.
+The repo uses a hand-written bridge that follows the specification (resource, `_meta.ui`, `ui/initialize`, `tools/call`, `ui/message`). The `@modelcontextprotocol/ext-apps` package is not added yet because the view is a single HTML page with no build step, while the package targets bundled views, and installing it needs `pnpm add` on a networked machine together with `pnpm check` and `pnpm test`, which was not possible in that session. To switch: add a bundling step for the view (for example Vite with a single-file output), use the package's `App` in place of `request`/`notify`, and use `registerAppTool`/`registerAppResource` in `mcp-app.ts`. The current behaviour and tests are the reference.
 
-## Thiết kế
+## Design
 
-Giao diện gọn, ít trang trí; màu vàng chỉ dùng cho điểm nhấn nhỏ (số trong nút Giỏ, nhà bán đang chọn, dấu tích đặt đơn):
+A compact interface with little decoration; yellow is used only for small accents (the count on the Cart button, the selected seller, the order-placed tick):
 
-- Giỏ trình bày như hóa đơn: mỗi nhà bán một khối kẻ đậm, dòng hàng kẻ mảnh, tổng kẻ chấm.
-- Size là các nút chữ thường; size đang chọn có viền đậm.
-- Thẻ sản phẩm trong hàng vuốt ngang có viền và nền riêng: ảnh vuông có viền mảnh, tên tối đa 2 dòng, chấm màu cùng tên màu, giá (có chữ "Từ" nhỏ khi các nhà bán khác giá), nhà bán ở dưới đường kẻ mảnh; các thẻ cao bằng nhau và thanh cuộn ngang mảnh hợp nền tối.
-- Màn chi tiết: ảnh sản phẩm hiện trọn (`object-fit: contain`, vuông, tối đa 340 px, canh giữa) nên không bị cắt/phóng khi khung rộng. Bấm vào ảnh mở cửa sổ xem ảnh lớn ngay trong khung (`role=dialog`, `aria-modal`); đóng bằng nút **Đóng**, phím Esc hoặc bấm nền tối; tiêu điểm về ảnh khi đóng. Đây là sự kiện `notification` `zoom`, không gửi gì ra ngoài và không tải thêm gì từ mạng.
-- Nút chính màu mực. Mọi màn (chi tiết, giỏ, giỏ trống, thanh toán, hoàn tất, kết quả thao tác, lỗi) đều có nút **Quay lại cửa hàng**: về danh sách sản phẩm vừa xem, hoặc về trang Cửa hàng nếu chưa có danh sách.
-- Màu: mực chàm `#18213b`, giấy trắng ngà xanh `#f4f6f5`, vàng `#f6c945`, đỏ `#c23b22` (lỗi), xanh `#17794f` (thành công); bản tối đảo mực và giấy.
-- Chữ: font hệ thống (view không được tải font ngoài vì CSP không cho mạng), đặt nét bằng độ đậm 800, giãn chữ âm nhẹ cho tiêu đề và số liệu dạng bảng (`tabular-nums`) cho giá.
-- Co giãn từ 320 px; focus bàn phím hiện rõ.
+- The cart reads like a bill: one block per seller with a bold rule, thin rules between lines, a dotted rule above the totals.
+- Sizes are plain text buttons; the selected size has a bold border.
+- Product cards in the horizontal rows have their own border and background: a square picture with a thin border, a name of at most two lines, a colour dot with the colour name, the price (with a small "From" when sellers price differently), and the seller below a thin rule; cards share one height and the thin horizontal scrollbar suits the dark theme.
+- Detail screen: the product picture is shown whole (`object-fit: contain`, square, at most 340 px, centred) so it is never cropped or blown up in a wide frame. Tapping the picture opens a large viewer inside the frame (`role=dialog`, `aria-modal`); it closes with the **Close** button, Esc or a tap on the dark backdrop, and focus returns to the picture. This is the `zoom` `notification` event; nothing is sent out and nothing more is loaded from the network.
+- The main buttons are ink coloured. Every screen (detail, cart, empty cart, checkout, done, operation result, error) has a **Back to shop** button: back to the products just viewed, or to the Shop page when there is no list yet.
+- Colours: indigo ink `#18213b`, green-tinted off-white paper `#f4f6f5`, yellow `#f6c945`, red `#c23b22` (errors), green `#17794f` (success); the dark theme swaps ink and paper.
+- Type: the system font (the view may not load external fonts because the CSP allows no network), weight 800 for emphasis, slightly negative letter spacing on headings, and `tabular-nums` for prices.
+- Works from 320 px wide; keyboard focus is clearly visible.
 
-## Chạy thử
+## Trying it
 
 ```
-node --experimental-transform-types --test tests/mcp-app-view.test.ts tests/search-match.test.ts   # 19 test view, không cần DB
-pnpm dev:view                                                           # mở http://127.0.0.1:4179/
+node --experimental-transform-types --test tests/mcp-app-view.test.ts tests/search-match.test.ts   # view tests, no database needed
+pnpm dev:view                                                           # open http://127.0.0.1:4179/
 ```
 
-Trang `dev:view` có ba kịch bản (tìm áo và quần, chi tiết một sản phẩm, giỏ trống), nút đổi sáng/tối, chọn bề rộng 320/420/640, bảng nhật ký sự kiện view gửi lên host (tô màu theo `notification` / `tool_call` / `prompt`), khung "tin nhắn view nhờ gửi hộ" và ô ngữ cảnh chia sẻ với model. Host này:
+The `dev:view` page has three scenarios (search tops and pants, one product detail, empty cart), a light/dark toggle, widths of 320/420/640, a log of the events the view sends to the host (coloured by `notification` / `tool_call` / `prompt`), a panel of "messages the view asks the host to send" and a box with the context shared with the model. This host:
 
-- chỉ nhận message từ đúng iframe nó tạo (`event.source`), iframe có `sandbox="allow-scripts"` (không cùng origin);
-- chỉ cho view chạy các tool trong danh sách cho phép; tool khác bị từ chối với `-32601` và hiện chữ "blocked" trong nhật ký;
-- dùng retailer giả trong trang, nên số tiền ở đây không phải số của retailer thật; đường dẫn thanh toán không được mở.
+- accepts messages only from the iframe it created (`event.source`), and the iframe has `sandbox="allow-scripts"` (not same-origin);
+- lets the view run only the tools on its allow list; other tools are refused with `-32601` and shown as "blocked" in the log;
+- uses a fake retailer inside the page, so its amounts are not a real retailer's; checkout links are not opened.
 
-Playground không thay cho thử trên Claude thật: nó không kiểm được CSP của Claude, kích thước thẻ trong chat hay ảnh qua tunnel.
+The playground does not replace a test on real Claude: it cannot check Claude's CSP, the card size in the chat, or pictures through a tunnel.

@@ -42,7 +42,7 @@ const page = (title: string, content: string, request: FastifyRequest) => {
   const session = journal ? getSession(journal, request) : undefined;
   if (session && pending(session.owner)) content = content.replace(/(<form method="post" action="\/commerce\/action">)([\s\S]*?)(<\/form>)/g,
     '$1<fieldset disabled aria-label="Shopping changes disabled while a request is pending">$2</fieldset>$3');
-  return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)} · ShowMeOut UCP demo</title><style>body{font:16px system-ui;max-width:850px;margin:2rem auto;padding:0 1rem;line-height:1.5}a{color:#0758a8}:focus-visible{outline:3px solid #0758a8;outline-offset:3px}form{margin:1rem 0}input,button{font:inherit;padding:.5rem}input{max-width:100%}fieldset:disabled{opacity:.6}article,details{border:1px solid #bbb;border-radius:.5rem;padding:1rem;margin:1rem 0}article img{float:right;width:7rem;height:7rem;margin-left:1rem}table{border-collapse:collapse}th,td{border:1px solid #bbb;padding:.35rem;text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere}small{color:#555}</style></head><body><a href="#content">Skip to content</a><h1>ShowMeOut · UCP demo</h1><p><small>Synthetic retailer · independent UCP HTTP client · public catalog</small></p>${accountBar(request)}<main id="content" tabindex="-1">${content}</main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)} · ShowMeOut UCP demo</title><style>body{font:16px system-ui;max-width:850px;margin:2rem auto;padding:0 1rem;line-height:1.5}a{color:#0758a8}:focus-visible{outline:3px solid #0758a8;outline-offset:3px}form{margin:1rem 0}input,button{font:inherit;padding:.5rem}input{max-width:100%}fieldset:disabled{opacity:.6}article,details{border:1px solid #bbb;border-radius:.5rem;padding:1rem;margin:1rem 0}article img{float:right;width:7rem;height:7rem;margin-left:1rem}table{border-collapse:collapse}th,td{border:1px solid #bbb;padding:.35rem;text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere}small{color:#555}</style></head><body><a href="#content">Skip to content</a><h1>ShowMeOut · UCP demo</h1><p><small>Synthetic retailer · independent UCP HTTP client · public catalog</small></p>${accountBar(request)}<main id="content" tabindex="-1">${content}</main></body></html>`;
 };
 const inspector = (call: Awaited<ReturnType<typeof catalogCall>>) => `<details><summary>UCP protocol exchange</summary><p>Negotiated capabilities: ${escape(call.negotiated.join(', '))}</p><pre>${escape(JSON.stringify({ businessProfile: call.profile, exchange: call.trace, platformProfile: platformProfile() }, null, 2))}</pre></details>`;
 const mappingPreview = `<details><summary>v1 mapping reference</summary><table><thead><tr><th>Canonical field</th><th>Retailer field</th></tr></thead><tbody>${Object.entries(defaultMapping.fields).map(([target, source]) => `<tr><td>${escape(target)}</td><td>${escape(source)}</td></tr>`).join('')}</tbody></table><p><small>Fixed retailer-rest-v1 mapping · VND whole amounts · version ${defaultMapping.version}</small></p></details>`;
@@ -71,7 +71,7 @@ app.get('/.well-known/ucp', async () => platformProfile(commerce));
 app.get('/assets/product-placeholder.svg', async (_request, reply) => reply.type('image/svg+xml').send(productPlaceholder));
 app.get('/assets/shopping.js', async (_request, reply) => reply.type('text/javascript').send(shoppingScript));
 app.get('/assets/product-art.svg', async (request, reply) => {
-  const input = z.object({ category: z.enum(['ao','quan','vay','vo','phu_kien']), color: z.string().max(40).optional() }).strict().parse(request.query);
+  const input = z.object({ category: z.enum(['tops','bottoms','dresses','socks','accessories']), color: z.string().max(40).optional() }).strict().parse(request.query);
   return reply.type('image/svg+xml').send(productArt(input));
 });
 if (journal && options.guestShopping) registerShoppingChat(app, journal, config, options.model ?? gemini, chatAvailable,
@@ -89,7 +89,7 @@ app.get('/', async (request, reply) => {
     return reply.type('text/html').send(renderShoppingPage(session ? journal.chat(session.owner, selected) : [], session?.csrf, Boolean(session && pending(session.owner)), chatAvailable, state,
       { conversations: session ? journal.conversations(session.owner) : [], ...(selected ? { selected } : {}) }));
   }
-  return reply.type('text/html').send(page('Search', `<p>${commerce ? '' : 'Commerce disabled: enable the synthetic commerce demo to shop.'}</p>${cart ? '<p>Choose a product to add to your cart.</p>' : ''}<form action="/search" method="get">${cart ? `<input type="hidden" name="cart" value="${cart}">` : ''}<label for="q">Tìm sản phẩm</label><br><input id="q" name="q" required maxlength="200" placeholder="áo thun"><button>Search</button></form>${mappingPreview}`, request));
+  return reply.type('text/html').send(page('Search', `<p>${commerce ? '' : 'Commerce disabled: enable the synthetic commerce demo to shop.'}</p>${cart ? '<p>Choose a product to add to your cart.</p>' : ''}<form action="/search" method="get">${cart ? `<input type="hidden" name="cart" value="${cart}">` : ''}<label for="q">Search products</label><br><input id="q" name="q" required maxlength="200" placeholder="blue tee"><button>Search</button></form>${mappingPreview}`, request));
 });
 app.get('/search', async (request, reply) => {
   const query = String((request.query as { q?: string }).q ?? '').trim();
@@ -131,7 +131,7 @@ if (journal) {
     const session = requireSession(journal, request);
     const response = await readCommerce(config, session.accessToken, kind, id);
     const resource = response.body as any;
-    const items = (resource.line_items as any[]).map(line => `<p>${escape(line.item.title)} · ${escape(line.item.price.toLocaleString('vi-VN'))} ${escape(resource.currency)} each</p><label>Quantity for ${escape(line.item.title)} (0 removes it) <input name="quantity_${escape(line.item.id)}" type="number" min="0" max="20" value="${line.quantity}" required></label>`).join('');
+    const items = (resource.line_items as any[]).map(line => `<p>${escape(line.item.title)} · ${escape(line.item.price.toLocaleString('en-US'))} ${escape(resource.currency)} each</p><label>Quantity for ${escape(line.item.title)} (0 removes it) <input name="quantity_${escape(line.item.id)}" type="number" min="0" max="20" value="${line.quantity}" required></label>`).join('');
     const messages = (resource.messages ?? []).map((message: any) => `<p>${escape(message.content)}</p>`).join('');
     const total = resource.totals.find((entry: any) => entry.type === 'total')?.amount;
     const editable = kind === 'cart' ? !(resource.messages ?? []).some((message: any) => ['cart_canceled','cart_checked_out'].includes(message.code)) : resource.status === 'requires_escalation';

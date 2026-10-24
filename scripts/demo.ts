@@ -50,7 +50,7 @@ try {
   console.log('Durable import:', await runImportJob(pool, scope, retailerOrigin, retailerToken, true));
   await client.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`)));
   console.log('MCP tools:', (await client.listTools()).tools.map(tool => tool.name).join(', '));
-  const result = await client.callTool({ name: 'search_products', arguments: { query: 'ao thun' } });
+  const result = await client.callTool({ name: 'search_products', arguments: { query: 'tee' } });
   console.log('MCP search result:', JSON.stringify(result, null, 2));
   console.log('PASSED: retailer HTTP → approved mapping → PostgreSQL catalog → public MCP HTTP client without shopper authentication.');
   console.log('This run verifies public MCP catalog only. Guest commerce is opt-in; UCP requires a configured platform profile.');

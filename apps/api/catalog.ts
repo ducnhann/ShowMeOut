@@ -115,7 +115,7 @@ export async function activate(pool: Pool, scope: Scope, mappingId: string, expe
 
 // limit counts products, not rows: every matching offer (size, colour, seller) of the first `limit` products is returned, so a
 // product card can offer all of its variants and sellers. Rows of one product stay together, in source order.
-// A price condition in the query ("ao tren 200k") or in `price` (VND) bounds the offers; only offers with a fresh price can satisfy it.
+// A price condition in the query ("tee over 200k") or in `price` (VND) bounds the offers; only offers with a fresh price can satisfy it.
 export async function searchCatalog(pool: Pool, scope: Scope, query: string, limit = 10, channel?: Channel, price: { min?: number; max?: number } = {}) {
   if (query.length > 200 || !Number.isInteger(limit) || limit < 1 || limit > 50) throw new AppError('invalid_search');
   const parsed = parsePriceQuery(normalizeSearch(query));

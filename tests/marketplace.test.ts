@@ -33,9 +33,9 @@ test('marketplace fixture: explicit options, 2-3 synthetic sellers per product a
   assert.equal(mapItem(retailerItems[0]).seller, undefined);
   const base = items[0]!;
   for (const invalid of [{ giao_hang: { phi: '1000', ngay_toi_thieu: 5, ngay_toi_da: 2 } }, { giao_hang: { phi: '1.5', ngay_toi_thieu: 1, ngay_toi_da: 2 } },
-    { nguoi_ban: { ma: 'Bad Seller', ten: 'x' } }, { danh_muc: 'Áo' }, { thuoc_tinh: { kich_co: '' } }, { thuoc_tinh: { mau: 'x', extra: 1 } }])
+    { nguoi_ban: { ma: 'Bad Seller', ten: 'x' } }, { danh_muc: 'Tops' }, { thuoc_tinh: { kich_co: '' } }, { thuoc_tinh: { mau: 'x', extra: 1 } }])
     assert.throws(() => mapItem({ ...base, ...invalid }), JSON.stringify(invalid));
-  const art = productArt({ category: 'ao', color: 'đỏ', label: '<script>"x"</script>' });
+  const art = productArt({ category: 'tops', color: 'red', label: '<script>"x"</script>' });
   assert(art.startsWith('<svg') && !art.includes('<script') && art.includes('#d23a3a'));
 });
 
@@ -51,46 +51,49 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     await enqueueImport(pool, scope, mapping); await runImportJob(pool, scope, origin, token, true);
 
     // One product, all of its offers: 2 sizes x 3 sellers, with seller, delivery and options on every row.
-    const shirt = await searchCatalog(pool, scope, 'ao thun xanh', 1);
-    assert.equal(shirt.length, 6); assert(shirt.every(row => row.productId === shirt[0]!.productId && row.productTitle === 'Áo thun xanh'));
-    assert.deepEqual(new Set(shirt.map(row => row.seller?.name)), new Set(['ShowMeOut Official', 'Tiệm Áo Phố', 'Kho Thời Trang 24h']));
+    const shirt = await searchCatalog(pool, scope, 'blue tee', 1);
+    assert.equal(shirt.length, 6); assert(shirt.every(row => row.productId === shirt[0]!.productId && row.productTitle === 'Blue tee'));
+    assert.deepEqual(new Set(shirt.map(row => row.seller?.name)), new Set(['ShowMeOut Official', 'Street Style Shop', 'Fashion Depot 24h']));
     assert.deepEqual(new Set(shirt.map(row => row.options?.size)), new Set(['M', 'L']));
-    const fast = shirt.find(row => row.seller?.id === 'kho-24h' && row.options?.size === 'M')!;
+    const fast = shirt.find(row => row.seller?.id === 'depot-24h' && row.options?.size === 'M')!;
     assert.deepEqual(fast.delivery, { feeMinor: 0, minDays: 1, maxDays: 2 }); assert.equal(fast.priceMinor, 165000);
-    const polo = await searchCatalog(pool, scope, 'polo basic', 5);
-    assert.deepEqual(new Set(polo.map(row => row.options?.color)), new Set(['trắng', 'xanh navy']));
-    assert.equal((await searchCatalog(pool, scope, 'polo basic navy', 5)).every(row => row.options?.color === 'xanh navy'), true);
-    // The seller's name is not search text: "trắng" does not match every offer of "Kho Thời Trang 24h".
-    assert((await searchCatalog(pool, scope, 'thun trang', 10)).every(row => row.options?.color === 'trắng'));
-    // A kind of product finds that kind, never every offer of a shop whose name contains the word ("Tiệm Áo Phố" does not sell "áo").
-    const tops = await searchCatalog(pool, scope, 'ao', 50);
-    assert(tops.length > 0 && tops.every(row => row.category === 'ao'));
-    assert((await searchCatalog(pool, scope, 'quan', 50)).every(row => row.category === 'quan'));
-    assert.equal((await searchCatalog(pool, scope, 'tiem pho', 50)).length, 0);
-    // A colour narrows to that colour ("den" is black, not denim); a price in the query is a bound, not a word to find.
-    const black = await searchCatalog(pool, scope, 'quần đen', 50);
-    assert(black.length > 0 && black.every(row => row.category === 'quan' && row.options?.color === 'đen'));
-    const dear = await searchCatalog(pool, scope, 'áo trên 200k', 50);
-    assert(dear.length > 0 && dear.every(row => row.category === 'ao' && row.priceMinor! >= 200000));
-    const cheap = await searchCatalog(pool, scope, 'quần dưới 200 nghìn', 50);
-    assert(cheap.length > 0 && cheap.every(row => row.category === 'quan' && row.priceMinor! <= 200000));
-    const range = await searchCatalog(pool, scope, 'áo từ 150k đến 190k', 50);
-    assert(range.length > 0 && range.every(row => row.category === 'ao' && row.priceMinor! >= 150000 && row.priceMinor! <= 190000));
-    assert.equal((await searchCatalog(pool, scope, 'áo', 50, undefined, { min: 200000 })).every(row => row.priceMinor! >= 200000), true);
-    assert.equal((await searchCatalog(pool, scope, 'áo trên 5 triệu', 50)).length, 0);
-    assert.equal((await searchCatalog(pool, scope, 'áo khoác den', 50)).length, 0); // The "denim" jacket is not black.
-    assert.equal((await searchCatalog(pool, scope, 'hoodie den', 1)).find(row => row.seller?.id === 'tiem-ao-pho' && row.options?.size === 'L')?.availability, 'out_of_stock');
+    const polo = await searchCatalog(pool, scope, 'basic polo', 5);
+    assert.deepEqual(new Set(polo.map(row => row.options?.color)), new Set(['white', 'navy']));
+    assert.equal((await searchCatalog(pool, scope, 'basic polo navy', 5)).every(row => row.options?.color === 'navy'), true);
+    // The seller's name is not search text: "style" does not match every offer of "Street Style Shop".
+    assert.equal((await searchCatalog(pool, scope, 'style', 50)).length, 0);
+    // A kind of product finds that kind, never every offer of a shop whose name contains the word ("Fashion Depot 24h" does not sell "fashion").
+    const tees = await searchCatalog(pool, scope, 'tee', 50);
+    assert(tees.length > 0 && tees.every(row => row.category === 'tops'));
+    assert((await searchCatalog(pool, scope, 'jeans', 50)).every(row => row.category === 'bottoms'));
+    assert.equal((await searchCatalog(pool, scope, 'fashion depot', 50)).length, 0);
+    // A colour narrows to that colour ("red" is red, not a word inside another); a price in the query is a bound, not a word to find.
+    const black = await searchCatalog(pool, scope, 'black jeans', 50);
+    assert(black.length > 0 && black.every(row => row.category === 'bottoms' && row.options?.color === 'black'));
+    const dear = await searchCatalog(pool, scope, 'polo over 200k', 50);
+    assert(dear.length > 0 && dear.every(row => row.category === 'tops' && row.priceMinor! >= 200000));
+    const cheap = await searchCatalog(pool, scope, 'shorts under 300 thousand', 50);
+    assert(cheap.length > 0 && cheap.every(row => row.category === 'bottoms' && row.priceMinor! <= 300000));
+    const range = await searchCatalog(pool, scope, 'tee from 150k to 190k', 50);
+    assert(range.length > 0 && range.every(row => row.category === 'tops' && row.priceMinor! >= 150000 && row.priceMinor! <= 190000));
+    // Vietnamese price phrasing still works as a bound.
+    assert((await searchCatalog(pool, scope, 'tee tren 150k', 50)).every(row => row.priceMinor! >= 150000));
+    assert.equal((await searchCatalog(pool, scope, 'tee', 50, undefined, { min: 200000 })).every(row => row.priceMinor! >= 200000), true);
+    assert.equal((await searchCatalog(pool, scope, 'tee over 5 million', 50)).length, 0);
+    assert.equal((await searchCatalog(pool, scope, 'black jacket', 50)).length, 0); // The jackets are olive and denim blue.
+    assert.equal((await searchCatalog(pool, scope, 'black hoodie', 1)).find(row => row.seller?.id === 'street-style' && row.options?.size === 'L')?.availability, 'out_of_stock');
 
     // The retailer prices each offer from its own snapshot and applies the bundle before SAVE10.
     const ownerKey = `owner-${randomUUID()}`;
-    const jeans = (await searchCatalog(pool, scope, 'quan jean xanh', 1)).find(row => row.seller?.id === 'smo-official' && row.options?.size === 'M')!;
+    // Promotions are per seller, so the combo pairs a top and jeans from the same shop.
+    const jeans = (await searchCatalog(pool, scope, 'blue jeans', 1)).find(row => row.seller?.id === 'depot-24h' && row.options?.size === 'M')!;
     const create = { operationId: randomUUID(), ownerKey, type: 'create_cart' as const, codes: ['SAVE10'],
       items: [{ variantId: fast.retailerVariantId, quantity: 1 }, { variantId: jeans.retailerVariantId, quantity: 2 }] };
     const created = await executeRetailerOperation(retailerDb, create) as unknown as { status: string; cart: Record<string, any> };
     const cart = created.cart;
-    assert.equal(cart.items[0].unitPrice, 165000); assert.match(cart.items[0].title, /Kho Thời Trang 24h/);
+    assert.equal(cart.items[0].unitPrice, 165000); assert.match(cart.items[0].title, /Fashion Depot 24h/);
     assert.equal(cart.subtotal, 165000 + 2 * jeans.priceMinor!);
-    assert.deepEqual(cart.promotions, [{ code: 'COMBO_AO_QUAN', title: 'Combo áo + quần: giảm 50.000 ₫ mỗi bộ', amount: 50000 }]);
+    assert.deepEqual(cart.promotions, [{ code: 'TOP_BOTTOM_COMBO', title: 'Top + bottom combo: 50,000 VND off each set', amount: 50000 }]);
     assert.equal(cart.discount, 50000 + Math.floor((cart.subtotal - 50000) / 10)); assert.equal(cart.total, cart.subtotal - cart.discount);
     assert.deepEqual(await executeRetailerOperation(retailerDb, create), created); // Idempotent replay.
     // The middleware adapter validates the promotions it reads back.
@@ -105,10 +108,10 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     const alone = await executeRetailerOperation(retailerDb, { operationId: randomUUID(), ownerKey, type: 'replace_cart', cartId: cart.id, expectedRevision: 3,
       items: [{ variantId: fast.retailerVariantId, quantity: 1 }] }) as unknown as { cart: Record<string, any> };
     assert.deepEqual(alone.cart.promotions, []); assert.equal(alone.cart.discount, 0);
-    const socks = (await searchCatalog(pool, scope, 'vo the thao trang', 1)).find(row => row.seller?.id === 'smo-official')!;
+    const socks = (await searchCatalog(pool, scope, 'white sports socks', 1)).find(row => row.seller?.id === 'smo-official')!;
     const pair = await executeRetailerOperation(retailerDb, { operationId: randomUUID(), ownerKey, type: 'replace_cart', cartId: cart.id, expectedRevision: 4,
       items: [{ variantId: socks.retailerVariantId, quantity: 2 }] }) as unknown as { cart: Record<string, any> };
-    assert.deepEqual(pair.cart.promotions, [{ code: 'VO_TU_2_DOI', title: 'Mua từ 2 đôi vớ: giảm 10% tiền vớ', amount: Math.floor(2 * socks.priceMinor! / 10) }]);
+    assert.deepEqual(pair.cart.promotions, [{ code: 'SOCKS_2_PLUS', title: 'Buy 2 or more pairs of socks: 10% off socks', amount: Math.floor(2 * socks.priceMinor! / 10) }]);
 
     // Product illustrations are public on the retailer, drawn from the row's own facts; unknown files are 404.
     const image = await retailer.inject({ url: new URL(shirt[0]!.imageUrl).pathname });
@@ -123,7 +126,7 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
       ucp: { platformProfileUrl: platformUrl, platformProfile: platformProfile(true) },
       ucpCommerce: { retailer: adapter, clients: [] } });
     const catalog = await api.inject({ method: 'POST', url: '/ucp/catalog/search',
-      headers: { host: 'business.example', 'ucp-agent': `profile="${platformUrl}"`, 'request-id': randomUUID() }, payload: { query: 'ao thun xanh' } });
+      headers: { host: 'business.example', 'ucp-agent': `profile="${platformUrl}"`, 'request-id': randomUUID() }, payload: { query: 'blue tee' } });
     assert.equal(catalog.statusCode, 200, catalog.body);
     const product = catalog.json().products.find((product: { id: string }) => product.id === fast.productId);
     assert.equal(product.title, fast.productTitle);
@@ -135,13 +138,13 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     const ucpSearch = async (payload: unknown) => (await api!.inject({ method: 'POST', url: '/ucp/catalog/search',
       headers: { host: 'business.example', 'ucp-agent': `profile="${platformUrl}"`, 'request-id': randomUUID() }, payload: payload as object })).json().products as
       { title: string; variants: { price: { amount: number }; options: { name: string; label: string }[] }[] }[];
-    const ucpBlack = await ucpSearch({ query: 'quần đen' });
-    assert(ucpBlack.length > 0 && ucpBlack.every(item => /^Quần/.test(item.title) && item.variants.every(each => each.options.some(option => option.name === 'color' && option.label === 'đen'))));
-    const ucpDear = await ucpSearch({ query: 'áo trên 200k' });
-    assert(ucpDear.length > 0 && ucpDear.every(item => /^Áo/.test(item.title) && item.variants.every(each => each.price.amount >= 200000)));
-    const ucpFiltered = await ucpSearch({ query: 'áo', filters: { price: { max: 100000 } }, context: { currency: 'VND' } });
+    const ucpBlack = await ucpSearch({ query: 'black jeans' });
+    assert(ucpBlack.length > 0 && ucpBlack.every(item => /jeans/.test(item.title) && item.variants.every(each => each.options.some(option => option.name === 'color' && option.label === 'black'))));
+    const ucpDear = await ucpSearch({ query: 'polo over 200k' });
+    assert(ucpDear.length > 0 && ucpDear.every(item => /polo/i.test(item.title) && item.variants.every(each => each.price.amount >= 200000)));
+    const ucpFiltered = await ucpSearch({ query: 'tee', filters: { price: { max: 100000 } }, context: { currency: 'VND' } });
     assert(ucpFiltered.length > 0 && ucpFiltered.every(item => item.variants.every(each => each.price.amount <= 100000)));
-    assert.deepEqual(await ucpSearch({ query: 'áo dưới 50k' }), []);
+    assert.deepEqual(await ucpSearch({ query: 'tee under 50k' }), []);
     const proof = guestToken();
     const headers = () => ({ host: 'business.example', 'content-type': 'application/json', 'ucp-agent': `profile="${platformUrl}"`,
       'x-shopping-session': proof, 'request-id': randomUUID(), 'idempotency-key': randomUUID() });
@@ -152,7 +155,7 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     assert.equal(ucpCart.statusCode, 201, ucpCart.body);
     const body = ucpCart.json();
     const discount = -body.totals.find((total: { type: string }) => total.type === 'discount').amount;
-    assert.deepEqual(body.discounts.applied, [{ title: 'Combo áo + quần: giảm 50.000 ₫ mỗi bộ', amount: 50000, automatic: true },
+    assert.deepEqual(body.discounts.applied, [{ title: 'Top + bottom combo: 50,000 VND off each set', amount: 50000, automatic: true },
       { code: 'SAVE10', title: 'SAVE10', amount: discount - 50000 }]);
   } finally {
     await api?.close(); await retailer.close(); await pool.end(); await retailerDb.end();

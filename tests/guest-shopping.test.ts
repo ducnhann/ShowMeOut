@@ -44,7 +44,7 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
     const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: 0 });
     const mapping = await approveMapping(pool, scope, defaultMapping, 'guest-test');
     await enqueueImport(pool, scope, mapping); await runImportJob(pool, scope, retailerOrigin, retailerToken, true);
-    const variant = (await searchCatalog(pool, scope, 'ao thun'))[0]!;
+    const variant = (await searchCatalog(pool, scope, 'tee'))[0]!;
     const remote = retailerOperations(retailerOrigin, retailerToken, true); let lose = false;
     const commerce = { ...remote, execute: async (operation: Parameters<typeof remote.execute>[0]) => {
       const result = await remote.execute(operation); if (lose) { lose = false; throw new Error('lost_after_commit'); } return result;
@@ -200,7 +200,7 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
           return { error: Boolean(result.isError), text: content[0]!.text, value: result.isError ? undefined : JSON.parse(content[0]!.text),
             structured: result.structuredContent as Record<string, any> | undefined };
         };
-        const found = await run('search_products', { query: 'ao thun' }); assert(found.value.length);
+        const found = await run('search_products', { query: 'tee' }); assert(found.value.length);
         assert.equal(found.structured?.kind, 'products'); assert.equal(found.structured?.items.length, found.value.length);
         // The display copy carries a picture only when it is https, and never the retailer page link.
         assert((found.structured?.items as { imageUrl?: string }[]).every(item => item.imageUrl === undefined || item.imageUrl.startsWith('https://')));

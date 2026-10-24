@@ -87,7 +87,7 @@ test('web agent guest: browser-session cookie, sliding idle deadline, and an idl
     assert((row()[0]!.expires - Date.now()) / 60000 > 29); // ...whose deadline slid on this request.
     // Idle past the deadline: the guest's saved chat is deleted and a new guest (new cookie) starts.
     const owner = row()[0]!.id;
-    journal.db.prepare('INSERT INTO chat_messages(owner,role,text) VALUES(?,?,?)').run(owner, 'user', 'áo thun');
+    journal.db.prepare('INSERT INTO chat_messages(owner,role,text) VALUES(?,?,?)').run(owner, 'user', 'tee');
     journal.db.prepare('UPDATE guests SET expires=?').run(Date.now() - 1);
     const later = await app.inject({ url: '/', headers: { host: 'shop.example', cookie } });
     assert.notEqual(String(later.headers['set-cookie']).split(';')[0], cookie);

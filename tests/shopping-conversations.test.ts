@@ -79,7 +79,7 @@ test('reopening restores transcript and catalog results with no model, UCP or co
   const page = await app.inject({ url: `/?c=${id}`, headers: a.headers });
   assert.equal(page.statusCode, 200);
   assert.match(page.body, /RESTORE_ME/); assert.match(page.body, /Returned products\./);
-  assert.match(page.body, /class="product-rail"/); assert.match(page.body, /Áo thun xanh/);
+  assert.match(page.body, /class="product-rail"/); assert.match(page.body, /Blue tee/);
   assert.doesNotMatch(page.body, /class="onboarding"/);
   assert.equal(seen.length, modelCalls, 'no model call on reopen');
   // The page load refreshes the current shopping session as any GET / does (session + current cart read); it must not write carts or checkouts or search the catalog.

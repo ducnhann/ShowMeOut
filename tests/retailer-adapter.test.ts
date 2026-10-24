@@ -73,22 +73,22 @@ test('immutable approved v2 mapping determines preview, quarantine and stable ac
   t.after(async()=>{await pool.end();await pg.postgres.stop();await rm(pg.directory,{recursive:true,force:true});});
   const v1=await approveMapping(pool,scope,defaultMapping,'fixture');
   await activate(pool,scope,v1,0,{revision:1,total:1,complete:true,items:[retailerItems[0]]});
-  const first=(await searchCatalog(pool,scope,'ao thun'))[0]!;
+  const first=(await searchCatalog(pool,scope,'tee'))[0]!;
   const v2=await approveMapping(pool,scope,englishMapping,'fixture');const row=englishItem();
   assert.deepEqual(preview([row],MappingSchema.parse(englishMapping))[0]!.item,preview([retailerItems[0]])[0]!.item);
   const activated=await activate(pool,scope,v2,1,{revision:2,total:1,complete:true,items:[{...row,ma_bien_the:'ignored-v1-identity'}]});assert.equal(activated.accepted,1,'activation must use approved v2 fields rather than quarantine a valid mapped row');
-  const second=(await searchCatalog(pool,scope,'ao thun'))[0]!;assert.equal(second.id,first.id);assert.equal(second.productId,first.productId);assert.equal(second.mappingId,v2);
-  await activate(pool,scope,v2,2,{revision:2,total:1,complete:true,items:[row]});assert.equal((await searchCatalog(pool,scope,'ao thun'))[0]!.id,first.id);
+  const second=(await searchCatalog(pool,scope,'tee'))[0]!;assert.equal(second.id,first.id);assert.equal(second.productId,first.productId);assert.equal(second.mappingId,v2);
+  await activate(pool,scope,v2,2,{revision:2,total:1,complete:true,items:[row]});assert.equal((await searchCatalog(pool,scope,'tee'))[0]!.id,first.id);
   await assert.rejects(scoped(pool,scope,db=>db.query('UPDATE mappings SET definition=$1 WHERE id=$2',[defaultMapping,v2])));
   const changedDefinition={...englishMapping,fields:{...englishMapping.fields,price:'alternate_price'}};
   const changedMapping=await approveMapping(pool,scope,changedDefinition,'fixture');
   await assert.rejects(activate(pool,scope,changedMapping,3,{revision:2,total:1,complete:true,items:[{...row,alternate_price:row.price}]}),/same_revision_conflict/,'immutable definition is part of v2 import identity even when canonical facts agree');
-  const rejected=await activate(pool,scope,v2,3,{revision:3,total:1,complete:true,items:[{...row,price:'1.5'}]});assert.equal(rejected.quarantined,1);assert.equal((await searchCatalog(pool,scope,'ao thun'))[0]!.id,first.id);
+  const rejected=await activate(pool,scope,v2,3,{revision:3,total:1,complete:true,items:[{...row,price:'1.5'}]});assert.equal(rejected.quarantined,1);assert.equal((await searchCatalog(pool,scope,'tee'))[0]!.id,first.id);
   assert.equal((await scoped(pool,scope,db=>db.query('SELECT source_id FROM quarantine WHERE import_id=$1',[rejected.importId]))).rows[0].source_id,row.variant_id);
   await assert.rejects(activate(pool,scope,v2,4,{revision:4,total:2,complete:true,items:[row,row]}),/duplicate_variant/);
   await assert.rejects(activate(pool,scope,v2,4,{revision:4,total:2,complete:true,items:[row]}),/incomplete_snapshot/);
-  assert.equal((await searchCatalog(pool,scope,'ao thun'))[0]!.id,first.id);
-  await activate(pool,scope,v2,4,{revision:4,total:0,complete:true,items:[]});assert.equal((await searchCatalog(pool,scope,'ao thun')).length,0);
+  assert.equal((await searchCatalog(pool,scope,'tee'))[0]!.id,first.id);
+  await activate(pool,scope,v2,4,{revision:4,total:0,complete:true,items:[]});assert.equal((await searchCatalog(pool,scope,'tee')).length,0);
 });
 
 test('real adapter catalog HTTP, immutable approval/import and independent retailer commerce use separate credentials', {timeout:120000},async t=>{
@@ -115,8 +115,8 @@ test('real adapter catalog HTTP, immutable approval/import and independent retai
   const previewed=await adminRequest('/admin/mappings/preview',{items:snapshot.items,mapping:englishMapping});assert.equal(previewed.status,200);assert.equal(previewed.body[0].item.variantId,retailerItems[0]!.ma_bien_the);
   const approved=await adminRequest('/admin/mappings',englishMapping);assert.equal(approved.status,200);const mappingId=approved.body.id;
   assert.equal((await adminRequest('/admin/imports',{mappingId})).status,200);await runImportJob(pool,scope,source.origin,source.token,true);
-  const imported=await searchCatalog(pool,scope,'ao thun');assert.equal(imported.length,retailerItems.length);const firstId=imported[0]!.id;
-  await enqueueImport(pool,scope,mappingId);await runImportJob(pool,scope,source.origin,source.token,true);assert.equal((await searchCatalog(pool,scope,'ao thun'))[0]!.id,firstId);
+  const imported=await searchCatalog(pool,scope,'tee');assert.equal(imported.length,retailerItems.length);const firstId=imported[0]!.id;
+  await enqueueImport(pool,scope,mappingId);await runImportJob(pool,scope,source.origin,source.token,true);assert.equal((await searchCatalog(pool,scope,'tee'))[0]!.id,firstId);
   const catalogOnly=await adminRequest('/admin/capabilities');assert.equal(catalogOnly.body.catalog.commerceCompatibility,'catalog_only');assert(!JSON.stringify(catalogOnly.body).includes(sourceToken));assert(!JSON.stringify(catalogOnly.body).includes(password));
   await api.close();const platform='https://client.example/.well-known/ucp',backend=retailerOperations(commerceOrigin,commerceToken,true),commerceApiPort=await availablePort();apiOrigin='http://127.0.0.1:'+commerceApiPort;
   api=apiServer(pool,{origin:apiOrigin,issuer:'https://identity.example/',scope,operatorSubjects:['fixture'],authenticate,catalogSource:source,guestShopping:true,ucp:{platformProfileUrl:platform,platformProfile:platformProfile(true)},ucpCommerce:{retailer:backend,clients:[]}});await api.listen({host:'127.0.0.1',port:commerceApiPort});

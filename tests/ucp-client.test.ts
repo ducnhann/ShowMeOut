@@ -53,11 +53,11 @@ test('independently authored catalog responses satisfy the client contract', asy
 test('model-driven agent must call UCP and may only use validated read tools', async () => {
   const calls: unknown[] = [];
   const answer = await runAgent('Find a blue shirt', async (_history, forced) => forced ?
-    { candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'search_catalog', args: { query: 'áo thun xanh' } } }] } }] } :
+    { candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'search_catalog', args: { query: 'blue tee' } } }] } }] } :
     { candidates: [{ content: { role: 'model', parts: [{ text: 'Found a blue shirt.' }] } }] },
   async (path, body) => { calls.push({ path, body }); return catalogSearchResponseFixture; });
   assert.equal(answer.calls, 1);
-  assert.deepEqual(calls, [{ path: 'search', body: { query: 'áo thun xanh' } }]);
+  assert.deepEqual(calls, [{ path: 'search', body: { query: 'blue tee' } }]);
   await assert.rejects(runAgent('Find a shirt', async () => ({ candidates: [{ content: { role: 'model', parts: [{ text: 'I made this up' }] } }] }),
     async () => { throw new Error('must not run'); }), /agent_did_not_answer_from_ucp/);
   await assert.rejects(runAgent('Find a shirt', async () => ({ candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'get_product', args: { id: 'x', secret: 'leak' } } }] } }] }),
