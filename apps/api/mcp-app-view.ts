@@ -375,7 +375,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
   }
   function applyState(data) {
     if (data.kind === 'cart') { S.cart = data.cart && data.cart.status === 'active' ? data.cart : null; if (S.cart) S.lastCart = S.cart; S.op = null; }
-    // The checked-out lines moved on to checkout (lines of other sellers, if any, stay in the open cart: "View remaining cart" reads it).
+    // The checked-out lines moved on to checkout (lines of other sellers, if any, stay in the open cart: "Back to cart" reads it).
     else if (data.kind === 'checkout' && data.checkout) {
       S.op = null; S.cart = null; if (data.cart) S.lastCart = data.cart;
       S.checkouts[data.checkout.id] = data.checkout;
@@ -845,19 +845,34 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
       schedule();
     });
   }
-  function pendingCheckouts() {
-    var list = Object.keys(S.checkouts).map(function (id) { return S.checkouts[id]; }).filter(function (c) {
+  function awaitingCheckouts() {
+    return Object.keys(S.checkouts).map(function (id) { return S.checkouts[id]; }).filter(function (c) {
       return c.status === 'requires_buyer' && typeof c.continueUrl === 'string' && /^https:\/\//.test(c.continueUrl) &&
         !(c.expiresAt && new Date(c.expiresAt).getTime() <= Date.now());
     });
+  }
+  // The statuses this view remembers can be old: an order confirmed on the retailer page since then is read again first, so
+  // a placed order is never offered for confirmation again (its link is used up).
+  function pendingCheckouts() {
+    var list = awaitingCheckouts();
     if (!list.length) return;
-    var box = el('div', 'grp');
-    add(box, el('div', 'ttl', 'Orders waiting for your confirmation'));
-    list.forEach(function (c) {
-      var name = c.seller && c.seller.name ? c.seller.name : 'retailer';
-      add(box, button('Open the confirmation page of ' + name + ' · ' + vnd(c.total), 'ghost', function () { openLink(c.continueUrl); }));
-    });
-    add(app, box);
+    var box = el('div', ''); add(app, box);
+    function fill() {
+      clear(box); var now = awaitingCheckouts();
+      if (now.length) {
+        box.className = 'grp';
+        add(box, el('div', 'ttl', 'Orders waiting for your confirmation'));
+        now.forEach(function (c) {
+          var name = c.seller && c.seller.name ? c.seller.name : 'retailer';
+          add(box, button('Open the confirmation page of ' + name + ' · ' + vnd(c.total), 'ghost', function () { openLink(c.continueUrl); }));
+        });
+      }
+      schedule();
+    }
+    if (!S.session || host.tools === 'no') { fill(); return; }
+    Promise.all(list.map(function (c) {
+      return read('get_checkout', c.id)().then(function (d) { if (d.kind === 'checkout' && d.checkout) S.checkouts[d.checkout.id] = d.checkout; }, function () {});
+    })).then(fill);
   }
 
   // --- cart: lines grouped by seller, edited in place through prepare/execute; totals always come from the retailer ---
@@ -914,7 +929,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     add(app, el('p', 'muted', (CART_STATUS[c.status] || String(c.status || '')) + (c.revision ? ' · revision ' + c.revision : '')));
     if (!items.length) add(app, add(el('div', 'rows'), row('The cart is empty', '')));
     var shops = groupBySeller(items);
-    if (shops.length > 1) add(app, el('p', 'note muted', 'The cart has items from ' + shops.length + ' sellers: each seller is checked out separately and you confirm on each seller\'s page.'));
+    if (shops.length > 1) add(app, el('p', 'note muted', 'The cart has items from ' + shops.length + ' shops. Check out one shop on its own (the other shops stay in the cart), or all shops at once with one confirmation page per shop.'));
     shops.forEach(function (g) {
       var box = groupBox(g, function (l) {
         if (!editable) return lineRow(l, null);
@@ -929,8 +944,8 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
       // One checkout per seller: each group pays separately and opens that seller's own retailer page.
       if (editable && shops.length > 1 && g.id) {
         var sub = g.lines.reduce(function (sum, l) { return sum + l.quantity * l.unitPrice; }, 0);
-        var payShop = el('button', 'cta split'); payShop.setAttribute('aria-label', 'Check out ' + (g.name || 'this seller') + ' separately');
-        add(payShop, el('span', '', 'Check out ' + (g.name || 'this seller')), el('span', '', vnd(sub)));
+        var payShop = el('button', 'cta split'); payShop.setAttribute('aria-label', 'Check out only ' + (g.name || 'this shop'));
+        add(payShop, el('span', '', 'Check out only ' + (g.name || 'this shop')), el('span', '', vnd(sub)));
         payShop.addEventListener('click', function () {
           act('Creating checkout', function () { return mutate({ type: 'create_checkout', cartId: c.id, expectedRevision: c.revision, sellerId: g.id }); },
             'Create a separate checkout for seller ' + (g.name || g.id) + ' (sellerId: ' + g.id + ') in ' + where + '. Use the current shopping session.', true);
@@ -968,8 +983,8 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     if (direct) add(acts, button('Refresh cart', 'ghost', function () { act('Loading cart', read('get_cart', c.id), 'Show me ' + where + '. Use the current shopping session.'); }));
     if (acts.firstChild) add(app, acts);
     if (editable && items.length && shops.length > 1 && shops.every(function (g) { return g.id; })) {
-      var payAll = el('button', 'cta split'); payAll.setAttribute('aria-label', 'Check out, split across ' + shops.length + ' sellers');
-      add(payAll, el('span', '', 'Check out (' + shops.length + ' sellers)'), el('span', '', vnd(c.total)));
+      var payAll = el('button', 'cta split'); payAll.setAttribute('aria-label', 'Check out all ' + shops.length + ' shops');
+      add(payAll, el('span', '', 'Check out all ' + shops.length + ' shops'), el('span', '', vnd(c.total)));
       payAll.addEventListener('click', function () {
         act('Creating a checkout for each seller', function () { return checkoutEach(c, shops); },
           'Create a separate checkout for each seller in ' + where + ' (create_checkout with sellerId: ' + shops.map(function (g) { return g.id; }).join(', ') + '). Use the current shopping session.', true);
@@ -1035,8 +1050,8 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
   }
   // The bill split per seller: every checkout with its own lines, total and button to that seller's retailer page.
   function splitCheckouts(d) {
-    header('Checkout by seller', { nobag: true });
-    add(app, el('p', '', 'The order is split into ' + d.checkouts.length + ' parts, one confirmation page per seller. Confirm each page in turn.'));
+    header('Checkout of every shop', { nobag: true });
+    add(app, el('p', '', 'Your order is split into ' + d.checkouts.length + ' parts, one per shop, each with its own items and confirmation page. Confirm each page in turn.'));
     if (d.error) add(app, el('p', 'bad', 'Not every checkout was created: ' + describeError(d.error) + ' The rest is still in the cart.'));
     var grand = 0;
     d.checkouts.forEach(function (one) {
@@ -1057,7 +1072,8 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
       add(app, box);
     });
     add(app, add(el('div', 'rows'), row('Grand total', vnd(grand), 'tot')));
-    if (S.session && host.tools !== 'no') add(app, add(el('div', 'acts'), button('View remaining cart', 'ghost', function () {
+    // Only when a shop could not be checked out: its items are still in the cart.
+    if (d.error && S.session && host.tools !== 'no') add(app, add(el('div', 'acts'), button('Back to cart', 'ghost', function () {
       act('Loading cart', activeCart, 'Show me my open cart. Use the current shopping session.');
     })));
     add(app, shopLink(false));
@@ -1075,31 +1091,20 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     if (c.status === 'requires_buyer' && c.expiresAt) add(rows, row('Link expires at', when(c.expiresAt)));
     if (d.order) add(rows, row('Order number', String(d.order.id)));
     add(app, rows);
-    var acts = el('div', 'acts');
+    // This screen is about this one shop only: open its page, or go back (other shops, if any, are still in the cart).
     if (c.status === 'requires_buyer' && typeof c.continueUrl === 'string' && /^https:\/\//.test(c.continueUrl)) {
-      var go = button('Open the confirmation page of ' + (c.seller && c.seller.name ? c.seller.name : 'the retailer'), 'cta', function () {
-        request('ui/open-link', { url: c.continueUrl }).catch(function () {
-          setNotice('Claude could not open the link. Copy the address below into your browser.', 'muted');
-          var input = el('input'); input.readOnly = true; input.value = c.continueUrl;
-          input.addEventListener('focus', function () { input.select(); });
-          if (noticeEl) add(noticeEl, input);
-          schedule();
-        });
-      });
-      add(app, go);
+      add(app, button('Open the confirmation page of ' + (c.seller && c.seller.name ? c.seller.name : 'the retailer'), 'cta', function () { openLink(c.continueUrl); }));
     }
-    if (c.status === 'requires_buyer' && S.session && host.tools !== 'no') {
-      add(acts, button('Check order status', 'ghost', function () {
-        act('Checking', read('get_checkout', c.id), 'Check the status of checkout ' + c.id + '. Use the current shopping session.');
-      }));
-      // Lines of other sellers stay in the open cart, each checked out on its own.
-      add(acts, button('View remaining cart', 'ghost', function () {
-        act('Loading cart', activeCart, 'Show me my open cart. Use the current shopping session.');
-      }));
-    }
-    if (acts.firstChild) add(app, acts);
-    add(app, shopLink(false));
-    add(app, el('p', 'note muted', 'You give the final confirmation on the retailer page. Completing means placing a synthetic order; no payment is collected. After confirming, press "Check order status" or ask Claude to check.'));
+    var acts = el('div', 'acts');
+    if (S.session && host.tools !== 'no') add(acts, button('Back to cart', 'ghost', function () {
+      act('Loading cart', activeCart, 'Show me my open cart. Use the current shopping session.');
+    }));
+    add(acts, shopLink(false));
+    add(app, acts);
+    if (c.status === 'requires_buyer' && S.session && host.tools !== 'no') add(app, button('Already confirmed? Check order status', 'ghost mini', function () {
+      act('Checking', read('get_checkout', c.id), 'Check the status of checkout ' + c.id + '. Use the current shopping session.');
+    }));
+    add(app, el('p', 'note muted', 'You give the final confirmation on the retailer page. Completing means placing a synthetic order; no payment is collected.'));
   }
   function complete(d, snap) {
     var c = d.checkout;
@@ -1113,8 +1118,8 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     if (d.order) add(rows, row('Order number', String(d.order.id)));
     add(app, rows);
     add(app, el('p', 'note muted', 'No payment collected: this is a synthetic order from a test retailer.'));
-    // Other sellers of the split bill may still be in the open cart or waiting for their own confirmation.
-    if (S.session && host.tools !== 'no') add(app, add(el('div', 'acts'), button('View remaining cart', 'ghost', function () {
+    // Other shops of the split bill may still be in the open cart.
+    if (S.session && host.tools !== 'no') add(app, add(el('div', 'acts'), button('Back to cart', 'ghost', function () {
       act('Loading cart', activeCart, 'Show me my open cart. Use the current shopping session.');
     })));
     add(app, shopLink(true));

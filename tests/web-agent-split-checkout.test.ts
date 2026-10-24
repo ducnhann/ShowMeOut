@@ -177,3 +177,30 @@ test('web agent: checkout of one shop in a two-shop cart creates only that shop\
     assert(!page.includes('Open ShowMeOut Official'),'no retailer link for the shop not yet paid');
   }finally{await client?.close();await f.close();await rm(directory,{recursive:true,force:true});}
 });
+
+test('web agent: "Check out all shops" gives every shop its own checkout and page, and a retried request makes no more', { timeout: 120000 }, async () => {
+  await twoShopWebAgent(async ({ page, act, ids }) => {
+    const created = await act({ action: 'create', key: randomUUID(), items: [{ variantId: ids.official, quantity: 1 }, { variantId: ids.pho, quantity: 2 }] });
+    assert.equal(created.body.state, 'confirmed', JSON.stringify(created.body));
+    let html = await page(); const cart = cartOf(html);
+    assert.match(html, /value="checkout_all">Check out all 2 shops/);
+    const all = { action: 'checkout_all', kind: 'cart', id: cart.id, key: randomUUID(), expectedRevision: cart.revision };
+    const done = await act(all);
+    assert.equal(done.body.state, 'confirmed', JSON.stringify(done.body)); assert.match(done.body.summary, /each of the 2 shops/);
+    html = await page();
+    const links = handoffs(html);
+    assert.equal(links.length, 2); assert.equal(new Set(links).size, 2);
+    assert.match(html, /Checkout · Street Style Shop/); assert.match(html, /Checkout · ShowMeOut Official/);
+    assert.doesNotMatch(html, /data-kind="cart"/, 'nothing is left in the cart');
+    // The same request again (a lost answer, a double click) replays the two checkouts instead of making new ones.
+    const again = await act(all);
+    assert.equal(again.body.state, 'confirmed', JSON.stringify(again.body));
+    assert.deepEqual(handoffs(await page()).sort(), [...links].sort());
+    // A stale "all shops" request against a cart that changed is refused before anything is checked out.
+    const fresh = await act({ action: 'create', key: randomUUID(), items: [{ variantId: ids.official, quantity: 1 }, { variantId: ids.pho, quantity: 1 }] });
+    assert.equal(fresh.body.state, 'confirmed', JSON.stringify(fresh.body));
+    const next = cartOf(await page());
+    const stale = await act({ action: 'checkout_all', kind: 'cart', id: next.id, key: randomUUID(), expectedRevision: next.revision + 5 });
+    assert.equal(stale.body.state, 'rejected'); assert.equal(handoffs(await page()).length, 2);
+  });
+});

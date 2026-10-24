@@ -1,55 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runInNewContext } from 'node:vm';
-import { mcpAppHtml } from '../apps/api/mcp-app-view.ts';
 import { cartView, checkoutView, operationView, productsView, productView, viewOutputSchema } from '../apps/api/mcp-app.ts';
 
-// Runs the real view script against a minimal DOM and a fake host speaking the MCP Apps postMessage protocol.
-class FakeNode {
-  children: FakeNode[] = []; className = ''; ownText = ''; attributes: Record<string, string> = {};
-  listeners: Record<string, ((event?: unknown) => void)[]> = {};
-  classList = { add: () => {}, remove: () => {} };
-  [key: string]: unknown;
-  constructor(public tag: string) {}
-  get firstChild(): FakeNode | null { return this.children[0] ?? null; }
-  appendChild(child: FakeNode) { this.children.push(child); return child; }
-  removeChild(child: FakeNode) { this.children = this.children.filter(node => node !== child); return child; }
-  get textContent(): string { return [this.ownText, ...this.children.map(child => child.textContent)].filter(Boolean).join(' '); }
-  set textContent(value: string) { this.ownText = value; this.children = []; }
-  setAttribute(name: string, value: string) { this.attributes[name] = value; }
-  addEventListener(type: string, listener: (event?: unknown) => void) { (this.listeners[type] ??= []).push(listener); }
-  fire(type: string) { for (const listener of this.listeners[type] ?? []) listener(); }
-  getBoundingClientRect() { return { height: 100 }; }
-  find(match: (node: FakeNode) => boolean): FakeNode | undefined {
-    if (match(this)) return this;
-    for (const child of this.children) { const found = child.find(match); if (found) return found; }
-    return undefined;
-  }
-}
+import { FakeNode, mountView, tick, type Posted } from './fixtures/view-harness.ts';
 
-type Posted = { id?: number; method?: string; params?: Record<string, any> };
 const last = (posted: Posted[], method: string) => [...posted].reverse().find(message => message.method === method)!;
-
-function mountView() {
-  const app = new FakeNode('main'); const root = new FakeNode('html');
-  const posted: Posted[] = [];
-  const listeners: ((event: unknown) => void)[] = [];
-  const parent = { postMessage: (message: Posted) => { posted.push(message); } };
-  const window: Record<string, unknown> = {
-    parent, addEventListener: (type: string, listener: (event: unknown) => void) => { if (type === 'message') listeners.push(listener); } };
-  const document = { getElementById: () => app, createElement: (tag: string) => new FakeNode(tag),
-    createElementNS: (_namespace: string, tag: string) => new FakeNode(tag), documentElement: root };
-  Object.assign(window, { window, document, requestAnimationFrame: () => 0, Intl, Date, Promise, Math, Uint8Array, JSON,
-    setTimeout: (run: () => void, ms: number) => { const timer = setTimeout(run, ms); timer.unref(); return timer; }, clearTimeout });
-  const script = /<script>([\s\S]*)<\/script>/.exec(mcpAppHtml)![1]!;
-  runInNewContext(script, window);
-  const send = (data: Record<string, unknown>) => { for (const listener of listeners) listener({ source: parent, data: { jsonrpc: '2.0', ...data } }); };
-  const notify = (method: string, params: unknown) => send({ method, params });
-  const reply = (method: string, result: unknown, error?: unknown) =>
-    send({ id: last(posted, method).id, ...(error ? { error } : { result }) });
-  return { app, root, posted, notify, reply, text: () => app.textContent };
-}
-const tick = () => new Promise(resolve => setImmediate(resolve));
 
 test('MCP App view: handshake, loading without keeping the session, and readable tool errors', async () => {
   const view = mountView();
@@ -211,7 +166,7 @@ test('MCP App view: voucher, checkout, and an uncertain execution is recovered i
   button(view, 'Open the confirmation page of the retailer').fire('click');
   assert.equal(last(view.posted, 'ui/open-link').params!.url, continueUrl);
   view.reply('ui/open-link', {}); await tick();
-  button(view, 'Check order status').fire('click');
+  button(view, 'Already confirmed? Check order status').fire('click');
   assert.deepEqual(await nextCall(view, 'get_checkout'), { shoppingSession: SESSION, id: ITEM });
 
   view.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'checkout',
@@ -391,9 +346,9 @@ test('MCP App view: the cart groups lines by seller with pictures and options, a
   assert.equal(all(view, node => node.tag === 'svg').length, 3); // One drawn illustration per line.
   // The bill is split per seller: no whole-cart checkout, one checkout button per seller with that seller's subtotal.
   assert.equal(button(view, 'Create checkout'), undefined);
-  assert.match(button(view, 'Check out Archive 31 separately').textContent, /Check out Archive 31\s*150[.,\s ]?000/);
-  button(view, 'Check out VESNA separately').fire('click');
-  assert.match(button(view, 'Check out VESNA separately').textContent, /Check out VESNA\s*450[.,\s ]?000/);
+  assert.match(button(view, 'Check out only Archive 31').textContent, /Check out only Archive 31\s*150[.,\s ]?000/);
+  button(view, 'Check out only VESNA').fire('click');
+  assert.match(button(view, 'Check out only VESNA').textContent, /Check out only VESNA\s*450[.,\s ]?000/);
   assert.deepEqual(await nextCall(view, 'prepare_mutation'), { shoppingSession: SESSION, operationId: last(view.posted, 'tools/call').params!.arguments!.operationId,
     type: 'create_checkout', cartId: CART, expectedRevision: 1, sellerId: 'vesna' });
 });
@@ -436,8 +391,8 @@ test('MCP App view: a completed order shows what was bought, the sellers and the
   assert.match(view.text(), /The synthetic order has been placed/); assert.match(view.text(), /Basic polo shirt/); assert.match(view.text(), /Sold by VESNA/);
   assert.match(view.text(), /Estimated delivery/); assert.match(view.text(), /Order number order-7/); assert.match(view.text(), /No payment collected/);
   // From a finished order: the rest of a split bill (other sellers stay in the open cart), or back to the shop.
-  assert.deepEqual(all(view, node => node.tag === 'button').filter(node => node.className !== 'icon').map(node => node.textContent), ['View remaining cart', 'Back to shop']);
-  button(view, 'View remaining cart').fire('click');
+  assert.deepEqual(all(view, node => node.tag === 'button').filter(node => node.className !== 'icon').map(node => node.textContent), ['Back to cart', 'Back to shop']);
+  button(view, 'Back to cart').fire('click');
   assert.deepEqual(await nextCall(view, 'get_active_cart'), { shoppingSession: SESSION });
 });
 
@@ -547,7 +502,7 @@ test('MCP App view: one "Check out" on a two-seller cart makes one checkout per 
   view.notify('ui/notifications/tool-result', { structuredContent: cartOf([
     { quantity: 1, catalogId: ITEM, title: 'Polo shirt M', ...lookOf('Basic polo shirt', 'VESNA', 'M', 'white') },
     { quantity: 1, catalogId: OFFER(2), title: 'Jacket', ...lookOf('Jacket', 'Archive 31', 'S', 'black') }]) });
-  button(view, 'Check out, split across 2 sellers').fire('click');
+  button(view, 'Check out all 2 shops').fire('click');
   const checkoutOf = (id: string, seller: string, total: number) => ({ v: 1, kind: 'checkout', checkout: { id, status: 'requires_buyer', total, currency: 'VND',
     expiresAt: '2099-10-12T10:00:00Z', continueUrl: `https://retailer.example/checkout/continue?token=${seller}`, seller: { id: seller.toLowerCase(), name: seller } } });
   // Each seller in turn on the same cart; every split bumps the cart revision by one.
@@ -557,7 +512,7 @@ test('MCP App view: one "Check out" on a two-seller cart makes one checkout per 
   const second = await nextCall(view, 'prepare_mutation');
   assert.deepEqual([second.expectedRevision, second.sellerId], [2, 'archive 31']);
   ok(view); await nextCall(view, 'execute_mutation'); ok(view, checkoutOf(OFFER(8), 'Archive 31', 150000)); await tick();
-  assert.match(view.text(), /Checkout by seller/); assert.match(view.text(), /Grand total/);
+  assert.match(view.text(), /Checkout of every shop/); assert.match(view.text(), /Grand total/);
   button(view, 'Open the confirmation page of VESNA').fire('click');
   assert.equal(last(view.posted, 'ui/open-link').params!.url, 'https://retailer.example/checkout/continue?token=VESNA');
   view.reply('ui/open-link', {}); await tick();

@@ -1,0 +1,119 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { rm } from 'node:fs/promises';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { approveFixtureMapping as approveMapping } from './fixtures/channels.ts';
+import { mountView, tick, type FakeNode, type Posted } from './fixtures/view-harness.ts';
+import { localPostgres, availablePort } from '../scripts/local-postgres.ts';
+import { database } from '../apps/api/db.ts';
+import { apiServer } from '../apps/api/server.ts';
+import { defaultMapping, type Scope } from '../packages/contracts/catalog.ts';
+import { marketplaceRetailerItems } from '../packages/contracts/retailer-fixture.ts';
+import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
+import { retailerOperations } from '../apps/api/retailer.ts';
+import { enqueueImport, runImportJob } from '../apps/worker/jobs.ts';
+import { AppError } from '../packages/contracts/errors.ts';
+import { hiddenField, syntheticRecipient } from './fixtures/checkout-policy.ts';
+import type { FastifyInstance } from 'fastify';
+// One browser that keeps the cookies the retailer sets.
+function hostedBrowser(retailer: FastifyInstance) {
+  const jar = new Map<string, string>();
+  const send = async (method: 'GET' | 'POST', url: string, form?: Record<string, string>) => {
+    const response = await retailer.inject({ method, url, headers: { accept: 'text/html', ...(jar.size ? { cookie: [...jar].map(([name, value]) => `${name}=${value}`).join('; ') } : {}),
+      ...(form ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) }, ...(form ? { payload: new URLSearchParams(form).toString() } : {}) });
+    for (const header of [response.headers['set-cookie']].flat().filter(Boolean)) { const pair = String(header).split(';')[0]!; const at = pair.indexOf('='); jar.set(pair.slice(0, at), pair.slice(at + 1)); }
+    return response;
+  };
+  return { get: (url: string) => send('GET', url), post: (url: string, form: Record<string, string>) => send('POST', url, form) };
+}
+
+// The real view script, driven like a shopper, against a real API and retailer: the host forwards every tools/call to MCP.
+test('MCP view with two shops: checking out one shop shows only that shop, a paid order is never offered again, and "all shops" lists each shop', { timeout: 120000 }, async () => {
+  const pg = await localPostgres(); const pool = database(pg.databaseUrl); const retailerDb = database(pg.retailerUrl);
+  const scope: Scope = { tenant: randomUUID(), environment: 'test' }; const token = randomUUID() + randomUUID();
+  const retailer = retailerServer(retailerDb, token, { hostedOrigin: 'https://retailer.example' });
+  let mcp: ReturnType<typeof apiServer> | undefined; let agent: Client | undefined;
+  try {
+    await seedRetailer(retailerDb, marketplaceRetailerItems(), 3);
+    const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: 0 });
+    const mapping = await approveMapping(pool, scope, defaultMapping, 'mcp-view-shops');
+    await enqueueImport(pool, scope, mapping); await runImportJob(pool, scope, retailerOrigin, token, true);
+    const port = await availablePort(); const origin = `http://127.0.0.1:${port}`;
+    mcp = apiServer(pool, { origin, issuer: 'https://identity.example/', scope, guestShopping: true,
+      authenticate: async () => { throw new AppError('unauthorized', 401); },
+      commerce: { retailer: retailerOperations(retailerOrigin, token, true, 'https://retailer.example') } });
+    await mcp.listen({ host: '127.0.0.1', port });
+    agent = new Client({ name: 'mcp-view-shops', version: '1' });
+    await agent.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`)));
+    const client = agent;
+    const shopper = async () => {
+      let pending = 0;
+      const view = mountView((message: Posted) => {
+        if (message.id === undefined) return;
+        if (message.method !== 'tools/call') {
+          queueMicrotask(() => view.send({ id: message.id, result: message.method === 'ui/initialize' ? { hostCapabilities: { serverTools: {}, updateModelContext: {} }, hostContext: {} } : {} }));
+          return;
+        }
+        pending++;
+        client.callTool({ name: message.params!.name, arguments: message.params!.arguments }).then(result => { pending--; view.send({ id: message.id, result }); },
+          error => { pending--; view.send({ id: message.id, error: { code: -32000, message: String(error) } }); });
+      });
+      const settle = async () => { for (let n = 0; n < 300; n++) { await tick(); await new Promise(resolve => setTimeout(resolve, 10)); if (!pending) { await tick(); if (!pending) return; } } };
+      const find = (label: string) => view.app.find((node: FakeNode) => node.tag === 'button' && (node.attributes['aria-label'] === label || node.textContent === label));
+      const press = async (label: string) => { const node = find(label); assert(node, `no button "${label}" in: ${labels().join(' | ')}`); node.fire('click'); await settle(); };
+      const labels = () => { const out: string[] = []; view.app.find((node: FakeNode) => { if (node.tag === 'button') out.push(String(node.attributes['aria-label'] ?? node.textContent)); return false; }); return out; };
+      await settle();
+      const session = JSON.parse((((await client.callTool({ name: 'start_shopping_session', arguments: {} })).content) as { text: string }[])[0]!.text).shoppingSession;
+      view.notify('ui/notifications/tool-input', { arguments: { query: 'blue tee', shoppingSession: session } });
+      view.notify('ui/notifications/tool-result', await client.callTool({ name: 'search_products', arguments: { query: 'blue tee', shoppingSession: session } })); await settle();
+      // A blue tee from ShowMeOut Official (the first offer) and one from Street Style Shop.
+      const card = () => view.app.find((node: FakeNode) => node.className === 'pcard')!;
+      card().fire('click'); await settle(); await press('Add to cart'); await press('Back');
+      card().fire('click'); await settle();
+      const rows: FakeNode[] = []; view.app.find((node: FakeNode) => { if (node.attributes.role === 'radio') rows.push(node); return false; });
+      rows.find(row => /Street Style Shop/.test(row.textContent))!.fire('click'); await press('Add to cart');
+      return { view, press, find, labels, settle, text: () => view.text() };
+    };
+    const one = await shopper();
+    assert.match(one.text(), /items from 2 shops/);
+    assert(one.find('Check out only ShowMeOut Official') && one.find('Check out only Street Style Shop') && one.find('Check out all 2 shops'));
+
+    // One shop: only its own link, back to the cart or the shop; nothing about the other shop.
+    await one.press('Check out only Street Style Shop');
+    assert.deepEqual(one.labels(), ['Open the confirmation page of Street Style Shop', 'Back to cart', 'Back to shop', 'Already confirmed? Check order status']);
+    assert.doesNotMatch(one.text(), /ShowMeOut Official/);
+    await one.press('Open the confirmation page of Street Style Shop');
+    const link = new URL([...one.view.posted].reverse().find(message => message.method === 'ui/open-link')!.params!.url);
+    const browser = hostedBrowser(retailer);
+    const start = await browser.get(link.pathname + link.search); assert.equal(start.statusCode, 200);
+    const signed = await browser.post('/checkout/guest', { token: link.searchParams.get('token')!, csrf: hiddenField(start.body, 'csrf'), ...syntheticRecipient });
+    assert.equal(signed.statusCode, 303);
+    const review = await browser.get(String(signed.headers.location));
+    assert.equal((await browser.post(`${signed.headers.location}/confirm`, { csrf: hiddenField(review.body, 'csrf') })).statusCode, 303);
+    // The used link, opened again: this browser goes on to its placed order; another browser reads why, not an error code.
+    const again = await browser.get(link.pathname + link.search);
+    assert.equal(again.statusCode, 303); assert.equal(again.headers.location, signed.headers.location);
+    assert.match((await browser.get(String(again.headers.location))).body, /Order already placed/);
+    const elsewhere = await hostedBrowser(retailer).get(link.pathname + link.search);
+    assert.equal(elsewhere.statusCode, 404); assert.match(elsewhere.body, /already been used or is no longer valid/);
+
+    // Back in the cart: the other shop is still there as it was, and the paid order is not offered for confirmation again.
+    await one.press('Back to cart');
+    assert.match(one.text(), /ShowMeOut Official/); assert.match(one.text(), /150,000 VND/);
+    assert.doesNotMatch(one.text(), /Street Style Shop/); assert.doesNotMatch(one.text(), /waiting for your confirmation/);
+    await one.press('Create checkout');
+    assert.deepEqual(one.labels(), ['Open the confirmation page of ShowMeOut Official', 'Back to cart', 'Back to shop', 'Already confirmed? Check order status']);
+
+    // All shops at once: every shop with its own items, total and confirmation page.
+    const all = await shopper();
+    await all.press('Check out all 2 shops');
+    assert.match(all.text(), /Checkout of every shop/); assert.match(all.text(), /Grand total\s*290,000 VND/);
+    assert(all.find('Open the confirmation page of ShowMeOut Official') && all.find('Open the confirmation page of Street Style Shop'));
+    assert.equal(all.find('Back to cart'), undefined);
+  } finally {
+    await agent?.close(); await mcp?.close(); await retailer.close(); await pool.end(); await retailerDb.end();
+    await pg.postgres.stop(); await rm(pg.directory, { recursive: true, force: true });
+  }
+});

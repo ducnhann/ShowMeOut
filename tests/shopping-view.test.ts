@@ -13,9 +13,14 @@ test('a cart with several shops shows one section and one checkout per shop, and
   const checkout=(id:string,seller:{id:string;name:string})=>({body:{...handoff,id,line_items:[line('3',seller,150000)]},etag:'"1"'});
   const page=renderShoppingPage([],'csrf',false,true,{cart,checkouts:[checkout('22222222-2222-4222-8222-222222222222',pho),checkout('33333333-3333-4333-8333-333333333333',kho)]});
   assert.equal((page.match(/<section class="shop-group" data-seller="[^"]+"/g)??[]).length,2); // One block per shop in the cart; a checkout is one shop already.
-  assert.match(page,/<button class="primary shop-checkout" name="action" value="checkout:street-style">Create checkout with Street Style Shop<\/button>/);
-  assert.match(page,/<button class="primary shop-checkout" name="action" value="checkout:depot-24h">Create checkout with Fashion Depot 24h<\/button>/);
+  assert.match(page,/<button class="primary shop-checkout" name="action" value="checkout:street-style">Check out only Street Style Shop<\/button>/);
+  assert.match(page,/<button class="primary shop-checkout" name="action" value="checkout:depot-24h">Check out only Fashion Depot 24h<\/button>/);
+  // Or every shop at once, each still with its own checkout.
+  assert.match(page,/<button class="primary" name="action" value="checkout_all">Check out all 2 shops · 445,000 VND<\/button>/);
   assert(!page.includes('value="checkout">'));
+  // Each checkout card names its shop, so the page can show one shop's checkout on its own; the focus bar waits hidden.
+  assert.match(page,/<article class="owned-resource checkout-card" data-seller="street-style" data-shop="Street Style Shop" data-status="requires_escalation">/);
+  assert.match(page,/<div class="focus-bar" hidden>[\s\S]*data-focus-cart>Back to cart<\/button>[\s\S]*data-focus-shop>Back to shop<\/button>/);
   // The cart is one card: header with the item count, totals, and the checkouts inside it.
   assert.match(page,/<section id="shopping-state" class="cart-card"/);assert.match(page,/3 items from 2 shops/);
   assert.match(page,/<span class="pill pill-requires_escalation">Waiting for your confirmation<\/span>/);
@@ -39,7 +44,7 @@ test('several shops: cart notices, one grand total, a bag badge and a way back t
 
   // A cart holding two shops explains the split and counts its items on the bag in the header.
   const together=render({cart:cartOf(line('1',pho,140000,2),line('2',kho,165000))});
-  assert.match(together,/Your cart has items from 2 shops: each shop is checked out on its own and you confirm on each shop's page\./);
+  assert.match(together,/Your cart has items from 2 shops\. Check out one shop on its own \(the other shops stay in the cart\), or all shops at once with one confirmation page per shop\./);
   assert.match(together,/<a class="cart-badge" href="#shopping-state"[^>]*>Cart <span class="count">3<\/span><\/a>/);
   assert.doesNotMatch(together,/View remaining cart/); // Nothing was split off yet.
   assert.doesNotMatch(together,/Grand total/);
@@ -211,4 +216,15 @@ test('transcript and product rails live in one labelled scroll region; composer 
   assert.match(page,/<div class="app-shell"><aside id="sidebar"[\s\S]*?<\/aside><main id="content"/);
   assert.match(page,/height:100dvh/);
   assert.match(shoppingScript,/getElementById\('chat-scroll'\)/);assert.match(shoppingScript,/scrollTop=chatScroll\.scrollHeight/);
+});
+
+test('a product detail has one Add to cart per offer: picking an offer adds it straight away; unavailable offers cannot be added',()=>{
+  const page=renderShoppingPage([{role:'model',text:'Here.',results:[{query:'shirt',response:found}]}],'csrf',false,true);
+  assert.doesNotMatch(page,/select-button|Select offer|type="radio"/);
+  const offers=catalogGroups([{query:'shirt',response:found}])[0]!.products[0]!.variants;
+  for(const offer of offers){
+    const button=new RegExp('<button class="add-button" data-variant="'+offer.id+'"[^>]*aria-label="Add [^"]+ to cart"'+(offer.selectable?'':' disabled')+'>Add to cart</button>');
+    assert.match(page,button);
+  }
+  assert.match(shoppingScript,/button\.dataset\.variant/);
 });
