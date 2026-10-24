@@ -66,11 +66,15 @@ const retailer = retailerServer(retailerDb, retailerToken, { hostedOrigin: anyCo
 let api: ReturnType<typeof apiServer> | undefined; let portal: Awaited<ReturnType<typeof retailerPortal>> | undefined; let refresh: NodeJS.Timeout | undefined; let refreshing = false;
 try {
   // The first start seeds the fixture. A saved database keeps its retailer data; only a changed fixture (for example a new
-  // RETAILER_HOSTED_ORIGIN in the picture addresses) is added as the next snapshot revision.
-  const items = marketplaceRetailerItems(anyCommerce ? hostedOrigin : undefined);
-  const latest = (await retailerDb.query('SELECT revision::int AS revision, items = $1::jsonb AS same FROM snapshots ORDER BY revision DESC LIMIT 1', [JSON.stringify(items)])).rows[0] as { revision: number; same: boolean } | undefined;
-  if (!latest) await seedRetailer(retailerDb, items, 3);
-  else if (!latest.same) await seedRetailer(retailerDb, items, latest.revision + 1);
+  // RETAILER_HOSTED_ORIGIN in the picture addresses, or the English catalog) is added as the next snapshot revision. Its items
+  // carry that revision too: the import refuses an item whose content changed under the revision it already has.
+  const assetOrigin = anyCommerce ? hostedOrigin : undefined;
+  const latest = (await retailerDb.query(`SELECT revision::int AS revision, (items->0->>'revision')::int AS "itemRevision" FROM snapshots
+    ORDER BY revision DESC LIMIT 1`)).rows[0] as { revision: number; itemRevision: number | null } | undefined;
+  const same = latest && (await retailerDb.query('SELECT items = $2::jsonb AS same FROM snapshots WHERE revision = $1',
+    [latest.revision, JSON.stringify(marketplaceRetailerItems(assetOrigin, latest.itemRevision ?? latest.revision))])).rows[0].same as boolean;
+  if (!latest) await seedRetailer(retailerDb, marketplaceRetailerItems(assetOrigin), 3);
+  else if (!same) await seedRetailer(retailerDb, marketplaceRetailerItems(assetOrigin, latest.revision + 1), latest.revision + 1);
   if (anyCommerce && process.env.DEMO_BUYER_SUBJECT && process.env.DEMO_BUYER_SECRET) await seedBuyer(retailerDb, process.env.DEMO_BUYER_SUBJECT!, process.env.DEMO_BUYER_SECRET!);
   const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: anyCommerce ? 3101 : 0 });
   const source=catalogSource({CATALOG_SOURCE_ORIGIN:process.env.CATALOG_SOURCE_ORIGIN,CATALOG_SOURCE_TOKEN:process.env.CATALOG_SOURCE_TOKEN,RETAILER_ORIGIN:retailerOrigin,RETAILER_TOKEN:retailerToken})!;
