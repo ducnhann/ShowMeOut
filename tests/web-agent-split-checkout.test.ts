@@ -40,7 +40,8 @@ const wire = (origin: string, uri: string, method: string, headers: Record<strin
 });
 
 // The web agent's own shopping panel against the real API and retailer: two shops in one guest cart.
-async function twoShopWebAgent(run: (agent: { page: () => Promise<string>; act: (input: object) => Promise<Wire>; ids: { official: string; pho: string } }) => Promise<void>) {
+async function twoShopWebAgent(run: (agent: { page: () => Promise<string>; act: (input: object) => Promise<Wire>; ids: { official: string; pho: string };
+  reprice: (variantId: string, by: number) => Promise<void> }) => Promise<void>) {
   const pg = await localPostgres(); const pool = database(pg.databaseUrl); const retailerDb = database(pg.retailerUrl);
   const scope: Scope = { tenant: randomUUID(), environment: 'test' }; const token = randomUUID() + randomUUID();
   const retailer = retailerServer(retailerDb, token, { hostedOrigin: 'https://retailer.example' });
@@ -51,9 +52,9 @@ async function twoShopWebAgent(run: (agent: { page: () => Promise<string>; act: 
     const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: 0 });
     const mapping = await approveMapping(pool, scope, defaultMapping, 'web-agent-split');
     await enqueueImport(pool, scope, mapping); await runImportJob(pool, scope, retailerOrigin, token, true);
-    const shirts = await searchCatalog(pool, scope, 'ao thun xanh', 1);
+    const shirts = await searchCatalog(pool, scope, 'blue tee', 1);
     const official = shirts.find(row => row.seller?.id === 'smo-official' && row.options?.size === 'M')!;
-    const pho = shirts.find(row => row.seller?.id === 'tiem-ao-pho' && row.options?.size === 'M')!;
+    const pho = shirts.find(row => row.seller?.id === 'street-style' && row.options?.size === 'M')!;
     const commerce = retailerOperations(retailerOrigin, token, true, 'https://retailer.example');
     const port = await availablePort(); const apiOrigin = `http://127.0.0.1:${port}`;
     api = apiServer(pool, { origin: apiOrigin, issuer: 'https://identity.example/', scope, guestShopping: true,
@@ -72,6 +73,7 @@ async function twoShopWebAgent(run: (agent: { page: () => Promise<string>; act: 
     const cookie = landing.cookie!; const csrf = (landing.body as string).match(/data-csrf="([^"]+)"/)![1]!;
     const headers = { host: 'platform.example', origin: 'https://platform.example', cookie, 'x-shopping-action': 'json' };
     await run({ ids: { official: official.id, pho: pho.id },
+      reprice: async (variantId, by) => seedRetailer(retailerDb, marketplaceRetailerItems().map(item => item.ma_bien_the === variantId ? { ...item, gia_ban: String(Number(item.gia_ban) + by) } : item), 4),
       page: async () => (await wire(origin, '/', 'GET', headers)).body as string,
       act: input => wire(origin, '/commerce/action', 'POST', headers, { csrf, ...input }) });
   } finally {
@@ -88,16 +90,16 @@ test('web agent: checking out one shop leaves the other shop in the cart without
     const created = await act({ action: 'create', key: randomUUID(), items: [{ variantId: ids.official, quantity: 1 }, { variantId: ids.pho, quantity: 2 }] });
     assert.equal(created.body.state, 'confirmed', JSON.stringify(created.body));
     let html = await page(); const cart = cartOf(html);
-    assert.match(html, /value="checkout:smo-official"/); assert.match(html, /value="checkout:tiem-ao-pho"/);
+    assert.match(html, /value="checkout:smo-official"/); assert.match(html, /value="checkout:street-style"/);
     assert.equal(handoffs(html).length, 0);
 
-    const first = await act({ action: 'checkout', kind: 'cart', id: cart.id, key: randomUUID(), expectedRevision: cart.revision, sellerId: 'tiem-ao-pho' });
+    const first = await act({ action: 'checkout', kind: 'cart', id: cart.id, key: randomUUID(), expectedRevision: cart.revision, sellerId: 'street-style' });
     assert.equal(first.body.state, 'confirmed', JSON.stringify(first.body));
     html = await page();
     assert.equal(handoffs(html).length, 1, 'only the shop that was checked out has a retailer link');
-    assert.match(html, /Checkout · Tiệm Áo Phố/); assert.doesNotMatch(html, /Checkout · ShowMeOut Official/);
+    assert.match(html, /Checkout · Street Style Shop/); assert.doesNotMatch(html, /Checkout · ShowMeOut Official/);
     assert.match(html, /data-kind="cart"/, 'the other shop is still in the open cart');
-    assert.match(html, /Phần còn lại vẫn ở trong giỏ\./); assert.match(html, /Xem giỏ còn lại/);
+    assert.match(html, /The rest is still in your cart\./); assert.match(html, /View remaining cart/);
 
     // The other shop is then checked out on its own click, from the cart that was left for it.
     const rest = cartOf(html);
@@ -106,7 +108,39 @@ test('web agent: checking out one shop leaves the other shop in the cart without
     html = await page();
     const links = handoffs(html);
     assert.equal(links.length, 2); assert.equal(new Set(links).size, 2);
-    assert.match(html, /Đơn được tách thành 2 phần/); assert.match(html, /Tổng tất cả/); assert.doesNotMatch(html, /Xem giỏ còn lại/);
+    assert.match(html, /Your order is split into 2 parts/); assert.match(html, /Grand total/); assert.doesNotMatch(html, /View remaining cart/);
+  });
+});
+
+// A stale price at one shop is that shop's own problem: the other shop still checks out, the stale shop's lines stay in the cart at the
+// price they had, and its own checkout works again once the shopper refreshes the cart.
+test('web agent: a price change at one shop does not block or change checking out the other shop', { timeout: 120000 }, async () => {
+  await twoShopWebAgent(async ({ page, act, ids, reprice }) => {
+    const created = await act({ action: 'create', key: randomUUID(), items: [{ variantId: ids.official, quantity: 1 }, { variantId: ids.pho, quantity: 2 }] });
+    assert.equal(created.body.state, 'confirmed', JSON.stringify(created.body));
+    let html = await page(); const cart = cartOf(html);
+    await reprice('shirt-01-M', 20000); // The official shop's tee costs more now; Street Style Shop's offer is unchanged.
+
+    const pho = await act({ action: 'checkout', kind: 'cart', id: cart.id, key: randomUUID(), expectedRevision: cart.revision, sellerId: 'street-style' });
+    assert.equal(pho.body.state, 'confirmed', JSON.stringify(pho.body));
+    html = await page();
+    assert.equal(handoffs(html).length, 1); assert.match(html, /Checkout · Street Style Shop/);
+    assert.match(html, /150,000 VND each/, 'the official line is still at the price it had in the cart');
+
+    const rest = cartOf(html);
+    const stale = await act({ action: 'checkout', kind: 'cart', id: rest.id, key: randomUUID(), expectedRevision: rest.revision });
+    assert.equal(stale.body.state, 'rejected', JSON.stringify(stale.body));
+    html = await page();
+    assert.equal(handoffs(html).length, 1, 'the Street Style Shop checkout is still there, untouched');
+
+    const refreshed = await act({ action: 'update', kind: 'cart', id: rest.id, key: randomUUID(), expectedRevision: rest.revision,
+      items: [{ variantId: ids.official, quantity: 1 }], codes: [] });
+    assert.equal(refreshed.body.state, 'confirmed', JSON.stringify(refreshed.body));
+    html = await page(); assert.match(html, /170,000 VND each/);
+    const again = cartOf(html);
+    const official = await act({ action: 'checkout', kind: 'cart', id: again.id, key: randomUUID(), expectedRevision: again.revision });
+    assert.equal(official.body.state, 'confirmed', JSON.stringify(official.body));
+    assert.equal(handoffs(await page()).length, 2);
   });
 });
 
@@ -119,8 +153,8 @@ test('web agent: checkout of one shop in a two-shop cart creates only that shop\
     const items=marketplaceRetailerItems();await seedRetailer(f.checkoutDb!,items,3);const mapping=await approveMapping(f.pool,f.scope,defaultMapping,'web-agent-split');
     await activate(f.pool,f.scope,mapping,0,{revision:3,items,complete:true,total:items.length});
     const current=(await f.apiCall('/admin/channels')).body;await setChannelPolicy(f.pool,f.scope,{expectedRevision:current.revision,channels:{claude:true,web_agent:true}},'web-agent-split');
-    const shirts=await searchCatalog(f.pool,f.scope,'ao thun xanh',10);
-    const official=shirts.find(row=>row.seller?.id==='smo-official'&&row.options?.size==='M')!,pho=shirts.find(row=>row.seller?.id==='tiem-ao-pho'&&row.options?.size==='M')!;
+    const shirts=await searchCatalog(f.pool,f.scope,'blue tee',10);
+    const official=shirts.find(row=>row.seller?.id==='smo-official'&&row.options?.size==='M')!,pho=shirts.find(row=>row.seller?.id==='street-style'&&row.options?.size==='M')!;
     assert(official&&pho);
     const options={origin:'https://platform.example',businessProfileUrl:'https://business.example/.well-known/ucp',guestShopping:true,journalPath:path.join(directory,'journal.sqlite'),
       remote:{loadProfile:async()=>businessProfile('https://business.example',true),transport:async(address:string,method:'GET'|'POST'|'PUT',headers:Record<string,string>={},body?:unknown)=>{
@@ -131,12 +165,12 @@ test('web agent: checkout of one shop in a two-shop cart creates only that shop\
     const action=(input:object)=>wire(origin,'/commerce/action','POST',headers,{csrf,...input});
     const added=await action({action:'create',key:randomUUID(),items:[{variantId:official.id,quantity:1},{variantId:pho.id,quantity:2}]});assert.equal(added.body.state,'confirmed',JSON.stringify(added.body));
     let page=(await wire(origin,'/','GET',headers)).body as string;
-    assert(page.includes('value="checkout:smo-official"'));assert(page.includes('value="checkout:tiem-ao-pho"'));
+    assert(page.includes('value="checkout:smo-official"'));assert(page.includes('value="checkout:street-style"'));
     assert(!page.includes('value="checkout">'),'a two-shop cart has no single all-shops checkout button');
     const id=page.match(/data-kind="cart" data-id="([^"]+)"/)![1]!,revision=Number(page.match(/data-kind="cart"[^>]+data-revision="(\d+)"/)![1]);
-    const made=await action({action:'checkout',sellerId:'tiem-ao-pho',kind:'cart',id,key:randomUUID(),expectedRevision:revision});assert.equal(made.body.state,'confirmed',JSON.stringify(made.body));
+    const made=await action({action:'checkout',sellerId:'street-style',kind:'cart',id,key:randomUUID(),expectedRevision:revision});assert.equal(made.body.state,'confirmed',JSON.stringify(made.body));
     assert.equal((await f.checkoutDb!.query('SELECT count(*)::int AS n FROM checkouts')).rows[0].n,1,'only the chosen shop has a checkout');
-    assert.deepEqual((await f.checkoutDb!.query('SELECT seller_id FROM checkouts')).rows,[{seller_id:'tiem-ao-pho'}]);
+    assert.deepEqual((await f.checkoutDb!.query('SELECT seller_id FROM checkouts')).rows,[{seller_id:'street-style'}]);
     page=(await wire(origin,'/','GET',headers)).body as string;
     assert.equal((page.match(/\/shopping\/handoff\//g)??[]).length,1,'one retailer link, for the shop being paid');
     assert(page.includes('name="action" value="checkout"'),'the other shop stays in the open cart and is paid on its own');

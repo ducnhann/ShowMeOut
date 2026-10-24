@@ -13,7 +13,7 @@ const variantSchema = z.object({ id: z.string(), title: z.string(), price: price
   seller: z.object({ name: z.string().optional() }).optional(), availability: z.object({ available: z.boolean().optional(), status: z.string().optional() }).optional(),
   metadata: z.record(z.string(), z.unknown()).optional() });
 const productSchema = z.object({ id: z.string(), title: z.string(), variants: z.array(variantSchema).optional() });
-const extensionSchema = z.object({ category: z.enum(['ao','quan','vay','vo','phu_kien']).optional(), snapshotFresh: z.boolean().optional(),
+const extensionSchema = z.object({ category: z.enum(['tops','bottoms','dresses','socks','accessories']).optional(), snapshotFresh: z.boolean().optional(),
   observedAt: z.string().optional(), commercialExpiresAt: z.string().optional(),
   delivery: z.object({ feeMinor: z.number().int().nonnegative().nullable(), minDays: z.number().int().nonnegative(), maxDays: z.number().int().nonnegative() })
     .refine(value => value.maxDays >= value.minDays).optional() });
@@ -30,7 +30,7 @@ export function catalogGroups(results: AgentTurnResult['results']) {
         const metadata = extensionSchema.safeParse(variant.metadata?.showmeout);
         const facts = metadata.success ? metadata.data : {};
         const options = variant.options ?? [];
-        const color = options.find(option => /^(color|colour|màu)$/i.test(option.name))?.label;
+        const color = options.find(option => /^(color|colour|mau|m\u00e0u)$/i.test(option.name))?.label;
         return { id: variant.id, title: variant.title, price: variant.price, options, seller: variant.seller?.name,
           availability: variant.availability?.status, snapshotFresh: facts.snapshotFresh, delivery: facts.delivery,
           selectable: variant.availability?.available === true && Boolean(variant.price) && facts.snapshotFresh !== false,
@@ -54,7 +54,7 @@ function catalogActivity(results: NonNullable<ChatMessage['results']>) {
     (results.length === 1 ? ' read' : ' reads') + '</span></summary><ul tabindex="0" aria-label="Catalog reads">' + rows + '</ul></details>';
 }
 
-const money = (value?: z.infer<typeof price>) => value ? value.amount.toLocaleString('vi-VN') + ' ' + value.currency : 'Price unavailable';
+const money = (value?: z.infer<typeof price>) => value ? value.amount.toLocaleString('en-US') + ' ' + value.currency : 'Price unavailable';
 const failureSteps = { profile: 'UCP profile', shopping_session: 'Shopping session', active_cart: 'Active cart', checkout: 'Checkout state', shopping_state: 'Shopping state' } as const;
 const failureCategories = { http_error: 'returned an HTTP error', invalid_response: 'returned an invalid response', invalid_profile: 'could not be negotiated', request_failed: 'request failed' } as const;
 export type ConversationList = { conversations: { id: string; title: string }[]; selected?: string };
@@ -96,17 +96,17 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
     (count ? count + (count === 1 ? ' item' : ' items') + (shopCount > 1 ? ' from ' + shopCount + ' shops' : '') : 'No items yet') +
     '</p></div><a class="cart-refresh" href="/">Refresh status</a></div>' +
     (state?.summary ? '<p class="cart-note" role="status">' + escape(state.summary) + '</p>' : '') +
-    (shopCount > 1 ? '<p class="cart-note">Giỏ có hàng của ' + shopCount + ' nhà bán: mỗi nhà bán thanh toán riêng và bạn xác nhận trên trang của từng nhà bán.</p>' : '') +
+    (shopCount > 1 ? '<p class="cart-note">Your cart has items from ' + shopCount + ' shops: each shop is checked out on its own and you confirm on each shop\'s page.</p>' : '') +
     (state?.unavailable && failureInfo?.step === 'shopping_session' && status === 401 ? '<p class="cart-alert" role="alert">Your guest shopping session ended after ' +
       guestIdleMinutes() + ' minutes without activity, so its cart was cleared. Refresh the page to start a new session.</p>' :
       state?.unavailable ? '<p class="cart-alert" role="alert">Current shopping state is unavailable. Changes are disabled. Refresh to review confirmed state.' +
       (failure ? ' ' + escape(failure + failureStatus) + '.' : '') + '</p>' : '') +
     (state?.cart && items.length ? shoppingResource(state.cart, 'cart', disabled) :
       '<div class="cart-empty"><p><strong>Your cart is empty.</strong></p><p>Pick an offer on a product card, then add it to the cart.</p></div>') +
-    (checkouts.length ? '<div class="checkouts"><h3 class="split-note">' + (checkouts.length > 1 ? 'Đơn được tách thành ' + checkouts.length +
-      ' phần, mỗi nhà bán một trang xác nhận riêng. Hãy xác nhận lần lượt từng trang.' : 'Checkout') + '</h3>' +
+    (checkouts.length ? '<div class="checkouts"><h3 class="split-note">' + (checkouts.length > 1 ? 'Your order is split into ' + checkouts.length +
+      ' parts, one confirmation page per shop. Confirm each page in turn.' : 'Checkout') + '</h3>' +
       checkouts.map(checkout => shoppingResource(checkout, 'checkout', disabled)).join('') + grandTotal(checkouts) +
-      (items.length ? '<p class="remaining-note">Phần còn lại vẫn ở trong giỏ. <a class="remaining-cart" href="#cart-remaining">Xem giỏ còn lại</a></p>' : '') + '</div>' : '') +
+      (items.length ? '<p class="remaining-note">The rest is still in your cart. <a class="remaining-cart" href="#cart-remaining">View remaining cart</a></p>' : '') + '</div>' : '') +
     '<p id="commerce-status" role="status" aria-live="polite">' + (pending ? 'Outcome pending. Recover the original request before another change.' : '') + '</p>' +
     '<button id="recover-shopping" data-key="' + escape(state?.pending?.key) + '"' + (pending ? '' : ' hidden') + '>Recover original request</button></section>';
   const latest = [...messages].reverse().find(message => message.results?.length)?.results ?? [];
@@ -127,12 +127,12 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
         escape(variant.delivery.feeMinor === null ? 'undetermined' : variant.price ? money({ amount: variant.delivery.feeMinor, currency: variant.price.currency }) : variant.delivery.feeMinor + ' (currency not supplied)') + ' · separate from cart totals</small>' : '') +
       '</span></label>').join('') + '</fieldset><label class="quantity">Quantity <input name="quantity" type="number" min="1" max="20" value="1" required></label><button class="select-button">Select offer</button><p class="selection-status" role="status"></p><button class="add-button" data-key="' + randomUUID() + '" hidden' + (disabled ? ' disabled' : '') + '>Add selected offer to cart</button><a class="direct-product" hidden>Continue in direct shopping →</a></div></div></section>').join('');
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ShowMeOut · shopping assistant</title><style>' + shoppingStyles +
-    '</style><script src="/assets/shopping.js" defer></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="/"><span>SMO</span>ShowMeOut</a><nav><a class="cart-badge" href="#shopping-state" aria-label="Giỏ hàng' + (count ? ', ' + count + ' sản phẩm' : '') + '">Giỏ' + (count ? ' <span class="count">' + count + '</span>' : '') + '</a><a href="/search?q=áo">Browse</a><a href="/shopping">Shopping & recovery</a></nav></header><div class="app-shell">' + sidebar + '<main id="content" tabindex="-1"><div id="chat-scroll" role="region" aria-label="Conversation and shopping results" tabindex="0"><div class="welcome"><p class="eyebrow">YOUR UCP SHOPPING ASSISTANT</p><h1>A little help finding<br>your next favourite.</h1><p class="muted">Tell me what you’re looking for. Explore returned catalog offers.</p></div><section id="transcript" aria-label="Conversation">' + (messages.length ? '' : onboarding) +
+    '</style><script src="/assets/shopping.js" defer></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="/"><span>SMO</span>ShowMeOut</a><nav><a class="cart-badge" href="#shopping-state" aria-label="Cart' + (count ? ', ' + count + (count === 1 ? ' item' : ' items') : '') + '">Cart' + (count ? ' <span class="count">' + count + '</span>' : '') + '</a><a href="/search?q=tee">Browse</a><a href="/shopping">Shopping & recovery</a></nav></header><div class="app-shell">' + sidebar + '<main id="content" tabindex="-1"><div id="chat-scroll" role="region" aria-label="Conversation and shopping results" tabindex="0"><div class="welcome"><p class="eyebrow">YOUR UCP SHOPPING ASSISTANT</p><h1>A little help finding<br>your next favourite.</h1><p class="muted">Tell me what you’re looking for. Explore returned catalog offers.</p></div><section id="transcript" aria-label="Conversation">' + (messages.length ? '' : onboarding) +
     messages.map(message => '<article class="message ' + (message.role === 'user' ? 'user' : 'assistant') + '"><span class="speaker">' + (message.role === 'user' ? 'You' : 'SMO') +
       '</span><div class="message-body">' + (message.role === 'model' ? catalogActivity(message.results ?? []) : '') + '<p>' + escape(message.text) + '</p></div></article>').join('') + '</section>' +
     '<section id="shop-block" aria-label="Shopping results"' + (groups.length ? '' : ' hidden') + '><div class="shop-heading"><h2>From the catalog</h2><span>Synthetic offers</span></div><div id="shop-list">' + cards + '</div>' + details + '</section>' + commerce +
     (pending ? '<p class="notice" role="status">A shopping request is pending. <a href="/shopping">Recover the original request</a>.</p>' : '') +
-    (!available || !csrf ? '<p class="notice" role="status">Chat is unavailable. You can still <a href="/search?q=áo">browse products</a> and <a href="/shopping">use shopping & recovery</a>.</p>' : '') +
+    (!available || !csrf ? '<p class="notice" role="status">Chat is unavailable. You can still <a href="/search?q=tee">browse products</a> and <a href="/shopping">use shopping & recovery</a>.</p>' : '') +
     '</div><form id="composer" method="post" action="/chat"' + (history?.selected ? ' data-conversation="' + escape(history.selected) + '"' : '') + '><input type="hidden" name="csrf" value="' + escape(csrf) + '"><label for="prompt">What are you looking for?</label><div class="composer-box"><textarea id="prompt" name="prompt" maxlength="1000" rows="2" placeholder="A blue shirt and a pair of jeans…" required' + (!available || !csrf ? ' disabled' : '') +
     '></textarea><button type="submit" aria-label="Send message"' + (!available || !csrf ? ' disabled' : '') + '>↑</button></div><p id="chat-status" role="status" aria-live="polite"></p><small>Synthetic shopping. No payment collected. Selection is separate from adding.</small></form></main></div><footer>Powered by your independent UCP client</footer></body></html>';
 }
@@ -156,7 +156,7 @@ function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'c
   const shops = sellerGroups(body.line_items);
   const shop = shops.length === 1 && shops[0]!.name ? shops[0]!.name : undefined;
   // A checkout is one shop already (named in its head), so its lines are listed without a shop block.
-  const groups = !cart ? '<div class="checkout-lines">' + body.line_items.map(line).join('') + '</div>' : shops.map(group => '<section class="shop-group"><div class="shop-head"><span class="shop-mark" aria-hidden="true">' +
+  const groups = !cart ? '<div class="checkout-lines">' + body.line_items.map(line).join('') + '</div>' : shops.map(group => '<section class="shop-group"' + (group.id ? ' data-seller="' + escape(group.id) + '" data-shop="' + escape(group.name ?? 'this shop') + '"' : '') + '><div class="shop-head"><span class="shop-mark" aria-hidden="true">' +
     escape([...(group.name ?? 'Shop').trim()][0]?.toUpperCase() ?? 'S') + '</span><h4>' + escape(group.name ?? 'Retailer') + '</h4>' +
     (shops.length > 1 ? '<span class="shop-subtotal">Shop subtotal: ' + amount(group.lines.reduce((sum: number, entry: any) => sum + entry.item.price * entry.quantity, 0)) + '</span>' : '') +
     '</div>' + group.lines.map(line).join('') +
@@ -185,7 +185,7 @@ function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'c
 function grandTotal(checkouts: NonNullable<ShoppingState['cart']>[]) {
   if (checkouts.length < 2 || new Set(checkouts.map(checkout => checkout.body.currency)).size !== 1) return '';
   const sum = checkouts.reduce((total, checkout) => total + Number((checkout.body.totals ?? []).find((entry: any) => entry.type === 'total')?.amount ?? 0), 0);
-  return '<dl class="cart-totals grand-total"><div class="total-total"><dt>Tổng tất cả</dt><dd>' + escape(money({ amount: sum, currency: checkouts[0]!.body.currency })) + '</dd></div></dl>';
+  return '<dl class="cart-totals grand-total"><div class="total-total"><dt>Grand total</dt><dd>' + escape(money({ amount: sum, currency: checkouts[0]!.body.currency })) + '</dd></div></dl>';
 }
 
 // Lines grouped by the seller the API names on each line (a ShowMeOut extension); lines without one form one group.
@@ -254,11 +254,21 @@ async function change(input,recovery=false){
  finally{commerceBusy=false;recover.disabled=false;}
 }
 recover?.addEventListener('click',()=>{if(original)change(original);else if(recover.dataset.key)change({key:recover.dataset.key},true);});
+// Each shop of a multi-shop cart is checked out on its own: unsaved quantity edits only block the checkout of the shop they belong
+// to (or every checkout when the voucher codes changed). Another shop's unsaved edits are kept across the reload as a draft.
+const DRAFT='shopping-draft';
 document.querySelectorAll('.commerce-form').forEach(form=>{
- form.addEventListener('input',()=>{form.dataset.dirty='true';});
+ try{const draft=JSON.parse(sessionStorage.getItem(DRAFT)||'null');if(draft?.csrf===shop?.dataset.csrf&&draft.cart===form.dataset.id){sessionStorage.removeItem(DRAFT);
+  for(const [variantId,value] of Object.entries(draft.quantities||{})){const input=form.querySelector('[name="quantity_'+CSS.escape(variantId)+'"]');if(input&&input.value!==String(value)){input.value=String(value);form.dataset.dirty='true';const group=input.closest('.shop-group');if(group)group.dataset.dirty='true';}}
+  if(form.dataset.dirty)commerceStatus.textContent='Your unsaved quantity changes are kept. Update quantities and vouchers to save them.';}}catch{}
+ form.addEventListener('input',event=>{form.dataset.dirty='true';const group=event.target.closest?.('.shop-group');if(group)group.dataset.dirty='true';else if(event.target.name==='codes')form.dataset.codesDirty='true';});
  form.addEventListener('submit',event=>{event.preventDefault();if(commerceBusy||original||recover.dataset.key)return;const action=event.submitter?.value;if(!action||!form.reportValidity())return;
- if(action.startsWith('checkout')&&form.dataset.dirty){commerceStatus.textContent='Update quantities and vouchers before creating checkout.';return;}
  const seller=action.startsWith('checkout:')?action.slice(9):undefined;
+ const group=seller?[...form.querySelectorAll('.shop-group')].find(node=>node.dataset.seller===seller):undefined;
+ if(action==='checkout'&&form.dataset.dirty){commerceStatus.textContent='Update quantities and vouchers before creating checkout.';return;}
+ if(seller&&(group?.dataset.dirty||form.dataset.codesDirty)){commerceStatus.textContent='Update quantities and vouchers for '+(group?.dataset.shop||'this shop')+' before creating its checkout.';return;}
+ if(seller){const quantities={};form.querySelectorAll('.shop-group').forEach(node=>{if(node!==group&&node.dataset.dirty)node.querySelectorAll('[name^=quantity_]').forEach(input=>{quantities[input.name.slice(9)]=input.value;});});
+  try{if(Object.keys(quantities).length)sessionStorage.setItem(DRAFT,JSON.stringify({csrf:shop.dataset.csrf,cart:form.dataset.id,quantities}));}catch{}}
  change({action:seller?'checkout':action,...(seller?{sellerId:seller}:{}),key:form.dataset.key,kind:form.dataset.kind,id:form.dataset.id,expectedRevision:Number(form.dataset.revision),items:[...form.querySelectorAll('[name^=quantity_]')].map(input=>({variantId:input.name.slice(9),quantity:Number(input.value)})),codes:form.querySelector('[name=codes]').value.split(',').map(code=>code.trim()).filter(Boolean)});
  });
  form.querySelectorAll('[data-remove]').forEach(button=>button.addEventListener('click',()=>{form.querySelector('[name="quantity_'+button.dataset.remove+'"]').value='0';form.requestSubmit(form.querySelector('[value=update]'));}));
