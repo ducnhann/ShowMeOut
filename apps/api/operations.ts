@@ -271,7 +271,7 @@ export async function syncCheckout(pool: Pool, scope: Scope, owner: CommerceOwne
     if (orderId && order) await db.query(`INSERT INTO owned_resources(tenant_id,environment,subject,client_id,kind,retailer_id,operation_id,expires_at,state,channel)
       VALUES($1,$2,$3,$4,'order',$5,$6,now()+interval '7 days',$7,$8) ON CONFLICT(tenant_id,environment,kind,retailer_id)
       DO UPDATE SET state=excluded.state`, [scope.tenant, scope.environment, owner.subject, owner.client, orderId, owned.operation_id, order, owned.channel]);
-    if (checkout.status === 'completed' && order) await recordConfirmedOrder(db, scope, order, owned.channel);
+    if (checkout.status === 'completed' && order) await recordConfirmedOrder(db, scope, order, owned.channel, checkout.seller);
   });
   return { checkout, ...(order ? { order } : {}) };
 }

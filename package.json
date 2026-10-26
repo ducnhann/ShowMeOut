@@ -10,6 +10,7 @@
   "scripts": {
     "check": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
+    "test:each": "tsx scripts/test-each.ts",
     "contracts:check": "tsx scripts/check-contracts.ts",
     "db:up": "docker compose up -d --wait",
     "db:migrate": "node --env-file=.env --import tsx scripts/migrate.ts",

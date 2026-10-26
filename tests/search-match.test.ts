@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchesSearch, mergeBounds, parsePriceQuery, searchTerms, wordStartPattern } from '../packages/contracts/search.ts';
+import { matchesSearch, mergeBounds, parsePriceQuery, searchTerms, wordStartPattern, wordStartRegex } from '../packages/contracts/search.ts';
 
 const found = (text: string, query: string) => matchesSearch(text, searchTerms(query));
 
@@ -64,4 +64,25 @@ test('a price condition in the query becomes a bound, not a search word', () => 
   ];
   for (const [query, text, min, max] of cases) assert.deepEqual(parsePriceQuery(query), { text, ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) }, query);
   assert.deepEqual(mergeBounds({ text: '', min: 200000 }, { min: 100000, max: 500000 }), { min: 200000, max: 500000 });
+});
+
+test('a plural finds the singular, a short word finds an id that starts with it, and a term finds its category', () => {
+  assert(found('black skirt m skirt-01-m', 'skirts'));
+  assert(found('floral dress m dress-01-m', 'dresses'));
+  assert(found('laptop backpack black one size bag-03-black-one-size', 'bags'));
+  assert(found('laptop backpack black one size bag-03-black-one-size', 'bag'));
+  assert(found('ribbed tank top white s tank-01-white-s cat:tops', 'tops'));
+  assert(found('running shoes black 40 shoes-02-black-40 cat:shoes', 'shoe'));
+  assert(!found('reduced price tee m', 'reds'));
+  assert(!found('blue tee m cat:tops', 'cat'));
+  assert(!found('blue tee m cat:tops', 'top'), 'a category is found by its own name only');
+});
+
+test('the SQL regular expression has the same alternatives and escapes regex characters', () => {
+  assert.equal(wordStartRegex('tee'), ' (?:tee[ -]|cat:tee[ -])');
+  assert.equal(wordStartRegex('skirts'), ' (?:skirts|skirt|cat:skirts[ -])');
+  assert.equal(wordStartRegex('a.b'), ' (?:a\\.b[ -]|cat:a\\.b[ -])');
+  for (const [text, term] of [['blue tee m', 'tee'], ['black skirt m', 'skirts'], ['x bag-03-black', 'bag'], ['x cat:tops', 'tops']] as const)
+    assert(new RegExp(wordStartRegex(term)).test(' ' + text + ' '), term);
+  assert(!new RegExp(wordStartRegex('red')).test(' reduced price '));
 });

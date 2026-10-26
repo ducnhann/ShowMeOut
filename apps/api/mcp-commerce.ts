@@ -57,7 +57,8 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
     if (raw.type === 'create_cart') return { type: raw.type, items: await lines() };
     if (raw.type === 'cancel_checkout') {
       if (!raw.checkoutId || !raw.expectedRevision) throw new AppError('checkout_revision_required');
-      return { type: raw.type, checkoutId: raw.checkoutId, expectedRevision: raw.expectedRevision };
+      // A shopper on Claude always shops from a cart: a canceled checkout puts its items back there.
+      return { type: raw.type, checkoutId: raw.checkoutId, expectedRevision: raw.expectedRevision, returnToCart: true };
     }
     if (!raw.cartId || !raw.expectedRevision) throw new AppError('cart_revision_required');
     if (raw.type === 'replace_cart') return { type: raw.type, cartId: raw.cartId, expectedRevision: raw.expectedRevision, items: await lines() };

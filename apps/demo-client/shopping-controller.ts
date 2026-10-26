@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { ClientSession } from './auth.ts';
 import type { ClientTransport } from './ucp.ts';
@@ -13,7 +14,7 @@ export type ShoppingState = { cart?: OwnedResource; checkout?: OwnedResource; ch
   unavailable?: boolean; failure?: CommerceReadError['failure'] };
 export type ShoppingOutcome = { state: 'confirmed' | 'pending' | 'rejected'; summary: string; httpStatus: number };
 export const shoppingActionSchema = z.object({
-  action: z.enum(['add','create','update','cancel','checkout','complete']), key: z.string().uuid(),
+  action: z.enum(['add','create','update','cancel','checkout','checkout_all','complete']), key: z.string().uuid(),
   kind: z.enum(['cart','checkout']).optional(), id: z.string().uuid().optional(),
   expectedRevision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
   items: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().min(0).max(20) }).strict()).max(50)
@@ -131,7 +132,7 @@ function outcomeFor(entry: JournalEntry, response: NonNullable<JournalEntry['res
   const checkout = entry.path.startsWith('/checkout-sessions');
   const summary = rejected ? 'Request rejected. ' + details : checkout ?
     response.body.status === 'completed' && response.body.order ? 'Order placed. No payment was collected.' :
-    response.body.status === 'canceled' ? 'Checkout canceled. No payment was collected.' : response.body.status === 'incomplete' ? 'Checkout expired or incomplete. No payment was collected.' : 'Checkout created; retailer review is required. No payment was collected.' :
+    response.body.status === 'canceled' ? 'Checkout canceled. ' + (messages?.some(message => message.code === 'items_returned_to_cart') ? 'Its items are back in your cart. ' : '') + 'No payment was collected.' : response.body.status === 'incomplete' ? 'Checkout expired or incomplete. No payment was collected.' : 'Checkout created; retailer review is required. No payment was collected.' :
     entry.path.endsWith('/cancel') ? 'Cart canceled.' : entry.method === 'POST' ? 'Added to the retailer cart.' : 'Cart updated.';
   return { state: rejected ? 'rejected' : 'confirmed', summary: summary + (!rejected && !checkout && details ? ' ' + details : ''), httpStatus: response.status };
 }
@@ -159,8 +160,57 @@ export async function recoverShoppingAction(journal: CommerceJournal, config: Co
   await bootstrapGuest(config, session.accessToken);
   return finish(journal, config, session, entry);
 }
+// The request key of the n-th shop's checkout in a "check out all shops" action: derived, so a retried action finds and replays the
+// checkouts it already made instead of making more.
+const shopKey = (key: string, n: number) => {
+  const bytes = createHash('sha256').update(`${key}:shop:${n}`).digest(); bytes[6] = (bytes[6]! & 15) | 64; bytes[8] = (bytes[8]! & 63) | 128;
+  const hex = bytes.subarray(0, 16).toString('hex'); return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+};
+const MAX_SHOPS = 8;
+// Every shop of the cart checked out in turn, each with its own checkout and retailer page. Each step is an ordinary one-shop
+// checkout (journaled, recoverable); a step that does not confirm stops the run, and the shops not reached stay in the cart.
+async function checkoutAllShops(journal: CommerceJournal, config: Config, session: ClientSession, action: ShoppingAction): Promise<ShoppingOutcome> {
+  let made = 0;
+  for (let n = 0; n < MAX_SHOPS; n++) {
+    const key = shopKey(action.key, n);
+    const prior = journal.get(session.owner, key);
+    let result: ShoppingOutcome;
+    if (prior) result = await finish(journal, config, session, prior);
+    else {
+      const state = await loadShoppingState(journal, config, session);
+      if (state.unavailable) throw new Error('shopping_unavailable');
+      const cart = state.cart;
+      if (!cart || !cart.body.line_items?.length) break;
+      // The first step runs against the cart the shopper saw; later steps against what the earlier ones left.
+      if (n === 0 && (cart.body.id !== action.id || responseRevision(cart) !== action.expectedRevision)) throw new Error('precondition_failed');
+      const seller = sellerIds(cart.body.line_items)[0];
+      if (!seller) throw new Error('invalid_action');
+      result = await performShoppingAction(journal, config, session, { action: 'checkout', key, kind: 'cart', id: String(cart.body.id),
+        expectedRevision: responseRevision(cart), sellerId: seller });
+    }
+    if (result.state !== 'confirmed') return made ? { ...result, summary: result.summary + ' Checkouts already created stay listed; the other shops are still in the cart.' } : result;
+    made++;
+  }
+  const summary = 'Created a checkout for each of the ' + made + ' shops. Confirm each shop\'s page; no payment is collected.';
+  const state = savedState(journal, session.owner); state.summary = summary; saveState(journal, session.owner, state);
+  return { state: 'confirmed', summary, httpStatus: 200 };
+}
+const sellerIds = (lines: any[]) => [...new Set(lines.map(line => line.seller?.id).filter((id): id is string => typeof id === 'string'))];
 export async function performShoppingAction(journal: CommerceJournal, config: Config, session: ClientSession, input: ShoppingAction): Promise<ShoppingOutcome> {
   const action = shoppingActionSchema.parse(input);
+  if (action.action === 'checkout_all') {
+    if (action.kind !== 'cart' || !action.id) return { state: 'rejected', summary: 'Request rejected. Refresh the shop and review your inputs.', httpStatus: 400 };
+    if (pending(journal, session.owner) && !journal.get(session.owner, shopKey(action.key, 0)))
+      return { state: 'pending', summary: 'Outcome pending. Recover the original request before another change.', httpStatus: 200 };
+    try { await bootstrapGuest(config, session.accessToken); return await checkoutAllShops(journal, config, session, action); }
+    catch {
+      if (pending(journal, session.owner)) return {state:'pending',summary:'Outcome pending. Recover the original request before another change.',httpStatus:200};
+      await loadShoppingState(journal, config, session);
+      const result: ShoppingOutcome = {state:'rejected',summary:'Request rejected or the cart changed. Review the refreshed state before a new explicit action.',httpStatus:409};
+      const state = savedState(journal,session.owner);state.summary=result.summary;saveState(journal,session.owner,state);
+      return result;
+    }
+  }
   const prior = journal.get(session.owner, action.key);
   if (prior?.actionInput !== undefined) {
     if (JSON.stringify(prior.actionInput) !== JSON.stringify(action)) return { state: 'rejected', summary: 'Request key conflicts with a different intent. Recover the original request.', httpStatus: 409 };

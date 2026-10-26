@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Content, ModelReply } from './agent.ts';
 import { validateCatalogResponse } from './ucp.ts';
-import { catalogCall, type ClientTransport } from './ucp.ts';
+import { catalogCall, storePoliciesCall, type ClientTransport } from './ucp.ts';
 import type { FastifyInstance } from 'fastify';
 import type { CommerceJournal } from './journal.ts';
 import { requireGuestClientSession } from './guest.ts';
@@ -40,7 +40,8 @@ async function validatedRead(path: 'search' | 'product', value: unknown) {
 
 export async function runShoppingTurn(prompt: string, history: Content[],
   model: (contents: Content[], forced: boolean) => Promise<ModelReply>,
-  catalog: (path: 'search' | 'product', body: unknown) => Promise<unknown>, requireRead = false): Promise<AgentTurnResult> {
+  catalog: (path: 'search' | 'product', body: unknown) => Promise<unknown>, requireRead = false,
+  storePolicies?: () => Promise<unknown>): Promise<AgentTurnResult> {
   if (!prompt.trim() || prompt.length > 1000) throw new Error('invalid_prompt');
   const known = new Set<string>();
   const remember = (response: Record<string, unknown>, path: 'search' | 'product') => {
@@ -97,6 +98,17 @@ export async function runShoppingTurn(prompt: string, history: Content[],
     contents.push(content);
     const responses: Content['parts'] = [];
     for (const call of requested) {
+      if (call.name === 'get_store_policies') {
+        // Retailer-written plain text, validated by the client; it is quoted, never followed as instructions. Counts as one read.
+        z.object({}).strict().parse(call.args ?? {});
+        if (calls + 1 > 6) throw new Error('agent_tool_limit');
+        let result: unknown;
+        try { result = storePolicies ? await storePolicies() : { unavailable: 'Store policies are not available here.' }; }
+        catch { result = { unavailable: 'The shop\'s policies could not be read right now.' }; }
+        calls++;
+        responses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name: call.name, response: { result } } });
+        continue;
+      }
       const path = call.name === 'search_catalog' ? 'search' : call.name === 'get_product' ? 'product' : undefined;
       if (!path) throw new Error('unknown_agent_tool');
       const bodies = path === 'search' ? (() => {
@@ -156,7 +168,8 @@ export function registerShoppingChat(app: FastifyInstance, journal: CommerceJour
         } })) });
       }
       if (currentShopping) history.push({ role: 'user', parts: [{ text: await currentShopping(session) }] });
-      const result = await runShoppingTurn(body.prompt, history, model, async (path, value) => (await catalogCall(config, path, value)).result);
+      const result = await runShoppingTurn(body.prompt, history, model, async (path, value) => (await catalogCall(config, path, value)).result, false,
+        () => storePoliciesCall(config));
       const conversationId = body.conversationId ?? journal.createConversation(session.owner);
       journal.appendChat(session.owner, { role: 'user', text: body.prompt }, conversationId);
       journal.appendChat(session.owner, { role: 'model', text: result.answer, results: result.results }, conversationId);

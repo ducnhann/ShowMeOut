@@ -117,6 +117,9 @@ export function retailerOperations(origin: string, token: string, allowLocal = f
         ('checkoutId' in operation && outcome.checkout.revision !== operation.expectedRevision + 1) ||
         (operation.type === 'cancel_checkout' ? outcome.checkout.status !== 'canceled' : outcome.checkout.status !== 'requires_buyer')))
         throw new AppError('retailer_response_rejected', 502);
+      // Only a canceled checkout hands lines back, and only to an open cart.
+      if (outcome.cart && ((operation && (operation.type !== 'cancel_checkout' || !operation.returnToCart)) || outcome.cart.status !== 'active' || outcome.checkout.status !== 'canceled'))
+        throw new AppError('retailer_response_rejected', 502);
     } else if (operation && (checkoutOperation || ('cartId' in operation && outcome.cart.id !== operation.cartId) ||
       ('cartId' in operation && outcome.cart.revision !== operation.expectedRevision + 1) ||
       (operation.type === 'cancel_cart' ? outcome.cart.status !== 'canceled' : outcome.cart.status !== 'active')))

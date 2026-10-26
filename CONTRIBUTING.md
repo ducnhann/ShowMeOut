@@ -18,7 +18,7 @@ pnpm --version
 pnpm install --frozen-lockfile
 pnpm check
 pnpm contracts:check
-pnpm test
+pnpm test:each   # one test file at a time; use this on Windows, where `pnpm test` can hang
 pnpm audit --prod --audit-level high
 ```
 

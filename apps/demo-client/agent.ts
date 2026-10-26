@@ -10,6 +10,8 @@ const tools = [{ functionDeclarations: [
     parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' }, queries: { type: 'ARRAY', items: { type: 'STRING' }, maxItems: 5 } } } },
   { name: 'get_product', description: 'Get live details for a product or variant ID returned by search_catalog.',
     parameters: { type: 'OBJECT', properties: { id: { type: 'STRING' } }, required: ['id'] } },
+  { name: 'get_store_policies', description: 'Read the shop\'s current shipping, returns and contact information and its FAQ, as plain text the retailer wrote. Call it when the shopper asks about delivery, shipping fees or times, returns, exchanges, how to contact the shop or other store questions.',
+    parameters: { type: 'OBJECT', properties: {} } },
 ] }];
 
 export async function runAgent(prompt: string, model: (contents: Content[], forced: boolean) => Promise<ModelReply>,

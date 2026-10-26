@@ -177,3 +177,48 @@ test('web agent: checkout of one shop in a two-shop cart creates only that shop\
     assert(!page.includes('Open ShowMeOut Official'),'no retailer link for the shop not yet paid');
   }finally{await client?.close();await f.close();await rm(directory,{recursive:true,force:true});}
 });
+
+test('web agent: "Check out all shops" gives every shop its own checkout and page, and a retried request makes no more', { timeout: 120000 }, async () => {
+  await twoShopWebAgent(async ({ page, act, ids }) => {
+    const created = await act({ action: 'create', key: randomUUID(), items: [{ variantId: ids.official, quantity: 1 }, { variantId: ids.pho, quantity: 2 }] });
+    assert.equal(created.body.state, 'confirmed', JSON.stringify(created.body));
+    let html = await page(); const cart = cartOf(html);
+    assert.match(html, /value="checkout_all">Check out all 2 shops/);
+    const all = { action: 'checkout_all', kind: 'cart', id: cart.id, key: randomUUID(), expectedRevision: cart.revision };
+    const done = await act(all);
+    assert.equal(done.body.state, 'confirmed', JSON.stringify(done.body)); assert.match(done.body.summary, /each of the 2 shops/);
+    html = await page();
+    const links = handoffs(html);
+    assert.equal(links.length, 2); assert.equal(new Set(links).size, 2);
+    assert.match(html, /Checkout · Street Style Shop/); assert.match(html, /Checkout · ShowMeOut Official/);
+    assert.doesNotMatch(html, /data-kind="cart"/, 'nothing is left in the cart');
+    // The same request again (a lost answer, a double click) replays the two checkouts instead of making new ones.
+    const again = await act(all);
+    assert.equal(again.body.state, 'confirmed', JSON.stringify(again.body));
+    assert.deepEqual(handoffs(await page()).sort(), [...links].sort());
+    // A stale "all shops" request against a cart that changed is refused before anything is checked out.
+    const fresh = await act({ action: 'create', key: randomUUID(), items: [{ variantId: ids.official, quantity: 1 }, { variantId: ids.pho, quantity: 1 }] });
+    assert.equal(fresh.body.state, 'confirmed', JSON.stringify(fresh.body));
+    const next = cartOf(await page());
+    const stale = await act({ action: 'checkout_all', kind: 'cart', id: next.id, key: randomUUID(), expectedRevision: next.revision + 5 });
+    assert.equal(stale.body.state, 'rejected'); assert.equal(handoffs(await page()).length, 2);
+  });
+});
+
+test('web agent: canceling one shop\'s checkout puts its items back in the cart instead of losing them', { timeout: 120000 }, async () => {
+  await twoShopWebAgent(async ({ page, act, ids }) => {
+    await act({ action: 'create', key: randomUUID(), items: [{ variantId: ids.official, quantity: 1 }, { variantId: ids.pho, quantity: 2 }] });
+    let html = await page(); const cart = cartOf(html);
+    assert.equal((await act({ action: 'checkout', kind: 'cart', id: cart.id, key: randomUUID(), expectedRevision: cart.revision, sellerId: 'street-style' })).body.state, 'confirmed');
+    html = await page();
+    const checkout = html.match(/data-kind="checkout" data-id="([^"]+)" data-revision="(\d+)"/)!;
+    const canceled = await act({ action: 'cancel', kind: 'checkout', id: checkout[1], key: randomUUID(), expectedRevision: Number(checkout[2]) });
+    assert.equal(canceled.body.state, 'confirmed', JSON.stringify(canceled.body));
+    assert.match(canceled.body.summary, /Checkout canceled\. Its items are back in your cart\. No payment was collected\./);
+    html = await page();
+    assert.equal(handoffs(html).length, 0, 'the canceled checkout has no retailer link left');
+    // Both shops are in the open cart again, each with its own checkout button.
+    assert.match(html, /value="checkout:smo-official"/); assert.match(html, /value="checkout:street-style"/);
+    assert.match(html, /name="quantity_[^"]+" aria-label="[^"]+" type="number" min="0" max="20" value="2"/);
+  });
+});

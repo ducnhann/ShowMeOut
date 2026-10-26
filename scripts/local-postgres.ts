@@ -1,4 +1,4 @@
-import { mkdir, cp, access, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdir, cp, access, readFile, writeFile, rm, chown, readdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import path from 'node:path';
@@ -17,6 +17,24 @@ export async function availablePort() {
   const port = address.port;
   await new Promise<void>((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
   return port;
+}
+// Postgres refuses to run as root. Run as root on Linux (a container, CI image or sudo), embedded-postgres starts it as the system
+// user "postgres" instead, which cannot write a data directory root just created or copied. Hand the data directory to that user
+// (the whole tree, for a copied cold snapshot). Not root, or Windows: nothing to do.
+async function ownForPostgres(directory: string) {
+  if (process.platform === 'win32' || process.getuid?.() !== 0) return;
+  const id = async (flag: string) => Number((await promisify(execFile)('id', [flag, 'postgres'])).stdout.trim());
+  const [uid, gid] = await Promise.all([id('-u'), id('-g')]).catch(() => {
+    throw new Error('Running as root needs a "postgres" system user for the embedded database (for example: useradd --system postgres).');
+  });
+  const walk = async (target: string): Promise<void> => {
+    await chown(target, uid, gid);
+    for (const entry of await readdir(target, { withFileTypes: true }).catch(() => [])) {
+      const child = path.join(target, entry.name);
+      if (entry.isDirectory()) await walk(child); else await chown(child, uid, gid);
+    }
+  };
+  await mkdir(directory, { recursive: true }); await walk(directory);
 }
 // On Windows the bundled stop is not reliable; stop through pg_ctl for exactly this data directory.
 async function windowsStop(postgres: EmbeddedPostgres, directory: string) {
@@ -43,6 +61,7 @@ export async function localPostgres(snapshot?: { directory: string; password: st
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     await cp(snapshot.directory, directory, { recursive: true, errorOnExist: true, force: false });
   }
+  await ownForPostgres(directory);
   const postgres = new EmbeddedPostgres({ databaseDir: directory, user: 'postgres', password, port,
     persistent: true, authMethod: 'scram-sha-256', createPostgresUser: false,
     initdbFlags: ['--locale=C', '--encoding=UTF8'],
@@ -82,6 +101,7 @@ export async function persistentPostgres(options: { root?: string; reset?: boole
   const state: LiveState = existing && saved ? saved : { password: randomUUID(), retailerToken: randomUUID() };
   if (!existing) { await rm(directory, { recursive: true, force: true }); await writeFile(statePath, JSON.stringify(state), { mode: 0o600 }); }
   const port = await availablePort();
+  await ownForPostgres(directory);
   const postgres = new EmbeddedPostgres({ databaseDir: directory, user: 'postgres', password: state.password, port,
     persistent: true, authMethod: 'scram-sha-256', createPostgresUser: false,
     initdbFlags: ['--locale=C', '--encoding=UTF8'],

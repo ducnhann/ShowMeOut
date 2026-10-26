@@ -203,7 +203,37 @@ async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: str
     return { status: 'succeeded', checkout: checkoutView(row) };
   }
   const row = (await db.query("UPDATE checkouts SET status='canceled',revision=revision+1,updated_at=now() WHERE id=$1 RETURNING *", [input.checkoutId])).rows[0];
-  return { status: 'succeeded', checkout: checkoutView(row) };
+  const returned = 'returnToCart' in input && input.returnToCart ? await returnLines(db, input.ownerKey, checkout.cart_id) : undefined;
+  return { status: 'succeeded', checkout: checkoutView(row), ...(returned ? { cart: cartView(returned) } : {}) };
+}
+
+// A canceled checkout puts its lines back where the shopper keeps shopping: into their open cart (quantities of the same item add
+// up), or into a new open cart when there is none. The returned lines are priced again like any add; the open cart's other lines keep
+// the prices they had, so another shop's stale line never stops the return. Promotions and the voucher are worked out again for the
+// whole cart. If the returned lines cannot be priced now (sold out, gone, cart expired) the checkout is still canceled and nothing
+// is put back.
+async function returnLines(db: PoolClient, ownerKey: string, cartId: string) {
+  type Line = { variantId: string; title: string; quantity: number; unitPrice: number };
+  const own = (await db.query('SELECT * FROM carts WHERE id=$1 AND owner_key=$2', [cartId, ownerKey])).rows[0];
+  if (!own?.items?.length || new Date(own.expires_at) <= new Date()) return undefined;
+  await db.query("UPDATE carts SET status='canceled',revision=revision+1,updated_at=now() WHERE owner_key=$1 AND status='active' AND expires_at<=now()", [ownerKey]);
+  const open = (await db.query("SELECT * FROM carts WHERE owner_key=$1 AND status='active' FOR UPDATE", [ownerKey])).rows[0];
+  const kept = (open?.items ?? []) as Line[], back = own.items as Line[];
+  const priced = await priceLines(db, back.map(line => ({ variantId: line.variantId,
+    quantity: line.quantity + (kept.find(row => row.variantId === line.variantId)?.quantity ?? 0) })));
+  if ('error' in priced) return undefined;
+  const others = kept.filter(row => !back.some(line => line.variantId === row.variantId));
+  const facts = await storedFacts(db, others);
+  if ('error' in facts) return undefined;
+  const lines = [...others, ...priced.lines];
+  const subtotal = lines.reduce((sum, line) => sum + line.quantity * Number(line.unitPrice), 0);
+  const voucher = discounts(((open ?? own).voucher_codes ?? []) as string[], [...facts, ...priced.facts]);
+  const values = [JSON.stringify(lines), subtotal, voucher.discount, JSON.stringify(voucher.codes), JSON.stringify(voucher.results),
+    JSON.stringify(voucher.promotions)];
+  if (open) return (await db.query(`UPDATE carts SET items=$1,subtotal=$2,discount=$3,total=$2::bigint-$3::bigint,voucher_codes=$4,voucher_results=$5,
+    promotions=$6,revision=revision+1,updated_at=now() WHERE id=$7 RETURNING *`, [...values, open.id])).rows[0];
+  return (await db.query(`INSERT INTO carts(owner_key,status,currency,items,subtotal,discount,total,voucher_codes,voucher_results,promotions,expires_at)
+    VALUES($1,'active','VND',$2,$3,$4,$3::bigint-$4::bigint,$5,$6,$7,$8) RETURNING *`, [ownerKey, ...values, own.expires_at])).rows[0];
 }
 
 export async function executeRetailerOperation(pool: Pool, raw: unknown, hostedOrigin = 'https://retailer.example') {

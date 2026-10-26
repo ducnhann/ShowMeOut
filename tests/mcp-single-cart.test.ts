@@ -127,6 +127,15 @@ test('one MCP shopping session keeps one cart: grouped search, active cart, refu
     assert.deepEqual((await run('get_active_cart', { shoppingSession: session })).value, { cart: null });
     assert.equal((await run('prepare_mutation', { shoppingSession: session, type: 'create_cart', items: [{ variantId: jeans.id, quantity: 1 }] })).error, false);
 
+    // Canceling that checkout puts its items back: the view shows the open cart again and the session has its cart back.
+    const placed = (await run('execute_mutation', { shoppingSession: session, id: checkout.id })).value.outcome.checkout as { id: string; revision: number };
+    const cancel = (await run('prepare_mutation', { shoppingSession: session, type: 'cancel_checkout', checkoutId: placed.id, expectedRevision: placed.revision })).value;
+    const canceled = await run('execute_mutation', { shoppingSession: session, id: cancel.id });
+    assert.equal(canceled.value.outcome.checkout.status, 'canceled'); assert.equal(canceled.structured?.kind, 'cart');
+    const returned = canceled.value.outcome.cart as Cart;
+    assert.deepEqual(returned.items.map(line => line.quantity), merged.items.map(line => line.quantity)); assert.equal(returned.total, merged.total);
+    assert.equal((await run('get_active_cart', { shoppingSession: session })).value.cart.id, returned.id);
+
     // Neither the session nor the queries reach the request log.
     const logText = JSON.stringify(logged);
     for (const hidden of [session, other, 'jeans', shirt.id]) assert(!logText.includes(hidden), hidden);

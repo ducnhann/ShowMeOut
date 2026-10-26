@@ -20,9 +20,10 @@ const statusSchema=z.object({catalog:z.object({generation:z.number(),source_revi
   quarantine:z.array(z.object({import_id:z.string().uuid(),source_id:z.string().max(120),reason:z.string().max(200)})).max(100),
   quarantineReasons:z.array(z.object({reason:z.string().max(200),count:z.number().int().nonnegative()})).max(50).optional()});
 const channelSchema=z.enum(['claude','web_agent','unknown']),isoSchema=z.string().datetime();
-const ordersSchema=z.object({synthetic:z.literal(true),days:z.union([z.literal(7),z.literal(30),z.literal(90)]),channel:channelSchema.nullable(),status:z.enum(['placed','canceled']).nullable(),from:isoSchema,to:isoSchema,
-  orders:z.array(z.object({order_id:z.string().uuid(),status:z.enum(['placed','canceled']),amount:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),currency:z.literal('VND'),placed_at:isoSchema,channel:channelSchema}).strict()).max(100),truncated:z.boolean(),
-  uncertain:z.array(z.object({id:z.string().uuid(),state:z.enum(['executing','unknown_outcome']),channel:channelSchema,dispatched_at:isoSchema}).strict()).max(100),uncertainTruncated:z.boolean()}).strict();
+const ordersSchema=z.object({synthetic:z.literal(true),days:z.union([z.literal(7),z.literal(30),z.literal(90)]),channel:channelSchema.nullable(),status:z.enum(['placed','canceled']).nullable(),seller:z.string().max(64).nullable(),sellers:z.array(z.object({id:z.string().max(64),name:z.string().max(120)}).strict()).max(50),from:isoSchema,to:isoSchema,
+  orders:z.array(z.object({order_id:z.string().uuid(),status:z.enum(['placed','canceled']),amount:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),currency:z.literal('VND'),placed_at:isoSchema,channel:channelSchema,seller_id:z.string().max(64).nullable(),seller_name:z.string().max(120).nullable()}).strict()).max(100),truncated:z.boolean(),
+  uncertain:z.array(z.object({id:z.string().uuid(),state:z.enum(['executing','unknown_outcome']),channel:channelSchema,dispatched_at:isoSchema}).strict()).max(100),uncertainTruncated:z.boolean(),
+  failedCheckouts:z.array(z.object({error:z.string().regex(/^[a-z][a-z0-9_]{0,119}$/),channel:channelSchema,count:z.number().int().positive(),last_at:isoSchema}).strict()).max(50).default([])}).strict();
 export type Orders=z.infer<typeof ordersSchema>;
 const storePoliciesSchema=z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policies:StorePoliciesSchema}).strict(),z.object({state:z.literal('not_configured')}).strict()]);
 export async function retailerPortal(options:{origin:string;middlewareOrigin:string;login:Omit<LoginConfig,'origin'|'scopes'|'returnPath'|'namespace'>;journalPath?:string;
@@ -75,9 +76,9 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const channels=route==='/channels'||route==='/'?{policy:ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels')),history:(await optional('/admin/channels/history',ChannelHistorySchema))?.history,
       readiness:{catalogActivated:!!status.catalog?.activated_at,sourceState:source.state,checkoutState:(await optional('/admin/checkout-policy',z.object({state:z.enum(['connected','not_configured'])})))?.state,
         commerceControls:(await optional('/admin/commerce-controls',z.object({controls:z.array(z.object({capability:z.enum(['cart','checkout']),writesEnabled:z.boolean()})).max(10)})))?.controls}}:undefined;
-    const query=z.object({days:z.enum(['7','30','90']).optional(),...(route==='/orders'?{channel:z.enum(['','claude','web_agent','unknown']).optional(),status:z.enum(['','placed','canceled']).optional()}:{})}).strict().parse(request.query);
+    const query=z.object({days:z.enum(['7','30','90']).optional(),...(route==='/orders'?{channel:z.enum(['','claude','web_agent','unknown']).optional(),status:z.enum(['','placed','canceled']).optional(),seller:z.string().regex(/^(|unknown|[a-z0-9][a-z0-9_-]{0,63})$/).optional()}:{})}).strict().parse(request.query);
     const sales=route==='/'?SalesSchema.parse(await call(session.accessToken,'/admin/sales?days='+(query.days??'7'))):undefined;
-    const orders=route==='/orders'?ordersSchema.parse(await call(session.accessToken,'/admin/orders?'+new URLSearchParams(Object.entries({days:query.days??'7',channel:query.channel,status:query.status}).filter((entry):entry is [string,string]=>Boolean(entry[1]))))):undefined;
+    const orders=route==='/orders'?ordersSchema.parse(await call(session.accessToken,'/admin/orders?'+new URLSearchParams(Object.entries({days:query.days??'7',channel:query.channel,status:query.status,seller:query.seller}).filter((entry):entry is [string,string]=>Boolean(entry[1]))))):undefined;
     const operations=route==='/operations'?await loadOperations(path=>call(session.accessToken,path)):undefined;
     return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy,channels,sales,undefined,orders,storePolicies,operations));
   });

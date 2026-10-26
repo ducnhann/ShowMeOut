@@ -33,7 +33,7 @@ Use Node 22.14–24 and pnpm 11.19.0:
 pnpm install --frozen-lockfile
 pnpm check
 pnpm contracts:check
-pnpm test
+pnpm test:each   # or `pnpm test`; test:each runs one file at a time and does not hang on Windows
 pnpm demo
 ```
 

@@ -119,6 +119,15 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
         const convertingCart = kind === 'checkout' && action === 'create' && Boolean(input.cart_id);
         if ((!convertingCart && ['buyer','context','signals','attribution'].some(field => input[field] !== undefined)) ||
           (input.payment && Object.keys(input.payment).length)) throw new AppError('unsupported_field');
+        // A checkout made from a cart the shopper built hands its items back to the cart when canceled. A direct checkout (line items
+        // only, its cart made for it under the request's key) does not, so a platform that never uses carts is not left with one.
+        const fromShopperCart = async (checkoutId: string) => scoped(pool, scope, async db => {
+          const owned = (await db.query(`SELECT operation_id,state->>'cartId' AS cart FROM owned_resources WHERE subject=$1 AND client_id=$2 AND kind='checkout' AND retailer_id=$3`,
+            [owner.subject, owner.client, checkoutId])).rows[0];
+          if (!owned) return false;
+          return !(await db.query(`SELECT 1 FROM owned_resources WHERE subject=$1 AND client_id=$2 AND kind='cart' AND retailer_id::text=$3 AND operation_id=$4`,
+            [owner.subject, owner.client, owned.cart, operationId(`${owned.operation_id}:cart`)])).rowCount;
+        });
         const load = async () => kind === 'cart' ? await readCart(pool, scope, owner, id!, config.retailer) :
           (await syncCheckout(pool, scope, owner, id!, config.retailer)).checkout;
         if (action === 'read') {
@@ -211,11 +220,15 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
             const revision = expectedRevision ?? current.revision as number;
             if (kind === 'cart') return action === 'cancel' ? { type: 'cancel_cart', cartId: id!, expectedRevision: revision } :
               { type: 'replace_cart', cartId: id!, expectedRevision: revision, items: await mappedLines(), codes: codes(current) };
-            return action === 'cancel' ? { type: 'cancel_checkout', checkoutId: id!, expectedRevision: revision } :
+            return action === 'cancel' ? { type: 'cancel_checkout', checkoutId: id!, expectedRevision: revision, ...(await fromShopperCart(id!) ? { returnToCart: true as const } : {}) } :
               { type: 'update_checkout', checkoutId: id!, expectedRevision: revision, items: await mappedLines(), codes: codes(current.cart) };
           });
-          if (outcome.status === 'succeeded') resource = kind === 'cart' ? outcome.cart :
-            (await syncCheckout(pool, scope, owner, outcome.checkout.id, config.retailer)).checkout;
+          if (outcome.status === 'succeeded') {
+            resource = kind === 'cart' ? outcome.cart : (await syncCheckout(pool, scope, owner, outcome.checkout.id, config.retailer)).checkout;
+            // A canceled checkout's lines went back to the shopper's open cart.
+            if (kind === 'checkout' && action === 'cancel' && 'cart' in outcome && outcome.cart)
+              messages = [{ type: 'info', code: 'items_returned_to_cart', content: 'Its items are back in your cart.' }];
+          }
           else if (id) {
             resource = await load(); messages = [{ type: 'error', code: outcome.error, content: outcome.error, severity: 'recoverable' }];
           } else throw new AppError(String(outcome.error), 409);

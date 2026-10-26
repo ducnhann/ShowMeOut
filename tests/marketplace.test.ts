@@ -80,7 +80,7 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     assert((await searchCatalog(pool, scope, 'tee tren 150k', 50)).every(row => row.priceMinor! >= 150000));
     assert.equal((await searchCatalog(pool, scope, 'tee', 50, undefined, { min: 200000 })).every(row => row.priceMinor! >= 200000), true);
     assert.equal((await searchCatalog(pool, scope, 'tee over 5 million', 50)).length, 0);
-    assert.equal((await searchCatalog(pool, scope, 'black jacket', 50)).length, 0); // The jackets are olive and denim blue.
+    assert.equal((await searchCatalog(pool, scope, 'red jacket', 50)).length, 0); // No jacket comes in red.
     assert.equal((await searchCatalog(pool, scope, 'black hoodie', 1)).find(row => row.seller?.id === 'street-style' && row.options?.size === 'L')?.availability, 'out_of_stock');
 
     // The retailer prices each offer from its own snapshot and applies the bundle before SAVE10.

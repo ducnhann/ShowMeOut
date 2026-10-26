@@ -140,10 +140,14 @@ test('checking out one seller leaves the other sellers\' lines, prices and promo
     assert.equal((await run({ type: 'create_checkout', cartId: cart.id, expectedRevision: rest.revision, sellerId: 'depot-24h' })).error, 'out_of_stock');
     const kept = await client.getCheckout(official.checkout.id, ownerKey) as Record<string, any>;
     assert.equal(kept.status, 'requires_buyer'); assert.equal(kept.total, official.checkout.total);
-    // Canceling the official checkout does not touch the cart left for the other seller either.
-    const canceled = await run({ type: 'cancel_checkout', checkoutId: official.checkout.id, expectedRevision: official.checkout.revision });
+    // Canceling the official checkout puts its tee back in the open cart; the other seller's stale lines keep their price and do not
+    // stop the return.
+    const canceled = await run({ type: 'cancel_checkout', checkoutId: official.checkout.id, expectedRevision: official.checkout.revision, returnToCart: true });
     assert.equal(canceled.checkout.status, 'canceled');
-    assert.deepEqual((await client.getCart(cart.id, ownerKey) as Record<string, any>).items, rest.items);
+    assert.equal(canceled.cart.id, cart.id); assert.equal(canceled.cart.revision, rest.revision + 1);
+    const back = await client.getCart(cart.id, ownerKey) as Record<string, any>;
+    assert.deepEqual(back.items, [...rest.items, ...official.checkout.cart.items]);
+    assert.deepEqual(back.promotions, cart.promotions); assert.equal(back.total, cart.total);
   } finally {
     await retailer.close(); await retailerDb.end();
     await pg.postgres.stop(); await rm(pg.directory, { recursive: true, force: true });
@@ -243,6 +247,49 @@ test('MCP: create_checkout without a seller on a two-seller cart returns both ch
     assert.equal((await retailerDb.query('SELECT count(*)::int AS n FROM checkouts')).rows[0].n, checkouts);
   } finally {
     await agent?.close(); await mcp?.close(); await retailer.close(); await pool.end(); await retailerDb.end();
+    await pg.postgres.stop(); await rm(pg.directory, { recursive: true, force: true });
+  }
+});
+
+// Changing one's mind about a shop must not lose its items: canceling a checkout puts them back in the cart the shopper keeps shopping in.
+test('a canceled checkout puts its items back: into the open cart, adding up the same item, or into a new open cart', { timeout: 120000 }, async () => {
+  const pg = await localPostgres(); const retailerDb = database(pg.retailerUrl); const token = randomUUID() + randomUUID();
+  const retailer = retailerServer(retailerDb, token, { hostedOrigin: 'https://retailer.example' });
+  try {
+    await seedRetailer(retailerDb, marketplaceRetailerItems(), 3);
+    const origin = await retailer.listen({ host: '127.0.0.1', port: 0 });
+    const client = retailerOperations(origin, token, true, 'https://retailer.example');
+    const ownerKey = 'return-owner';
+    const run = (operation: Record<string, unknown>) => client.execute({ operationId: randomUUID(), ownerKey, ...operation } as never) as Promise<Record<string, any>>;
+    // One shop only: its cart becomes the checkout, so there is no open cart left; canceling opens a new one with the same lines.
+    const single = (await run({ type: 'create_cart', items: [{ variantId: 'shirt-01-M~street-style', quantity: 2 }], codes: ['SAVE10'] })).cart;
+    const checkout = (await run({ type: 'create_checkout', cartId: single.id, expectedRevision: single.revision })).checkout;
+    assert.equal(checkout.cartId, single.id);
+    const canceled = await run({ type: 'cancel_checkout', checkoutId: checkout.id, expectedRevision: checkout.revision, returnToCart: true });
+    assert.equal(canceled.checkout.status, 'canceled'); assert.notEqual(canceled.cart.id, single.id);
+    assert.equal(canceled.cart.status, 'active'); assert.deepEqual(canceled.cart.items, single.items); assert.equal(canceled.cart.total, single.total);
+    assert.deepEqual(canceled.cart.vouchers, single.vouchers);
+    // The shopper adds the same tee again and checks out a second time; after another cancel the quantities add up in the open cart.
+    const reopened = canceled.cart;
+    const again = (await run({ type: 'create_checkout', cartId: reopened.id, expectedRevision: reopened.revision })).checkout;
+    const fresh = (await run({ type: 'create_cart', items: [{ variantId: 'shirt-01-M~street-style', quantity: 1 }, { variantId: 'shirt-01-M', quantity: 1 }] })).cart;
+    const merged = await run({ type: 'cancel_checkout', checkoutId: again.id, expectedRevision: again.revision, returnToCart: true });
+    assert.equal(merged.cart.id, fresh.id); assert.equal(merged.cart.revision, fresh.revision + 1);
+    assert.deepEqual(merged.cart.items.map((line: { variantId: string; quantity: number }) => [line.variantId, line.quantity]), [['shirt-01-M', 1], ['shirt-01-M~street-style', 3]]);
+    // Without returnToCart (a direct checkout) a cancel puts nothing back.
+    const direct = (await run({ type: 'create_checkout', cartId: fresh.id, expectedRevision: merged.cart.revision, sellerId: 'street-style' })).checkout;
+    const plain = await run({ type: 'cancel_checkout', checkoutId: direct.id, expectedRevision: direct.revision });
+    assert.equal(plain.checkout.status, 'canceled'); assert.equal(plain.cart, undefined);
+    assert.deepEqual((await client.getCart(fresh.id, ownerKey) as Record<string, any>).items.map((line: { variantId: string }) => line.variantId), ['shirt-01-M']);
+    // A sold-out item cannot go back: the checkout is still canceled and the open cart is left as it was.
+    const third = (await run({ type: 'create_checkout', cartId: fresh.id, expectedRevision: merged.cart.revision + 1 })).checkout;
+    const left = await client.getCart(fresh.id, ownerKey) as Record<string, any>;
+    await seedRetailer(retailerDb, marketplaceRetailerItems().map(item => item.ma_bien_the === 'shirt-01-M' ? { ...item, ton_kho: 'tam_het' as const } : item), 4);
+    const soldOut = await run({ type: 'cancel_checkout', checkoutId: third.id, expectedRevision: third.revision, returnToCart: true });
+    assert.equal(soldOut.checkout.status, 'canceled'); assert.equal(soldOut.cart, undefined);
+    assert.deepEqual(await client.getCart(fresh.id, ownerKey), left);
+  } finally {
+    await retailer.close(); await retailerDb.end();
     await pg.postgres.stop(); await rm(pg.directory, { recursive: true, force: true });
   }
 });

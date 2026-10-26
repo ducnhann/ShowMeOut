@@ -67,12 +67,14 @@ let api: ReturnType<typeof apiServer> | undefined; let portal: Awaited<ReturnTyp
 try {
   // The first start seeds the fixture. A saved database keeps its retailer data; only a changed fixture (for example a new
   // RETAILER_HOSTED_ORIGIN in the picture addresses, or the English catalog) is added as the next snapshot revision. Its items
-  // carry that revision too: the import refuses an item whose content changed under the revision it already has.
+  // carry that revision too: the import refuses an item whose content changed under the revision it already has. The first
+  // seed is revision 3 with items of revision 3.
   const assetOrigin = anyCommerce ? hostedOrigin : undefined;
   const latest = (await retailerDb.query(`SELECT revision::int AS revision, (items->0->>'revision')::int AS "itemRevision" FROM snapshots
     ORDER BY revision DESC LIMIT 1`)).rows[0] as { revision: number; itemRevision: number | null } | undefined;
-  const same = latest && (await retailerDb.query('SELECT items = $2::jsonb AS same FROM snapshots WHERE revision = $1',
-    [latest.revision, JSON.stringify(marketplaceRetailerItems(assetOrigin, latest.itemRevision ?? latest.revision))])).rows[0].same as boolean;
+  // A snapshot whose items do not carry its own revision (written by an earlier start before this rule) is never reused.
+  const same = latest && latest.itemRevision === latest.revision && (await retailerDb.query('SELECT items = $2::jsonb AS same FROM snapshots WHERE revision = $1',
+    [latest.revision, JSON.stringify(marketplaceRetailerItems(assetOrigin, latest.revision))])).rows[0].same as boolean;
   if (!latest) await seedRetailer(retailerDb, marketplaceRetailerItems(assetOrigin), 3);
   else if (!same) await seedRetailer(retailerDb, marketplaceRetailerItems(assetOrigin, latest.revision + 1), latest.revision + 1);
   if (anyCommerce && process.env.DEMO_BUYER_SUBJECT && process.env.DEMO_BUYER_SECRET) await seedBuyer(retailerDb, process.env.DEMO_BUYER_SUBJECT!, process.env.DEMO_BUYER_SECRET!);

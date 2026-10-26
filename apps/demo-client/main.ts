@@ -71,7 +71,7 @@ app.get('/.well-known/ucp', async () => platformProfile(commerce));
 app.get('/assets/product-placeholder.svg', async (_request, reply) => reply.type('image/svg+xml').send(productPlaceholder));
 app.get('/assets/shopping.js', async (_request, reply) => reply.type('text/javascript').send(shoppingScript));
 app.get('/assets/product-art.svg', async (request, reply) => {
-  const input = z.object({ category: z.enum(['tops','bottoms','dresses','socks','accessories']), color: z.string().max(40).optional() }).strict().parse(request.query);
+  const input = z.object({ category: z.enum(['tops','bottoms','dresses','socks','shoes','accessories']), color: z.string().max(40).optional() }).strict().parse(request.query);
   return reply.type('image/svg+xml').send(productArt(input));
 });
 if (journal && options.guestShopping) registerShoppingChat(app, journal, config, options.model ?? gemini, chatAvailable,

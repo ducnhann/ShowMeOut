@@ -19,6 +19,7 @@ export function overviewAttention(source:Source,status?:Status,channels?:Channel
   const last=status?.imports[0];
   if(last&&last.quarantined>0)items.push({text:`${plural(last.quarantined,'record')} quarantined in the last import.`,href:'/imports',action:'Review quarantined records'});
   if(sales&&sales.pendingCount>0)items.push({text:`${plural(sales.pendingCount,'uncertain checkout request')} in the last ${sales.days} days.`,href:'/orders',action:'Review orders'});
+  if(sales&&sales.failedCheckoutCount>0)items.push({text:`${plural(sales.failedCheckoutCount,'failed checkout')} in the last ${sales.days} days.`,href:'/orders',action:'See why checkouts failed'});
   if(channels&&!channels.channels.claude&&!channels.channels.web_agent)items.push({text:'No AI channel is enabled. Shoppers cannot discover products or start new shopping actions.',href:'/channels',action:'Open AI channels'});
   return items;
 }
