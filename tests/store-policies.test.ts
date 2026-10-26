@@ -102,3 +102,25 @@ test('operator edits store policies in the portal with CSRF, revision and escapi
     assert.deepEqual((await call({shoppingSession:session})).structuredContent,stored);
   }finally{await client.close();await f.close();}
 });
+
+test('the web agent reads the same store policies over the UCP endpoint, behind the platform and web agent channel gates',{timeout:120000},async()=>{
+  const f=await portalFixture('https://operator.example','https://retailer.example');
+  try{
+    const {storePoliciesCall}=await import('../apps/demo-client/ucp.ts');
+    const platformProfileUrl='https://platform.example/.well-known/ucp',agent={'ucp-agent':`profile="${platformProfileUrl}"`,'request-id':randomUUID()};
+    const get=(headers:Record<string,string>,query='')=>fetch(f.apiOrigin+'/ucp/store-policies'+query,{headers});
+    const stored=await(await fetch(f.checkoutOrigin+'/commerce/store-policies',{headers:{authorization:'Bearer '+f.checkoutProof}})).json() as any;
+    // A new scope starts with the web agent channel closed.
+    const closed=await get(agent);assert.equal(closed.status,403);assert.match(await closed.text(),/channel_disabled/);
+    await setChannelPolicy(f.pool,f.scope,{expectedRevision:(await channelPolicy(f.pool,f.scope)).revision,channels:{claude:false,web_agent:true}},'store-policies-ucp');
+    const open=await get(agent);assert.equal(open.status,200);assert.equal(open.headers.get('cache-control'),'no-store');assert.deepEqual(await open.json(),stored);
+    assert.equal((await get({...agent,'ucp-agent':'profile="https://evil.example/.well-known/ucp"'})).status,400);
+    assert.equal((await get({'ucp-agent':agent['ucp-agent']})).status,400);
+    assert.equal((await get(agent,'?revision=1')).status,400);
+    // The client negotiates the endpoint from the business profile, then validates the policy text it gets back.
+    const transport=async(url:string,method:string,headers:Record<string,string>)=>{const response=await fetch(url,{method,headers});return {status:response.status,body:await response.json()};};
+    const loadProfile=async()=>(await fetch(f.apiOrigin+'/.well-known/ucp')).json();
+    const read=await storePoliciesCall({businessProfileUrl:f.apiOrigin+'/.well-known/ucp',platformProfileUrl,transport:transport as any,loadProfile:loadProfile as any});
+    assert.deepEqual(read,stored);
+  }finally{await f.close();}
+});

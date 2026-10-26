@@ -244,7 +244,7 @@ test('Gemini uses the shared instruction, read-only declarations and explicit mo
   globalThis.fetch = async (_url, init) => { request = JSON.parse(String(init?.body)); return new Response(JSON.stringify(text('Hello!'))); };
   await gemini([], false);
   assert.equal(request.systemInstruction.parts[0].text, shoppingSystemInstruction);
-  assert.deepEqual(request.tools[0].functionDeclarations.map((tool: { name: string }) => tool.name), ['search_catalog', 'get_product']);
+  assert.deepEqual(request.tools[0].functionDeclarations.map((tool: { name: string }) => tool.name), ['search_catalog', 'get_product', 'get_store_policies']);
   assert.doesNotMatch(JSON.stringify(request.contents), /synthetic-key/);
   for (const section of ['Role', 'Evidence', 'Routing', 'Responses', 'Interaction', 'State', 'Recovery', 'Privacy']) assert.match(shoppingSystemInstruction, new RegExp(section));
 });
@@ -255,4 +255,25 @@ test('shopping instruction keeps catalog search replies compact (content only, n
   assert.match(shoppingSystemInstruction, /Never list products item by item/);
   assert.match(shoppingSystemInstruction, /result limits or missing data/);
   assert.match(shoppingSystemInstruction, /up to five queries/);
+});
+
+test('get_store_policies hands the shop text to the model as one read, without product rails, and an unavailable read is said, not guessed', async () => {
+  const policies = { revision: 2, shipping: 'Delivery in 2-4 days.', returns: 'Returns within 7 days.', contact: 'support@shop.example', faq: [] };
+  let seen: unknown;
+  const result = await runShoppingTurn('How long is delivery?', [], async contents => {
+    const last = contents.at(-1)!.parts[0]!.functionResponse as { name: string; response: { result: unknown } } | undefined;
+    if (!last) return reply([{ functionCall: { id: 'p', name: 'get_store_policies', args: {} } }]);
+    seen = last; return text('Delivery takes 2-4 days.');
+  }, async () => { throw new Error('no catalog read expected'); }, false, async () => policies);
+  assert.deepEqual(seen, { id: 'p', name: 'get_store_policies', response: { result: policies } });
+  assert.equal(result.calls, 1); assert.deepEqual(result.results, []); assert.equal(result.answer, 'Delivery takes 2-4 days.');
+  let failed: unknown;
+  await runShoppingTurn('Returns?', [], async contents => {
+    const last = contents.at(-1)!.parts[0]!.functionResponse as { response: { result: unknown } } | undefined;
+    if (!last) return reply([{ functionCall: { name: 'get_store_policies' } }]);
+    failed = last.response.result; return text('I could not read the shop policies right now.');
+  }, async () => found, false, async () => { throw new Error('store_policies_failed:503'); });
+  assert.deepEqual(failed, { unavailable: 'The shop\'s policies could not be read right now.' });
+  await assert.rejects(runShoppingTurn('x', [], script(reply([{ functionCall: { name: 'get_store_policies', args: { anything: 1 } } }])), async () => found, false, async () => policies));
+  assert.match(shoppingSystemInstruction, /get_store_policies/);
 });

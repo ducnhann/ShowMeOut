@@ -113,7 +113,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     // gets 405 rather than a parse error and a GET does not hold a stream open that tunnels without SSE support would break.
     if (request.url.split('?')[0] === '/mcp' && request.method !== 'POST') return reply.code(405).header('allow', 'POST').send({ error: 'method_not_allowed' });
     if (request.url.startsWith('/.well-known/') || request.url === '/health' || request.url === '/ready') return;
-    const publicCatalog = Boolean(config.ucp && request.url.startsWith('/ucp/catalog/'));
+    const publicCatalog = Boolean(config.ucp && (request.url.startsWith('/ucp/catalog/') || request.url.split('?')[0] === '/ucp/store-policies'));
     if (guestRoute(request.url)) { await admitShopping(pool, config.scope, request.ip, request.url.split('?')[0] === '/mcp' ? 'mcp' : ucpGuestClient(config.ucp!.platformProfileUrl), 'request'); return; }
     if (!publicCatalog && !request.headers.authorization) throw new AppError('unauthorized', 401);
     const path=request.url.split('?')[0]!;
@@ -275,6 +275,17 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     if (!config.ucp || (!config.guestShopping && !config.ucpCommerce.clients?.length)) throw new Error('UCP commerce requires a platform profile and separate authorized clients');
     registerUcpCommerce(app, pool, config.scope, origin.origin, config.ucp, config.ucpCommerce, config.authenticate, config.guestShopping);
   }
+  // ShowMeOut extension, not a UCP capability (UCP 2026-08-25 has no store-policy capability, so the pinned profile is unchanged):
+  // the same retailer text Claude reads through get_store_policies, for the web agent. Same platform and channel gates as catalog reads.
+  if (config.ucp && config.storePolicies) app.get('/ucp/store-policies', async (request, reply) => {
+    if (request.headers['ucp-agent'] !== `profile="${config.ucp!.platformProfileUrl}"`) throw new AppError('unsupported_platform');
+    const requestId = request.headers['request-id'];
+    if (typeof requestId !== 'string' || !requestId || requestId.length > 128) throw new AppError('invalid_request');
+    z.object({}).strict().parse(request.query ?? {});
+    await scoped(pool, config.scope, db => requireChannel(db, 'web_agent'));
+    const { revision, shipping, returns, contact, faq } = await config.storePolicies!.read();
+    return reply.header('cache-control', 'no-store').send({ revision, shipping, returns, contact, faq });
+  });
   if (config.guestShopping && config.ucpCommerce && config.ucp) app.post('/ucp/shopping-sessions', async request => {
     if (request.headers['ucp-agent'] !== `profile="${config.ucp!.platformProfileUrl}"`) throw new AppError('unsupported_platform');
     z.object({}).strict().parse(request.body ?? {});
