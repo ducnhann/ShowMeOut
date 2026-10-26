@@ -11,5 +11,7 @@ const total=z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const measures={orderCount:total,orderAmountMinor:total};
 export const SalesSchema=z.object({currency:z.literal('VND'),synthetic:z.literal(true),days:z.union([z.literal(7),z.literal(30),z.literal(90)]),from:z.string().datetime(),to:z.string().datetime(),...measures,pendingCount:total,
   byDay:z.array(z.object({day:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),...measures}).strict()).max(90),
-  byChannel:z.array(z.object({channel:z.enum(['claude','web_agent','unknown']),...measures}).strict()).length(3)}).strict();
+  byChannel:z.array(z.object({channel:z.enum(['claude','web_agent','unknown']),...measures}).strict()).length(3),
+  // Per shop (marketplace seller); orders recorded before shops were saved have sellerId null.
+  bySeller:z.array(z.object({sellerId:z.string().max(64).nullable(),sellerName:z.string().max(120).nullable(),...measures}).strict()).max(50).default([])}).strict();
 export type Sales=z.infer<typeof SalesSchema>;

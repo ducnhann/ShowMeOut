@@ -28,6 +28,8 @@ test('authoritative checkout sync counts a confirmed unpaid retailer order exact
     const placed=await f.checkoutRetailer!.inject({method:'POST',url:'/checkout/'+checkout.id+'/confirm',headers:{cookie},payload:{csrf:hiddenField(review.body,'csrf')}});assert.equal(placed.statusCode,303);
     const confirmed=await syncCheckout(f.pool,f.scope,owner,checkout.id,retailer);await syncCheckout(f.pool,f.scope,owner,checkout.id,retailer);
     const metrics=await sales(f.pool,f.scope,7);assert.equal(metrics.orderCount,1);assert.equal(metrics.orderAmountMinor,confirmed.order!.total);assert.equal(metrics.pendingCount,0);assert.equal(metrics.byChannel.find(row=>row.channel==='claude')!.orderCount,1);
+    // The order keeps the shop the retailer named on the checkout.
+    assert(checkout.seller?.id);assert.deepEqual(metrics.bySeller,[{sellerId:checkout.seller.id,sellerName:checkout.seller.name,orderCount:1,orderAmountMinor:confirmed.order!.total}]);
   }finally{await f.close();}
 });
 

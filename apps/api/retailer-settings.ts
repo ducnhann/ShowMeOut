@@ -35,11 +35,13 @@ export async function setChannelPolicy(pool:Pool,scope:Scope,input:unknown,actor
     return {revision,channels:body.channels};
   });
 }
-export async function recordConfirmedOrder(db:PoolClient,scope:Scope,input:unknown,channel:unknown){
-  const order=RetailerOrderSchema.parse(input),provenance=ChannelSchema.safeParse(channel);
-  await db.query(`INSERT INTO retailer_order_summaries(tenant_id,environment,order_id,status,currency,amount,placed_at,channel) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-    ON CONFLICT(tenant_id,environment,order_id) DO UPDATE SET status=excluded.status,amount=excluded.amount,placed_at=excluded.placed_at`,
-    [scope.tenant,scope.environment,order.id,order.status,order.currency,order.total,order.created_at,provenance.success?provenance.data:null]);
+const OrderSellerSchema=z.object({id:z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/),name:z.string().min(1).max(120)});
+export async function recordConfirmedOrder(db:PoolClient,scope:Scope,input:unknown,channel:unknown,seller?:unknown){
+  const order=RetailerOrderSchema.parse(input),provenance=ChannelSchema.safeParse(channel),shop=OrderSellerSchema.safeParse(seller);
+  await db.query(`INSERT INTO retailer_order_summaries(tenant_id,environment,order_id,status,currency,amount,placed_at,channel,seller_id,seller_name) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+    ON CONFLICT(tenant_id,environment,order_id) DO UPDATE SET status=excluded.status,amount=excluded.amount,placed_at=excluded.placed_at,
+    seller_id=COALESCE(retailer_order_summaries.seller_id,excluded.seller_id),seller_name=COALESCE(retailer_order_summaries.seller_name,excluded.seller_name)`,
+    [scope.tenant,scope.environment,order.id,order.status,order.currency,order.total,order.created_at,provenance.success?provenance.data:null,shop.success?shop.data.id:null,shop.success?shop.data.name:null]);
 }
 const safeNumber=(value:unknown)=>{const number=Number(value);if(!Number.isSafeInteger(number)||number<0)throw new AppError('sales_amount_out_of_range',503);return number;};
 export async function sales(pool:Pool,scope:Scope,days:7|30|90,now=new Date()){
@@ -52,7 +54,9 @@ export async function sales(pool:Pool,scope:Scope,days:7|30|90,now=new Date()){
     let orderAmountMinor=0,orderCount=0;
     for(const row of rows){const amount=safeNumber(row.amount),day=byDay.find(day=>day.day===row.day)!,channel=byChannel.find(channel=>channel.channel===row.channel)!;
       day.orderCount+=row.count;day.orderAmountMinor=safeNumber(day.orderAmountMinor+amount);channel.orderCount+=row.count;channel.orderAmountMinor=safeNumber(channel.orderAmountMinor+amount);orderCount+=row.count;orderAmountMinor=safeNumber(orderAmountMinor+amount);}
+    const bySeller=(await db.query("SELECT seller_id,max(seller_name) AS seller_name,count(*)::int AS count,sum(amount)::text AS amount FROM retailer_order_summaries WHERE status='placed' AND placed_at>=$1 AND placed_at<=$2 GROUP BY seller_id ORDER BY sum(amount) DESC,seller_id NULLS LAST LIMIT 50",[start,now])).rows
+      .map(row=>({sellerId:row.seller_id??null,sellerName:row.seller_name??null,orderCount:row.count,orderAmountMinor:safeNumber(row.amount)}));
     const pendingCount=Number((await db.query("SELECT count(*)::int AS n FROM operation_intents WHERE kind='create_checkout' AND state IN ('executing','unknown_outcome') AND dispatched_at>=$1 AND dispatched_at<=$2",[start,now])).rows[0].n);
-    return {currency:'VND' as const,synthetic:true as const,days,from:start.toISOString(),to:now.toISOString(),orderCount,orderAmountMinor,pendingCount,byDay,byChannel};
+    return {currency:'VND' as const,synthetic:true as const,days,from:start.toISOString(),to:now.toISOString(),orderCount,orderAmountMinor,pendingCount,byDay,byChannel,bySeller};
   });
 }
