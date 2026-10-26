@@ -132,7 +132,7 @@ function outcomeFor(entry: JournalEntry, response: NonNullable<JournalEntry['res
   const checkout = entry.path.startsWith('/checkout-sessions');
   const summary = rejected ? 'Request rejected. ' + details : checkout ?
     response.body.status === 'completed' && response.body.order ? 'Order placed. No payment was collected.' :
-    response.body.status === 'canceled' ? 'Checkout canceled. No payment was collected.' : response.body.status === 'incomplete' ? 'Checkout expired or incomplete. No payment was collected.' : 'Checkout created; retailer review is required. No payment was collected.' :
+    response.body.status === 'canceled' ? 'Checkout canceled. ' + (messages?.some(message => message.code === 'items_returned_to_cart') ? 'Its items are back in your cart. ' : '') + 'No payment was collected.' : response.body.status === 'incomplete' ? 'Checkout expired or incomplete. No payment was collected.' : 'Checkout created; retailer review is required. No payment was collected.' :
     entry.path.endsWith('/cancel') ? 'Cart canceled.' : entry.method === 'POST' ? 'Added to the retailer cart.' : 'Cart updated.';
   return { state: rejected ? 'rejected' : 'confirmed', summary: summary + (!rejected && !checkout && details ? ' ' + details : ''), httpStatus: response.status };
 }

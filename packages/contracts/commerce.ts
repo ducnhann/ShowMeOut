@@ -17,7 +17,9 @@ export const RetailerOperationSchema = z.discriminatedUnion('type', [
   cartMutation.extend({ type: z.literal('create_checkout'), buyerSubject: z.string().min(1).max(200).optional(),
     // Checks out only this seller's lines; without it, the seller of the cart's first line is checked out.
     sellerId: SellerIdSchema.optional() }).strict(),
-  base.extend({ type: z.literal('cancel_checkout'), checkoutId: z.string().uuid(), expectedRevision: z.number().int().positive() }).strict(),
+  // returnToCart: put the checkout's lines back in the shopper's open cart (or a new one) instead of dropping them.
+  base.extend({ type: z.literal('cancel_checkout'), checkoutId: z.string().uuid(), expectedRevision: z.number().int().positive(),
+    returnToCart: z.literal(true).optional() }).strict(),
   base.extend({ type: z.literal('update_checkout'), checkoutId: z.string().uuid(), expectedRevision: z.number().int().positive(), items: lines, codes: codes.optional() }).strict(),
 ]);
 export type RetailerOperation = z.infer<typeof RetailerOperationSchema>;
@@ -56,5 +58,6 @@ export const RetailerOrderSchema = z.object({
 export const RetailerOutcomeSchema = z.union([
   z.object({ status: z.literal('failed_confirmed'), error: z.string().regex(/^[a-z][a-z0-9_]{0,119}$/) }).strict(),
   z.object({ status: z.literal('succeeded'), cart: RetailerCartSchema }).strict(),
-  z.object({ status: z.literal('succeeded'), checkout: RetailerCheckoutSchema }).strict(),
+  // cart: on a canceled checkout, the open cart its lines went back to.
+  z.object({ status: z.literal('succeeded'), checkout: RetailerCheckoutSchema, cart: RetailerCartSchema.optional() }).strict(),
 ]);
