@@ -3,12 +3,14 @@
 const palette: Record<string, string> = {
   'blue': '#2f6fd6', 'navy': '#1f2f5c', 'olive': '#55703a', 'denim blue': '#3d5a80', 'white': '#f4f4f2', 'black': '#26272b',
   'red': '#d23a3a', 'yellow': '#f0c23b', 'grey': '#8a8f98', 'brown': '#8b5a2b', 'beige': '#d8c3a5', 'floral': '#e889b5',
+  'cream': '#efe4cc', 'khaki': '#b5a679', 'pink': '#f0a6c1', 'green': '#3f8f5a', 'burgundy': '#7d2338', 'tan': '#c49a6c', 'silver': '#c3c7cc',
 };
 const shapes: Record<string, string> = {
   tops: 'M70 52 L100 40 Q120 56 140 40 L170 52 L196 92 L170 106 L164 96 L164 200 L76 200 L76 96 L70 106 L44 92 Z',
   bottoms: 'M78 40 L162 40 L170 204 L132 204 L120 100 L108 204 L70 204 Z',
   dresses: 'M92 44 L148 44 L156 84 L190 200 L50 200 L84 84 Z',
   socks: 'M96 36 L136 36 L136 140 Q136 156 152 166 L176 180 Q192 196 172 206 L104 206 Q92 206 92 192 L96 140 Z',
+  shoes: 'M36 156 Q40 120 72 114 L108 96 Q126 90 134 106 L148 128 Q188 132 204 152 L206 180 L36 180 Z',
   accessories: 'M64 92 L176 92 L184 204 L56 204 Z M92 92 Q92 52 120 52 Q148 52 148 92 L138 92 Q138 64 120 64 Q102 64 102 92 Z',
 };
 const escapeXml = (value: string) => value.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);

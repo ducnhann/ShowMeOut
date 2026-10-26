@@ -13,7 +13,7 @@ const variantSchema = z.object({ id: z.string(), title: z.string(), price: price
   seller: z.object({ name: z.string().optional() }).optional(), availability: z.object({ available: z.boolean().optional(), status: z.string().optional() }).optional(),
   metadata: z.record(z.string(), z.unknown()).optional() });
 const productSchema = z.object({ id: z.string(), title: z.string(), variants: z.array(variantSchema).optional() });
-const extensionSchema = z.object({ category: z.enum(['tops','bottoms','dresses','socks','accessories']).optional(), snapshotFresh: z.boolean().optional(),
+const extensionSchema = z.object({ category: z.enum(['tops','bottoms','dresses','socks','shoes','accessories']).optional(), snapshotFresh: z.boolean().optional(),
   observedAt: z.string().optional(), commercialExpiresAt: z.string().optional(),
   delivery: z.object({ feeMinor: z.number().int().nonnegative().nullable(), minDays: z.number().int().nonnegative(), maxDays: z.number().int().nonnegative() })
     .refine(value => value.maxDays >= value.minDays).optional() });

@@ -91,5 +91,5 @@ export function mapItem(input: unknown, mapping: Mapping = defaultMapping): Cata
 }
 export const normalizeSearch = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLowerCase().trim();
 // The text a variant is searched by: the stored search text (MCP) and the UCP matcher both use these fields.
-export const searchableText = (item: { title: string; variantId: string; productTitle?: string; options?: { size?: string; color?: string } }) =>
-  normalizeSearch([item.title, item.variantId, item.productTitle, item.options?.color, item.options?.size].filter(Boolean).join(' '));
+export const searchableText = (item: { title: string; variantId: string; productTitle?: string; category?: string; options?: { size?: string; color?: string } }) =>
+  normalizeSearch([item.title, item.variantId, item.productTitle, item.options?.color, item.options?.size, item.category ? 'cat:' + item.category : ''].filter(Boolean).join(' '));

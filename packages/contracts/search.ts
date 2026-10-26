@@ -1,18 +1,30 @@
 // Catalog search matching. A term matches the start of a word of the normalized text (accents and case already removed), so
 // "tee" finds "blue tee" but not the "tee" inside "street-style" (a seller code in a retailer variant id) or inside "steel".
 // Words are separated by whitespace; hyphenated ids stay one word, so an id is found by its beginning ("shirt-01").
-// A short term (up to three characters: "tee", "red", "cap") must be a whole word, so "red" finds a red item but not "reduced".
+// A short term (up to three characters: "tee", "red", "cap") must be a whole word, so "red" finds a red item but not "reduced"; it
+// still finds an id that begins with it and a hyphen ("bag" finds bag-03).
 export const searchTerms = (normalizedQuery: string) => normalizedQuery.split(/\s+/).filter(Boolean);
 const shortTerm = 3;
+// A plural also finds the singular ("skirts" finds "skirt", "dresses" finds "dress", "bags" finds "bag"), and a term also finds the
+// category the retailer gave a product, stored as the word "cat:<category>" ("tops" finds every top, "shoes" every pair of shoes).
+type Alternative = { text: string; whole: boolean };
+export const searchAlternatives = (term: string): Alternative[] => {
+  const stems = [term.length > 4 && term.endsWith('es') ? term.slice(0, -2) : '', term.length > 3 && term.endsWith('s') ? term.slice(0, -1) : '']
+    .filter(stem => stem && stem.length >= 3);
+  return [...new Set([term, ...stems])].map(text => ({ text, whole: text.length <= shortTerm })).concat({ text: 'cat:' + term, whole: true });
+};
 export const matchesSearch = (normalizedText: string, terms: readonly string[]) => {
   const words = normalizedText.split(/\s+/).filter(Boolean);
-  return terms.every(term => words.some(word => term.length <= shortTerm ? word === term : word.startsWith(term)));
+  return terms.every(term => searchAlternatives(term).some(alt => words.some(word => alt.whole ? word === alt.text || word.startsWith(alt.text + '-') : word.startsWith(alt.text))));
 };
 // The same rule for SQL: the stored text is searched between spaces, so a pattern can anchor on the start (or the whole) of a word.
 export const wordStartPattern = (term: string) => {
   const escaped = term.replace(/[\\%_]/g, '\\$&');
   return term.length <= shortTerm ? `% ${escaped} %` : `% ${escaped}%`;
 };
+// The same rule with its alternatives, as one regular expression per term for SQL (matched against ' ' || search_text || ' ').
+export const wordStartRegex = (term: string) =>
+  ' (?:' + searchAlternatives(term).map(alt => alt.text.replace(/[\\^$.|?*+()[\]{}]/g, '\\$&') + (alt.whole ? '[ -]' : '')).join('|') + ')';
 
 // A price condition typed into the query ("tee over 200k", "jeans under 300k", "from 100k to 250k") is a bound, not a word the
 // product must contain. Vietnamese phrasing ("tren 200k", "duoi 300 nghin", "tu 100k den 250k") is understood as well. The query is
