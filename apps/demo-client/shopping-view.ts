@@ -117,7 +117,7 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
   const cards = groups.map(group => '<section class="query-group"><h3>' + escape(group.query) + '</h3><div class="product-rail" tabindex="0" role="region" aria-label="Products for ' + escape(group.query) + '">' +
     (group.products.map(product => { const first = product.variants[0]; return '<article class="product-card"><img src="' + escape(first?.image ?? '/assets/product-placeholder.svg') +
       '" alt="Synthetic illustration of ' + escape(product.title) + '"><div><h4>' + escape(product.title) + '</h4><p class="muted">' + escape(money(first?.price)) +
-      '</p><button class="detail-button" data-open="detail-' + escape(product.id) + '">View options <span aria-hidden="true">↗</span></button></div></article>'; }).join('') || '<p class="empty">No products returned. Send a new message to search again.</p>') + '</div></section>').join('');
+      '</p>' + quickAdd(product, disabled) + '<button class="detail-button" data-open="detail-' + escape(product.id) + '">Other sizes and sellers <span aria-hidden="true">↗</span></button></div></article>'; }).join('') || '<p class="empty">No products returned. Send a new message to search again.</p>') + '</div></section>').join('');
   const details = products.map(product => '<section class="product-detail" id="detail-' + escape(product.id) + '" hidden><button class="back" data-back>← Back to shop</button><div class="detail-layout"><img class="detail-image" src="' +
     escape(product.variants[0]?.image ?? '/assets/product-placeholder.svg') + '" alt="Synthetic illustration"><div><p class="eyebrow">SYNTHETIC CATALOG</p><h2>' + escape(product.title) +
     '</h2><p>Pick the size, colour and seller you want: Add to cart puts it in the retailer cart straight away.</p><label class="quantity">Quantity <input name="quantity" type="number" min="1" max="20" value="1" required></label><div class="offers" role="list" aria-label="Size, colour and seller">' + product.variants.map(variant =>
@@ -139,6 +139,15 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
     '></textarea><button type="submit" aria-label="Send message"' + (!available || !csrf ? ' disabled' : '') + '>↑</button></div><p id="chat-status" role="status" aria-live="polite"></p><small>Synthetic shopping. No payment collected.</small></form></main></div><footer>Powered by your independent UCP client</footer></body></html>';
 }
 
+// A product card adds its first offer that can be bought (quantity 1) in one click and says which offer that is; the detail
+// lists every other size, colour and seller, each with its own Add to cart.
+function quickAdd(product: ReturnType<typeof catalogGroups>[number]['products'][number], disabled: boolean) {
+  const offer = product.variants.find(variant => variant.selectable);
+  if (!offer) return '<p class="muted quick-none">No offer can be added right now.</p>';
+  const label = [offer.options.map(option => option.label).join(' / '), offer.seller].filter(Boolean).join(' · ');
+  return '<button class="add-button quick-add" data-variant="' + escape(offer.id) + '" data-title="' + escape(offer.title) + '" data-key="' + randomUUID() + '" aria-label="Add ' + escape(offer.title) + ' to cart"' +
+    (disabled ? ' disabled' : '') + '>Add to cart</button><small class="quick-offer">' + escape(label) + ' · ' + escape(money(offer.price)) + '</small>';
+}
 const statusLabels: Record<string, string> = { requires_escalation: 'Waiting for your confirmation', completed: 'Order placed', incomplete: 'Expired', canceled: 'Canceled' };
 const totalLabels: Record<string, string> = { subtotal: 'Subtotal', discount: 'Discount', total: 'Total' };
 const bagIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/></svg>';
@@ -218,7 +227,7 @@ h1{font-size:clamp(30px,5vw,46px);line-height:1.17;font-weight:500;letter-spacin
 .user{justify-content:flex-end}.user .speaker{display:none}.user p{background:#e9ece4;padding:12px 18px;border-radius:18px 18px 3px 18px}.shop-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.shop-heading h2{font-size:18px;margin:8px 0}.shop-heading span{font-size:11px;color:var(--muted)}
 .product-rail{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 14px;scroll-padding-inline:16px;overscroll-behavior-x:contain}.product-card{flex:0 0 clamp(200px,60vw,240px);background:white;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:12px;min-width:0}.product-card img{width:100%;height:140px;object-fit:contain;flex:none;border-radius:6px}.product-card>div{min-width:0;display:flex;flex-direction:column;align-items:flex-start;flex:1}.product-card h4{min-height:2.6em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.product-card p{font-size:12px;margin:8px 0}.product-card .detail-button{margin-top:auto}
 button{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:white;color:var(--ink)}.detail-button{font-size:12px;padding:5px 8px}.back{margin:12px 0;border:0;background:transparent;padding:8px 0}.detail-layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:24px;background:white;padding:20px;border:1px solid var(--line);border-radius:14px}.detail-image{width:100%;max-height:280px;object-fit:contain}.product-detail h2{font-size:24px;margin:10px 0}.product-detail p{font-size:14px}
-.offers{min-width:0}.offer{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:#fbfcf9}.offer-info{flex:1;min-width:0}.offer strong{font-size:13px}.offer small{display:block;font-size:11px;margin-top:3px}.offer .add-button{flex:none;background:var(--ink);color:white;border-color:var(--ink);font-size:13px;font-weight:600}.quantity{display:flex;align-items:center;gap:12px;font-size:13px;margin:14px 0}.quantity input{width:65px;padding:5px;border:1px solid var(--line);border-radius:6px}.selection-status{color:#40532d;font-size:13px}
+.offers{min-width:0}.offer{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:#fbfcf9}.offer-info{flex:1;min-width:0}.offer strong{font-size:13px}.offer small{display:block;font-size:11px;margin-top:3px}.offer{cursor:pointer}.quick-add{background:var(--ink);color:white;border-color:var(--ink);font-size:13px;font-weight:600;margin-bottom:4px}.quick-offer{font-size:11px;margin-bottom:8px}.offer .add-button{flex:none;background:var(--ink);color:white;border-color:var(--ink);font-size:13px;font-weight:600}.quantity{display:flex;align-items:center;gap:12px;font-size:13px;margin:14px 0}.quantity input{width:65px;padding:5px;border:1px solid var(--line);border-radius:6px}.selection-status{color:#40532d;font-size:13px}
 .focus-bar{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--ink);border-radius:14px;background:#f0f3e7}.focus-note{margin:0;font-size:13px}#shopping-state.focus-one .cart-body,#shopping-state.focus-one .cart-note,#shopping-state.focus-one .split-note,#shopping-state.focus-one .grand-total,#shopping-state.focus-one .remaining-note,#shopping-state.focus-one .checkout-card:not(.focused){display:none}
 #composer{flex:none;margin:0;z-index:3;background:var(--paper);padding:10px 0 8px;border-top:1px solid var(--line)}#composer>label{font-size:12px;display:block;margin-bottom:8px}.composer-box{display:flex;gap:8px;align-items:flex-end;background:white;border:1px solid #cbd1c4;border-radius:16px;padding:12px}.composer-box textarea{width:100%;min-width:0;resize:vertical;border:0;background:transparent;max-height:180px;padding:4px}.composer-box button{background:var(--ink);color:white;flex:none;width:36px;height:36px;padding:0;border-radius:50%;font-size:23px}#composer small{font-size:10px;display:block;margin-top:10px;text-align:center}#chat-status{font-size:13px;margin:8px 0}.notice{padding:12px;background:#eef0dc;font-size:13px;border-radius:8px}
 footer{flex:none;text-align:center;font-size:10px;color:var(--muted);padding:6px}.skip{position:absolute;left:-9999px}.skip:focus{left:12px;top:8px;background:white;padding:6px;z-index:5}[hidden]{display:none!important}
@@ -242,7 +251,13 @@ footer{flex:none;text-align:center;font-size:10px;color:var(--muted);padding:6px
 export const shoppingScript = `'use strict';
 const composer=document.getElementById('composer');
 const sidebarBox=document.getElementById('sidebar-box');if(sidebarBox&&typeof window!=='undefined'&&window.matchMedia&&window.matchMedia('(max-width:800px)').matches)sidebarBox.open=false;
-const chatScroll=document.getElementById('chat-scroll');const toLatest=()=>{if(chatScroll)chatScroll.scrollTop=chatScroll.scrollHeight;};if(chatScroll){toLatest();if(typeof window!=='undefined')window.addEventListener('load',toLatest);}
+// After a reload the view goes back to what the shopper was doing: the cart after a cart change, otherwise the latest question
+// with its answer. The product rails and the cart sit below the transcript, so the very bottom would hide the answer.
+const chatScroll=document.getElementById('chat-scroll');const SCROLL='shopping-scroll';
+const toLatest=()=>{if(!chatScroll)return;let target=null;try{target=sessionStorage.getItem(SCROLL);}catch{}
+ const node=target==='cart'?document.getElementById('shopping-state'):[...document.querySelectorAll('#transcript .message.user')].pop();
+ if(node&&node.scrollIntoView)node.scrollIntoView({block:'start'});else chatScroll.scrollTop=0;};
+if(chatScroll){toLatest();if(typeof window!=='undefined')window.addEventListener('load',()=>{toLatest();try{sessionStorage.removeItem(SCROLL);}catch{}});}
 const status=document.getElementById('chat-status');
 let opener;
 const shop=document.getElementById('shopping-state');const commerceStatus=document.getElementById('commerce-status');const recover=document.getElementById('recover-shopping');let commerceBusy=false;let original;
@@ -254,7 +269,7 @@ async function change(input,recovery=false){
  if(!recovery){original=input;try{sessionStorage.setItem('shopping-request',JSON.stringify({csrf:shop.dataset.csrf,input}));}catch{}}
  try{const response=await fetch(recovery?'/commerce/recover':'/commerce/action',{method:'POST',headers:{'content-type':'application/json','x-shopping-action':'json'},body:JSON.stringify({...input,csrf:shop.dataset.csrf})});const result=await response.json();
  commerceStatus.textContent=result.summary||'Request failed. Return to shop and review current state.';
- if(result.state==='confirmed'||result.state==='rejected'){try{sessionStorage.removeItem('shopping-request');}catch{}original=null;window.location.reload();}
+ if(result.state==='confirmed'||result.state==='rejected'){try{sessionStorage.removeItem('shopping-request');sessionStorage.setItem(SCROLL,'cart');}catch{}original=null;window.location.reload();}
  else{commerceStatus.textContent=result.summary||'Outcome pending. Recover the original request before another change.';}
  }catch{commerceStatus.textContent='Connection interrupted. Outcome pending. Recover the original request before another change.';}
  finally{commerceBusy=false;recover.disabled=false;}
@@ -273,6 +288,8 @@ document.querySelectorAll('.commerce-form').forEach(form=>{
  try{const draft=JSON.parse(sessionStorage.getItem(DRAFT)||'null');if(draft?.csrf===shop?.dataset.csrf&&draft.cart===form.dataset.id){sessionStorage.removeItem(DRAFT);
   for(const [variantId,value] of Object.entries(draft.quantities||{})){const input=form.querySelector('[name="quantity_'+CSS.escape(variantId)+'"]');if(input&&input.value!==String(value)){input.value=String(value);form.dataset.dirty='true';const group=input.closest('.shop-group');if(group)group.dataset.dirty='true';}}
   if(form.dataset.dirty)commerceStatus.textContent='Your unsaved quantity changes are kept. Update quantities and vouchers to save them.';}}catch{}
+ // Enter in a quantity or voucher field saves the cart; it never checks out (the first submit button of a multi-shop cart is a shop's checkout).
+ form.addEventListener('keydown',event=>{if(event.key!=='Enter'||!event.target.matches?.('input'))return;event.preventDefault();const update=form.querySelector('[value=update]');if(update)form.requestSubmit(update);});
  form.addEventListener('input',event=>{form.dataset.dirty='true';const group=event.target.closest?.('.shop-group');if(group)group.dataset.dirty='true';else if(event.target.name==='codes')form.dataset.codesDirty='true';});
  form.addEventListener('submit',event=>{event.preventDefault();if(commerceBusy||original||recover.dataset.key)return;const action=event.submitter?.value;if(!action||!form.reportValidity())return;
  const seller=action.startsWith('checkout:')?action.slice(9):undefined;
@@ -296,22 +313,24 @@ document.addEventListener('focusin',event=>{
 });
 
 document.addEventListener('click',event=>{
+ // A tap anywhere on an offer row adds that offer, like its button.
+ const row=event.target.closest?.('.offer');if(row&&!event.target.closest('button')){const add=row.querySelector('.add-button');if(add&&!add.disabled)add.click();return;}
  const button=event.target.closest('button');if(!button)return;
  if(button.dataset.open){opener=button;document.getElementById('shop-list').hidden=true;document.querySelectorAll('.product-detail').forEach(node=>node.hidden=true);const panel=document.getElementById(button.dataset.open);panel.hidden=false;panel.querySelector('[data-back]').focus();}
  if(button.hasAttribute('data-back')){document.querySelectorAll('.product-detail').forEach(node=>node.hidden=true);document.getElementById('shop-list').hidden=false;if(opener)opener.focus();}
  if(button.hasAttribute('data-focus-cart')){unfocus();document.getElementById('cart-remaining')?.scrollIntoView({block:'start'});}
  if(button.hasAttribute('data-focus-shop')){unfocus();document.querySelectorAll('.product-detail').forEach(node=>node.hidden=true);const list=document.getElementById('shop-list');if(list)list.hidden=false;document.getElementById('shop-block')?.scrollIntoView({block:'start'});}
  // Each offer has its own Add to cart: picking an offer adds it straight away, with the quantity chosen above.
- if(button.classList.contains('add-button')&&button.dataset.variant&&!button.disabled&&!commerceBusy&&!original&&!recover.dataset.key){const panel=button.closest('.product-detail');const qty=panel.querySelector('[name=quantity]');const note=panel.querySelector('.selection-status');
- if(!qty.checkValidity()){note.textContent='Choose a quantity from 1 to 20.';return;}
- const selection={variantId:button.dataset.variant,quantity:Number(qty.value)};document.dispatchEvent(new CustomEvent('shopping:selection',{detail:selection}));note.textContent='Adding '+qty.value+' × '+button.dataset.title+' to the cart…';
+ if(button.classList.contains('add-button')&&button.dataset.variant&&!button.disabled&&!commerceBusy&&!original&&!recover.dataset.key){const panel=button.closest('.product-detail');const qty=panel?.querySelector('[name=quantity]');const note=panel?.querySelector('.selection-status');
+ if(qty&&!qty.checkValidity()){note.textContent='Choose a quantity from 1 to 20.';return;}
+ const selection={variantId:button.dataset.variant,quantity:qty?Number(qty.value):1};document.dispatchEvent(new CustomEvent('shopping:selection',{detail:selection}));if(note)note.textContent='Adding '+selection.quantity+' × '+button.dataset.title+' to the cart…';else commerceStatus.textContent='Adding '+button.dataset.title+' to the cart…';
  change({action:'add',key:button.dataset.key,items:[selection],...(shop.dataset.revision?{expectedRevision:Number(shop.dataset.revision)}:{})});}
 });
 if(composer)composer.addEventListener('submit',async event=>{
  event.preventDefault();const send=composer.querySelector('button');if(send.disabled)return;const prompt=composer.querySelector('[name=prompt]');if(!prompt.reportValidity())return;
  send.disabled=true;status.textContent='Working on your message…';
  try{const response=await fetch('/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:prompt.value,csrf:composer.querySelector('[name=csrf]').value,...(composer.dataset.conversation?{conversationId:composer.dataset.conversation}:{})})});
- if(response.ok){const saved=await response.json().catch(()=>({}));if(saved.conversationId&&!composer.dataset.conversation)window.location.assign('/?c='+encodeURIComponent(saved.conversationId));else window.location.reload();return;}const value=await response.json().catch(()=>({}));status.textContent=value.error||'Chat could not finish. Direct shopping and recovery are still available.';}
+ if(response.ok){try{sessionStorage.removeItem(SCROLL);}catch{}const saved=await response.json().catch(()=>({}));if(saved.conversationId&&!composer.dataset.conversation)window.location.assign('/?c='+encodeURIComponent(saved.conversationId));else window.location.reload();return;}const value=await response.json().catch(()=>({}));status.textContent=value.error||'Chat could not finish. Direct shopping and recovery are still available.';}
  catch{status.textContent='Connection interrupted. Direct shopping and recovery are still available.';}finally{send.disabled=false;}
 });
 document.getElementById('prompt')?.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();composer.requestSubmit();}});

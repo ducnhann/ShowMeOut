@@ -69,7 +69,7 @@ test('each query has a labelled keyboard scroll region, including single and emp
   assert.equal(regions.length,2);assert(regions.every(region=>region.includes('tabindex="0"')&&region.includes('role="region"')));
   assert.match(regions[0]!,/aria-label="Products for shirt &lt;script&gt;label&lt;\/script&gt;"/);
   assert.match(regions[1]!,/aria-label="Products for empty"/);
-  assert.match(page,/No products returned/);assert.match(page,/View options/);
+  assert.match(page,/No products returned/);assert.match(page,/Other sizes and sellers/);
   assert.equal((page.match(/<details class="catalog-activity"/g)??[]).length,1);
 });
 
@@ -215,7 +215,7 @@ test('transcript and product rails live in one labelled scroll region; composer 
   assert((page.match(/<div class="product-rail"[^>]*tabindex="0"/g)??[]).length>=1);
   assert.match(page,/<div class="app-shell"><aside id="sidebar"[\s\S]*?<\/aside><main id="content"/);
   assert.match(page,/height:100dvh/);
-  assert.match(shoppingScript,/getElementById\('chat-scroll'\)/);assert.match(shoppingScript,/scrollTop=chatScroll\.scrollHeight/);
+  assert.match(shoppingScript,/getElementById\('chat-scroll'\)/);assert.doesNotMatch(shoppingScript,/scrollTop=chatScroll\.scrollHeight/,'a reload must not jump to the bottom, past the answer');assert.match(shoppingScript,/sessionStorage\.setItem\(SCROLL,'cart'\)/);assert.match(shoppingScript,/message\.user/);
 });
 
 test('a product detail has one Add to cart per offer: picking an offer adds it straight away; unavailable offers cannot be added',()=>{
@@ -227,4 +227,12 @@ test('a product detail has one Add to cart per offer: picking an offer adds it s
     assert.match(page,button);
   }
   assert.match(shoppingScript,/button\.dataset\.variant/);
+});
+
+test('a product card adds its first available offer in one tap; Enter in a cart field updates the cart instead of checking out',()=>{
+  const page=renderShoppingPage([{role:'model',text:'Here',results:[{query:'tee',response:found}]}],'csrf',false,true);
+  const rail=page.slice(page.indexOf('class="product-rail"'));
+  assert.match(rail,/<button class="add-button quick-add" data-variant="[^"]+" data-title="[^"]+" data-key="[^"]+" aria-label="Add [^"]+ to cart"/);
+  assert.match(rail,/class="quick-offer"/);
+  assert.match(shoppingScript,/event\.key!=='Enter'[^}]*preventDefault\(\);const update=form\.querySelector\('\[value=update\]'\);if\(update\)form\.requestSubmit\(update\)/);
 });
