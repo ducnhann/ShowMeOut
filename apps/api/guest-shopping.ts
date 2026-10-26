@@ -48,6 +48,8 @@ export async function purgeIdleGuests(db: PoolClient) {
     WHERE o.subject=g.subject AND o.client_id=g.client_id)`);
   await db.query(`UPDATE commerce_grants SET status='revoked',updated_at=now() WHERE subject IN (${expired}) AND status<>'revoked'`);
   await db.query("DELETE FROM guest_sessions WHERE expires_at<=now()-interval '1 day'");
+  // The failure report reads at most 90 days.
+  await db.query("DELETE FROM checkout_failures WHERE failed_at<now()-interval '91 days'");
 }
 export async function issueGuestSession(pool: Pool, scope: Scope, client: string, ip: string, supplied?: string) {
   const token = supplied === undefined ? guestToken() : proof(supplied);

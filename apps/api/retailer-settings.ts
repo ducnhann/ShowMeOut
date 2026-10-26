@@ -57,7 +57,7 @@ export async function sales(pool:Pool,scope:Scope,days:7|30|90,now=new Date()){
     const bySeller=(await db.query("SELECT seller_id,max(seller_name) AS seller_name,count(*)::int AS count,sum(amount)::text AS amount FROM retailer_order_summaries WHERE status='placed' AND placed_at>=$1 AND placed_at<=$2 GROUP BY seller_id ORDER BY sum(amount) DESC,seller_id NULLS LAST LIMIT 50",[start,now])).rows
       .map(row=>({sellerId:row.seller_id??null,sellerName:row.seller_name??null,orderCount:row.count,orderAmountMinor:safeNumber(row.amount)}));
     const pendingCount=Number((await db.query("SELECT count(*)::int AS n FROM operation_intents WHERE kind='create_checkout' AND state IN ('executing','unknown_outcome') AND dispatched_at>=$1 AND dispatched_at<=$2",[start,now])).rows[0].n);
-    const failedCheckoutCount=Number((await db.query("SELECT count(*)::int AS n FROM operation_intents WHERE kind='create_checkout' AND state='failed_confirmed' AND created_at>=$1 AND created_at<=$2",[start,now])).rows[0].n);
+    const failedCheckoutCount=Number((await db.query("SELECT count(*)::int AS n FROM checkout_failures WHERE failed_at>=$1 AND failed_at<=$2",[start,now])).rows[0].n);
     return {currency:'VND' as const,synthetic:true as const,days,from:start.toISOString(),to:now.toISOString(),orderCount,orderAmountMinor,pendingCount,failedCheckoutCount,byDay,byChannel,bySeller};
   });
 }
