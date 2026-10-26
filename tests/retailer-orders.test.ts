@@ -87,7 +87,7 @@ test('Orders page fetches filtered orders through the middleware and validates t
 });
 
 test('Orders view shows formatted rows, truncation and empty states',()=>{
-  const base={synthetic:true as const,days:7 as const,channel:null,status:null,seller:null,sellers:[],from:'2026-10-09T00:00:00.000Z',to:'2026-10-15T12:00:00.000Z',truncated:false,uncertainTruncated:false};
+  const base={synthetic:true as const,days:7 as const,channel:null,status:null,seller:null,sellers:[],failedCheckouts:[],from:'2026-10-09T00:00:00.000Z',to:'2026-10-15T12:00:00.000Z',truncated:false,uncertainTruncated:false};
   const empty=portalPage('/orders',undefined,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,{...base,orders:[],uncertain:[]});
   assert.match(empty,/No ShowMeOut-confirmed orders match/);assert.match(empty,/No uncertain checkout requests in this window\./);assert.match(empty,/Orders recorded before shops were saved show an unknown shop/);
   const id=randomUUID(),full=portalPage('/orders',undefined,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,{...base,truncated:true,orders:[{order_id:id,status:'canceled',amount:1234567,currency:'VND',placed_at:'2026-10-15T11:59:00.000Z',channel:'unknown',seller_id:null,seller_name:null}],uncertain:[]});
@@ -116,5 +116,31 @@ test('each confirmed order keeps its shop: orders filter by shop and sales add u
     const page=await f.portal!.inject({url:'/orders?days=30&seller=street-style',headers});assert.equal(page.statusCode,200,page.body);
     assert.match(page.body,/<option value="street-style" selected>Street Style Shop<\/option>/);assert.match(page.body,/<td>Street Style Shop<\/td><\/tr>/);assert(!page.body.includes(rows[1][0].id));
     const overview=await f.portal!.inject({url:'/',headers});assert.match(overview.body,/<caption>Orders by shop<\/caption>/);
+  }finally{await f.close();}
+});
+
+test('failed checkouts are counted by confirmed reason and channel, explained on the Orders page and flagged on Overview',{timeout:120000},async()=>{
+  const f=await portalFixture('https://operator.example','https://retailer.example');
+  try{
+    await setChannelPolicy(f.pool,f.scope,{expectedRevision:1,channels:{claude:true,web_agent:true}},'failed-test');
+    const issued=await issueGuestSession(f.pool,f.scope,'mcp','127.0.0.1'),owner={...await guestOwner(f.pool,f.scope,'mcp',issued.shoppingSession),channel:'claude' as const},retailer=retailerOperations(f.checkoutOrigin!,f.checkoutProof,true);
+    const cartOp=await prepareOperation(f.pool,f.scope,owner,{type:'create_cart',items:[{variantId:retailerItems[0]!.ma_bien_the,quantity:1}]}),cart=(await executeOperation(f.pool,f.scope,owner,cartOp.id,retailer)).outcome!.cart as any;
+    assert.deepEqual((await orders(f.pool,f.scope,{})).failedCheckouts,[]);
+    for(const revision of [cart.revision+5,cart.revision+6]){
+      const op=await prepareOperation(f.pool,f.scope,owner,{type:'create_checkout',cartId:cart.id,expectedRevision:revision});
+      assert.equal((await executeOperation(f.pool,f.scope,owner,op.id,retailer)).state,'failed_confirmed');
+    }
+    const listed=await orders(f.pool,f.scope,{});
+    assert.equal(listed.failedCheckouts.length,1);assert.deepEqual(Object.keys(listed.failedCheckouts[0]!).sort(),['channel','count','error','last_at']);
+    assert.equal(listed.failedCheckouts[0]!.error,'revision_conflict');assert.equal(listed.failedCheckouts[0]!.channel,'claude');assert.equal(listed.failedCheckouts[0]!.count,2);
+    assert.deepEqual((await orders(f.pool,f.scope,{channel:'web_agent'})).failedCheckouts,[]);
+    const {sales}=await import('../apps/api/retailer-settings.ts');assert.equal((await sales(f.pool,f.scope,7)).failedCheckoutCount,2);
+    const response=await f.apiCall('/admin/orders');const encoded=JSON.stringify(response.body);
+    for(const secret of [issued.shoppingSession,owner.subject,cart.id])assert(!encoded.includes(secret),secret);
+    const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!,headers={host:'operator.example',cookie};
+    const page=await f.portal!.inject({url:'/orders',headers});assert.equal(page.statusCode,200,page.body);
+    assert.match(page.body,/2 checkouts were refused in this window/);
+    assert.match(page.body,/<td class="mono">revision_conflict<\/td><td>The cart changed in another tab or request before checkout\.<\/td><td>Claude \/ MCP<\/td><td>2<\/td>/);
+    const overview=await f.portal!.inject({url:'/',headers});assert.match(overview.body,/2 failed checkouts in the last 7 days\. <a href="\/orders">See why checkouts failed/);
   }finally{await f.close();}
 });

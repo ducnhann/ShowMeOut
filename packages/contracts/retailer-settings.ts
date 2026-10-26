@@ -13,5 +13,7 @@ export const SalesSchema=z.object({currency:z.literal('VND'),synthetic:z.literal
   byDay:z.array(z.object({day:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),...measures}).strict()).max(90),
   byChannel:z.array(z.object({channel:z.enum(['claude','web_agent','unknown']),...measures}).strict()).length(3),
   // Per shop (marketplace seller); orders recorded before shops were saved have sellerId null.
+  // Checkout creation the retailer (or ShowMeOut) refused in the window: no checkout, no order.
+  failedCheckoutCount:total.default(0),
   bySeller:z.array(z.object({sellerId:z.string().max(64).nullable(),sellerName:z.string().max(120).nullable(),...measures}).strict()).max(50).default([])}).strict();
 export type Sales=z.infer<typeof SalesSchema>;
