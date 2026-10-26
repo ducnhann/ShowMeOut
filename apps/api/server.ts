@@ -1,5 +1,5 @@
 import { boundHttpWork } from '../../packages/contracts/admission.ts';
-import { admitShopping, guestOwner, issueGuestSession, ucpGuestClient } from './guest-shopping.ts';
+import { admitShopping, guestOwner, issueGuestSession, scheduleGuestCleanup, ucpGuestClient } from './guest-shopping.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import Fastify, { type FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
@@ -67,6 +67,8 @@ export type ApiConfig = {
   commerce?: { retailer: RetailerCommerce; buyerSubject?: string };
   ucpCommerce?: { retailer: RetailerCommerce; buyerSubject?: string; clients?: string[] };
   requestLog?: (entry: RequestLogEntry) => void;
+  // Minutes between deletions of idle guest shopping while the server runs (default 15; 0 turns the timer off).
+  guestCleanupMinutes?: number;
 };
 export function apiServer(pool: Pool, config: ApiConfig) {
   ScopeSchema.parse(config.scope);
@@ -293,5 +295,11 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     const issued = await issueGuestSession(pool, config.scope, ucpGuestClient(config.ucp!.platformProfileUrl), request.ip, proof);
     return { expiresAt: issued.expiresAt };
   });
+  if (config.guestShopping && config.guestCleanupMinutes !== 0) {
+    let cleanup: ReturnType<typeof scheduleGuestCleanup> | undefined;
+    app.addHook('onReady', async () => { cleanup = scheduleGuestCleanup(pool, config.scope, (config.guestCleanupMinutes ?? 15) * 60000,
+      () => config.requestLog?.({ at: new Date().toISOString(), id: randomUUID(), method: 'TIMER', route: 'guest-cleanup', status: 500, ms: 0, error: 'guest_cleanup_failed' })); });
+    app.addHook('onClose', async () => { await cleanup?.stop(); });
+  }
   return app;
 }

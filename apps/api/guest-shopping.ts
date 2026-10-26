@@ -51,6 +51,16 @@ export async function purgeIdleGuests(db: PoolClient) {
   // The failure report reads at most 90 days.
   await db.query("DELETE FROM checkout_failures WHERE failed_at<now()-interval '91 days'");
 }
+// Idle guest shopping is also deleted on a timer, not only when someone opens a new session, so a quiet server does not keep it.
+// Returns a stop function; the timer never keeps the process alive. A failed run is reported and the next run tries again.
+export function scheduleGuestCleanup(pool: Pool, scope: Scope, everyMs: number, onError: (error: unknown) => void = () => {}) {
+  if (!Number.isSafeInteger(everyMs) || everyMs < 1000) throw new Error('guest cleanup interval must be at least one second');
+  let running: Promise<void> | undefined;
+  const run = () => { running ??= scoped(pool, scope, async db => { await shoppingLock(db, scope); await purgeIdleGuests(db); })
+    .catch(onError).finally(() => { running = undefined; }); return running; };
+  const timer = setInterval(run, everyMs); timer.unref();
+  return { run, stop: async () => { clearInterval(timer); await running; } };
+}
 export async function issueGuestSession(pool: Pool, scope: Scope, client: string, ip: string, supplied?: string) {
   const token = supplied === undefined ? guestToken() : proof(supplied);
   // A browser supplies its already durable cookie proof, so a dropped bootstrap response is safe to replay (and keeps it alive).

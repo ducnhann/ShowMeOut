@@ -7,7 +7,9 @@ import path from 'node:path';
 import Fastify from 'fastify';
 import { localPostgres } from '../scripts/local-postgres.ts';
 import { database, scoped } from '../apps/api/db.ts';
-import { guestOwner, guestToken, issueGuestSession } from '../apps/api/guest-shopping.ts';
+import { guestOwner, guestToken, issueGuestSession, scheduleGuestCleanup } from '../apps/api/guest-shopping.ts';
+import { apiServer } from '../apps/api/server.ts';
+import { AppError } from '../packages/contracts/errors.ts';
 import { DEFAULT_GUEST_IDLE_MINUTES, guestIdleMinutes } from '../packages/contracts/guest-session.ts';
 import { CommerceJournal } from '../apps/demo-client/journal.ts';
 import { registerGuestClient } from '../apps/demo-client/guest.ts';
@@ -65,6 +67,37 @@ test('API guest sessions slide on use and an idle guest loses its carts, checkou
     const sessions = await scoped(pool, scope, db => db.query('SELECT id FROM guest_sessions'));
     assert(!sessions.rows.some(row => row.id === guestId));
     assert.equal((await guestOwner(pool, scope, client, next.shoppingSession)).client, client);
+  } finally {
+    await pool.end(); await pg.postgres.stop(); await rm(pg.directory, { recursive: true, force: true });
+  }
+});
+
+test('idle guest shopping is deleted on a timer too, without anyone opening a new session, and the timer stops with the API', { timeout: 120000 }, async () => {
+  const pg = await localPostgres(); const pool = database(pg.databaseUrl);
+  const scope: Scope = { tenant: randomUUID(), environment: 'test' };
+  try {
+    await scoped(pool, scope, db => db.query('INSERT INTO tenants VALUES ($1,$2) ON CONFLICT DO NOTHING', [scope.tenant, scope.environment]));
+    const issued = await issueGuestSession(pool, scope, 'mcp', 'timer-ip'); const owner = await guestOwner(pool, scope, 'mcp', issued.shoppingSession);
+    await scoped(pool, scope, async db => {
+      const op = (await db.query(`INSERT INTO operation_intents(tenant_id,environment,subject,client_id,slot,kind,request_hash,input,state)
+        VALUES($1,$2,$3,$4,'cart:create','create_cart','h','{}','succeeded') RETURNING id`, [scope.tenant, scope.environment, owner.subject, 'mcp'])).rows[0].id;
+      await db.query(`INSERT INTO owned_resources(tenant_id,environment,subject,client_id,kind,retailer_id,operation_id,expires_at,state)
+        VALUES($1,$2,$3,$4,'cart',$5,$6,now()+interval '1 day','{"status":"active"}')`, [scope.tenant, scope.environment, owner.subject, 'mcp', randomUUID(), op]);
+      await db.query("UPDATE guest_sessions SET expires_at=now()-interval '1 second'");
+    });
+    const resources = async () => (await scoped(pool, scope, db => db.query('SELECT count(*)::int AS n FROM owned_resources'))).rows[0].n as number;
+    assert.equal(await resources(), 1);
+    assert.throws(() => scheduleGuestCleanup(pool, scope, 10), /at least one second/);
+    const errors: unknown[] = []; const cleanup = scheduleGuestCleanup(pool, scope, 1000, error => errors.push(error));
+    for (let tries = 0; tries < 50 && await resources(); tries++) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(await resources(), 0); assert.deepEqual(errors, []);
+    await cleanup.stop();
+    // The API starts the timer when it is ready and stops it on close (0 turns it off); a closed API leaves no timer running.
+    for (const minutes of [undefined, 0]) {
+      const api = apiServer(pool, { origin: 'http://127.0.0.1:1', issuer: 'https://identity.example/', scope, guestShopping: true, guestCleanupMinutes: minutes,
+        authenticate: async () => { throw new AppError('unauthorized', 401); } });
+      await api.ready(); await api.close();
+    }
   } finally {
     await pool.end(); await pg.postgres.stop(); await rm(pg.directory, { recursive: true, force: true });
   }

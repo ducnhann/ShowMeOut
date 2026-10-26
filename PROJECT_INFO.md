@@ -98,6 +98,7 @@ pnpm install --frozen-lockfile
 pnpm check            # type check
 pnpm contracts:check  # check contracts/UCP pins
 pnpm test             # test suite (needs embedded PostgreSQL)
+pnpm test:each        # same suite, one file at a time with a line per file (use on Windows)
 pnpm demo             # demo without Docker/Auth0/model key
 ```
 

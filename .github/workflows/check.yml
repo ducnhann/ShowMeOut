@@ -17,5 +17,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm contracts:check
-      - run: pnpm test
+      # One file per process, in order: the same run as on Windows, with one line per file in the log.
+      - run: pnpm test:each
       - run: pnpm audit --prod --audit-level high
