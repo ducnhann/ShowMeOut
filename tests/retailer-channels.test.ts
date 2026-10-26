@@ -43,9 +43,9 @@ test('actual MCP/UCP routes enforce trusted channel across discovery, mutations,
     const tool=async(name:string,args:Record<string,unknown>={})=>{const result=await client.callTool({name,arguments:args});return {error:!!result.isError,text:(result.content as {text:string}[])[0]!.text};};
     const request=async(path:string,body?:unknown,extra:Record<string,string>={},method=body===undefined?'GET':'POST')=>{
       const response=await fetch(f.apiOrigin+'/ucp'+path,{method,headers:{'content-type':'application/json','ucp-agent':'profile="https://platform.example/.well-known/ucp"','request-id':randomUUID(),'idempotency-key':randomUUID(),...extra},...(body===undefined?{}:{body:JSON.stringify(body)})});return{status:response.status,etag:response.headers.get('etag'),body:await response.json() as any};};
-    for(const args of [{query:''},{queries:['shirt','ao']}]){const result=await tool('search_products',args);assert(!result.error);assert.match(result.text,/channel_disabled/);}
+    for(const args of [{query:''},{queries:['shirt','tee']}]){const result=await tool('search_products',args);assert(!result.error);assert.match(result.text,/channel_disabled/);}
     for(const id of [variant.id,randomUUID()])assert.match((await tool('get_product',{id})).text,/channel_disabled/);
-    for(const [path,body] of [['search',{query:'ao'}],['lookup',{ids:[variant.id,variant.productId,randomUUID()]}],['product',{id:variant.id}]] as const){const result=await request('/catalog/'+path,body,{'x-channel':'claude'});assert.equal(result.status,path==='search'?200:403,JSON.stringify(result));assert.match(JSON.stringify(result.body),/channel_disabled/);assert(!JSON.stringify(result.body).includes(variant.title));}
+    for(const [path,body] of [['search',{query:'tee'}],['lookup',{ids:[variant.id,variant.productId,randomUUID()]}],['product',{id:variant.id}]] as const){const result=await request('/catalog/'+path,body,{'x-channel':'claude'});assert.equal(result.status,path==='search'?200:403,JSON.stringify(result));assert.match(JSON.stringify(result.body),/channel_disabled/);assert(!JSON.stringify(result.body).includes(variant.title));}
     await optIn(f,true,false);
     const session=JSON.parse((await tool('start_shopping_session')).text).shoppingSession;
     assert.equal((await tool('search_products',{query:'',shoppingSession:session})).error,false);

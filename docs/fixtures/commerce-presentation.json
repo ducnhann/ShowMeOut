@@ -24,7 +24,7 @@
         "id": "line-1",
         "item": {
           "id": "variant-independent-m",
-          "title": "Áo thun xanh M",
+          "title": "Blue tee M",
           "price": 150000
         },
         "quantity": 1,
@@ -96,7 +96,7 @@
         "id": "line-1",
         "item": {
           "id": "sku-shirt-m",
-          "title": "Áo thun xanh",
+          "title": "Blue tee",
           "price": 150000
         },
         "quantity": 1,
@@ -138,7 +138,7 @@
       {
         "type": "error",
         "code": "buyer_review_required",
-        "content": "Vui lòng xác nhận tại cửa hàng.",
+        "content": "Please confirm at the shop.",
         "severity": "requires_buyer_review"
       }
     ]
@@ -165,7 +165,7 @@
           "id": "line-1",
           "item": {
             "id": "sku-shirt-m",
-            "title": "Áo thun xanh",
+            "title": "Blue tee",
             "price": 150000
           },
           "quantity": 1,

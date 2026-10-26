@@ -127,7 +127,7 @@ test('real UCP HTTP active cart, preconditions, replay and one-cart admission', 
   t.after(async () => { await api?.close(); await retailer.close(); await pool.end(); await retailerDb.end(); await pg.postgres.stop(); await rm(pg.directory, { recursive: true, force: true }); });
   await seedRetailer(retailerDb); const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: 0 });
   const mapping = await approveMapping(pool, scope, defaultMapping, 'shopping-test'); await enqueueImport(pool, scope, mapping); await runImportJob(pool, scope, retailerOrigin, token, true);
-  const variant = (await searchCatalog(pool, scope, 'áo thun'))[0]!;
+  const variant = (await searchCatalog(pool, scope, 'tee'))[0]!;
   const profile = 'https://platform.example/.well-known/ucp';
   api = apiServer(pool, { origin: 'https://business.example', issuer: 'https://identity.example/', scope, guestShopping: true,
     authenticate: async () => { throw new Error('no_operator'); }, ucp: { platformProfileUrl: profile, platformProfile: platformProfile(true) },

@@ -20,7 +20,7 @@ This implementation session did not change `.env`, Auth0 accounts, tunnels or ru
 ## UCP browser check
 
 1. Open the browser origin in a fresh browser session. It should say “Guest shopping” and offer product search without a sign-in link or redirect.
-2. Search `áo thun`, open a product and create a cart. Add another product, change quantity and apply `SAVE10`. Check that `SALE10` shows rejected feedback and cannot lower the total. Read the cart in a second browser/device without its cookie: ownership must be denied.
+2. Search `tee`, open a product and create a cart. Add another product, change quantity and apply `SAVE10`. Check that `SALE10` shows rejected feedback and cannot lower the total. Read the cart in a second browser/device without its cookie: ownership must be denied.
 3. Continue to checkout. Open the retailer link. Its guest form requires recipient name, phone and address; the account alternative appears on the same page. Merely opening or previewing the link must not place an order or redeem it.
 4. Submit **synthetic** guest information, review the retailer's total and confirm. Double-submit/refresh must show one order. Return to the client, refresh checkout status and verify `completed` plus the minimal order reference, with no recipient/account details.
 5. Repeat with the optional seeded retailer account. This account can differ from any middleware identity. A mistyped account/secret must fail, without consuming the continuation.

@@ -23,14 +23,14 @@ test('retailer owns revisioned plain-text store policies behind its bearer token
     assert.equal((await call('GET',undefined,'wrong'.repeat(8))).status,401);
     assert.equal((await call('PUT',{expectedRevision:1,shipping:'',returns:'',contact:'',faq:[]},randomUUID())).status,401);
     const seeded=await(await call()).json() as any;
-    assert.equal(seeded.revision,1);assert.match(seeded.returns,/Đổi trả trong 7 ngày/);assert(seeded.faq.length>0&&seeded.faq.length<=10);assert.match(seeded.contact,/\.example/);
+    assert.equal(seeded.revision,1);assert.match(seeded.returns,/Returns within 7 days/);assert(seeded.faq.length>0&&seeded.faq.length<=10);assert.match(seeded.contact,/\.example/);
     for(const invalid of [{shipping:'x'.repeat(2001)},{returns:'x'.repeat(2001)},{contact:'x'.repeat(501)},{faq:Array.from({length:11},()=>({question:'Q',answer:'A'}))},
       {faq:[{question:'x'.repeat(201),answer:'A'}]},{faq:[{question:'Q',answer:'x'.repeat(801)}]},{faq:[{question:' ',answer:'A'}]},{faq:[{question:'Q',answer:'A',html:'<b>'}]},
       {shipping:'bell\u0007'},{extra:'field'}])
       assert.equal((await call('PUT',write(seeded,invalid))).status,400,JSON.stringify(invalid).slice(0,80));
-    const update=write(seeded,{shipping:'Giao trong 2–4 ngày.\r\nMiễn phí từ 500.000 đ.',returns:'x'.repeat(2000),contact:'<b>hotro@shop.example</b>',faq:Array.from({length:10},(_,index)=>({question:'Câu hỏi '+index,answer:'Trả lời '+index}))});
+    const update=write(seeded,{shipping:'Delivery in 2–4 days.\r\nFree from 500,000 VND.',returns:'x'.repeat(2000),contact:'<b>support@shop.example</b>',faq:Array.from({length:10},(_,index)=>({question:'Question '+index,answer:'Answer '+index}))});
     const saved=await call('PUT',update);assert.equal(saved.status,200);
-    const after=await saved.json() as any;assert.equal(after.revision,2);assert.equal(after.shipping,'Giao trong 2–4 ngày.\nMiễn phí từ 500.000 đ.');assert.equal(after.contact,'<b>hotro@shop.example</b>');assert.equal(after.faq.length,10);
+    const after=await saved.json() as any;assert.equal(after.revision,2);assert.equal(after.shipping,'Delivery in 2–4 days.\nFree from 500,000 VND.');assert.equal(after.contact,'<b>support@shop.example</b>');assert.equal(after.faq.length,10);
     const stale=await call('PUT',update);assert.equal(stale.status,409);assert.deepEqual(await stale.json(),{error:'store_policies_conflict'});
     const adminUrl=new URL(pg.adminUrl);adminUrl.pathname='/showmeout_retailer';const admin=database(adminUrl.href);
     try{const migration=await readFile(new URL('../migrations/007-retailer-store-policies.sql',import.meta.url),'utf8');await admin.query(migration);await admin.query(migration);}finally{await admin.end();}
@@ -62,7 +62,7 @@ test('operator edits store policies in the portal with CSRF, revision and escapi
     const first=await f.apiCall('/admin/store-policies',undefined,f.readToken);assert.equal(first.status,200);assert.equal(first.body.state,'connected');assert.equal(first.body.policies.revision,1);
     const hostile='<script>alert(1)</script> "quoted" & \'single\'';
     assert.equal((await put(f.readToken,write(first.body.policies,{contact:hostile}))).status,403);
-    const saved=await put(f.token,write(first.body.policies,{contact:hostile,faq:[{question:'</textarea><img src=x>',answer:'Trả lời'}]}));assert.equal(saved.status,200);
+    const saved=await put(f.token,write(first.body.policies,{contact:hostile,faq:[{question:'</textarea><img src=x>',answer:'Answer'}]}));assert.equal(saved.status,200);
     const savedBody=await saved.json() as any;assert.equal(savedBody.policies.revision,2);
     assert.equal((await put(f.token,write(first.body.policies))).status,409);
 
@@ -74,17 +74,17 @@ test('operator edits store policies in the portal with CSRF, revision and escapi
     for(const secret of [f.checkoutProof,f.token,f.sourceToken])assert(!page.body.includes(secret));
 
     const form=(fields:Record<string,string>,csrf=f.csrf)=>f.portal!.inject({method:'POST',url:'/actions/store-policies',headers:{...headers,cookie,origin:'https://operator.example','content-type':'application/x-www-form-urlencoded'},payload:new URLSearchParams({csrf,...fields}).toString()});
-    const longText='Đổi trả miễn phí trong 7 ngày. '.repeat(64).slice(0,2000);
-    const valid={expectedRevision:'2',shipping:'Giao hàng 2–4 ngày.\r\nPhí theo người bán.',returns:longText,contact:'hotro@cuahang.example',question0:'Có giao tận nơi không?',answer0:'Có, toàn quốc.',question1:'',answer1:'',question3:'Đổi size?',answer3:'Trong 7 ngày.'};
+    const longText='Free returns within 7 days. '.repeat(64).slice(0,2000);
+    const valid={expectedRevision:'2',shipping:'Delivery in 2–4 days.\r\nFee set by each seller.',returns:longText,contact:'support@demo-shop.example',question0:'Do you deliver to my door?',answer0:'Yes, nationwide.',question1:'',answer1:'',question3:'Can I change the size?',answer3:'Within 7 days.'};
     assert.equal((await form(valid,'forged')).statusCode,403);
     assert.equal((await form({...valid,source:'https://evil.example'})).statusCode,400);
     assert.equal((await form({...valid,question10:'Q',answer10:'A'})).statusCode,400);
-    const half=await form({...valid,question2:'Chỉ có câu hỏi'});assert.equal(half.statusCode,400);assert.match(half.body,/Reload store policies/);
+    const half=await form({...valid,question2:'Only a question'});assert.equal(half.statusCode,400);assert.match(half.body,/Reload store policies/);
     assert.equal((await form({...valid,contact:'x'.repeat(501)})).statusCode,400);
     const ok=await form(valid);assert.equal(ok.statusCode,302);assert.equal(ok.headers.location,'/policies#store-policies');
     const conflict=await form(valid);assert.equal(conflict.statusCode,409);assert.match(conflict.body,/store_policies_conflict/);assert.match(conflict.body,/this response does not confirm a save/);
     const stored=await(await fetch(f.checkoutOrigin+'/commerce/store-policies',{headers:{authorization:'Bearer '+f.checkoutProof}})).json() as any;
-    assert.deepEqual(stored,{revision:3,shipping:'Giao hàng 2–4 ngày.\nPhí theo người bán.',returns:longText,contact:'hotro@cuahang.example',faq:[{question:'Có giao tận nơi không?',answer:'Có, toàn quốc.'},{question:'Đổi size?',answer:'Trong 7 ngày.'}]});
+    assert.deepEqual(stored,{revision:3,shipping:'Delivery in 2–4 days.\nFee set by each seller.',returns:longText,contact:'support@demo-shop.example',faq:[{question:'Do you deliver to my door?',answer:'Yes, nationwide.'},{question:'Can I change the size?',answer:'Within 7 days.'}]});
 
     await client.connect(new StreamableHTTPClientTransport(new URL(f.apiOrigin+'/mcp')));
     assert.match(client.getInstructions()??'',/get_store_policies/);

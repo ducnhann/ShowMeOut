@@ -1,153 +1,155 @@
-# ShowMeOut — Thông tin dự án
+# ShowMeOut — Project information
 
-> Tài liệu tổng hợp để người mới (hoặc chính nhóm sau này) nắm nhanh dự án. Cập nhật: 2026-10-15.
-> Nguồn chi tiết và cập nhật nhất vẫn là `HANDOFF.md` và thư mục `docs/`; file này chỉ là bản tóm lược.
+> A summary so that a newcomer (or the team later on) can get up to speed quickly. Updated: 2026-10-24.
+> The detailed and most current sources are still `HANDOFF.md` and the `docs/` folder; this file is only a summary.
 
-## 1. Dự án là gì
+## 1. What the project is
 
-**ShowMeOut** là đồ án 2: một hệ thống giúp người dùng đi xuyên suốt hành trình mua sắm với trợ lý AI, từ tìm sản phẩm, chọn size/màu/nhà bán, bỏ vào giỏ, áp mã giảm giá, cho tới chuyển sang trang thanh toán của retailer và xem trạng thái đơn.
+**ShowMeOut** is capstone project 2: a system that takes a shopper through the whole shopping journey with an AI assistant, from finding a product, choosing size/colour/seller, adding it to the cart and applying a voucher, to moving to the retailer's checkout page and viewing the order status.
 
-Ý tưởng cốt lõi: **một retailer độc lập** (ở đây là cửa hàng giả lập) được nối vào các AI shopping platform thông qua hai giao thức, dùng chung một lõi thương mại:
+Core idea: **one independent retailer** (here a synthetic shop) is connected to AI shopping platforms through two protocols that share one commerce core:
 
-| Giao thức | Dùng cho | Ghi chú |
+| Protocol | Used for | Notes |
 |---|---|---|
-| **MCP** (Model Context Protocol) | Claude (web/desktop) | Có thêm **MCP Apps view**: giao diện thẻ sản phẩm / giỏ hàng hiện ngay trong khung chat |
-| **UCP** (Universal Commerce Protocol, bản ghim 2026-08-25) | Nền tảng mua sắm AI khác | REST, đàm phán phiên bản; adapter tách riêng với MCP |
+| **MCP** (Model Context Protocol) | Claude (web/desktop) | Adds an **MCP Apps view**: product cards and the cart shown right inside the chat frame |
+| **UCP** (Universal Commerce Protocol, pinned 2026-08-25) | Other AI shopping platforms | REST with version negotiation; its adapter is separate from MCP |
 
-Hai adapter **không phụ thuộc nhau**; cả hai gọi chung lõi: catalog, phiên khách (guest), giỏ hàng, thao tác có idempotency, và adapter HTTP tới retailer.
+The two adapters **do not depend on each other**; both call the same core: catalog, guest sessions, cart, idempotent operations, and the HTTP adapter to the retailer.
 
-**Phạm vi an toàn:** đây là demo tổng hợp. Hoàn tất thanh toán nghĩa là *đã đặt một đơn giả lập, không thu tiền*. Không có ô nhập số thẻ, không bắt chước Shop Pay hay thương hiệu thật. Chưa tuyên bố sẵn sàng production.
+**Safety scope:** this is a synthetic demo. Completing checkout means *a synthetic order was placed and no money was taken*. There is no card-number field, and nothing imitates Shop Pay or a real brand. It is not claimed to be production-ready.
 
-## 2. Kiến trúc
+## 2. Architecture
 
 ```
-Claude / nền tảng UCP
+Claude / UCP platform
    │  MCP (/mcp)            │  UCP (/ucp/*)
    ▼                        ▼
- apps/api  ── lõi thương mại dùng chung (catalog, phiên khách, thao tác, quyền sở hữu)
+ apps/api  ── shared commerce core (catalog, guest sessions, operations, ownership)
    │                                   │
-   │ PostgreSQL (catalog, journal)     │ HTTP có xác thực
+   │ PostgreSQL (catalog, journal)     │ authenticated HTTP
    ▼                                   ▼
- apps/worker (nhập catalog)       apps/mock-retailer (giá, tồn kho, giỏ, checkout, đơn)
+ apps/worker (catalog import)     apps/mock-retailer (prices, stock, cart, checkout, orders)
 ```
 
-Nguyên tắc xuyên suốt:
-- **Retailer là nguồn sự thật** về giá, tồn kho, tổng tiền, khuyến mãi và đơn hàng. Catalog chỉ là bản chụp (snapshot), được retailer kiểm lại khi thao tác.
-- **Khách vãng lai (guest)** mua qua `shoppingSession`: một mã bí mật do client giữ. Mỗi phiên có đúng **một giỏ**.
-- Thao tác thay đổi giỏ đi qua `prepare_mutation` → `execute_mutation` với idempotency bền vững; kết quả không rõ được **khôi phục bằng tra cứu** (`recover_mutation`), không gửi lại.
-- Bảo mật nhiều lớp: RLS bắt buộc trong DB, chống CSRF, hạn mức yêu cầu, công tắc tắt khẩn cấp cho operator. Auth0 chỉ bảo vệ khu vực operator (`/admin`), người mua không cần tài khoản.
+Principles throughout:
+- **The retailer is the source of truth** for prices, stock, totals, promotions and orders. The catalog is only a snapshot, which the retailer re-checks on every operation.
+- **Guests** shop through a `shoppingSession`: a secret token the client holds. Each session has exactly **one cart**.
+- Cart-changing operations go through `prepare_mutation` → `execute_mutation` with durable idempotency; an unknown outcome is **recovered by lookup** (`recover_mutation`), never resent.
+- Security in layers: mandatory RLS in the database, CSRF protection, request limits, and an operator kill switch. Auth0 protects only the operator area (`/admin`); shoppers need no account.
 
-## 3. Công nghệ
+## 3. Technology
 
-TypeScript · Node 22.14–24 · pnpm 11.19.0 · Fastify 5 · PostgreSQL (embedded-postgres cho local/test) · `@modelcontextprotocol/sdk` 1.31.0 · zod 4 · ajv · jose · tsx · TypeScript 7.
+TypeScript · Node 22.14–24 · pnpm 11.19.0 · Fastify 5 · PostgreSQL (embedded-postgres for local/test) · `@modelcontextprotocol/sdk` 1.31.0 · zod 4 · ajv · jose · tsx · TypeScript 7.
 
-## 4. Cấu trúc thư mục
+## 4. Folder layout
 
-| Đường dẫn | Nội dung |
+| Path | Contents |
 |---|---|
-| `apps/api` | API chính: MCP server, UCP routes, admin, `mcp-app-view.ts` (giao diện MCP Apps), `mcp-app.ts` (schema/builder cho view) |
-| `apps/mock-retailer` | Retailer giả lập: đơn hàng, khuyến mãi, trang checkout do retailer lưu trữ |
-| `apps/worker` | Job nhập catalog từ retailer theo mapping đã duyệt |
-| `apps/demo-client` | Client demo UCP, agent, journal phía client |
-| `packages/contracts` | Hợp đồng dùng chung: catalog, search, product-art, fixture retailer, lỗi, bản ghim UCP |
-| `migrations` | SQL cho catalog, retailer, khách, khuyến mãi, kiểm soát thương mại |
-| `scripts` | `live-claude.ts`, `live-local.ts`, `view-playground.ts`, migrate, bootstrap, demo, kiểm tra hợp đồng |
-| `tests` | Bộ test (catalog, marketplace, guest-shopping, mcp-app-view, mcp-single-cart, search-match, retailer, ucp-*, release...) |
-| `docs` | Kế hoạch, ADR (9 quyết định), runbook, hướng dẫn nghiệm thu Claude, ghi chú UI |
+| `apps/api` | Main API: MCP server, UCP routes, admin, `mcp-app-view.ts` (the MCP Apps view), `mcp-app.ts` (view schema/builder) |
+| `apps/mock-retailer` | Synthetic retailer: orders, promotions, retailer-hosted checkout pages |
+| `apps/worker` | Job that imports the retailer catalog through an approved mapping |
+| `apps/demo-client` | UCP demo client (web agent), agent, client-side journal |
+| `packages/contracts` | Shared contracts: catalog, search, product-art, retailer fixture, errors, UCP pins |
+| `migrations` | SQL for catalog, retailer, guests, promotions, commerce controls |
+| `scripts` | `live-claude.ts`, `live-local.ts`, `view-playground.ts`, migrate, bootstrap, demo, contract checks |
+| `tests` | Test suite (catalog, marketplace, guest-shopping, mcp-app-view, mcp-single-cart, search-match, retailer, ucp-*, release...) |
+| `docs` | Plans, ADRs (9 decisions), runbook, Claude acceptance guide, UI notes |
 
-## 5. Tính năng đã có
+## 5. Features
 
-**Catalog và tìm kiếm**
-- Nhập catalog từ retailer qua mapping đã duyệt, lưu PostgreSQL.
-- Tìm theo **đầu từ** (word-start): "áo" chỉ ra sản phẩm áo, không còn ra mọi hàng của "Tiệm Áo Phố" nữa. Quy tắc nằm ở `packages/contracts/search.ts`, dùng chung cho MCP và UCP. Tên nhà bán không phải chữ để tìm.
-- `search_products` nhận tối đa 5 câu tìm trong một lần (kết quả gom nhóm).
+**Catalog and search**
+- Imports the retailer catalog through an approved mapping and stores it in PostgreSQL.
+- **Word-start** search: "tee" returns only tees, not every item from "Street Style Shop". The rule is in `packages/contracts/search.ts` and is shared by MCP and UCP. Seller names are not searchable text.
+- English price phrases are understood ("under 200k", "between 100k and 300k", "over 1 million"); the older Vietnamese phrases still work.
+- `search_products` accepts up to 5 queries in one call (results grouped).
 
-**Dữ liệu chợ giả lập**
-- 2–3 nhà bán cho mỗi sản phẩm (ShowMeOut Official, Tiệm Áo Phố, Kho Thời Trang 24h), size/màu rõ ràng, ước tính giao hàng, ảnh minh họa SVG do retailer phát công khai.
-- Khuyến mãi tự động phía retailer: combo áo + quần giảm 50.000 ₫/bộ, mua từ 2 đôi vớ giảm 10% tiền vớ; mã `SAVE10` chạy sau combo; `SALE10` bị từ chối. Phí giao chưa nằm trong tổng.
+**Synthetic marketplace data**
+- 2–3 sellers per product (ShowMeOut Official, Street Style Shop, Fashion Depot 24h), clear sizes/colours, delivery estimates, and SVG illustrations served publicly by the retailer.
+- Automatic retailer-side promotions, computed per seller: top + bottom combo 50,000 VND off per set (`TOP_BOTTOM_COMBO`), 10% off socks when buying 2 or more pairs (`SOCKS_2_PLUS`); the `SAVE10` code applies after the combo; `SALE10` is refused. Shipping is not yet in the total.
 
-**Mua sắm cho khách**
-- Giỏ riêng tư theo phiên, mã giảm giá, checkout do retailer lưu trữ (form khách hoặc tài khoản retailer), bước xác nhận rõ ràng, một đơn giả lập, kiểm tra trạng thái bằng polling có xác thực.
-- Một phiên chỉ một giỏ: tạo giỏ thứ hai bị từ chối bằng `active_cart_exists`.
+**Guest shopping**
+- Private per-session cart, vouchers, retailer-hosted checkout (guest form or retailer account), a clear confirmation step, a synthetic order, and status checks by authenticated polling.
+- One session has only one cart: creating a second cart is refused with `active_cart_exists`.
+- A cart with items from several shops is checked out **one shop at a time**: checking out one shop does not change the other shops' lines, prices or promotions, and a price change or stock problem at one shop does not block the others.
 
-## 6. Giao diện MCP Apps (view trong khung chat)
+## 6. MCP Apps view (the view inside the chat frame)
 
-Một file HTML tự chứa, đăng ký ở `ui://showmeout/shop.html` (`text/html;profile=mcp-app`), theo MCP Apps 2026-01-26. CSP: `connectDomains` rỗng, `resourceDomains` chỉ gồm origin ảnh https lấy từ catalog.
+One self-contained HTML file, registered at `ui://showmeout/shop.html` (`text/html;profile=mcp-app`), following MCP Apps 2026-01-26. CSP: empty `connectDomains`, and `resourceDomains` holds only the https image origins taken from the catalog.
 
-**Các màn:** trang Cửa hàng (ô tìm kiếm + lối tắt Áo/Quần/Váy/Vớ/Mũ/Túi), danh sách thẻ sản phẩm có viền (vuốt ngang), chi tiết sản phẩm, giỏ hàng gom theo nhà bán, thanh toán, "Đặt đơn thành công", lỗi và trạng thái trống. **Mọi màn đều có nút "Quay lại cửa hàng".**
+**Screens:** Shop page (search box + shortcuts Tops/Pants/Skirts/Socks/Caps/Bags), bordered product cards (horizontal scroll), product detail, cart grouped by seller, checkout, "Order placed", errors and empty states. **Every screen has a "Back to shop" button.**
 
-**Màn chi tiết:** ảnh sản phẩm hiện trọn (vuông, canh giữa, tối đa 340 px); bấm vào ảnh mở **cửa sổ xem ảnh lớn** ngay trong khung (đóng bằng *Đóng*, Esc hoặc bấm nền tối); chọn màu bằng ảnh nhỏ, chọn size bằng nút chữ, chọn nhà bán theo từng dòng, bộ đếm số lượng, **Thêm vào giỏ** và **Mua ngay**.
+**Detail screen:** the product picture is shown whole (square, centred, at most 340 px); tapping it opens a **large picture viewer** inside the frame (closed with *Close*, Esc or a tap on the dark backdrop); colour is picked with thumbnails, size with text buttons, seller per row, a quantity stepper, **Add to cart** and **Buy now**.
 
-**Ba loại sự kiện** (tất cả trao đổi với host đi qua lớp `events`):
-| Loại | Tác dụng |
+**Three kinds of events** (everything exchanged with the host goes through the `events` layer):
+| Kind | Effect |
 |---|---|
-| `notification` | Chỉ đổi trạng thái cục bộ (chọn size, nhà bán, số lượng, mở/đóng ảnh lớn); không gửi gì ra ngoài |
-| `tool_call` | Nhờ host chạy một tool MCP (`tools/call`) |
-| `prompt` | Nhờ host gửi một tin nhắn thay người mua (`ui/message`) |
+| `notification` | Changes only local state (size, seller, quantity, open/close the large picture); nothing is sent out |
+| `tool_call` | Asks the host to run an MCP tool (`tools/call`) |
+| `prompt` | Asks the host to send a message on the shopper's behalf (`ui/message`) |
 
-**Một khung duy nhất:** mỗi lần Claude gọi tool sẽ tạo thêm một thẻ mới trong chat (không tránh được), nên view tự tìm trong khung bằng `tool_call`; nếu tìm không ra gì thì dừng, và server dặn model không tìm lại (`notice` nằm trong `structuredContent` vì đó là phần model thật sự nhận được).
+**One frame only:** every time Claude calls a tool, a new card is added to the chat (this cannot be avoided), so the view searches inside its own frame with `tool_call`; if nothing is found it stops, and the server tells the model not to search again (the `notice` is inside `structuredContent` because that is the part the model actually receives).
 
-**View không bao giờ giữ `shoppingSession` hay gọi mạng trực tiếp**; mọi thứ ra ngoài iframe đều qua host.
+**The view never holds `shoppingSession` or calls the network directly**; everything that leaves the iframe goes through the host.
 
-## 7. Cách chạy
+## 7. How to run
 
 ```powershell
 pnpm install --frozen-lockfile
-pnpm check            # kiểm tra kiểu
-pnpm contracts:check  # kiểm tra hợp đồng/bản ghim UCP
-pnpm test             # bộ test (cần PostgreSQL nhúng)
-pnpm demo             # demo không cần Docker/Auth0/khoá model
+pnpm check            # type check
+pnpm contracts:check  # check contracts/UCP pins
+pnpm test             # test suite (needs embedded PostgreSQL)
+pnpm demo             # demo without Docker/Auth0/model key
 ```
 
-| Lệnh | Việc làm |
+| Command | What it does |
 |---|---|
-| `pnpm dev:claude` | Dựng stack và tunnel tạm để thử với **Claude web thật** (xem `docs/CLAUDE_APPS_ACCEPTANCE.md`) |
-| `pnpm dev:view` | Host cục bộ có sandbox + nhật ký sự kiện để thử giao diện view (`127.0.0.1:4179`) |
-| `pnpm dev:live` | Stack cục bộ dùng một lần (DB bị thay mới) |
-| `pnpm dev:api` / `dev:retailer` / `dev:worker` | Chạy từng dịch vụ |
-| `pnpm dev:ucp-client` / `demo:agent` | Client và agent demo UCP |
-| `pnpm db:up` / `db:migrate` / `db:bootstrap` | Docker Postgres, migration, khởi tạo |
+| `pnpm dev:claude` | Starts the stack and a temporary tunnel to try it with **real Claude web** (see `docs/CLAUDE_APPS_ACCEPTANCE.md`) |
+| `pnpm dev:view` | Local sandboxed host with an event log for trying the view (`127.0.0.1:4179`) |
+| `pnpm dev:live` | One-off local stack (`--reset` gives a fresh database, needed once to get the English catalog) |
+| `pnpm dev:api` / `dev:retailer` / `dev:worker` | Run each service |
+| `pnpm dev:ucp-client` / `demo:agent` | UCP demo client and agent |
+| `pnpm db:up` / `db:migrate` / `db:bootstrap` | Docker Postgres, migrations, bootstrap |
 
-Cổng mặc định: API 3100, retailer 3101, trình duyệt UCP 3200, PostgreSQL cục bộ 55432.
+Default ports: API 3100, retailer 3101, UCP browser 3200, local PostgreSQL 55432.
 
-## 8. Trạng thái kiểm chứng (trung thực)
+## 8. Verification status (honest)
 
-- Claude web thật đã chạy qua một lần ngày 2026-10-12 (catalog, giỏ, voucher, checkout, trạng thái, hiển thị Apps) qua tunnel tạm.
-- Từ đó giao diện đã được thiết kế lại nhiều lần (diện mạo mới, tìm trong khung, ảnh lớn...). Phần này **đã test bằng host giả và Chromium, chưa chạy lại trên Claude thật** ở mọi chi tiết; người dùng đã xác nhận bước P (không còn sản phẩm lạ) và R (tìm trong khung) là ổn, còn bước Q (Claude dừng khi tìm không ra) cần thử lại sau khi sửa.
-- Các test có DB (`marketplace`, `mcp-single-cart`, `guest-shopping`) chưa chạy trong môi trường cloud; cần `pnpm check` và `pnpm test` trên máy Windows. Lần chạy gần nhất ghi nhận một lỗi ngẫu nhiên ở test flood (`404 !== 429`, giới hạn tính theo phút); test đã được sửa cho thử lại một lần, chưa chạy lại để xác nhận.
-- Chưa xác minh: cài mới + CI Linux từ xa, hosting ổn định, cách ly hai khách trên Claude thật.
+- Real Claude web was run through once on 2026-10-12 (catalog, cart, voucher, checkout, status, Apps display) over a temporary tunnel.
+- Since then the interface has been redesigned several times (new look, in-frame search, large picture...). These parts **were tested with a fake host and Chromium, but not re-run on real Claude** in every detail; the user confirmed that step P (no more unrelated products) and R (in-frame search) are fine, while step Q (Claude stops when nothing is found) needs another try after the fix.
+- The English conversion and per-shop checkout (2026-10-24) were tested with the test suite file by file; they have not been tried on real Claude yet.
+- Not yet verified: fresh install + remote Linux CI, stable hosting, isolation of two guests on real Claude.
 
-## 9. Còn lại / lộ trình
+## 9. Remaining work / roadmap
 
-| Mốc | Nội dung | Trạng thái |
+| Milestone | Content | Status |
 |---|---|---|
-| M1 | Dọn lõi: tái dùng checkout đúng điều kiện, kiểm tra kết quả retailer, nhãn "không thu tiền" | Xong |
-| M2 | Chat UCP tích hợp: sản phẩm, giỏ retailer, voucher, chuyển hosted | Dự kiến |
-| M3 | MCP Apps view cho catalog/giỏ/chuyển checkout | Đã làm và đã qua một lần Claude thật; bản giao diện mới chưa thử lại |
-| M4 | UCP checkout sandbox gốc (tổng tiền, xem lại, thanh toán sandbox xác định, đơn) | Dự kiến |
-| M5 | Nghiệm thu trình duyệt/host thật, rồi các cổng phát hành thật | Dự kiến |
+| M1 | Core cleanup: reuse checkout only under the right conditions, check retailer results, "no money taken" label | Done |
+| M2 | Integrated UCP chat: products, retailer cart, vouchers, hosted handoff | Planned |
+| M3 | MCP Apps view for catalog/cart/checkout handoff | Done and passed once on real Claude; the new interface has not been re-tried |
+| M4 | Native UCP sandbox checkout (totals, review, deterministic sandbox payment, order) | Planned |
+| M5 | Real browser/host acceptance, then the real release gates | Planned |
 
-Khoảng trống đã biết: giá gốc/so sánh giá, đánh giá sản phẩm, thư viện nhiều ảnh, thanh toán riêng theo từng nhà bán, Chat App web nhận ảnh/URL, "Checkout qua Shopify" bằng URL điền sẵn, Agent Auto-Checkout, và chưa dùng gói `@modelcontextprotocol/ext-apps` (lý do ở `docs/MCP_APP_UI.md`). Trước khi mở công khai cần: hosting ổn định theo kế hoạch triển khai, giới hạn tunnel retailer chỉ còn các route checkout/đơn/chính sách, bảo vệ ở rìa (edge) và giám sát.
+Known gaps: list/compare prices, product reviews, multi-picture gallery, a web Chat App that accepts pictures/URLs, "Checkout with Shopify" through a prefilled URL, Agent Auto-Checkout, and the `@modelcontextprotocol/ext-apps` package is not used yet (reason in `docs/MCP_APP_UI.md`). The upgrade plan is in `reports/showmeout-upgrade-plan.md` (project files). Before going public: stable hosting following the deployment plan, limit the retailer tunnel to the checkout/order/policy routes only, edge protection and monitoring.
 
 ## 10. Git
 
-- Nhánh `master`, 19 commit cục bộ, **chưa push** (commit mới nhất liên quan: `3a5b71a` — ảnh chi tiết hiện trọn và xem ảnh lớn).
-- Danh tính commit: `tlnguyen13022005 <tlnguyen13022005@gmail.com>`; trên Windows dùng `git -c core.autocrlf=true`.
-- Quy ước: không thêm dòng `Co-Authored-By` hay liên kết phiên Claude vào commit/PR; không force-push trừ khi được yêu cầu. Hai commit cũ `5377c14` và `030b90a` còn trailer trên origin (giữ nguyên).
-- Giữ ngoài git: cấu hình thật, bí mật, token, dữ liệu người mua, DB cục bộ, bản sao lưu. Commit: mã nguồn, `.env.example`, lockfile, migration, hợp đồng đã ghim, bằng chứng đã làm sạch.
+- Branch `master` is the main branch; work goes on separate branches and is not pushed without asking.
+- Commit identity: `tlnguyen13022005 <tlnguyen13022005@gmail.com>`; on Windows use `git -c core.autocrlf=true`.
+- Convention: no `Co-Authored-By` line or Claude session link in commits/PRs; no force-push unless asked. Two old commits `5377c14` and `030b90a` still carry trailers on origin (left as they are).
+- Kept out of git: real configuration, secrets, tokens, shopper data, local DBs, backups, screenshots. Committed: source code, `.env.example`, lockfile, migrations, pinned contracts, sanitised evidence.
 
-## 11. Tài liệu nên đọc tiếp
+## 11. Further reading
 
-| Cần gì | Đọc |
+| Need | Read |
 |---|---|
-| Trạng thái hiện tại, việc tiếp theo | `HANDOFF.md` |
-| Cài đặt, môi trường, DB | `CONTRIBUTING.md` |
-| Kế hoạch giao hàng và nghiệm thu | `SHOWMEOUT_PHASED_IMPLEMENTATION_PLAN.md` |
-| Kiến trúc, ranh giới sản phẩm | `RETAIL_COMMERCE_MIDDLEWARE_PRODUCTION_PLAN.md` |
-| Giao diện MCP Apps | `docs/MCP_APP_UI.md` |
-| Thử trên Claude thật (các lượt 3–6, bước M–S) | `docs/CLAUDE_APPS_ACCEPTANCE.md` |
-| Hợp đồng retailer | `docs/RETAILER_CONTRACT.md` |
-| Triển khai Claude connector | `docs/CLAUDE_MCP_DEPLOYMENT_PLAN_2026-10-10.md` |
-| Vận hành, khôi phục, tắt | `docs/RELEASE_RUNBOOK.md` |
-| Thuật ngữ | `CONTEXT.md` |
-| Quyết định kiến trúc | `docs/adr/0001` – `0009` |
+| Current status, next steps | `HANDOFF.md` |
+| Setup, environment, DB | `CONTRIBUTING.md` |
+| Delivery and acceptance plan | `SHOWMEOUT_PHASED_IMPLEMENTATION_PLAN.md` |
+| Architecture, product boundaries | `RETAIL_COMMERCE_MIDDLEWARE_PRODUCTION_PLAN.md` |
+| MCP Apps view | `docs/MCP_APP_UI.md` |
+| Trying it on real Claude (runs 3–6, steps M–S) | `docs/CLAUDE_APPS_ACCEPTANCE.md` |
+| Retailer contract | `docs/RETAILER_CONTRACT.md` |
+| Claude connector deployment | `docs/CLAUDE_MCP_DEPLOYMENT_PLAN_2026-10-10.md` |
+| Operations, recovery, shutdown | `docs/RELEASE_RUNBOOK.md` |
+| Glossary | `CONTEXT.md` |
+| Architecture decisions | `docs/adr/0001` – `0009` |

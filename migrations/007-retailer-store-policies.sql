@@ -4,15 +4,15 @@ CREATE TABLE IF NOT EXISTS store_policies(singleton boolean PRIMARY KEY DEFAULT 
   shipping text NOT NULL CHECK(char_length(shipping)<=2000),returns text NOT NULL CHECK(char_length(returns)<=2000),contact text NOT NULL CHECK(char_length(contact)<=500),
   faq jsonb NOT NULL CHECK(jsonb_typeof(faq)='array' AND jsonb_array_length(faq)<=10),updated_at timestamptz NOT NULL DEFAULT now());
 INSERT INTO store_policies(singleton,revision,shipping,returns,contact,faq) VALUES(true,1,
-  $$Giao hàng toàn quốc. Phí giao hàng và thời gian dự kiến của từng người bán hiển thị trên sản phẩm và được xác nhận lại tại trang thanh toán của cửa hàng.
-Đơn hàng được đóng gói trong 1 ngày làm việc sau khi xác nhận. Mỗi người bán giao đơn của mình riêng.$$,
-  $$Đổi trả trong 7 ngày kể từ khi nhận hàng nếu sản phẩm còn nguyên tem, nhãn và chưa qua sử dụng.
-Sản phẩm lỗi do nhà sản xuất hoặc giao sai mẫu, sai kích cỡ được đổi miễn phí. Đồ lót và sản phẩm giảm giá cuối mùa không áp dụng đổi trả.$$,
-  $$Hỗ trợ khách hàng: hotro@cuahang-demo.example (8:00–21:00 mỗi ngày). Đây là cửa hàng mô phỏng, không có cửa hàng thực tế.$$,
-  $$[{"question":"Tôi thanh toán như thế nào?","answer":"Đây là cửa hàng mô phỏng: đơn hàng được xác nhận trên trang của cửa hàng và không thu tiền."},
-    {"question":"Tôi có cần tạo tài khoản không?","answer":"Không cần để xem và chọn sản phẩm. Thông tin người nhận chỉ được nhập trên trang thanh toán của cửa hàng."},
-    {"question":"Làm sao chọn đúng kích cỡ?","answer":"Mỗi sản phẩm ghi rõ kích cỡ có sẵn. Nếu không vừa, bạn có thể đổi kích cỡ trong 7 ngày theo chính sách đổi trả."},
-    {"question":"Tôi có thể hủy đơn không?","answer":"Bạn có thể hủy đơn trước khi đơn được đóng gói bằng cách liên hệ bộ phận hỗ trợ."}]$$)
+  $$Nationwide delivery. Each seller's delivery fee and estimated time are shown on the product and confirmed again on the shop's checkout page.
+Orders are packed within 1 working day after confirmation. Each seller ships its own order separately.$$,
+  $$Returns within 7 days of delivery if the item still has its tags and labels and has not been used.
+Manufacturing defects and wrong styles or sizes are exchanged free of charge. Underwear and end-of-season sale items cannot be returned.$$,
+  $$Customer support: support@demo-shop.example (8:00–21:00 every day). This is a simulated shop; there is no physical store.$$,
+  $$[{"question":"How do I pay?","answer":"This is a simulated shop: orders are confirmed on the shop's page and no payment is collected."},
+    {"question":"Do I need an account?","answer":"Not to browse and choose products. Recipient details are entered only on the shop's checkout page."},
+    {"question":"How do I choose the right size?","answer":"Each product lists the sizes available. If it does not fit, you can exchange the size within 7 days under the returns policy."},
+    {"question":"Can I cancel my order?","answer":"You can cancel before the order is packed by contacting customer support."}]$$)
 ON CONFLICT DO NOTHING;
 GRANT SELECT,UPDATE ON store_policies TO retailer_app;
 COMMIT;

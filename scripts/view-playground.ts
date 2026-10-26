@@ -11,7 +11,7 @@ const port = Number(process.env.VIEW_PLAYGROUND_PORT ?? 4179);
 
 // Written as a plain string with no template placeholders, so it is served as is.
 const hostPage = String.raw`<!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ShowMeOut view playground</title>
 <style>
 :root{color-scheme:light dark;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -33,16 +33,16 @@ pre{white-space:pre-wrap;word-break:break-word;margin:0;font-size:12px}
 </style></head><body>
 <section>
   <div class="bar">
-    <button data-s="search">Tìm áo + quần</button><button data-s="detail">Chi tiết 1 sản phẩm</button><button data-s="empty">Giỏ trống</button>
-    <button id="theme">Đổi sáng/tối</button>
+    <button data-s="search">Search tops + pants</button><button data-s="detail">One product detail</button><button data-s="empty">Empty cart</button>
+    <button id="theme">Toggle light/dark</button>
     <select id="width"><option>320</option><option selected>420</option><option>640</option></select>
   </div>
   <div id="stage"><iframe id="frame" title="MCP App view" sandbox="allow-scripts"></iframe></div>
 </section>
 <section>
-  <div class="panel"><h2>Sự kiện view gửi lên host</h2><table id="log"></table></div>
-  <div class="panel"><h2>Tin nhắn view nhờ gửi hộ (prompt)</h2><div id="chat"></div></div>
-  <div class="panel"><h2>Ngữ cảnh view chia sẻ với model (ui/update-model-context)</h2><pre id="ctx">(chưa có)</pre></div>
+  <div class="panel"><h2>Events the view sends to the host</h2><table id="log"></table></div>
+  <div class="panel"><h2>Messages the view asks the host to send (prompt)</h2><div id="chat"></div></div>
+  <div class="panel"><h2>Context the view shares with the model (ui/update-model-context)</h2><pre id="ctx">(none yet)</pre></div>
 </section>
 <script>
 (function () {
@@ -55,14 +55,14 @@ pre{white-space:pre-wrap;word-break:break-word;margin:0;font-size:12px}
 
   // ---- fixture retailer ----
   var CAT = {
-    a1: { t: 'Áo polo basic M', pt: 'Áo polo basic', c: 'ao', s: 'M', col: 'trắng', sel: ['vesna', 'VESNA'], p: 219000, d: [0, 3, 7], rid: 'polo-M-a' },
-    a2: { t: 'Áo polo basic M', pt: 'Áo polo basic', c: 'ao', s: 'M', col: 'trắng', sel: ['archive', 'Archive 31'], p: 225000, d: [20000, 2, 5], rid: 'polo-M-b' },
-    a3: { t: 'Áo polo basic L', pt: 'Áo polo basic', c: 'ao', s: 'L', col: 'đen', sel: ['vesna', 'VESNA'], p: 219000, d: [0, 3, 7], rid: 'polo-L-a' },
-    a4: { t: 'Áo polo basic L', pt: 'Áo polo basic', c: 'ao', s: 'L', col: 'đen', sel: ['maison', 'Maison Vandal'], p: 205000, d: [10950, 6, 12], rid: 'polo-L-c' },
-    q1: { t: 'Quần jean L', pt: 'Quần jean slim', c: 'quan', s: 'L', col: 'xanh denim', sel: ['vesna', 'VESNA'], p: 480000, d: [0, 3, 7], rid: 'jean-L-a' },
-    q2: { t: 'Quần jogger đen M', pt: 'Quần jogger', c: 'quan', s: 'M', col: 'đen', sel: ['tiem', 'Tiệm Áo Phố'], p: 259000, d: [25000, 3, 6], rid: 'jogger-M-t' },
-    v1: { t: 'Váy liền hoa M', pt: 'Váy liền hoa', c: 'vay', s: 'M', col: 'hoa', sel: ['vesna', 'VESNA'], p: 350000, d: [0, 3, 7], rid: 'dress-M-a' },
-    k1: { t: 'Áo khoác denim S', pt: 'Áo khoác denim', c: 'ao', s: 'S', col: 'xanh', sel: ['archive', 'Archive 31'], p: 690000, d: [5000, 5, 9], rid: 'jacket-S-b' }
+    a1: { t: 'Basic polo shirt M', pt: 'Basic polo shirt', c: 'tops', s: 'M', col: 'white', sel: ['vesna', 'VESNA'], p: 219000, d: [0, 3, 7], rid: 'polo-M-a' },
+    a2: { t: 'Basic polo shirt M', pt: 'Basic polo shirt', c: 'tops', s: 'M', col: 'white', sel: ['archive', 'Archive 31'], p: 225000, d: [20000, 2, 5], rid: 'polo-M-b' },
+    a3: { t: 'Basic polo shirt L', pt: 'Basic polo shirt', c: 'tops', s: 'L', col: 'black', sel: ['vesna', 'VESNA'], p: 219000, d: [0, 3, 7], rid: 'polo-L-a' },
+    a4: { t: 'Basic polo shirt L', pt: 'Basic polo shirt', c: 'tops', s: 'L', col: 'black', sel: ['maison', 'Maison Vandal'], p: 205000, d: [10950, 6, 12], rid: 'polo-L-c' },
+    q1: { t: 'Slim jeans L', pt: 'Slim jeans', c: 'bottoms', s: 'L', col: 'denim blue', sel: ['vesna', 'VESNA'], p: 480000, d: [0, 3, 7], rid: 'jean-L-a' },
+    q2: { t: 'Joggers black M', pt: 'Joggers', c: 'bottoms', s: 'M', col: 'black', sel: ['street', 'Street Style Shop'], p: 259000, d: [25000, 3, 6], rid: 'jogger-M-t' },
+    v1: { t: 'Floral dress M', pt: 'Floral dress', c: 'dresses', s: 'M', col: 'floral', sel: ['vesna', 'VESNA'], p: 350000, d: [0, 3, 7], rid: 'dress-M-a' },
+    k1: { t: 'Denim jacket S', pt: 'Denim jacket', c: 'tops', s: 'S', col: 'blue', sel: ['archive', 'Archive 31'], p: 690000, d: [5000, 5, 9], rid: 'jacket-S-b' }
   };
   var PRODUCT = { a1: 'p-polo', a2: 'p-polo', a3: 'p-polo', a4: 'p-polo', q1: 'p-jean', q2: 'p-jogger', v1: 'p-dress', k1: 'p-jacket' };
   function offer(id) {
@@ -79,7 +79,7 @@ pre{white-space:pre-wrap;word-break:break-word;margin:0;font-size:12px}
   function cartView() {
     return { v: 1, kind: 'cart', cart: { id: '33333333-3333-4333-8333-333333333333', status: cart.status, revision: rev, currency: 'VND', subtotal: cart.sub, discount: cart.disc,
       total: cart.sub - cart.disc, items: cart.lines.map(line), vouchers: [],
-      promotions: cart.disc ? [{ code: 'COMBO_AO_QUAN', title: 'Combo áo + quần: giảm 50.000 ₫', amount: cart.disc }] : [] } };
+      promotions: cart.disc ? [{ code: 'TOP_BOTTOM_COMBO', title: 'Top + bottom combo: 50,000 VND off', amount: cart.disc }] : [] } };
   }
   function result(structured, text) { var r = { content: [{ type: 'text', text: text || '{}' }] }; if (structured) r.structuredContent = structured; return r; }
   function fail(code) { return { isError: true, content: [{ type: 'text', text: code }] }; }
@@ -110,7 +110,7 @@ pre{white-space:pre-wrap;word-break:break-word;margin:0;font-size:12px}
         if (o.type === 'replace_cart' && cart && o.expectedRevision !== rev) return result({ v: 1, kind: 'status', state: 'failed_confirmed', error: 'revision_conflict' });
         rev++;
         var sub = 0; var hasTop = false; var hasPants = false;
-        o.items.forEach(function (l) { sub += l.quantity * CAT[l.variantId].p; if (CAT[l.variantId].c === 'ao') hasTop = true; if (CAT[l.variantId].c === 'quan') hasPants = true; });
+        o.items.forEach(function (l) { sub += l.quantity * CAT[l.variantId].p; if (CAT[l.variantId].c === 'tops') hasTop = true; if (CAT[l.variantId].c === 'bottoms') hasPants = true; });
         cart = { status: 'active', lines: o.items, sub: sub, disc: hasTop && hasPants ? 50000 : 0 };
         return result(cartView());
       }
@@ -152,8 +152,8 @@ pre{white-space:pre-wrap;word-break:break-word;margin:0;font-size:12px}
     if (m.method === 'ui/notifications/size-changed') { if (typeof p.height === 'number') frame.style.height = Math.min(4000, Math.max(80, p.height)) + 'px'; logLine(kind, 'size-changed ' + p.height); return; }
     if (kind === 'notification') { logLine(kind, m.method); return; }
     if (m.method === 'tools/call') {
-      if (ALLOWED.indexOf(p.name) < 0) { logLine('blocked', 'tools/call ' + p.name + ' (không nằm trong danh sách cho phép)'); refuse(m.id, -32601, 'Tool not allowed'); return; }
-      var hidden = p.arguments && p.arguments.shoppingSession ? 'shoppingSession đã ẩn' : '';
+      if (ALLOWED.indexOf(p.name) < 0) { logLine('blocked', 'tools/call ' + p.name + ' (not on the allow list)'); refuse(m.id, -32601, 'Tool not allowed'); return; }
+      var hidden = p.arguments && p.arguments.shoppingSession ? 'shoppingSession hidden' : '';
       logLine(kind, p.name + ' ' + JSON.stringify(Object.assign({}, p.arguments, p.arguments && p.arguments.shoppingSession ? { shoppingSession: '…' } : {})).slice(0, 220) + (hidden ? ' (' + hidden + ')' : ''));
       setTimeout(function () { reply(m.id, runTool(p.name, p.arguments || {})); }, 60); return;
     }
@@ -162,10 +162,10 @@ pre{white-space:pre-wrap;word-break:break-word;margin:0;font-size:12px}
       logLine(kind, text.slice(0, 160)); var bubble = document.createElement('div'); bubble.textContent = text; document.getElementById('chat').appendChild(bubble); reply(m.id, {}); return;
     }
     if (m.method === 'ui/update-model-context') {
-      var t = p.content && p.content[0] && p.content[0].text ? String(p.content[0].text) : ''; document.getElementById('ctx').textContent = t; logLine(kind, 'update-model-context (' + t.length + ' ký tự)'); reply(m.id, {}); return;
+      var t = p.content && p.content[0] && p.content[0].text ? String(p.content[0].text) : ''; document.getElementById('ctx').textContent = t; logLine(kind, 'update-model-context (' + t.length + ' characters)'); reply(m.id, {}); return;
     }
     if (m.method === 'ui/open-link') {
-      logLine(kind, 'open-link ' + String(p.url).slice(0, 120) + ' (playground không mở trang ngoài)'); reply(m.id, {}); return;
+      logLine(kind, 'open-link ' + String(p.url).slice(0, 120) + ' (the playground does not open external pages)'); reply(m.id, {}); return;
     }
     if (m.id !== undefined) refuse(m.id, -32601, 'Method not found');
   });
@@ -174,9 +174,9 @@ pre{white-space:pre-wrap;word-break:break-word;margin:0;font-size:12px}
   function toView(method, params) { frame.contentWindow.postMessage({ jsonrpc: '2.0', method: method, params: params }, '*'); }
   var SCENARIOS = {
     search: function () {
-      toView('ui/notifications/tool-input', { arguments: { queries: ['áo', 'quần'] } });
+      toView('ui/notifications/tool-input', { arguments: { queries: ['polo', 'jeans'] } });
       toView('ui/notifications/tool-result', { content: [{ type: 'text', text: 'ok' }], structuredContent: { v: 1, kind: 'products', items: ['a1', 'a2', 'a3', 'a4', 'k1', 'q1'].map(offer),
-        groups: [{ query: 'áo', itemIds: ['a1', 'a2', 'a3', 'a4', 'k1'] }, { query: 'quần', itemIds: ['q1'] }] } });
+        groups: [{ query: 'polo', itemIds: ['a1', 'a2', 'a3', 'a4', 'k1'] }, { query: 'jeans', itemIds: ['q1'] }] } });
     },
     detail: function () { toView('ui/notifications/tool-result', { content: [{ type: 'text', text: 'ok' }], structuredContent: { v: 1, kind: 'product', item: offer('a1') } }); },
     empty: function () { toView('ui/notifications/tool-result', { content: [{ type: 'text', text: 'ok' }], structuredContent: { v: 1, kind: 'cart' } }); }

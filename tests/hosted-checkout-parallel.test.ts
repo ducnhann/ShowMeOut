@@ -34,8 +34,8 @@ test('two retailers\' hosted checkouts open in one browser stay independent: sig
     const secret = `${randomUUID()}-${randomUUID()}`; await seedBuyer(retailerDb, 'user-a', secret);
     const ownerKey = 'parallel-owner';
     const run = (operation: Record<string, unknown>) => executeRetailerOperation(retailerDb, { operationId: randomUUID(), ownerKey, ...operation } as never, 'https://retailer.example') as Promise<Record<string, any>>;
-    const cart = (await run({ type: 'create_cart', items: [{ variantId: 'shirt-01-M', quantity: 1 }, { variantId: 'shirt-01-M~tiem-ao-pho', quantity: 1 }] })).cart;
-    const pho = (await run({ type: 'create_checkout', cartId: cart.id, expectedRevision: 1, sellerId: 'tiem-ao-pho', buyerSubject: 'user-a' })).checkout;
+    const cart = (await run({ type: 'create_cart', items: [{ variantId: 'shirt-01-M', quantity: 1 }, { variantId: 'shirt-01-M~street-style', quantity: 1 }] })).cart;
+    const pho = (await run({ type: 'create_checkout', cartId: cart.id, expectedRevision: 1, sellerId: 'street-style', buyerSubject: 'user-a' })).checkout;
     const official = (await run({ type: 'create_checkout', cartId: cart.id, expectedRevision: 2, sellerId: 'smo-official', buyerSubject: 'user-a' })).checkout;
     const shopper = browser(retailer);
     const link = (checkout: { continueUrl: string }) => { const url = new URL(checkout.continueUrl); return { path: url.pathname + url.search, reference: url.searchParams.get('token')! }; };

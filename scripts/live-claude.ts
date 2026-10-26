@@ -68,7 +68,7 @@ async function preflight(api: string): Promise<Check[]> {
     const view = (await client.readResource({ uri: VIEW_URI })).contents[0];
     const html = view && 'text' in view ? view.text : '';
     add('view resource has the MCP Apps mime type and HTML', view?.mimeType === VIEW_MIME && html.includes('ui/initialize'), view?.mimeType);
-    const found = await client.callTool({ name: 'search_products', arguments: { query: 'ao thun' } });
+    const found = await client.callTool({ name: 'search_products', arguments: { query: 'tee' } });
     const structured = found.structuredContent as { kind?: string; items?: { title: string }[] } | undefined;
     add('search_products returns product cards data', structured?.kind === 'products' && (structured.items?.length ?? 0) > 0, `${structured?.items?.length ?? 0} items`);
   } finally { await client.close(); }

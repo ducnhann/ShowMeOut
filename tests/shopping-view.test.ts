@@ -7,30 +7,30 @@ import { catalogSearchResponseFixture as found, handoff } from '../packages/cont
 test('a cart with several shops shows one section and one checkout per shop, and every checkout keeps its own retailer link',()=>{
   const line=(id:string,seller:{id:string;name:string},price:number,quantity=1)=>({id,item:{id:'00000000-0000-4000-8000-00000000000'+id,title:'Item '+id,price},quantity,
     totals:[{type:'subtotal',amount:price*quantity},{type:'total',amount:price*quantity}],seller});
-  const pho={id:'tiem-ao-pho',name:'Tiệm Áo Phố'},kho={id:'kho-24h',name:'Kho Thời Trang 24h'};
+  const pho={id:'street-style',name:'Street Style Shop'},kho={id:'depot-24h',name:'Fashion Depot 24h'};
   const cart={body:{id:'11111111-1111-4111-8111-111111111111',currency:'VND',line_items:[line('1',pho,140000,2),line('2',kho,165000)],
     totals:[{type:'subtotal',amount:445000},{type:'total',amount:445000}],messages:[],discounts:{codes:[]}},etag:'"3"'};
   const checkout=(id:string,seller:{id:string;name:string})=>({body:{...handoff,id,line_items:[line('3',seller,150000)]},etag:'"1"'});
   const page=renderShoppingPage([],'csrf',false,true,{cart,checkouts:[checkout('22222222-2222-4222-8222-222222222222',pho),checkout('33333333-3333-4333-8333-333333333333',kho)]});
-  assert.equal((page.match(/<section class="shop-group">/g)??[]).length,2); // One block per shop in the cart; a checkout is one shop already.
-  assert.match(page,/<button class="primary shop-checkout" name="action" value="checkout:tiem-ao-pho">Create checkout with Tiệm Áo Phố<\/button>/);
-  assert.match(page,/<button class="primary shop-checkout" name="action" value="checkout:kho-24h">Create checkout with Kho Thời Trang 24h<\/button>/);
+  assert.equal((page.match(/<section class="shop-group" data-seller="[^"]+"/g)??[]).length,2); // One block per shop in the cart; a checkout is one shop already.
+  assert.match(page,/<button class="primary shop-checkout" name="action" value="checkout:street-style">Create checkout with Street Style Shop<\/button>/);
+  assert.match(page,/<button class="primary shop-checkout" name="action" value="checkout:depot-24h">Create checkout with Fashion Depot 24h<\/button>/);
   assert(!page.includes('value="checkout">'));
   // The cart is one card: header with the item count, totals, and the checkouts inside it.
   assert.match(page,/<section id="shopping-state" class="cart-card"/);assert.match(page,/3 items from 2 shops/);
   assert.match(page,/<span class="pill pill-requires_escalation">Waiting for your confirmation<\/span>/);
-  assert.match(page,/Shop subtotal: 280\.000 VND/);
-  assert.match(page,/Đơn được tách thành 2 phần, mỗi nhà bán một trang xác nhận riêng\. Hãy xác nhận lần lượt từng trang\./);
-  assert.match(page,/href="\/shopping\/handoff\/22222222-2222-4222-8222-222222222222"[^>]*>Open Tiệm Áo Phố · retailer page/);
-  assert.match(page,/href="\/shopping\/handoff\/33333333-3333-4333-8333-333333333333"[^>]*>Open Kho Thời Trang 24h · retailer page/);
+  assert.match(page,/Shop subtotal: 280,000 VND/);
+  assert.match(page,/Your order is split into 2 parts, one confirmation page per shop\. Confirm each page in turn\./);
+  assert.match(page,/href="\/shopping\/handoff\/22222222-2222-4222-8222-222222222222"[^>]*>Open Street Style Shop · retailer page/);
+  assert.match(page,/href="\/shopping\/handoff\/33333333-3333-4333-8333-333333333333"[^>]*>Open Fashion Depot 24h · retailer page/);
   // The client script turns checkout:<seller> into a checkout action for that seller.
   assert.match(shoppingScript,/action\.startsWith\('checkout:'\)/);
 });
 
-test('several shops: Vietnamese cart notices, one grand total, a bag badge and a way back to the shops still in the cart',()=>{
+test('several shops: cart notices, one grand total, a bag badge and a way back to the shops still in the cart',()=>{
   const line=(id:string,seller:{id:string;name:string},price:number,quantity=1)=>({id,item:{id:'00000000-0000-4000-8000-00000000000'+id,title:'Item '+id,price},quantity,
     totals:[{type:'subtotal',amount:price*quantity},{type:'total',amount:price*quantity}],seller});
-  const pho={id:'tiem-ao-pho',name:'Tiệm Áo Phố'},kho={id:'kho-24h',name:'Kho Thời Trang 24h'},official={id:'smo-official',name:'ShowMeOut Official'};
+  const pho={id:'street-style',name:'Street Style Shop'},kho={id:'depot-24h',name:'Fashion Depot 24h'},official={id:'smo-official',name:'ShowMeOut Official'};
   const cartOf=(...lines:any[])=>({body:{id:'11111111-1111-4111-8111-111111111111',currency:'VND',line_items:lines,
     totals:[{type:'subtotal',amount:445000},{type:'total',amount:445000}],messages:[],discounts:{codes:[]}},etag:'"3"'});
   const checkout=(id:string,seller:{id:string;name:string},total:number)=>({body:{...handoff,id,line_items:[line('3',seller,total)],
@@ -39,23 +39,23 @@ test('several shops: Vietnamese cart notices, one grand total, a bag badge and a
 
   // A cart holding two shops explains the split and counts its items on the bag in the header.
   const together=render({cart:cartOf(line('1',pho,140000,2),line('2',kho,165000))});
-  assert.match(together,/Giỏ có hàng của 2 nhà bán: mỗi nhà bán thanh toán riêng và bạn xác nhận trên trang của từng nhà bán\./);
-  assert.match(together,/<a class="cart-badge" href="#shopping-state"[^>]*>Giỏ <span class="count">3<\/span><\/a>/);
-  assert.doesNotMatch(together,/Xem giỏ còn lại/); // Nothing was split off yet.
-  assert.doesNotMatch(together,/Tổng tất cả/);
+  assert.match(together,/Your cart has items from 2 shops: each shop is checked out on its own and you confirm on each shop's page\./);
+  assert.match(together,/<a class="cart-badge" href="#shopping-state"[^>]*>Cart <span class="count">3<\/span><\/a>/);
+  assert.doesNotMatch(together,/View remaining cart/); // Nothing was split off yet.
+  assert.doesNotMatch(together,/Grand total/);
 
   // One shop checked out, the other still in the cart: only that checkout has a retailer link, the rest is one click away.
   const one=render({cart:cartOf(line('2',kho,165000)),checkouts:[checkout('22222222-2222-4222-8222-222222222222',pho,280000)]});
   assert.equal((one.match(/\/shopping\/handoff\//g)??[]).length,1);
-  assert.match(one,/Phần còn lại vẫn ở trong giỏ\./); assert.match(one,/<a class="remaining-cart" href="#cart-remaining">Xem giỏ còn lại<\/a>/);
+  assert.match(one,/The rest is still in your cart\./); assert.match(one,/<a class="remaining-cart" href="#cart-remaining">View remaining cart<\/a>/);
   assert.match(one,/<article class="owned-resource cart-body" id="cart-remaining">/);
-  assert.doesNotMatch(one,/Đơn được tách thành/); assert.doesNotMatch(one,/Tổng tất cả/);
+  assert.doesNotMatch(one,/Your order is split into/); assert.doesNotMatch(one,/Grand total/);
 
   // Both shops checked out: one note and one grand total; nothing left in the cart to go back to.
   const both=render({checkouts:[checkout('22222222-2222-4222-8222-222222222222',pho,280000),checkout('33333333-3333-4333-8333-333333333333',official,150000)]});
   assert.equal((both.match(/\/shopping\/handoff\//g)??[]).length,2);
-  assert.match(both,/Đơn được tách thành 2 phần/); assert.match(both,/Tổng tất cả[\s\S]{0,60}430\.000 VND/);
-  assert.doesNotMatch(both,/Xem giỏ còn lại/); assert.doesNotMatch(both,/class="cart-badge"[^>]*>Giỏ <span/);
+  assert.match(both,/Your order is split into 2 parts/); assert.match(both,/Grand total[\s\S]{0,60}430,000 VND/);
+  assert.doesNotMatch(both,/View remaining cart/); assert.doesNotMatch(both,/class="cart-badge"[^>]*>Cart <span/);
 });
 
 test('each query has a labelled keyboard scroll region, including single and empty results',()=>{
@@ -132,9 +132,9 @@ export const presentationFixture = () => {
   product.id = '11111111-1111-4111-8111-111111111111';
   product.title = 'Blue shirt <script>evil()</script>';
   const variants = [
-    { ...product.variants[0]!, id: '22222222-2222-4222-8222-222222222222', options: [{ name: 'size', label: 'M' }, { name: 'color', label: 'xanh' }],
-      seller: { name: 'Shop A' }, metadata: { showmeout: { category: 'ao', snapshotFresh: true, delivery: { feeMinor: 20000, minDays: 2, maxDays: 4 } } } },
-    { ...product.variants[0]!, id: '33333333-3333-4333-8333-333333333333', options: [{ name: 'size', label: 'L' }, { name: 'color', label: 'đen' }],
+    { ...product.variants[0]!, id: '22222222-2222-4222-8222-222222222222', options: [{ name: 'size', label: 'M' }, { name: 'color', label: 'blue' }],
+      seller: { name: 'Shop A' }, metadata: { showmeout: { category: 'tops', snapshotFresh: true, delivery: { feeMinor: 20000, minDays: 2, maxDays: 4 } } } },
+    { ...product.variants[0]!, id: '33333333-3333-4333-8333-333333333333', options: [{ name: 'size', label: 'L' }, { name: 'color', label: 'black' }],
       seller: { name: 'Shop B' }, availability: { available: false, status: 'out_of_stock' } },
   ];
   return { ...found, products: [{ ...product, variants }] };
@@ -147,7 +147,7 @@ test('presentation preserves exact variants/options/sellers and keeps estimates 
   assert.equal(variants[0]!.price?.amount, 150000);
   assert.equal(variants[0]!.price?.currency, 'VND');
   assert.equal(variants[0]!.seller, 'Shop A');
-  assert.deepEqual(variants[0]!.options, [{ name: 'size', label: 'M' }, { name: 'color', label: 'xanh' }]);
+  assert.deepEqual(variants[0]!.options, [{ name: 'size', label: 'M' }, { name: 'color', label: 'blue' }]);
   assert.equal(variants[0]!.selectable, true); assert.equal(variants[1]!.selectable, false);
   assert.equal(variants.some(variant => variant.options.some(option => option.label === 'XL')), false);
   assert.deepEqual(variants[0]!.delivery, { feeMinor: 20000, minDays: 2, maxDays: 4 });

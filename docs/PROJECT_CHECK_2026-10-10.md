@@ -1,55 +1,55 @@
-# Kiểm tra dự án — 2026-10-10
+# Project check — 2026-10-10
 
-What this repo does: ShowMeOut nhập catalog từ một retailer HTTP vào PostgreSQL và cung cấp catalog, giỏ hàng khách, voucher và checkout do retailer quản lý qua MCP/UCP. Checkout hiện tạo đơn giả lập, không thu tiền. Phạm vi đánh giá là demo cục bộ với một retailer; không coi đây là hệ thống đã sẵn sàng cho tải production.
+What this repo does: ShowMeOut imports a catalog from an HTTP retailer into PostgreSQL and offers the catalog, guest cart, vouchers and retailer-managed checkout over MCP/UCP. Checkout currently creates a synthetic order and takes no money. The scope of this review is a local demo with one retailer; it is not treated as a system ready for production load.
 
-Repository: `ShowMeOut/`, commit nền `6725b33`. Working tree sạch trước lần kiểm tra này. Runtime thực tế: Windows, Node 22.14.0, pnpm 11.19.0.
+Repository: `ShowMeOut/`, base commit `6725b33`. The working tree was clean before this check. Actual runtime: Windows, Node 22.14.0, pnpm 11.19.0.
 
-## Dependency và các kiểm tra đã chạy
+## Dependencies and checks run
 
-Đối chiếu import trong 55 file TypeScript thuộc apps/packages/scripts/tests với manifest và module đã cài: không thấy import cục bộ bị thiếu, package chưa khai báo hoặc external import không resolve được. Toàn bộ 12 dependency trực tiếp có mặt và đúng phiên bản khai báo trước khi nâng SDK.
+Imports in the 55 TypeScript files under apps/packages/scripts/tests were compared with the manifests and installed modules: no missing local import, undeclared package or unresolvable external import was found. All 12 direct dependencies were present at their declared versions before the SDK upgrade.
 
-| Kiểm tra | Kết quả sau thay đổi |
+| Check | Result after the change |
 |---|---|
-| `pnpm install --frozen-lockfile` | Đạt; dependency và lockfile khớp nhau |
-| `pnpm check` | Đạt |
-| `pnpm contracts:check` | Đạt; hash UCP, fixture checkout và contract projections |
-| `pnpm test` | 70 đạt; 0 lỗi, 0 bỏ qua |
-| `pnpm demo` | Đạt; retailer HTTP → mapping đã duyệt → PostgreSQL → MCP client |
-| `pnpm audit --prod --audit-level high` | Không có lỗ hổng đã biết được registry báo cáo |
+| `pnpm install --frozen-lockfile` | Passed; dependencies and lockfile match |
+| `pnpm check` | Passed |
+| `pnpm contracts:check` | Passed; UCP hashes, checkout fixtures and contract projections |
+| `pnpm test` | 70 passed; 0 failed, 0 skipped |
+| `pnpm demo` | Passed; HTTP retailer → approved mapping → PostgreSQL → MCP client |
+| `pnpm audit --prod --audit-level high` | No known vulnerability reported by the registry |
 
-Bộ test trước thay đổi cũng đạt 70/70. Các test dùng PostgreSQL thật và HTTP cục bộ, bao gồm ownership, idempotency, kết quả chưa rõ sau mất phản hồi, tenant isolation, checkout confirmation, quotas, shutdown và cold restore. Test/demo tự dừng dịch vụ của mình; database giả lập được giữ dưới `.cache/postgres` theo thiết kế.
+The test suite before the change also passed 70/70. The tests use real PostgreSQL and local HTTP, covering ownership, idempotency, unknown outcomes after a lost response, tenant isolation, checkout confirmation, quotas, shutdown and cold restore. Tests/demo stop their own services; the synthetic database is kept under `.cache/postgres` by design.
 
-## Must fix — đã xử lý
+## Must fix — done
 
-1. **MCP SDK cũ làm bước audit của CI thất bại** — [package.json](../package.json), [.github/workflows/check.yml](../.github/workflows/check.yml).
+1. **The old MCP SDK made the CI audit step fail** — [package.json](../package.json), [.github/workflows/check.yml](../.github/workflows/check.yml).
 
-   **Chức năng:** SDK cung cấp MCP server/client cho API, demo và test.
+   **Function:** the SDK provides the MCP server/client for the API, demo and tests.
 
-   **Vấn đề:** SDK 1.30.0 có advisory mức high về OAuth client gửi credential tới authorization server do MCP server lựa chọn. Audit ban đầu trả exit code 1; workflow CI chạy chính lệnh này. Không thấy code dự án dùng SDK `authProvider` hay OAuth client trong nhánh bị ảnh hưởng, nên không kết luận có đường khai thác hiện tại. [Advisory chính thức](https://github.com/advisories/GHSA-6qxp-vccf-f47h).
+   **Problem:** SDK 1.30.0 has a high-severity advisory about the OAuth client sending credentials to an authorization server chosen by the MCP server. The initial audit returned exit code 1; the CI workflow runs exactly this command. No project code was found that uses the SDK `authProvider` or the OAuth client in the affected path, so no current exploit path is concluded. [Official advisory](https://github.com/advisories/GHSA-6qxp-vccf-f47h).
 
-   **Cách sửa đã áp dụng:** Nâng riêng `@modelcontextprotocol/sdk` lên bản vá tối thiểu, khóa chính xác `1.31.0`, cập nhật lockfile và cài lại. Không đổi major hoặc thêm package mới. Typecheck, contract, toàn bộ test, demo và audit sau nâng đều đạt.
+   **Fix applied:** upgraded only `@modelcontextprotocol/sdk` to the minimum patched release, pinned exactly at `1.31.0`, updated the lockfile and reinstalled. No major change and no new package. Typecheck, contracts, the full test suite, demo and audit all passed after the upgrade.
 
-   **Nếu bỏ qua:** CI vẫn thất bại ở bước audit; OAuth client bổ sung sau này có thể dùng phiên bản SDK có lỗi.
+   **If skipped:** CI keeps failing at the audit step; an OAuth client added later could use a vulnerable SDK version.
 
-## Should fix — nội dung tài liệu
+## Should fix — documentation content
 
-2. **Trạng thái commit trong tài liệu hiện hành đã cũ** — [README.md](../README.md:23), [HANDOFF.md](../HANDOFF.md:35), [CONTRIBUTING.md](../CONTRIBUTING.md:31).
+2. **The commit status in current documents is out of date** — [README.md](../README.md:23), [HANDOFF.md](../HANDOFF.md:35), [CONTRIBUTING.md](../CONTRIBUTING.md:31).
 
-   **Chức năng:** Các file này hướng dẫn onboarding và chỉ ra bước tiếp theo.
+   **Function:** these files guide onboarding and point to the next step.
 
-   **Vấn đề:** README còn mô tả cleanup là chưa commit và dùng kết quả 68 test. HANDOFF ghi các sửa deadlock/restore/journal chưa commit và yêu cầu commit byte-preservation fix, trong khi cleanup có ở `daf4819`, byte-preservation ở `ff20fdb`, các sửa CI tiếp theo ở `6725b33`. Working tree ban đầu sạch và lần chạy hiện tại đạt 70 test.
+   **Problem:** README still describes the cleanup as uncommitted and uses a result of 68 tests. HANDOFF lists the deadlock/restore/journal fixes as uncommitted and asks to commit the byte-preservation fix, while the cleanup is in `daf4819`, byte preservation in `ff20fdb`, and the following CI fixes in `6725b33`. The initial working tree was clean and the current run passed 70 tests.
 
-   **Cách sửa nhỏ nhất:** Cập nhật trạng thái hiện hành về `6725b33` và kết quả 70 test; giữ các kết quả cũ dưới nhãn lịch sử. Ghi bản nâng dependency của lần này là thay đổi local chưa commit. Chưa sửa các tài liệu gốc trong lượt kiểm tra này.
+   **Smallest fix:** update the current status to `6725b33` and the 70-test result; keep the old results under a history label. Record this run's dependency upgrade as an uncommitted local change. The original documents were not edited in this check.
 
-   **Nếu bỏ qua:** Người mới có thể tìm thay đổi chưa commit không tồn tại hoặc làm lại bước đã hoàn tất. Không ảnh hưởng trực tiếp runtime.
+   **If skipped:** a newcomer may look for uncommitted changes that do not exist or redo a step already done. No direct runtime impact.
 
-## Nội dung và cấu hình còn thiếu
+## Missing content and configuration
 
-- M2 chat/UI mua sắm tích hợp, M3 MCP Apps và M4 native sandbox checkout/payment vẫn là kế hoạch; README và HANDOFF đã ghi rõ. Đây là chức năng chưa triển khai, không phải dependency thiếu.
-- Không có `.env`. Demo và test không cần file này; các lệnh `dev:*` cần giá trị thực cho tenant, Auth0, HTTPS origins và cấu hình retailer theo [CONTRIBUTING](../CONTRIBUTING.md). Không tạo credential hoặc thay thế placeholder bằng giá trị đoán.
-- Đã kiểm tra đường dẫn Markdown trong 43 tài liệu: không thấy đường dẫn file hỏng trong tài liệu hiện hành. Có 86 lượt link cũ trong 13 file `docs/history`; [chính sách archive](history/README.md) giải thích rằng byte gốc được giữ và link sau di chuyển có thể cũ. Không coi đây là lỗi cần sửa.
-- Không cần cài thêm TypeScript/PostgreSQL toàn cục cho demo. Docker CLI có trên máy nhưng lượt này không kiểm tra daemon hay chạy stack Docker.
+- M2 integrated shopping chat/UI, M3 MCP Apps and M4 native sandbox checkout/payment are still plans; README and HANDOFF say so clearly. These are features not yet implemented, not missing dependencies.
+- There is no `.env`. Demo and tests do not need it; the `dev:*` commands need real values for tenant, Auth0, HTTPS origins and retailer configuration as described in [CONTRIBUTING](../CONTRIBUTING.md). No credentials were created and no placeholder was replaced with a guessed value.
+- Markdown paths in 43 documents were checked: no broken file path in current documents. There are 86 old links in 13 `docs/history` files; the [archive policy](history/README.md) explains that the original bytes are kept and links may be stale after moves. Not treated as an error to fix.
+- No global TypeScript/PostgreSQL install is needed for the demo. The Docker CLI is on the machine, but this check did not test the daemon or run the Docker stack.
 
-Verdict: Dependency đầy đủ và demo cục bộ đạt các kiểm tra đã chạy; đã xử lý cảnh báo SDK. Nên cập nhật trạng thái tài liệu hiện hành trước lượt bàn giao tiếp theo.
+Verdict: dependencies are complete and the local demo passes the checks run; the SDK warning was handled. The current documents' status should be updated before the next handover.
 
-Not checked: Không đọc từng dòng của mọi file; tập trung cấu hình, dependency/import, entry points, auth/session, catalog/import, shared operation core, journal và kết quả test. Chưa xác minh remote Linux CI, browser render thực tế, Claude/MCP Apps, Auth0/Gemini thật, HTTPS deployment, production load hoặc thanh toán thật. Không nâng các package khác, không sửa archive, không commit/push.
+Not checked: not every line of every file was read; the focus was configuration, dependencies/imports, entry points, auth/session, catalog/import, the shared operation core, the journal and test results. Not verified: remote Linux CI, real browser rendering, Claude/MCP Apps, real Auth0/Gemini, HTTPS deployment, production load or real payment. No other packages were upgraded, no archive was edited, nothing was committed or pushed.

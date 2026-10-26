@@ -129,8 +129,8 @@ export function registerUcp(app: FastifyInstance, pool: Pool, scope: Scope, orig
           const denied = error(capability, 'invalid_request', 'Page limit must be between 1 and 50');
           return reply.code(denied.status).send(denied.body);
         }
-        // A price typed into the query ("ao tren 200k") is a bound too; it joins filters.price. Each product keeps only the
-        // variants that match, so "quan den" does not show the white ones.
+        // A price typed into the query ("tee over 200k") is a bound too; it joins filters.price. Each product keeps only the
+        // variants that match, so "black jeans" does not show the white ones.
         const parsed = parsePriceQuery(normalizeSearch(query));
         const bounds = mergeBounds(parsed, { ...(price.min === undefined ? {} : { min: Number(price.min) }), ...(price.max === undefined ? {} : { max: Number(price.max) }) });
         const terms = searchTerms(parsed.text);

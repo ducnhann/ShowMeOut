@@ -106,7 +106,7 @@ test('UCP HTTP commerce, hosted confirmation, ownership and durable lost-respons
     const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: 0 });
     const mapping = await approveMapping(pool, scope, defaultMapping, 'ucp-test');
     await enqueueImport(pool, scope, mapping); await runImportJob(pool, scope, retailerOrigin, token, true);
-    const variant = (await searchCatalog(pool, scope, 'ao thun'))[0]!;
+    const variant = (await searchCatalog(pool, scope, 'tee'))[0]!;
     const retailerClient = retailerOperations(retailerOrigin, token, true);
     let loseRetailerResponse = false;
     const commerce = { ...retailerClient, execute: async (operation: Parameters<typeof retailerClient.execute>[0]) => {

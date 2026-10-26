@@ -51,7 +51,7 @@ The following path is source-inspected; its Docker startup and complete HTTPS se
 | Middleware API | `pnpm dev:api` | 3100; DB, HTTPS public origin, operator issuer/audience/client IDs; configured platform profile fetched at startup |
 | Independent UCP browser | `pnpm dev:ucp-client` | 3200; HTTPS client origin/business profile; start first for profile discovery |
 | Retailer operator portal | `pnpm dev:retailer-portal` | 3201; own configured HTTPS origin, middleware HTTPS origin and confidential Auth0 client |
-| Read-only agent CLI | `pnpm demo:agent -- "áo thun"` | Model key/config plus business/platform configuration; live provider execution unverified |
+| Read-only agent CLI | `pnpm demo:agent -- "blue tee"` | Model key/config plus business/platform configuration; live provider execution unverified |
 
 Development entry points bind loopback and use fixed ports. Two complete live stacks cannot simply run on the same host with these defaults. Reserve the live stack for one developer; the presentation developer uses isolated fixtures/tests. Do not change another developer's tunnels, environment, databases or running services. Tests use isolated dynamically allocated local listeners. A proxy must preserve configured public Host; forwarded headers remain untrusted.
 

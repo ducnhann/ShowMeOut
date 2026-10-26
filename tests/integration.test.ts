@@ -41,7 +41,7 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
     await t.test('worker imports complete snapshot and observes approval', async () => {
       const result = await runImportJob(pool, scope, retailerOrigin, token, true);
       assert.equal(result?.accepted, 2); assert.equal(await runImportJob(pool, scope, retailerOrigin, token, true), null);
-      assert.equal((await searchCatalog(pool, scope, 'ao thun')).length, 2);
+      assert.equal((await searchCatalog(pool, scope, 'tee')).length, 2);
     });
     await t.test('retailer operations are durable, idempotent and revision-checked', async () => {
       const ownerKey = 'principal-a:client-a'; const operationId = randomUUID();
@@ -391,7 +391,7 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
       try {
         await client.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`)));
         assert.deepEqual((await client.listTools()).tools.map(tool => tool.name).sort(), ['get_product','search_products']);
-        const found = await client.callTool({ name: 'search_products', arguments: { query: 'áo thun' } });
+        const found = await client.callTool({ name: 'search_products', arguments: { query: 'tee' } });
         const content = found.content as { type: string; text: string }[];
         assert.equal(JSON.parse(content[0]!.text).length, 2);
         const product = await client.callTool({ name: 'get_product', arguments: { id: variant.id } });
@@ -424,11 +424,11 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
         const discovery = await app.inject({ method: 'GET', url: '/.well-known/ucp', headers: { host: 'showmeout.example' } });
         assert.equal(discovery.statusCode, 200);
         assert.deepEqual(Object.keys(discovery.json().ucp.capabilities).sort(), ['dev.ucp.shopping.catalog.lookup', 'dev.ucp.shopping.catalog.search']);
-        const publicSearch = await post('search', { query: 'áo' });
+        const publicSearch = await post('search', { query: 'tee' });
         assert.equal(publicSearch.statusCode, 200);
         const protectedAdmin = await app.inject({ method: 'GET', url: '/admin/capabilities', headers: { host: 'showmeout.example' } });
         assert.equal(protectedAdmin.statusCode, 401);
-        const searched = await post('search', { query: 'áo thun', pagination: { limit: 1 } });
+        const searched = await post('search', { query: 'tee', pagination: { limit: 1 } });
         assert.equal(searched.statusCode, 200, searched.body);
         assert.equal(searched.json().products.length, 1);
         const productId = searched.json().products[0].id;
@@ -446,8 +446,8 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
         assert.equal(detail.statusCode, 200, detail.body);
         assert.equal(detail.json().product.id, productId);
         assert.equal((await post('product', { id: 'missing' })).json().ucp.status, 'error');
-        assert.equal((await post('search', { query: 'áo' }, { 'ucp-agent': 'profile="https://foreign.example/.well-known/ucp"' })).statusCode, 400);
-        assert.equal((await post('search', { query: 'áo', pagination: { limit: 0 } })).statusCode, 400);
+        assert.equal((await post('search', { query: 'tee' }, { 'ucp-agent': 'profile="https://foreign.example/.well-known/ucp"' })).statusCode, 400);
+        assert.equal((await post('search', { query: 'tee', pagination: { limit: 0 } })).statusCode, 400);
       } finally { await app.close(); }
     });
     await t.test('C6/C8 explicit tombstones survive replay and stale rollback', async () => {
@@ -476,17 +476,17 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
         { revision: 6, items: retailerItems.map(item => ({ ...item, revision: 6 })), total: 2, complete: true }), /older_snapshot/);
       assert((await searchCatalog(pool, notificationScope, '')).every(row => row.priceMinor === 170000));
     });
-    await t.test('30-product catalog supports Vietnamese relevance and UCP cursor pages', async () => {
+    await t.test('30-product catalog supports relevance and UCP cursor pages', async () => {
       const expanded: Scope = { tenant: randomUUID(), environment: 'test' };
       const mapping = await approveMapping(pool, expanded, defaultMapping, 'test-operator');
       const imported = await activate(pool, expanded, mapping, 0, { revision: 2, items: expandedRetailerItems, total: 60, complete: true });
       assert.equal(imported.accepted, 60);
       const cases = [
-        ['ao thun xanh', 'shirt-01'], ['thun trang', 'shirt-02'], ['thun den', 'shirt-03'], ['thun do', 'shirt-04'],
-        ['thun vang', 'shirt-05'], ['polo xanh', 'polo-01'], ['polo trang', 'polo-02'], ['hoodie xam', 'hoodie-01'],
-        ['hoodie den', 'hoodie-02'], ['khoac gio', 'jacket-01'], ['khoac denim', 'jacket-02'], ['jean xanh', 'jeans-01'],
-        ['jean den', 'jeans-02'], ['kaki nau', 'pants-01'], ['tay xam', 'pants-02'], ['short be', 'shorts-01'],
-        ['short xanh', 'shorts-02'], ['chan vay den', 'skirt-01'], ['lien hoa', 'dress-01'], ['that lung da', 'belt-01'],
+        ['blue tee', 'shirt-01'], ['white tee', 'shirt-02'], ['black tee', 'shirt-03'], ['red tee', 'shirt-04'],
+        ['yellow tee', 'shirt-05'], ['blue polo', 'polo-01'], ['white polo', 'polo-02'], ['grey hoodie', 'hoodie-01'],
+        ['black hoodie', 'hoodie-02'], ['windbreaker', 'jacket-01'], ['denim jacket', 'jacket-02'], ['blue jeans', 'jeans-01'],
+        ['black jeans', 'jeans-02'], ['brown chinos', 'pants-01'], ['grey trousers', 'pants-02'], ['beige shorts', 'shorts-01'],
+        ['blue shorts', 'shorts-02'], ['black skirt', 'skirt-01'], ['floral dress', 'dress-01'], ['leather belt', 'belt-01'],
       ] as const;
       for (const [query, expected] of cases) {
         const result = await searchCatalog(pool, expanded, query);

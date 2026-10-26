@@ -83,7 +83,7 @@ test('release controls, two-instance limits and isolated cold restore with dispa
     const mapping = await approveMapping(pool, scope, defaultMapping, 'release-operator');
     await approveMapping(pool, foreign, defaultMapping, 'other-operator');
     await enqueueImport(pool, scope, mapping); await runImportJob(pool, scope, retailerOrigin, token, true);
-    const variant = (await searchCatalog(pool, scope, 'ao thun'))[0]!;
+    const variant = (await searchCatalog(pool, scope, 'tee'))[0]!;
     const payload = { line_items: [{ item: { id: variant.id }, quantity: 1 }] };
     api = makeApi(pool); secondApi = makeApi(secondPool);
     let cart: any;
@@ -192,7 +192,7 @@ test('release controls, two-instance limits and isolated cold restore with dispa
       assert(journal.get(guestJournalOwner, guestKey));
       assert.equal(journal.db.prepare('SELECT count(*) AS n FROM guests').get()!.n, 1);
       assert((await commerceControls(pool, scope)).every(control => !control.writesEnabled));
-      assert.equal((await searchCatalog(pool, scope, 'ao thun'))[0]!.id, variant.id);
+      assert.equal((await searchCatalog(pool, scope, 'tee'))[0]!.id, variant.id);
       restoreReady = true;
     });
     if (!restoreReady) return;

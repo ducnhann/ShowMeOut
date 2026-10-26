@@ -38,7 +38,7 @@ Copy the two HTTPS origins into `.env`, then use this order:
 
 If `pnpm dev:live` says `ucp_profile_response_rejected`, use the status/content type now included in that error. A refused connection or non-JSON response means the client tunnel is stopped, stale, or pointing at the wrong local port; start/restart the client tunnel and update both client URL variables before retrying. If `dev:live` says port 3100 is already in use, stop that old process first; the command does not hot-reload it.
 
-Open the client URL and search `áo thun`. Open a product and expand **UCP protocol exchange** to inspect the profile, negotiated capabilities, request ID, and schema-valid response. No sign-in is needed. The API still checks the configured platform profile and UCP headers, but that profile URL is **not** caller authentication. Generic catalog data is public; request size, pagination, host checks, and rate limiting still apply. Do not put private prices or customer data in this public catalog.
+Open the client URL and search `tee`. Open a product and expand **UCP protocol exchange** to inspect the profile, negotiated capabilities, request ID, and schema-valid response. No sign-in is needed. The API still checks the configured platform profile and UCP headers, but that profile URL is **not** caller authentication. Generic catalog data is public; request size, pagination, host checks, and rate limiting still apply. Do not put private prices or customer data in this public catalog.
 
 ## Own AI agent
 

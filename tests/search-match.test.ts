@@ -5,31 +5,31 @@ import { matchesSearch, mergeBounds, parsePriceQuery, searchTerms, wordStartPatt
 const found = (text: string, query: string) => matchesSearch(text, searchTerms(query));
 
 test('search matches the start of a word, so a seller code inside a variant id is not a product match', () => {
-  assert(found('ao polo basic trang m polo-03-trang-m~tiem-ao-pho', 'ao'));
-  // A trousers offer from the seller "tiem-ao-pho": "ao" occurs only inside its variant id.
-  assert(!found('quan jogger den m jogger-01-den-m~tiem-ao-pho', 'ao'));
-  assert(!found('quan jean cao cap m', 'ao'));
-  assert(!found('giao hang nhanh', 'ao'));
+  assert(found('basic polo shirt white m polo-03-white-m~street-style', 'polo'));
+  // A trousers offer from the seller "street-style": "style" occurs only inside its variant id.
+  assert(!found('joggers black m jogger-01-black-m~street-style', 'style'));
+  assert(!found('steel blue cap m', 'tee'));
+  assert(!found('free delivery', 'live'));
 });
 
 test('every term must start a word, in any order; ids are found by their beginning', () => {
-  assert(found('ao thun xanh m shirt-01-m', 'thun xanh'));
-  assert(found('ao thun xanh m shirt-01-m', 'xanh ao'));
-  assert(!found('ao thun xanh m shirt-01-m', 'thun do'));
-  assert(found('ao thun xanh m shirt-01-m', 'shirt-01'));
-  assert(!found('ao thun xanh m shirt-01-m', '01'));
+  assert(found('blue tee m shirt-01-m', 'tee blue'));
+  assert(found('blue tee m shirt-01-m', 'shirt'));
+  assert(!found('blue tee m shirt-01-m', 'tee red'));
+  assert(found('blue tee m shirt-01-m', 'shirt-01'));
+  assert(!found('blue tee m shirt-01-m', '01'));
   assert(found('anything at all', ''));
 });
 
 test('the SQL pattern anchors on a word start (a whole word when short) and escapes LIKE wildcards', () => {
-  assert.equal(wordStartPattern('ao'), '% ao %');
-  assert.equal(wordStartPattern('quan'), '% quan%');
+  assert.equal(wordStartPattern('tee'), '% tee %');
+  assert.equal(wordStartPattern('jeans'), '% jeans%');
   assert.equal(wordStartPattern('50%_'), '% 50\\%\\_%');
 });
 
-test('a short term is a whole word: "den" is black, not denim', () => {
-  assert(found('ao khoac denim xanh denim m', 'den') === false);
-  assert(found('quan jean den m', 'den'));
+test('a short term is a whole word: "red" is red, not reduced', () => {
+  assert(found('reduced price tee m', 'red') === false);
+  assert(found('red tee m', 'red'));
 });
 
 test('a price condition in the query becomes a bound, not a search word', () => {
@@ -49,6 +49,18 @@ test('a price condition in the query becomes a bound, not a search word', () => 
     ['ao gia khoang tren 200k', 'ao', 200000, undefined],
     ['tu quan ao', 'tu quan ao', undefined, undefined],
     ['ao shirt-01', 'ao shirt-01', undefined, undefined],
+    // The same bounds in English.
+    ['tee over 200k', 'tee', 200000, undefined],
+    ['jeans under 300 thousand', 'jeans', undefined, 300000],
+    ['tee price above 150,000', 'tee', 150000, undefined],
+    ['tee from 100k to 250k', 'tee', 100000, 250000],
+    ['tee between 100k and 250k', 'tee', 100000, 250000],
+    ['black jeans less than 1.5 million', 'black jeans', undefined, 1500000],
+    ['tee at most 200', 'tee', undefined, 200000],
+    ['tee 200k or more', 'tee', 200000, undefined],
+    ['tee cheaper than 200k', 'tee', undefined, 200000],
+    ['jeans colour black', 'jeans black', undefined, undefined],
+    ['dress up to 1,200,000 vnd', 'dress', undefined, 1200000],
   ];
   for (const [query, text, min, max] of cases) assert.deepEqual(parsePriceQuery(query), { text, ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) }, query);
   assert.deepEqual(mergeBounds({ text: '', min: 200000 }, { min: 100000, max: 500000 }), { min: 200000, max: 500000 });
