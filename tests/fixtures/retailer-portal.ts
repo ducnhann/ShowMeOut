@@ -6,7 +6,7 @@ import {localPostgres,availablePort} from '../../scripts/local-postgres.ts';
 import {database} from '../../apps/api/db.ts';
 import {approveMapping} from '../../apps/api/catalog.ts';
 import {defaultMapping,type Scope} from '../../packages/contracts/catalog.ts';
-import {apiServer} from '../../apps/api/server.ts';
+import {apiServer,type ApiConfig} from '../../apps/api/server.ts';
 import {authenticator} from '../../apps/api/auth.ts';
 import {retailerAdapter} from '../../apps/retailer-adapter/server.ts';
 import {retailerPortal} from '../../apps/retailer-portal/server.ts';
@@ -17,7 +17,7 @@ import {platformProfile} from '../../apps/demo-client/ucp.ts';
 import {retailerOperations,retailerCheckoutPolicy,retailerStorePolicies} from '../../apps/api/retailer.ts';
 
 // Synthetic login only: actual API JWT validation, HTTP adapter, worker and PostgreSQL remain in use.
-export async function portalFixture(portalOrigin='https://operator.example',checkoutHostedOrigin?:string){
+export async function portalFixture(portalOrigin='https://operator.example',checkoutHostedOrigin?:string,apiOptions:Partial<ApiConfig>={}){
   const pg=await localPostgres(),pool=database(pg.databaseUrl),adminUrl=new URL(pg.adminUrl);
   adminUrl.pathname='/showmeout_retailer';const admin=database(adminUrl.href);
   const password=randomUUID(),sourceToken=randomUUID(),scope:Scope={tenant:randomUUID(),environment:'test'};
@@ -44,7 +44,7 @@ export async function portalFixture(portalOrigin='https://operator.example',chec
     const checkoutProof=randomUUID();
     if(checkoutHostedOrigin){checkoutDb=database(pg.retailerUrl);await seedRetailer(checkoutDb);checkoutRetailer=retailerServer(checkoutDb,checkoutProof,{hostedOrigin:checkoutHostedOrigin});checkoutOrigin=await checkoutRetailer.listen({host:'127.0.0.1',port:0});}
     api=apiServer(pool,{origin:apiOrigin,issuer:'https://identity.example/',scope,operatorSubjects:['operator'],authenticate,catalogSource:{origin:sourceOrigin,token:sourceToken},checkoutPolicy:checkoutOrigin?retailerCheckoutPolicy(checkoutOrigin,checkoutProof,true):undefined,storePolicies:checkoutOrigin?retailerStorePolicies(checkoutOrigin,checkoutProof,true):undefined,
-      ...(checkoutOrigin?{guestShopping:true,commerce:{retailer:retailerOperations(checkoutOrigin,checkoutProof,true,checkoutHostedOrigin)},ucp:{platformProfileUrl:'https://platform.example/.well-known/ucp',platformProfile:platformProfile(true)},ucpCommerce:{retailer:retailerOperations(checkoutOrigin,checkoutProof,true,checkoutHostedOrigin)}}:{})});
+      ...(checkoutOrigin?{guestShopping:true,commerce:{retailer:retailerOperations(checkoutOrigin,checkoutProof,true,checkoutHostedOrigin)},ucp:{platformProfileUrl:'https://platform.example/.well-known/ucp',platformProfile:platformProfile(true)},ucpCommerce:{retailer:retailerOperations(checkoutOrigin,checkoutProof,true,checkoutHostedOrigin)}}:{}),...apiOptions});
     await api.listen({host:'127.0.0.1',port:Number(new URL(apiOrigin).port)});
     const apiCall=async(route:string,body?:unknown,proof=token)=>{
       const response=await fetch(new URL(route,apiOrigin),{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+proof,...(body===undefined?{}:{'content-type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
