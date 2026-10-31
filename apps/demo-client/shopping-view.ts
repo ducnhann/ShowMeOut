@@ -260,7 +260,7 @@ const toLatest=()=>{if(!chatScroll)return;let target=null;try{target=sessionStor
 if(chatScroll){toLatest();if(typeof window!=='undefined')window.addEventListener('load',()=>{toLatest();try{sessionStorage.removeItem(SCROLL);}catch{}});}
 const status=document.getElementById('chat-status');
 let opener;
-const shop=document.getElementById('shopping-state');const commerceStatus=document.getElementById('commerce-status');const recover=document.getElementById('recover-shopping');let commerceBusy=false;let original;
+const shop=document.getElementById('shopping-state');const commerceStatus=document.getElementById('commerce-status');const recover=document.getElementById('recover-shopping');let commerceBusy=false;let chatBusy=false;let original;
 try{const saved=JSON.parse(sessionStorage.getItem('shopping-request')||'null');if(saved?.csrf===shop?.dataset.csrf)original=saved.input;else sessionStorage.removeItem('shopping-request');}catch{}
 function blockChanges(){document.querySelectorAll('.add-button,.commerce-form button').forEach(button=>button.disabled=true);recover.hidden=false;}
 if(original||recover?.dataset.key){blockChanges();if(!commerceStatus.textContent)commerceStatus.textContent='A prior request needs recovery before another change.';}
@@ -311,8 +311,8 @@ document.querySelectorAll('.commerce-form').forEach(form=>{
 // It also checks the moment the shopper comes back to this tab from the retailer page, and gives up after about 15 minutes.
 const waitingCards=()=>[...document.querySelectorAll('.checkout-card[data-status="requires_escalation"]')];
 if(shop&&waitingCards().length){
- let reads=0,checking=false;const sent=composer?.querySelector('button'),typed=document.getElementById('prompt');
- const quiet=()=>!commerceBusy&&!original&&!recover?.dataset.key&&!(typed&&typed.value.trim())&&!(sent&&sent.disabled)&&!document.querySelector('.commerce-form[data-dirty]');
+ let reads=0,checking=false;const typed=document.getElementById('prompt');
+ const quiet=()=>!commerceBusy&&!original&&!recover?.dataset.key&&!(typed&&typed.value.trim())&&!chatBusy&&!document.querySelector('.commerce-form[data-dirty]');
  const check=async()=>{
   if(checking||document.hidden||reads>=225)return;checking=true;reads++;
   try{const response=await fetch('/shopping/status',{headers:{accept:'application/json'}});if(!response.ok)return;
@@ -346,10 +346,10 @@ document.addEventListener('click',event=>{
 });
 if(composer)composer.addEventListener('submit',async event=>{
  event.preventDefault();const send=composer.querySelector('button');if(send.disabled)return;const prompt=composer.querySelector('[name=prompt]');if(!prompt.reportValidity())return;
- send.disabled=true;status.textContent='Working on your message…';
+ send.disabled=true;chatBusy=true;status.textContent='Working on your message…';
  try{const response=await fetch('/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:prompt.value,csrf:composer.querySelector('[name=csrf]').value,...(composer.dataset.conversation?{conversationId:composer.dataset.conversation}:{})})});
  if(response.ok){try{sessionStorage.removeItem(SCROLL);}catch{}const saved=await response.json().catch(()=>({}));if(saved.conversationId&&!composer.dataset.conversation)window.location.assign('/?c='+encodeURIComponent(saved.conversationId));else window.location.reload();return;}const value=await response.json().catch(()=>({}));status.textContent=value.error||'Chat could not finish. Direct shopping and recovery are still available.';}
- catch{status.textContent='Connection interrupted. Direct shopping and recovery are still available.';}finally{send.disabled=false;}
+ catch{status.textContent='Connection interrupted. Direct shopping and recovery are still available.';}finally{send.disabled=false;chatBusy=false;}
 });
 document.getElementById('prompt')?.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();composer.requestSubmit();}});
 `;

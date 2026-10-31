@@ -243,7 +243,9 @@ function pollingPage(options: { typed?: string; dirty?: boolean; answer: { id: s
   const card = { dataset: { id: 'c-1', status: 'requires_escalation' } };
   const timers: (() => void)[] = []; const listeners = new Map<string, () => void>(); const reloads: number[] = []; const fetched: string[] = []; const stored = new Map<string, string>();
   const nodes: Record<string, unknown> = { 'shopping-state': { dataset: { csrf: 'csrf' } }, 'commerce-status': { textContent: '' }, 'recover-shopping': { hidden: true, dataset: {}, addEventListener: () => {} },
-    prompt: { value: options.typed ?? '', addEventListener: () => {} } };
+    prompt: { value: options.typed ?? '', addEventListener: () => {} },
+    // A page whose chat is switched off (no model key) has a send button that stays disabled; that must not stop the refresh.
+    composer: { dataset: {}, addEventListener: () => {}, querySelector: () => ({ disabled: true, value: '' }) }, 'chat-status': { textContent: '' } };
   const document = { hidden: Boolean(options.hidden), getElementById: (id: string) => nodes[id] ?? null, addEventListener: (name: string, handler: () => void) => listeners.set(name, handler),
     querySelector: (selector: string) => selector === '.commerce-form[data-dirty]' && options.dirty ? {} : null,
     querySelectorAll: (selector: string) => selector === '.checkout-card[data-status="requires_escalation"]' || selector === '.checkout-card' ? [card] : [] };
