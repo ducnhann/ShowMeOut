@@ -68,12 +68,14 @@ test('MCP view with two shops: checking out one shop shows only that shop, a pai
       const session = JSON.parse((((await client.callTool({ name: 'start_shopping_session', arguments: {} })).content) as { text: string }[])[0]!.text).shoppingSession;
       view.notify('ui/notifications/tool-input', { arguments: { query: 'blue tee', shoppingSession: session } });
       view.notify('ui/notifications/tool-result', await client.callTool({ name: 'search_products', arguments: { query: 'blue tee', shoppingSession: session } })); await settle();
-      // A blue tee from ShowMeOut Official (the first offer) and one from Street Style Shop.
+      // A blue tee sold by three shops: the card opens the list of shops first, and a shop opens its own colours and sizes.
       const card = () => view.app.find((node: FakeNode) => node.className === 'pcard')!;
-      card().fire('click'); await settle(); await press('Add to cart'); await press('Back');
-      card().fire('click'); await settle();
-      const rows: FakeNode[] = []; view.app.find((node: FakeNode) => { if (node.attributes.role === 'radio') rows.push(node); return false; });
-      rows.find(row => /Street Style Shop/.test(row.textContent))!.fire('click'); await press('Add to cart');
+      const chooseShop = async (name: string) => {
+        const node = view.app.find((candidate: FakeNode) => candidate.tag === 'button' && String(candidate.attributes['aria-label'] ?? '').startsWith(`Choose shop ${name} - `));
+        assert(node, `no shop "${name}" in: ${labels().join(' | ')}`); node.fire('click'); await settle();
+      };
+      card().fire('click'); await settle(); await chooseShop('ShowMeOut Official'); await press('Add to cart');
+      await press('Back'); card().fire('click'); await settle(); await chooseShop('Street Style Shop'); await press('Add to cart');
       return { view, press, find, labels, settle, text: () => view.text() };
     };
     const one = await shopper();

@@ -291,8 +291,13 @@ const polo = () => ({ v: 1, kind: 'products', items: [
   offer(OFFER(1), 'M', 'a', 219000), offer(OFFER(2), 'M', 'b', 234000), offer(OFFER(3), 'L', 'a', 219000),
   offer(OFFER(4), 'L', 'b', 234000, { availability: 'out_of_stock' })] });
 const sellerRows = (view: View) => all(view, node => node.attributes.role === 'radio');
+const shopRows = (view: View) => all(view, node => /\bshop\b/.test(node.className) && /\bseller\b/.test(node.className));
+const chooseShop = (view: View, name: string) => {
+  const node = view.app.find(candidate => candidate.tag === 'button' && String(candidate.attributes['aria-label'] ?? '').startsWith(`Choose shop ${name} - `));
+  assert(node, `no shop "${name}"`); node.fire('click');
+};
 
-test('MCP App view: offers of one product are one card; the detail shows size, seller rows and delivery, and the chosen offer goes into the cart', async () => {
+test('MCP App view: offers of one product are one card; the detail lists the shops first, then that shop\'s sizes, and the chosen offer goes into the cart', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-input', { arguments: { query: 'polo', shoppingSession: SESSION } });
   view.notify('ui/notifications/tool-result', { structuredContent: polo() });
@@ -300,17 +305,80 @@ test('MCP App view: offers of one product are one card; the detail shows size, s
   assert.match(view.text(), /From 219[.,\s ]?000/); assert.match(view.text(), /ShowMeOut Official \+ 1 other sellers/);
   assert.match(view.text(), /sellers and delivery fees are synthetic data/);
   openCard(view);
-  assert.match(view.text(), /Delivery 20[.,\s ]?000 VND · estimated/); assert.match(view.text(), /Free delivery · estimated/);
+  // Step 1: every shop with its own price and delivery; no size or quantity yet.
+  assert.match(view.text(), /Choose a shop/); assert.match(view.text(), /2 shops sell this/);
+  assert.equal(shopRows(view).length, 2); assert.equal(button(view, 'Size L - Basic polo shirt'), undefined); assert.equal(button(view, 'Add to cart'), undefined);
+  assert.match(shopRows(view)[0]!.textContent, /ShowMeOut Official/); assert.match(shopRows(view)[0]!.textContent, /Delivery 20[.,\s ]?000 VND · estimated/); assert.match(shopRows(view)[0]!.textContent, /1 colour · 2 sizes/);
+  assert.match(shopRows(view)[1]!.textContent, /Free delivery · estimated/);
+  assert.equal(all(view, node => node.tag === 'nav').length, 0); // Two shops fit on one page: no page buttons.
+  // Step 2: only the chosen shop's offers.
+  chooseShop(view, 'Fashion Depot 24h');
+  assert.match(view.text(), /Fashion Depot 24h/); assert.equal(shopRows(view).length, 0); assert.equal(sellerRows(view).length, 0);
+  assert(button(view, 'Change shop - Basic polo shirt'));
   button(view, 'Size L - Basic polo shirt').fire('click');
-  assert.equal(sellerRows(view).length, 2); assert.match(sellerRows(view)[1]!.className, /off/); // Out-of-stock seller cannot be chosen.
-  sellerRows(view)[1]!.fire('click'); assert.match(view.text(), /219[.,\s ]?000/); assert(!/234[.,\s ]?000 +Order/.test(view.text()));
+  assert.match(view.text(), /not available from Fashion Depot 24h/); assert.equal(button(view, 'Add to cart').disabled, true); // Out-of-stock combination cannot be bought.
   button(view, 'Size M - Basic polo shirt').fire('click');
-  sellerRows(view)[1]!.fire('click');
-  assert.equal(sellerRows(view)[1]!.attributes['aria-checked'], 'true');
+  assert.match(view.text(), /234[.,\s ]?000/);
   button(view, 'One more').fire('click');
   button(view, 'Add to cart').fire('click');
   await nextCall(view, 'get_active_cart'); ok(view, { v: 1, kind: 'cart' });
   assert.deepEqual((await nextCall(view, 'prepare_mutation')).items, [{ variantId: OFFER(2), quantity: 2 }]);
+});
+
+test('MCP App view: changing shop goes back to the list and the other shop has its own price; the header arrow follows the step', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-result', { structuredContent: polo() });
+  openCard(view); chooseShop(view, 'ShowMeOut Official');
+  assert.match(view.text(), /219[.,\s ]?000/);
+  button(view, 'Change shop - Basic polo shirt').fire('click'); assert.match(view.text(), /Choose a shop/);
+  chooseShop(view, 'Fashion Depot 24h'); assert.match(view.text(), /234[.,\s ]?000/);
+  button(view, 'Back').fire('click'); assert.match(view.text(), /Choose a shop/); // From the options, the arrow returns to the shop list.
+  assert.equal(shopRows(view).length, 2);
+  button(view, 'Back').fire('click'); assert.equal(cards(view).length, 1); // From the list, it returns to the products.
+});
+
+const MANY = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const crowd = (count: number, unavailable: number[] = []) => ({ v: 1, kind: 'products', items: Array.from({ length: count }, (_, n) => ({
+  id: `bbbbbbbb-bbbb-4bbb-8bbb-${String(n).padStart(12, '0')}`, title: 'Canvas tote', priceMinor: 100000 + n * 1000, currency: 'VND',
+  availability: unavailable.includes(n) ? 'out_of_stock' : 'in_stock', snapshotFresh: true, productId: MANY, productTitle: 'Canvas tote', category: 'accessories',
+  options: { size: 'One size', color: n % 2 ? 'black' : 'cream' }, seller: { id: `shop-${n + 1}`, name: `Shop ${n + 1}` },
+  delivery: { feeMinor: 0, minDays: 1, maxDays: 3 } })) });
+const shopNames = (view: View) => shopRows(view).map(row => /Shop \d+/.exec(row.textContent)![0]);
+
+test('MCP App view: a popular product lists every shop, five per page, reachable with arrows and page numbers', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-result', { structuredContent: crowd(12, [7]) });
+  openCard(view);
+  assert.match(view.text(), /12 shops sell this/);
+  assert.deepEqual(shopNames(view), ['Shop 1', 'Shop 2', 'Shop 3', 'Shop 4', 'Shop 5']); assert.match(view.text(), /Shops 1–5 of 12/);
+  assert.equal(button(view, 'Previous page').disabled, true); assert.equal(button(view, 'Page 1 of 3').attributes['aria-current'], 'page');
+  button(view, 'Next page').fire('click');
+  assert.deepEqual(shopNames(view), ['Shop 6', 'Shop 7', 'Shop 8', 'Shop 9', 'Shop 10']); assert.match(view.text(), /Shops 6–10 of 12/);
+  // A shop that is out of stock is still listed, but cannot be chosen.
+  const sold = shopRows(view)[2]!; assert.match(sold.className, /off/); assert.match(sold.textContent, /Not available/); assert.equal(sold.attributes['aria-disabled'], 'true');
+  assert.equal(button(view, 'Choose shop Shop 8 - Shop 8, Not available'), undefined);
+  button(view, 'Page 3 of 3').fire('click');
+  assert.deepEqual(shopNames(view), ['Shop 11', 'Shop 12']); assert.match(view.text(), /Shops 11–12 of 12/); assert.equal(button(view, 'Next page').disabled, true);
+  button(view, 'Page 1 of 3').fire('click'); assert.equal(shopNames(view)[0], 'Shop 1');
+  assert.equal(button(view, 'Page 4 of 3'), undefined);
+  // Every shop is reachable: the last one, then back to the same page of the list.
+  button(view, 'Page 3 of 3').fire('click'); chooseShop(view, 'Shop 12');
+  assert.match(view.text(), /Shop 12/); assert.equal(shopRows(view).length, 0); assert.match(view.text(), /111[.,\s ]?000/);
+  button(view, 'Change shop - Canvas tote').fire('click'); assert.deepEqual(shopNames(view), ['Shop 11', 'Shop 12']);
+  assert.equal(button(view, 'Page 3 of 3').attributes['aria-current'], 'page');
+});
+
+test('MCP App view: five shops fit on one page; a long list shows the first, last and neighbouring page numbers', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-result', { structuredContent: crowd(5) });
+  openCard(view); assert.equal(shopRows(view).length, 5); assert.equal(all(view, node => node.tag === 'nav').length, 0);
+  const long = mountView(); await connected(long);
+  long.notify('ui/notifications/tool-result', { structuredContent: crowd(60) });
+  openCard(long);
+  const pages = () => all(long, node => node.tag === 'nav')[0]!.textContent.replace(/\s+/g, ' ');
+  assert.equal(pages(), '‹ 1 2 … 12 ›');
+  for (let n = 0; n < 5; n++) button(long, 'Next page').fire('click');
+  assert.equal(pages(), '‹ 1 … 5 6 7 … 12 ›'); assert.equal(shopNames(long)[0], 'Shop 26');
 });
 
 test('MCP App view: the cart shows retailer bundle promotions and accepted codes', async () => {
@@ -399,10 +467,9 @@ test('MCP App view: a completed order shows what was bought, the sellers and the
 test('MCP App view: picking size, seller and quantity is a notification (local only); adding is a tool_call; a view without tool access sends a prompt', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-result', { structuredContent: polo() });
-  openCard(view);
+  openCard(view); chooseShop(view, 'ShowMeOut Official');
   const before = view.posted.length;
   button(view, 'Size L - Basic polo shirt').fire('click');
-  sellerRows(view)[0]!.fire('click');
   button(view, 'One more').fire('click');
   // Nothing was sent to the host: these three clicks only changed what this view shows.
   assert.equal(view.posted.length, before);
@@ -415,7 +482,7 @@ test('MCP App view: picking size, seller and quantity is a notification (local o
   // A host that cannot run tools gets the same request as a prompt.
   const plain = mountView(); plain.reply('ui/initialize', {}); await tick();
   plain.notify('ui/notifications/tool-result', { structuredContent: polo() });
-  openCard(plain); button(plain, 'Add to cart').fire('click'); await tick();
+  openCard(plain); chooseShop(plain, 'ShowMeOut Official'); button(plain, 'Add to cart').fire('click'); await tick();
   plain.reply('tools/call', { content: [{ type: 'text', text: 'x' }] }, { message: 'no tools' }); await tick();
   assert(plain.posted.some(message => message.method === 'ui/message'));
 });
@@ -476,7 +543,7 @@ test('MCP App view: tapping the detail picture opens a large viewer in the same 
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-input', { arguments: { query: 'polo', shoppingSession: SESSION } });
   view.notify('ui/notifications/tool-result', { structuredContent: polo() });
-  openCard(view);
+  openCard(view); chooseShop(view, 'ShowMeOut Official');
   const dialog = () => view.app.find(node => node.attributes.role === 'dialog');
   const hero = () => view.app.find(node => node.className === 'zoombtn')!;
   assert.equal(dialog(), undefined);

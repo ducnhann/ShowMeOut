@@ -118,16 +118,7 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
     (group.products.map(product => { const first = product.variants[0]; return '<article class="product-card"><img src="' + escape(first?.image ?? '/assets/product-placeholder.svg') +
       '" alt="Synthetic illustration of ' + escape(product.title) + '"><div><h4>' + escape(product.title) + '</h4><p class="muted">' + escape(money(first?.price)) +
       '</p>' + quickAdd(product, disabled) + '<button class="detail-button" data-open="detail-' + escape(product.id) + '">Other sizes and sellers <span aria-hidden="true">↗</span></button></div></article>'; }).join('') || '<p class="empty">No products returned. Send a new message to search again.</p>') + '</div></section>').join('');
-  const details = products.map(product => '<section class="product-detail" id="detail-' + escape(product.id) + '" hidden><button class="back" data-back>← Back to shop</button><div class="detail-layout"><img class="detail-image" src="' +
-    escape(product.variants[0]?.image ?? '/assets/product-placeholder.svg') + '" alt="Synthetic illustration"><div><p class="eyebrow">SYNTHETIC CATALOG</p><h2>' + escape(product.title) +
-    '</h2><p>Pick the size, colour and seller you want: Add to cart puts it in the retailer cart straight away.</p><label class="quantity">Quantity <input name="quantity" type="number" min="1" max="20" value="1" required></label><div class="offers" role="list" aria-label="Size, colour and seller">' + product.variants.map(variant =>
-      '<div class="offer" role="listitem"><span class="offer-info"><strong>' + escape(variant.options.map(option => option.label).join(' / ') || variant.title) + '</strong><small>' + escape(variant.seller ?? 'Seller not supplied') +
-      ' · ' + escape(money(variant.price)) + ' · ' + escape(variant.availability ?? 'Availability unknown') + '</small><small>' +
-      (variant.snapshotFresh === undefined ? 'Freshness not supplied' : variant.snapshotFresh ? 'Catalog snapshot · not reserved' : 'Stale snapshot') + '</small>' +
-      (variant.delivery ? '<small>Delivery estimate: ' + escape(variant.delivery.minDays) + '–' + escape(variant.delivery.maxDays) + ' days · fee ' +
-        escape(variant.delivery.feeMinor === null ? 'undetermined' : variant.price ? money({ amount: variant.delivery.feeMinor, currency: variant.price.currency }) : variant.delivery.feeMinor + ' (currency not supplied)') + ' · separate from cart totals</small>' : '') +
-      '</span><button class="add-button" data-variant="' + escape(variant.id) + '" data-title="' + escape(variant.title) + '" data-key="' + randomUUID() + '" aria-label="Add ' + escape(variant.title) + ' to cart"' +
-      (disabled || !variant.selectable ? ' disabled' : '') + '>Add to cart</button></div>').join('') + '</div><p class="selection-status" role="status"></p></div></div></section>').join('');
+  const details = products.map(product => productDetail(product, disabled)).join('');
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ShowMeOut · shopping assistant</title><style>' + shoppingStyles +
     '</style><script src="/assets/shopping.js" defer></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="/"><span>SMO</span>ShowMeOut</a><nav><a class="cart-badge" href="#shopping-state" aria-label="Cart' + (count ? ', ' + count + (count === 1 ? ' item' : ' items') : '') + '">Cart' + (count ? ' <span class="count">' + count + '</span>' : '') + '</a><a href="/search?q=tee">Browse</a><a href="/shopping">Shopping & recovery</a></nav></header><div class="app-shell">' + sidebar + '<main id="content" tabindex="-1"><div id="chat-scroll" role="region" aria-label="Conversation and shopping results" tabindex="0"><div class="welcome"><p class="eyebrow">YOUR UCP SHOPPING ASSISTANT</p><h1>A little help finding<br>your next favourite.</h1><p class="muted">Tell me what you’re looking for. Explore returned catalog offers.</p></div><section id="transcript" aria-label="Conversation">' + (messages.length ? '' : onboarding) +
     messages.map(message => '<article class="message ' + (message.role === 'user' ? 'user' : 'assistant') + '"><span class="speaker">' + (message.role === 'user' ? 'You' : 'SMO') +
@@ -139,6 +130,62 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
     '></textarea><button type="submit" aria-label="Send message"' + (!available || !csrf ? ' disabled' : '') + '>↑</button></div><p id="chat-status" role="status" aria-live="polite"></p><small>Synthetic shopping. No payment collected.</small></form></main></div><footer>Powered by your independent UCP client</footer></body></html>';
 }
 
+type Product = ReturnType<typeof catalogGroups>[number]['products'][number];
+type Variant = Product['variants'][number];
+const SHOPS_PER_PAGE = 5;
+const colorOption = /^(color|colour|mau|màu)$/i, sizeOption = /^(size|cỡ|kích cỡ)$/i;
+// The shops that sell a product, in the order the search returned them. Only when every offer names its shop and there are at least two
+// does the detail start with the shop list; a product with one shop (or offers without a shop) goes straight to its options.
+function shopsOf(variants: Variant[]) {
+  if (!variants.length || variants.some(variant => !variant.seller)) return [];
+  const shops = new Map<string, Variant[]>();
+  for (const variant of variants) shops.set(variant.seller!, [...(shops.get(variant.seller!) ?? []), variant]);
+  return [...shops].map(([name, rows]) => ({ name, rows }));
+}
+const plural = (count: number, word: string) => count + ' ' + word + (count === 1 ? '' : 's');
+const days = (variant: Variant) => variant.delivery ? 'Delivery ' + variant.delivery.minDays + '–' + variant.delivery.maxDays + ' days' +
+  (variant.delivery.feeMinor === null ? ' · fee undetermined' : variant.delivery.feeMinor === 0 ? ' · free' : variant.price ? ' · fee ' + money({ amount: variant.delivery.feeMinor, currency: variant.price.currency }) : '') : '';
+function shopRow(shop: ReturnType<typeof shopsOf>[number], index: number) {
+  const sellable = shop.rows.filter(variant => variant.selectable && variant.price);
+  const amounts = sellable.map(variant => variant.price!.amount), low = Math.min(...amounts), high = Math.max(...amounts);
+  const cheapest = sellable.find(variant => variant.price!.amount === low) ?? shop.rows[0]!;
+  const labels = (pattern: RegExp) => new Set(shop.rows.flatMap(variant => variant.options.filter(option => pattern.test(option.name)).map(option => option.label)));
+  const colors = labels(colorOption), sizes = labels(sizeOption);
+  const facts = [colors.size ? plural(colors.size, 'colour') : '', sizes.size ? plural(sizes.size, 'size') : ''].filter(Boolean).join(' · ');
+  const price = sellable.length ? (low !== high ? 'From ' : '') + money({ amount: low, currency: sellable[0]!.price!.currency }) : 'Not available';
+  const summary = [shop.name, price, days(cheapest), facts].filter(Boolean).join(', ');
+  return '<div class="shop-row' + (sellable.length ? '' : ' off') + '" role="listitem" data-page="' + Math.floor(index / SHOPS_PER_PAGE) + '"' + (index >= SHOPS_PER_PAGE ? ' hidden' : '') + '>' +
+    '<span class="shop-avatar" aria-hidden="true">' + escape(shop.name.trim().charAt(0).toUpperCase() || '?') + '</span><span class="shop-info"><strong>' + escape(shop.name) + '</strong>' +
+    (days(cheapest) ? '<small>' + escape(days(cheapest)) + '</small>' : '') + (facts ? '<small>' + escape(facts) + '</small>' : '') + '</span><span class="shop-price">' + escape(price) + '</span>' +
+    (sellable.length ? '<button class="shop-choose" data-shop-pick="' + escape(shop.name) + '" aria-label="Choose shop ' + escape(summary) + '">Choose</button>' :
+      '<button class="shop-choose" disabled aria-label="' + escape(summary) + ', not available">Not available</button>') + '</div>';
+}
+// Marketplace style, in two steps: first the shops that sell the product (every shop is listed, five to a page), then the chosen shop's own colours and sizes.
+function productDetail(product: Product, disabled: boolean) {
+  const shops = shopsOf(product.variants), multi = shops.length > 1;
+  const open = product.variants.filter(variant => variant.selectable && variant.price).map(variant => variant.price!);
+  const lowest = open.length ? Math.min(...open.map(entry => entry.amount)) : undefined;
+  const shopStep = multi ? '<div class="shop-step"><h3 class="step-title" tabindex="-1">Choose a shop</h3><p class="muted shop-count">' + plural(shops.length, 'shop') + ' sell this' +
+    (lowest !== undefined ? ' · from ' + escape(money({ amount: lowest, currency: open[0]!.currency })) : '') + '. Each shop has its own colours, sizes and price.</p>' +
+    '<div class="shop-list" role="list" aria-label="Shops selling ' + escape(product.title) + '">' + shops.map(shopRow).join('') + '</div>' +
+    '<p class="shop-range muted" role="status"></p><nav class="pager" aria-label="Shop pages" data-pager hidden></nav>' +
+    '<p class="muted">All shops that carry this product are listed.</p></div>' : '';
+  const offers = product.variants.map(variant =>
+    '<div class="offer" role="listitem" data-shop="' + escape(variant.seller ?? '') + '"><span class="offer-info"><strong>' + escape(variant.options.map(option => option.label).join(' / ') || variant.title) + '</strong><small>' +
+    (multi ? '' : escape(variant.seller ?? 'Seller not supplied') + ' · ') + escape(money(variant.price)) + ' · ' + escape(variant.availability ?? 'Availability unknown') + '</small><small>' +
+    (variant.snapshotFresh === undefined ? 'Freshness not supplied' : variant.snapshotFresh ? 'Catalog snapshot · not reserved' : 'Stale snapshot') + '</small>' +
+    (variant.delivery ? '<small>Delivery estimate: ' + escape(variant.delivery.minDays) + '–' + escape(variant.delivery.maxDays) + ' days · fee ' +
+      escape(variant.delivery.feeMinor === null ? 'undetermined' : variant.price ? money({ amount: variant.delivery.feeMinor, currency: variant.price.currency }) : variant.delivery.feeMinor + ' (currency not supplied)') + ' · separate from cart totals</small>' : '') +
+    '</span><button class="add-button" data-variant="' + escape(variant.id) + '" data-title="' + escape(variant.title) + '" data-key="' + randomUUID() + '" aria-label="Add ' + escape(variant.title) + ' to cart"' +
+    (disabled || !variant.selectable ? ' disabled' : '') + '>Add to cart</button></div>').join('');
+  const optionStep = '<div class="option-step"' + (multi ? ' hidden' : '') + '>' +
+    (multi ? '<div class="shop-bar"><span>Sold by <strong tabindex="-1"></strong></span><button type="button" data-shop-change>Change shop</button></div><p>Pick the colour and size you want from this shop: Add to cart puts it in the retailer cart straight away.</p>' :
+      '<p>Pick the size, colour and seller you want: Add to cart puts it in the retailer cart straight away.</p>') +
+    '<label class="quantity">Quantity <input name="quantity" type="number" min="1" max="20" value="1" required></label><div class="offers" role="list" aria-label="' + (multi ? 'Colour and size' : 'Size, colour and seller') + '">' + offers +
+    '</div><p class="selection-status" role="status"></p></div>';
+  return '<section class="product-detail" id="detail-' + escape(product.id) + '"' + (multi ? ' data-shops="' + shops.length + '" data-page="0"' : '') + ' hidden><button class="back" data-back>← Back to shop</button><div class="detail-layout"><img class="detail-image" src="' +
+    escape(product.variants[0]?.image ?? '/assets/product-placeholder.svg') + '" alt="Synthetic illustration"><div><p class="eyebrow">SYNTHETIC CATALOG</p><h2>' + escape(product.title) + '</h2>' + shopStep + optionStep + '</div></div></section>';
+}
 // A product card adds its first offer that can be bought (quantity 1) in one click and says which offer that is; the detail
 // lists every other size, colour and seller, each with its own Add to cart.
 function quickAdd(product: ReturnType<typeof catalogGroups>[number]['products'][number], disabled: boolean) {
@@ -228,6 +275,8 @@ h1{font-size:clamp(30px,5vw,46px);line-height:1.17;font-weight:500;letter-spacin
 .product-rail{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 14px;scroll-padding-inline:16px;overscroll-behavior-x:contain}.product-card{flex:0 0 clamp(200px,60vw,240px);background:white;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:12px;min-width:0}.product-card img{width:100%;height:140px;object-fit:contain;flex:none;border-radius:6px}.product-card>div{min-width:0;display:flex;flex-direction:column;align-items:flex-start;flex:1}.product-card h4{min-height:2.6em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.product-card p{font-size:12px;margin:8px 0}.product-card .detail-button{margin-top:auto}
 button{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:white;color:var(--ink)}.detail-button{font-size:12px;padding:5px 8px}.back{margin:12px 0;border:0;background:transparent;padding:8px 0}.detail-layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:24px;background:white;padding:20px;border:1px solid var(--line);border-radius:14px}.detail-image{width:100%;max-height:280px;object-fit:contain}.product-detail h2{font-size:24px;margin:10px 0}.product-detail p{font-size:14px}
 .offers{min-width:0}.offer{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:#fbfcf9}.offer-info{flex:1;min-width:0}.offer strong{font-size:13px}.offer small{display:block;font-size:11px;margin-top:3px}.offer{cursor:pointer}.quick-add{background:var(--ink);color:white;border-color:var(--ink);font-size:13px;font-weight:600;margin-bottom:4px}.quick-offer{font-size:11px;margin-bottom:8px}.offer .add-button{flex:none;background:var(--ink);color:white;border-color:var(--ink);font-size:13px;font-weight:600}.quantity{display:flex;align-items:center;gap:12px;font-size:13px;margin:14px 0}.quantity input{width:65px;padding:5px;border:1px solid var(--line);border-radius:6px}.selection-status{color:#40532d;font-size:13px}
+.step-title{font-size:15px;margin:4px 0 2px}.step-title:focus,.shop-bar strong:focus{outline:none}.shop-count{margin:0 0 10px}.shop-list{display:flex;flex-direction:column;gap:8px}.shop-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fbfcf9;cursor:pointer}.shop-row.off{opacity:.6;cursor:default}.shop-avatar{flex:none;width:34px;height:34px;border-radius:8px;background:var(--yellow);display:grid;place-items:center;font-weight:650}.shop-info{flex:1;min-width:0}.shop-info strong{display:block;font-size:14px}.shop-info small{display:block;font-size:11px;margin-top:2px}.shop-price{font-weight:650;font-size:14px;white-space:nowrap}.shop-choose{flex:none;background:var(--ink);color:white;border-color:var(--ink);font-size:13px;font-weight:600}
+.shop-bar{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--ink);border-radius:10px;background:#f0f3e7;margin:6px 0}.shop-bar>span{flex:1;min-width:0}.shop-range{text-align:center;margin:10px 0 0;font-size:12px}.pager{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:8px 0 4px}.pager button{min-width:36px;padding:6px 10px}.pager button.current{background:var(--ink);color:white;border-color:var(--ink)}.pager .gap{align-self:center;color:var(--muted)}
 .focus-bar{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--ink);border-radius:14px;background:#f0f3e7}.focus-note{margin:0;font-size:13px}#shopping-state.focus-one .cart-body,#shopping-state.focus-one .cart-note,#shopping-state.focus-one .split-note,#shopping-state.focus-one .grand-total,#shopping-state.focus-one .remaining-note,#shopping-state.focus-one .checkout-card:not(.focused){display:none}
 #composer{flex:none;margin:0;z-index:3;background:var(--paper);padding:10px 0 8px;border-top:1px solid var(--line)}#composer>label{font-size:12px;display:block;margin-bottom:8px}.composer-box{display:flex;gap:8px;align-items:flex-end;background:white;border:1px solid #cbd1c4;border-radius:16px;padding:12px}.composer-box textarea{width:100%;min-width:0;resize:vertical;border:0;background:transparent;max-height:180px;padding:4px}.composer-box button{background:var(--ink);color:white;flex:none;width:36px;height:36px;padding:0;border-radius:50%;font-size:23px}#composer small{font-size:10px;display:block;margin-top:10px;text-align:center}#chat-status{font-size:13px;margin:8px 0}.notice{padding:12px;background:#eef0dc;font-size:13px;border-radius:8px}
 footer{flex:none;text-align:center;font-size:10px;color:var(--muted);padding:6px}.skip{position:absolute;left:-9999px}.skip:focus{left:12px;top:8px;background:white;padding:6px;z-index:5}[hidden]{display:none!important}
@@ -323,6 +372,34 @@ if(shop&&waitingCards().length){
  };
  setInterval(check,4000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)check();});
 }
+const SHOPS_PER_PAGE=5;
+// Page buttons for a long shop list: the first, the last and the neighbours of the current page, with a gap marker between.
+const pageList=(pages,page)=>{const out=[];let last=-1;for(let p=0;p<pages;p++){if(pages>7&&p!==0&&p!==pages-1&&Math.abs(p-page)>1)continue;if(last>=0&&p-last>1)out.push(null);out.push(p);last=p;}return out;};
+function showShopPage(panel,page,focus){
+ const rows=[...panel.querySelectorAll('.shop-row')],pages=Math.max(1,Math.ceil(rows.length/SHOPS_PER_PAGE));page=Math.min(Math.max(0,page),pages-1);panel.dataset.page=String(page);
+ rows.forEach((row,index)=>{row.hidden=Math.floor(index/SHOPS_PER_PAGE)!==page;});
+ const from=page*SHOPS_PER_PAGE,range=panel.querySelector('.shop-range'),nav=panel.querySelector('[data-pager]');
+ if(range)range.textContent=pages>1?'Shops '+(from+1)+'–'+Math.min(rows.length,from+SHOPS_PER_PAGE)+' of '+rows.length:'';
+ if(!nav)return;nav.hidden=pages<2;nav.textContent='';let current;
+ const make=(label,to,text,isCurrent,off)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.setAttribute('aria-label',text);b.dataset.pageTo=String(to);if(isCurrent){b.setAttribute('aria-current','page');b.className='current';}b.disabled=Boolean(off);nav.append(b);return b;};
+ make('‹',page-1,'Previous page',false,page<=0);
+ for(const p of pageList(pages,page)){if(p===null){const gap=document.createElement('span');gap.textContent='…';gap.className='gap';nav.append(gap);continue;}const b=make(String(p+1),p,'Page '+(p+1)+' of '+pages,p===page);if(p===page)current=b;}
+ make('›',page+1,'Next page',false,page>=pages-1);
+ if(focus&&current)current.focus();
+}
+// Step 1 lists the shops; step 2 shows only the chosen shop's offers. A product with one shop has no step 1.
+function showShopStep(panel,step,name,focus){
+ const shops=panel.querySelector('.shop-step'),options=panel.querySelector('.option-step');if(!shops||!options)return;
+ shops.hidden=step!=='shops';options.hidden=step==='shops';
+ if(step==='shops'){showShopPage(panel,Number(panel.dataset.page||0),false);
+  if(focus){const again=[...panel.querySelectorAll('.shop-row:not([hidden]) [data-shop-pick]')].find(node=>node.dataset.shopPick===panel.dataset.last);(again||shops.querySelector('.step-title')).focus();}
+  return;}
+ panel.dataset.last=name;
+ panel.querySelectorAll('.offer').forEach(offer=>{offer.hidden=offer.dataset.shop!==name;});
+ const bar=panel.querySelector('.shop-bar strong');if(bar)bar.textContent=name;
+ const qty=panel.querySelector('[name=quantity]');if(qty)qty.value='1';const note=panel.querySelector('.selection-status');if(note)note.textContent='';
+ if(focus&&bar)bar.focus();
+}
 function fallback(img){if(img instanceof HTMLImageElement&&!img.dataset.fallback){img.dataset.fallback='true';img.src='/assets/product-placeholder.svg';}}
 document.addEventListener('error',event=>fallback(event.target),true);
 document.querySelectorAll('img').forEach(img=>{if(img.complete&&img.naturalWidth===0)fallback(img);});
@@ -333,8 +410,12 @@ document.addEventListener('focusin',event=>{
 document.addEventListener('click',event=>{
  // A tap anywhere on an offer row adds that offer, like its button.
  const row=event.target.closest?.('.offer');if(row&&!event.target.closest('button')){const add=row.querySelector('.add-button');if(add&&!add.disabled)add.click();return;}
+ const shopRow=event.target.closest?.('.shop-row');if(shopRow&&!event.target.closest('button')){const choose=shopRow.querySelector('[data-shop-pick]');if(choose&&!choose.disabled)choose.click();return;}
  const button=event.target.closest('button');if(!button)return;
- if(button.dataset.open){opener=button;document.getElementById('shop-list').hidden=true;document.querySelectorAll('.product-detail').forEach(node=>node.hidden=true);const panel=document.getElementById(button.dataset.open);panel.hidden=false;panel.querySelector('[data-back]').focus();}
+ if(button.dataset.open){opener=button;document.getElementById('shop-list').hidden=true;document.querySelectorAll('.product-detail').forEach(node=>node.hidden=true);const panel=document.getElementById(button.dataset.open);panel.hidden=false;showShopStep(panel,'shops','',false);panel.querySelector('[data-back]').focus();}
+ if(button.dataset.shopPick!==undefined){const panel=button.closest('.product-detail');if(panel)showShopStep(panel,'options',button.dataset.shopPick,true);return;}
+ if(button.hasAttribute('data-shop-change')){const panel=button.closest('.product-detail');if(panel)showShopStep(panel,'shops','',true);return;}
+ if(button.dataset.pageTo!==undefined){const panel=button.closest('.product-detail');if(panel)showShopPage(panel,Number(button.dataset.pageTo),true);return;}
  if(button.hasAttribute('data-back')){document.querySelectorAll('.product-detail').forEach(node=>node.hidden=true);document.getElementById('shop-list').hidden=false;if(opener)opener.focus();}
  if(button.hasAttribute('data-focus-cart')){unfocus();document.getElementById('cart-remaining')?.scrollIntoView({block:'start'});}
  if(button.hasAttribute('data-focus-shop')){unfocus();document.querySelectorAll('.product-detail').forEach(node=>node.hidden=true);const list=document.getElementById('shop-list');if(list)list.hidden=false;document.getElementById('shop-block')?.scrollIntoView({block:'start'});}
