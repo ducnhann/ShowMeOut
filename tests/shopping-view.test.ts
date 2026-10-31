@@ -275,3 +275,72 @@ test('the cart panel does not reload while nothing changed, the tab is hidden, o
   const typing = pollingPage({ answer: [{ id: 'c-1', status: 'completed' }], typed: 'do you have a red cap' }); await typing.poll(); assert.equal(typing.reloads.length, 0);
   const editing = pollingPage({ answer: [{ id: 'c-1', status: 'completed' }], dirty: true }); await editing.poll(); assert.equal(editing.reloads.length, 0);
 });
+
+// A popular product: twelve shops, one colour and size each, the third-from-last one out of stock.
+const crowdedResponse=(count:number,soldOut:number[]=[])=>({products:[{id:'tote-1',title:'Canvas tote',variants:Array.from({length:count},(_,n)=>({
+  id:'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),title:'Canvas tote · Shop '+(n+1),price:{amount:100000+n*1000,currency:'VND'},
+  options:[{name:'Color',label:n%2?'Black':'Cream'},{name:'Size',label:'One size'}],seller:{name:'Shop '+(n+1)},
+  availability:{available:!soldOut.includes(n),status:soldOut.includes(n)?'out_of_stock':'in_stock'},
+  metadata:{showmeout:{category:'accessories',snapshotFresh:true,delivery:{feeMinor:n%3?15000:0,minDays:1,maxDays:3}}}}))}]});
+const crowdedPage=(count:number,soldOut:number[]=[])=>renderShoppingPage([{role:'model',text:'Here you go',results:[{query:'tote',response:crowdedResponse(count,soldOut)}]}],'csrf',false,true);
+
+test('a product sold by several shops opens on the list of shops, five to a page, before any colour or size',()=>{
+  const page=crowdedPage(12,[7]);
+  const detail=page.slice(page.indexOf('<section class="product-detail"'),page.indexOf('</section>',page.indexOf('<section class="product-detail"')));
+  assert.match(detail,/data-shops="12" data-page="0" hidden/);
+  assert.match(detail,/Choose a shop/);assert.match(detail,/12 shops sell this · from 100,000 VND/);
+  const rows=detail.match(/<div class="shop-row[^>]*>/g)??[];
+  assert.equal(rows.length,12,'every shop is listed');
+  assert.equal(rows.filter(row=>/ hidden>/.test(row)).length,7,'only the first five are shown before paging');
+  // A shop with nothing to sell stays in the list, marked and not selectable.
+  assert.match(detail,/<div class="shop-row off"[^>]*>[\s\S]*?<strong>Shop 8<\/strong>[\s\S]*?<span class="shop-price">Not available<\/span><button class="shop-choose" disabled/);
+  assert.match(detail,/<strong>Shop 1<\/strong><small>Delivery 1–3 days · free<\/small><small>1 colour · 1 size<\/small><\/span><span class="shop-price">100,000 VND<\/span><button class="shop-choose" data-shop-pick="Shop 1" aria-label="Choose shop Shop 1, 100,000 VND/);
+  assert.match(detail,/<nav class="pager" aria-label="Shop pages" data-pager hidden><\/nav>/);
+  // Options come second: hidden until a shop is chosen, one offer per colour and size, each tied to its shop.
+  assert.match(detail,/<div class="option-step" hidden><div class="shop-bar">[\s\S]*data-shop-change>Change shop<\/button>/);
+  assert.equal((detail.match(/<div class="offer" role="listitem" data-shop="Shop \d+">/g)??[]).length,12);
+  assert.doesNotMatch(detail,/Seller not supplied/);
+  // One shop, or offers without a shop: straight to the options, as before.
+  const single=crowdedPage(1);assert.doesNotMatch(single,/Choose a shop|class="shop-row|data-shops/);assert.match(single,/<div class="option-step"><p>Pick the size, colour and seller/);
+  const five=crowdedPage(5);assert.equal((five.match(/<div class="shop-row/g)??[]).length,5);assert.equal((five.match(/<div class="shop-row[^>]*hidden>/g)??[]).length,0);
+});
+
+test('the page buttons reach every shop, and choosing a shop shows only that shop\'s offers',()=>{
+  const el=(extra:Record<string,unknown>={})=>({dataset:{} as Record<string,string>,hidden:false,disabled:false,className:'',attrs:{} as Record<string,string>,focused:false,value:'',textContent:'',
+    setAttribute(name:string,value:string){this.attrs[name]=value;},focus(){this.focused=true;},...extra});
+  const rows=Array.from({length:12},(_,n)=>el({dataset:{},hidden:n>=5}));
+  const offers=Array.from({length:12},(_,n)=>el({dataset:{shop:'Shop '+(n+1)}}));
+  const kids:any[]=[];
+  const nav=Object.assign(el({hidden:true}),{append(...nodes:any[]){kids.push(...nodes);}});
+  Object.defineProperty(nav,'textContent',{get:()=>kids.map(node=>node.textContent).join(' '),set:()=>{kids.length=0;}});
+  const range=el({textContent:''}),shopStep:any=el(),optionStep=el({hidden:true}),bar=el({textContent:''}),qty=el({value:'4'}),note=el({textContent:'Adding…'}),title=el(),back=el();
+  const panel:any=el({dataset:{page:'0',shops:'12'},querySelectorAll:(selector:string)=>selector==='.shop-row'?rows:selector==='.offer'?offers:selector==='.shop-row:not([hidden]) [data-shop-pick]'?[]:[],
+    querySelector:(selector:string)=>({'.shop-step':shopStep,'.option-step':optionStep,'.shop-range':range,'[data-pager]':nav,'.shop-bar strong':bar,'[name=quantity]':qty,'.selection-status':note,'.step-title':title,'[data-back]':back}[selector]??null)});
+  shopStep.querySelector=(selector:string)=>selector==='.step-title'?title:null;
+  const listeners=new Map<string,(event:any)=>void>();
+  const list=el();
+  const document:any={activeElement:null,getElementById:(id:string)=>id==='shop-list'?list:id==='detail-tote-1'?panel:null,querySelectorAll:(selector:string)=>selector==='.product-detail'?[panel]:[],
+    addEventListener:(name:string,handler:(event:any)=>void)=>listeners.set(name,handler),createElement:()=>el({textContent:'',type:''})};
+  runInNewContext(shoppingScript,{document,requestAnimationFrame:()=>0});
+  const press=(dataset:Record<string,string>,attrs:string[]=[])=>{const button:any=el({dataset,closest:(selector:string)=>selector==='button'?button:selector==='.product-detail'?panel:null,
+    hasAttribute:(name:string)=>attrs.includes(name),classList:{contains:()=>false}});listeners.get('click')!({target:button});};
+  const shown=()=>rows.map((row,index)=>row.hidden?'':String(index+1)).filter(Boolean).join(',');
+  const pager=()=>kids.map(node=>node.disabled?'('+node.textContent+')':node.attrs['aria-current']?'['+node.textContent+']':node.textContent).join(' ');
+
+  press({open:'detail-tote-1'});
+  assert.equal(list.hidden,true);assert.equal(panel.hidden,false);assert.equal(shopStep.hidden,false);assert.equal(optionStep.hidden,true);
+  assert.equal(shown(),'1,2,3,4,5');assert.equal(range.textContent,'Shops 1–5 of 12');assert.equal(nav.hidden,false);assert.equal(pager(),'(‹) [1] 2 3 ›');
+  press({pageTo:'1'});assert.equal(shown(),'6,7,8,9,10');assert.equal(range.textContent,'Shops 6–10 of 12');assert.equal(pager(),'‹ 1 [2] 3 ›');
+  press({pageTo:'2'});assert.equal(shown(),'11,12');assert.equal(range.textContent,'Shops 11–12 of 12');assert.equal(pager(),'‹ 1 2 [3] (›)');
+  press({pageTo:'9'});assert.equal(shown(),'11,12','a page past the end stays on the last page');
+  const current=kids.find(node=>node.attrs['aria-current']);assert.equal(current.focused,true,'the current page button keeps focus after a page change');
+
+  press({shopPick:'Shop 12'});
+  assert.equal(shopStep.hidden,true);assert.equal(optionStep.hidden,false);assert.equal(bar.textContent,'Shop 12');assert.equal(bar.focused,true);
+  assert.deepEqual(offers.filter(offer=>!offer.hidden).map(offer=>offer.dataset.shop),['Shop 12']);assert.equal(qty.value,'1');assert.equal(note.textContent,'');
+  press({},['data-shop-change']);
+  assert.equal(shopStep.hidden,false);assert.equal(optionStep.hidden,true);assert.equal(shown(),'11,12','back on the page the shopper left');
+  press({shopPick:'Shop 3'});assert.deepEqual(offers.filter(offer=>!offer.hidden).map(offer=>offer.dataset.shop),['Shop 3']);
+  // Reopening the product starts again at the shop list.
+  press({},['data-back']);press({open:'detail-tote-1'});assert.equal(shopStep.hidden,false);assert.equal(optionStep.hidden,true);
+});

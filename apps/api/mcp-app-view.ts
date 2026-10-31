@@ -88,6 +88,18 @@ button.chip.on{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
 .seller.on .avatar{background:var(--tape);color:var(--tape-ink)}
 .seller .grow{flex:1;min-width:0}
 .seller .amt,.line .amt{font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.shophead{display:flex;align-items:center;gap:12px;margin:2px 0 8px}
+.shophead .grow{flex:1;min-width:0}
+.shophead .title{font-weight:800;font-size:15px}
+.shopname{font-weight:700}
+.shopbar{display:flex;align-items:center;gap:12px;padding:9px 10px 9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);margin:2px 0 10px}
+.shopbar .grow{flex:1;min-width:0}
+.shopbar .title{font-weight:800}
+.shopbar:focus,.shopbar .title:focus{outline:none}
+.pager{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
+.pager .gap{color:var(--muted);padding:0 2px}
+button.num.on{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink);background:var(--ink);color:var(--paper)}
+.range{text-align:center;margin:2px 0 0}
 .dock{display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
 .stepper{display:flex;align-items:center;gap:6px;border:1.5px solid var(--line);border-radius:10px;padding:3px 5px}
 .stepper .qty{min-width:24px;text-align:center;font-variant-numeric:tabular-nums;font-weight:700}
@@ -737,34 +749,162 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     return box;
   }
 
-  // --- product detail: pictures by colour, size chips, one row per seller, then add to cart or buy now ---
+  // --- product detail, in two steps like a marketplace: first the shops that sell the product, then the chosen shop's own colours and sizes ---
+  // Every shop is listed, a few per page with page buttons; none is dropped or hidden behind another. A product with one shop (or offers that name no seller) starts at the options.
+  var SHOPS_PER_PAGE = 5;
+  function shopsOf(rows) {
+    var shops = []; var keys = [];
+    for (var i = 0; i < rows.length; i++) {
+      var s = rows[i].seller;
+      if (!s || typeof s.id !== 'string') return [];
+      var at = keys.indexOf(s.id);
+      if (at < 0) { at = keys.length; keys.push(s.id); shops.push({ key: s.id, name: typeof s.name === 'string' && s.name ? s.name : s.id, rows: [] }); }
+      shops[at].rows.push(rows[i]);
+    }
+    return shops;
+  }
+  // Page buttons for a long list: the first, the last and the neighbours of the current page, with a gap marker between.
+  function pageButtons(pages, page) {
+    var out = []; var last = -1;
+    for (var p = 0; p < pages; p++) {
+      if (pages > 7 && p !== 0 && p !== pages - 1 && Math.abs(p - page) > 1) continue;
+      if (last >= 0 && p - last > 1) out.push(null);
+      out.push(p); last = p;
+    }
+    return out;
+  }
+  function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+  function shopOptions(rows) {
+    var parts = [];
+    var colors = distinct(rows, 'color'); var sizes = distinct(rows, 'size');
+    if (colors.length) parts.push(plural(colors.length, 'colour'));
+    if (sizes.length) parts.push(plural(sizes.length, 'size'));
+    return parts.join(' · ');
+  }
   function detail(group, canGoBack) {
-    var rows = group.rows; var first = rows[0]; var name = productName(first);
-    var sizes = distinct(rows, 'size'); var colors = distinct(rows, 'color');
-    var state = { size: sizes[0] || null, color: colors[0] || null, offer: null, qty: 1, zoom: false };
-    header(name, { back: canGoBack || (S.products && S.products.length > 1) ? backToProducts : null });
+    var all = group.rows; var first = all[0]; var name = productName(first);
+    var shops = shopsOf(all); var multi = shops.length > 1;
+    var state = { shop: null, page: 0, size: null, color: null, offer: null, qty: 1, zoom: false, refocus: false };
+    var hasBack = !!(canGoBack || (S.products && S.products.length > 1));
+    function pool() { return state.shop === null ? all : all.filter(function (r) { return r.seller && r.seller.id === state.shop; }); }
+    function startOn(row) { state.size = opt(row, 'size'); state.color = opt(row, 'color'); state.offer = null; }
+    function chooseShop(key) { state.shop = key; state.qty = 1; var p = pool(); startOn(p.filter(canSell)[0] || p[0]); }
+    if (shops.length === 1) chooseShop(shops[0].key);
+    else { var s0 = distinct(all, 'size'); var c0 = distinct(all, 'color'); state.size = s0[0] || null; state.color = c0[0] || null; }
+    function back() {
+      if (multi && state.shop !== null) { events.notification('shops', {}); return; }
+      if (hasBack) backToProducts(); else backToShop();
+    }
+    header(name, { back: hasBack || multi ? back : null });
     var body = el('div', 'detail'); add(app, body);
     function matching() {
-      return rows.filter(function (r) { return (!state.size || opt(r, 'size') === state.size) && (!state.color || opt(r, 'color') === state.color); });
+      return pool().filter(function (r) { return (!state.size || opt(r, 'size') === state.size) && (!state.color || opt(r, 'color') === state.color); });
     }
     local.pick = function (d) { pick(d.key, d.value); };
     local.offer = function (d) { state.offer = d.offer; draw(); };
     local.quantity = function (d) { state.qty = Math.max(1, Math.min(20, state.qty + d.by)); draw(); };
     local.zoom = function (d) { state.zoom = !!d.open; draw(); if (!state.zoom && opener && opener.focus) opener.focus(); };
+    local.shop = function (d) {
+      var shop = shops.filter(function (x) { return x.key === d.key; })[0];
+      if (!shop || !shop.rows.some(canSell)) return;
+      chooseShop(shop.key); state.zoom = false; state.refocus = true; draw();
+    };
+    local.shops = function () { if (!multi) return; state.shop = null; state.offer = null; state.zoom = false; state.refocus = true; draw(); };
+    local.page = function (d) {
+      var pages = Math.max(1, Math.ceil(shops.length / SHOPS_PER_PAGE));
+      var to = Math.floor(Number(d.page));
+      if (!(to >= 0 && to < pages)) return;
+      state.page = to; state.refocus = true; draw();
+    };
     function pick(key, value) {
       state[key] = value; state.offer = null;
       if (!matching().length) {
-        var r = rows.filter(function (x) { return opt(x, key) === value; })[0];
+        var r = pool().filter(function (x) { return opt(x, key) === value; })[0];
         if (r) { state.size = opt(r, 'size'); state.color = opt(r, 'color'); }
       }
       draw();
     }
-    var opener = null;
+    var opener = null; var focusTarget = null;
     function draw() {
-      clear(body);
+      clear(body); focusTarget = null;
+      if (multi && state.shop === null) drawShops(); else drawOptions();
+      if (state.refocus && focusTarget && focusTarget.focus) focusTarget.focus();
+      state.refocus = false;
+      schedule();
+    }
+
+    // Step 1: the shops that sell this product.
+    function drawShops() {
+      var pages = Math.max(1, Math.ceil(shops.length / SHOPS_PER_PAGE));
+      if (state.page > pages - 1) state.page = pages - 1;
+      var from = state.page * SHOPS_PER_PAGE; var shown = shops.slice(from, from + SHOPS_PER_PAGE);
+      var head = el('div', 'shophead'); var mid = el('div', 'grow');
+      var prices = []; all.forEach(function (r) { if (canSell(r)) prices.push(r.priceMinor); });
+      add(mid, el('div', 'title', 'Choose a shop'), el('div', 'muted', plural(shops.length, 'shop') + ' sell this' + (prices.length ? ' · from ' + vnd(Math.min.apply(null, prices)) : '')));
+      add(head, art(first, 'thumb'), mid); add(body, head);
+      var list = el('div', 'sellers'); list.setAttribute('role', 'list'); list.setAttribute('aria-label', 'Shops selling ' + name);
+      shown.forEach(function (shop) {
+        var ok = shop.rows.some(canSell);
+        var sellable = shop.rows.filter(canSell); var low = null; var high = null;
+        sellable.forEach(function (r) { low = low === null ? r.priceMinor : Math.min(low, r.priceMinor); high = high === null ? r.priceMinor : Math.max(high, r.priceMinor); });
+        var cheapest = sellable.filter(function (r) { return r.priceMinor === low; })[0] || shop.rows[0];
+        var options = shopOptions(shop.rows);
+        var price = ok ? (low !== high ? 'From ' : '') + vnd(low) : 'Not available';
+        var line = el('div', 'seller shop' + (ok ? '' : ' off'));
+        line.setAttribute('role', 'listitem');
+        var act_ = el('div', 'grow');
+        add(act_, el('div', 'shopname', shop.name), el('div', 'muted', delivery(cheapest.delivery) || (ok ? '' : 'Not available')));
+        if (options) add(act_, el('div', 'muted', options));
+        add(line, el('div', 'avatar', initial(shop.name)), act_, el('div', 'amt', price));
+        var text = shop.name + ', ' + price + (cheapest.delivery ? ', ' + delivery(cheapest.delivery) : '') + (options ? ', ' + options : '');
+        if (ok) {
+          // The whole row opens the shop; a real button inside it keeps the keyboard and screen reader path simple.
+          var open = el('button', 'ghost mini'); open.textContent = 'Choose'; open.setAttribute('aria-label', 'Choose shop ' + shop.name + ' - ' + text);
+          open.addEventListener('click', function (e) { if (e && e.stopPropagation) e.stopPropagation(); events.notification('shop', { key: shop.key }); });
+          add(line, open);
+          line.addEventListener('click', function () { events.notification('shop', { key: shop.key }); });
+        } else {
+          line.setAttribute('aria-label', text);
+          line.setAttribute('aria-disabled', 'true');
+        }
+        add(list, line);
+      });
+      add(body, list);
+      if (shops.length > SHOPS_PER_PAGE) {
+        add(body, el('p', 'muted range', 'Shops ' + (from + 1) + '–' + (from + shown.length) + ' of ' + shops.length));
+        var nav = el('nav', 'pager'); nav.setAttribute('aria-label', 'Shop pages');
+        var prev = button('‹', 'ghost mini', function () { events.notification('page', { page: state.page - 1 }); }, 'Previous page');
+        prev.disabled = state.page <= 0; add(nav, prev);
+        pageButtons(pages, state.page).forEach(function (p) {
+          if (p === null) { add(nav, el('span', 'gap', '…')); return; }
+          var current = p === state.page;
+          var b = button(String(p + 1), 'ghost mini num' + (current ? ' on' : ''), function () { events.notification('page', { page: p }); }, 'Page ' + (p + 1) + ' of ' + pages);
+          if (current) { b.setAttribute('aria-current', 'page'); focusTarget = b; }
+          add(nav, b);
+        });
+        var next = button('›', 'ghost mini', function () { events.notification('page', { page: state.page + 1 }); }, 'Next page');
+        next.disabled = state.page >= pages - 1; add(nav, next);
+        add(body, nav);
+      }
+      add(body, el('p', 'muted note', 'All shops that carry this product are listed. Pick a shop to choose its colour and size.'));
+      add(body, shopLink(false));
+    }
+
+    // Step 2 (or the only step): the colours, sizes and offers of the chosen shop.
+    function drawOptions() {
+      var rows = pool(); var sizes = distinct(rows, 'size'); var colors = distinct(rows, 'color');
       var list = matching();
       if (!state.offer || list.indexOf(state.offer) < 0) state.offer = list.filter(canSell)[0] || list[0] || null;
-      var it = state.offer || first;
+      var it = state.offer || rows[0] || first;
+      if (state.shop !== null) {
+        var shop = shops.filter(function (x) { return x.key === state.shop; })[0];
+        var bar = el('div', 'shopbar'); var barMid = el('div', 'grow');
+        var title = el('div', 'title', shop.name); title.setAttribute('tabindex', '-1'); focusTarget = title;
+        add(barMid, title, el('div', 'muted', delivery(it && it.delivery) || ''));
+        add(bar, el('div', 'avatar', initial(shop.name)), barMid);
+        if (multi) add(bar, button('Change shop', 'ghost mini', function () { events.notification('shops', {}); }, 'Change shop - ' + name));
+        add(body, bar);
+      }
       var zoomBtn = opener = el('button', 'zoombtn'); zoomBtn.setAttribute('aria-label', 'View large picture - ' + name);
       add(zoomBtn, art(it, 'hero'), el('span', 'zoomhint', 'Zoom'));
       zoomBtn.addEventListener('click', function () { events.notification('zoom', { open: true }); });
@@ -781,8 +921,10 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
         });
         add(body, thumbs);
       }
-      var who = sellerLine(rows);
-      if (who) add(body, el('div', 'muted', who));
+      if (state.shop === null) {
+        var who = sellerLine(all);
+        if (who) add(body, el('div', 'muted', who));
+      }
       add(body, el('div', 'big-price', it && canSell(it) ? vnd(it.priceMinor) : 'No price yet'));
       if (sizes.length) {
         add(body, el('div', 'muted', 'Size'));
@@ -795,7 +937,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
         add(body, sz);
       }
       if (state.color) add(body, el('div', 'muted', 'Colour: ' + state.color));
-      if (list.length) {
+      if (state.shop === null && list.length) {
         add(body, el('div', 'muted', list.some(function (o) { return o.seller; }) ? 'Seller (synthetic)' : 'Version'));
         var sellers = el('div', 'sellers');
         list.forEach(function (o) {
@@ -812,6 +954,8 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
           add(sellers, line);
         });
         add(body, sellers);
+      } else if (state.shop !== null && it && !canSell(it)) {
+        add(body, el('p', 'muted note', 'This colour and size is not available from ' + shop.name + ' right now. Try another one.'));
       }
       var ready = canSell(state.offer);
       var dock = el('div', 'dock');
@@ -828,7 +972,6 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
       add(body, el('p', 'muted note', 'Buy now adds this offer to your cart and checks out its seller, together with that seller\'s items already in the cart. Other sellers stay in the cart.'));
       add(body, shopLink(false));
       if (state.zoom) add(body, lightbox(it, name));
-      schedule();
     }
     draw();
   }
