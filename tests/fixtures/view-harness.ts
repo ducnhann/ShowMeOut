@@ -27,7 +27,8 @@ export class FakeNode {
 export type Posted = { id?: number; method?: string; params?: Record<string, any> };
 const last = (posted: Posted[], method: string) => [...posted].reverse().find(message => message.method === method)!;
 
-export function mountView(onPost: (message: Posted) => void = () => {}) {
+// fastWatch: the view re-reads an unconfirmed checkout every 4 seconds; a test that waits for that runs the 4-second timer in 25 ms.
+export function mountView(onPost: (message: Posted) => void = () => {}, options: { fastWatch?: boolean } = {}) {
   const app = new FakeNode('main'); const root = new FakeNode('html');
   const posted: Posted[] = [];
   const listeners: ((event: unknown) => void)[] = [];
@@ -37,7 +38,7 @@ export function mountView(onPost: (message: Posted) => void = () => {}) {
   const document = { getElementById: () => app, createElement: (tag: string) => new FakeNode(tag),
     createElementNS: (_namespace: string, tag: string) => new FakeNode(tag), documentElement: root };
   Object.assign(window, { window, document, requestAnimationFrame: () => 0, Intl, Date, Promise, Math, Uint8Array, JSON,
-    setTimeout: (run: () => void, ms: number) => { const timer = setTimeout(run, ms); timer.unref(); return timer; }, clearTimeout });
+    setTimeout: (run: () => void, ms: number) => { const timer = setTimeout(run, options.fastWatch && ms === 4000 ? 25 : ms); timer.unref(); return timer; }, clearTimeout });
   const script = /<script>([\s\S]*)<\/script>/.exec(mcpAppHtml)![1]!;
   runInNewContext(script, window);
   const send = (data: Record<string, unknown>) => { for (const listener of listeners) listener({ source: parent, data: { jsonrpc: '2.0', ...data } }); };

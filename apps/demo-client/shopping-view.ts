@@ -181,7 +181,7 @@ function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'c
     escape(statusLabels[body.status] ?? body.status) + '</span></div>';
   const sellerId = !cart && shops.length === 1 ? shops[0]!.id : undefined;
   return '<article class="owned-resource ' + (cart ? 'cart-body" id="cart-remaining' : 'checkout-card"' + (sellerId ? ' data-seller="' + escape(sellerId) + '" data-shop="' + escape(shop ?? 'this shop') + '"' : '') +
-    ' data-status="' + escape(body.status)) + '">' + head + messages +
+    ' data-status="' + escape(body.status) + '" data-id="' + escape(body.id)) + '">' + head + messages +
     '<form class="commerce-form" data-kind="' + kind + '" data-id="' + escape(body.id) + '" data-revision="' + escape(responseRevision(resource)) + '" data-key="' + randomUUID() + '"><fieldset' + (disabled || !editable ? ' disabled' : '') + '><legend class="sr">Retailer-confirmed items' + (cart && shop ? ' from ' + escape(shop) : '') + '</legend>' +
     groups + totals +
     (cart ? '<div class="voucher"><label for="codes-' + escape(body.id) + '">Voucher codes</label><div class="voucher-row"><input id="codes-' + escape(body.id) + '" name="codes" maxlength="400" value="' + codes + '" placeholder="SAVE10"><button type="button" class="link" data-clear-vouchers>Remove vouchers</button></div></div>' +
@@ -305,6 +305,24 @@ document.querySelectorAll('.commerce-form').forEach(form=>{
  form.querySelectorAll('[data-remove]').forEach(button=>button.addEventListener('click',()=>{form.querySelector('[name="quantity_'+button.dataset.remove+'"]').value='0';form.requestSubmit(form.querySelector('[value=update]'));}));
  form.querySelector('[data-clear-vouchers]')?.addEventListener('click',()=>{form.querySelector('[name=codes]').value='';form.requestSubmit(form.querySelector('[value=update]'));});
 });
+// A checkout waiting for the shopper's confirmation on the retailer page is re-read every few seconds, and the page reloads once its
+// status has changed (order placed, expired or canceled), so "Refresh status" is not needed. Nothing is reloaded under the shopper's
+// hands: not while a request runs, a chat message is being typed or sent, or quantities are edited; the check just waits for them.
+// It also checks the moment the shopper comes back to this tab from the retailer page, and gives up after about 15 minutes.
+const waitingCards=()=>[...document.querySelectorAll('.checkout-card[data-status="requires_escalation"]')];
+if(shop&&waitingCards().length){
+ let reads=0,checking=false;const sent=composer?.querySelector('button'),typed=document.getElementById('prompt');
+ const quiet=()=>!commerceBusy&&!original&&!recover?.dataset.key&&!(typed&&typed.value.trim())&&!(sent&&sent.disabled)&&!document.querySelector('.commerce-form[data-dirty]');
+ const check=async()=>{
+  if(checking||document.hidden||reads>=225)return;checking=true;reads++;
+  try{const response=await fetch('/shopping/status',{headers:{accept:'application/json'}});if(!response.ok)return;
+   const known=Object.fromEntries(((await response.json()).checkouts||[]).map(entry=>[entry.id,entry.status]));
+   const changed=[...document.querySelectorAll('.checkout-card')].some(card=>known[card.dataset.id]&&known[card.dataset.id]!==card.dataset.status);
+   if(changed&&quiet()){try{sessionStorage.setItem(SCROLL,'cart');}catch{}window.location.reload();}
+  }catch{}finally{checking=false;}
+ };
+ setInterval(check,4000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)check();});
+}
 function fallback(img){if(img instanceof HTMLImageElement&&!img.dataset.fallback){img.dataset.fallback='true';img.src='/assets/product-placeholder.svg';}}
 document.addEventListener('error',event=>fallback(event.target),true);
 document.querySelectorAll('img').forEach(img=>{if(img.complete&&img.naturalWidth===0)fallback(img);});

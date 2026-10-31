@@ -199,7 +199,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     b.addEventListener('click', onClick);
     return b;
   }
-  function message(text) { clear(app); add(app, el('p', 'muted', text)); schedule(); }
+  function message(text) { stopWatching(); clear(app); add(app, el('p', 'muted', text)); schedule(); }
   function describeError(code) {
     if (typeof code !== 'string' || !/^[a-z_]{1,64}$/.test(code)) return 'Invalid request.';
     return Object.prototype.hasOwnProperty.call(ERRORS, code) ? ERRORS[code] : 'Could not complete this (error code: ' + code + ').';
@@ -409,7 +409,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     message(query ? 'Searching for "' + query + '"...' : 'Loading results...');
   }
   function failure(result) {
-    clear(app);
+    stopWatching(); clear(app);
     add(app, el('h1', '', 'Could not complete this'));
     add(app, el('p', 'bad', describeError(firstText(result))));
     add(app, el('p', 'muted', 'Claude received the same error code and can explain the next step.'));
@@ -425,7 +425,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     render(data);
   }
   function render(data, note) {
-    clear(app);
+    stopWatching(); clear(app);
     noticeEl = el('div', 'note muted');
     if (data.kind === 'products') {
       S.products = Array.isArray(data.items) ? data.items : []; S.groups = Array.isArray(data.groups) ? data.groups : null;
@@ -440,12 +440,13 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     else add(app, el('p', 'muted', 'This result has no view yet. See the text above.'));
     add(app, noticeEl);
     if (note) setNotice(note.text, note.kind);
+    if (data.kind === 'checkout' || data.kind === 'checkouts') watchCheckouts(data);
     schedule();
   }
 
   // --- screens: one view instance shows one screen at a time (list, product detail, cart, checkout) ---
   function screen(draw) {
-    clear(app); noticeEl = el('div', 'note muted');
+    stopWatching(); clear(app); noticeEl = el('div', 'note muted');
     draw();
     add(app, noticeEl); schedule();
   }
@@ -847,6 +848,45 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
       schedule();
     });
   }
+  // A checkout the buyer has not confirmed yet is read again from the retailer every few seconds while its screen is shown, so the
+  // screen turns into "Order placed" by itself once the buyer has confirmed on the retailer page; no button needs pressing. It stops
+  // when another screen is drawn and after WATCH_LIMIT reads (the check button stays); a tick while the page is hidden or busy reads nothing.
+  var WATCH_MS = 4000, WATCH_LIMIT = 225;
+  var watching = null;
+  function stopWatching() { if (watching) { clearTimeout(watching.timer); watching = null; } }
+  function readCheckouts(ids) {
+    return Promise.all(ids.map(function (id) {
+      return read('get_checkout', id)().then(function (d) { return d.kind === 'checkout' && d.checkout ? d : null; }, function () { return null; });
+    }));
+  }
+  function watchCheckouts(data) {
+    if (!S.session || host.tools === 'no') return;
+    var split = Array.isArray(data.checkouts) && data.checkouts.length > 1;
+    var shown = split ? data.checkouts : data.checkout ? [data] : [];
+    var waiting = shown.filter(function (d) { return d.checkout && d.checkout.status === 'requires_buyer'; });
+    if (!waiting.length) return;
+    var me = watching = { reads: 0, timer: 0 };
+    function later() { me.timer = setTimeout(poll, WATCH_MS); }
+    function poll() {
+      if (watching !== me) return;
+      if (S.busy || document.hidden) { later(); return; }
+      if (++me.reads > WATCH_LIMIT) { stopWatching(); return; }
+      readCheckouts(waiting.map(function (d) { return d.checkout.id; })).then(function (results) {
+        if (watching !== me) return;
+        var placed = {}; var changed = false;
+        results.forEach(function (r) { if (r && r.checkout.status !== 'requires_buyer') { placed[r.checkout.id] = r; changed = true; } });
+        if (!changed) { later(); return; }
+        var next = split
+          ? { v: 1, kind: 'checkouts', checkouts: data.checkouts.map(function (d) {
+              var r = placed[d.checkout.id];
+              return r ? { checkout: r.checkout, cart: r.cart || d.cart, order: r.order } : d;
+            }), error: data.error }
+          : placed[data.checkout.id];
+        applyState(next); render(next); shareContext(next);
+      });
+    }
+    later();
+  }
   function awaitingCheckouts() {
     return Object.keys(S.checkouts).map(function (id) { return S.checkouts[id]; }).filter(function (c) {
       return c.status === 'requires_buyer' && typeof c.continueUrl === 'string' && /^https:\/\//.test(c.continueUrl) &&
@@ -872,9 +912,21 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
       schedule();
     }
     if (!S.session || host.tools === 'no') { fill(); return; }
-    Promise.all(list.map(function (c) {
-      return read('get_checkout', c.id)().then(function (d) { if (d.kind === 'checkout' && d.checkout) S.checkouts[d.checkout.id] = d.checkout; }, function () {});
-    })).then(fill);
+    var ids = list.map(function (c) { return c.id; });
+    function refresh() {
+      return readCheckouts(ids).then(function (results) { results.forEach(function (d) { if (d) S.checkouts[d.checkout.id] = d.checkout; }); });
+    }
+    // The orders shown here are watched like a checkout screen: one confirmed on its retailer page drops off the list by itself.
+    var me = watching = { reads: 0, timer: 0 };
+    function later() { me.timer = setTimeout(poll, WATCH_MS); }
+    function poll() {
+      if (watching !== me) return;
+      if (S.busy || document.hidden) { later(); return; }
+      if (++me.reads > WATCH_LIMIT || !awaitingCheckouts().length) { stopWatching(); return; }
+      var before = awaitingCheckouts().length;
+      refresh().then(function () { if (watching !== me) return; if (awaitingCheckouts().length !== before) fill(); later(); });
+    }
+    refresh().then(function () { if (watching !== me) return; fill(); if (awaitingCheckouts().length) later(); });
   }
 
   // --- cart: lines grouped by seller, edited in place through prepare/execute; totals always come from the retailer ---

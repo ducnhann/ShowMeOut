@@ -59,7 +59,7 @@ test('MCP view with two shops: checking out one shop shows only that shop, a pai
         pending++;
         client.callTool({ name: message.params!.name, arguments: message.params!.arguments }).then(result => { pending--; view.send({ id: message.id, result }); },
           error => { pending--; view.send({ id: message.id, error: { code: -32000, message: String(error) } }); });
-      });
+      }, { fastWatch: true });
       const settle = async () => { for (let n = 0; n < 300; n++) { await tick(); await new Promise(resolve => setTimeout(resolve, 10)); if (!pending) { await tick(); if (!pending) return; } } };
       const find = (label: string) => view.app.find((node: FakeNode) => node.tag === 'button' && (node.attributes['aria-label'] === label || node.textContent === label));
       const press = async (label: string) => { const node = find(label); assert(node, `no button "${label}" in: ${labels().join(' | ')}`); node.fire('click'); await settle(); };
@@ -92,6 +92,11 @@ test('MCP view with two shops: checking out one shop shows only that shop, a pai
     assert.equal(signed.statusCode, 303);
     const review = await browser.get(String(signed.headers.location));
     assert.equal((await browser.post(`${signed.headers.location}/confirm`, { csrf: hiddenField(review.body, 'csrf') })).statusCode, 303);
+    // Nobody presses "Check order status": the screen reads the order again by itself and turns into the placed order.
+    for (let n = 0; n < 200 && !/Order placed/.test(one.text()); n++) await new Promise(resolve => setTimeout(resolve, 25));
+    await one.settle();
+    assert.match(one.text(), /Order placed/); assert.match(one.text(), /The synthetic order has been placed/); assert.match(one.text(), /Sold by\s*Street Style Shop/);
+    assert.equal(one.find('Open the confirmation page of Street Style Shop'), undefined);
     // The used link, opened again: this browser goes on to its placed order; another browser reads why, not an error code.
     const again = await browser.get(link.pathname + link.search);
     assert.equal(again.statusCode, 303); assert.equal(again.headers.location, signed.headers.location);
@@ -112,6 +117,17 @@ test('MCP view with two shops: checking out one shop shows only that shop, a pai
     assert.match(all.text(), /Checkout of every shop/); assert.match(all.text(), /Grand total\s*290,000 VND/);
     assert(all.find('Open the confirmation page of ShowMeOut Official') && all.find('Open the confirmation page of Street Style Shop'));
     assert.equal(all.find('Back to cart'), undefined);
+    // One shop's page confirmed: that shop turns into a placed order by itself, the other one keeps waiting for its confirmation.
+    await all.press('Open the confirmation page of Street Style Shop');
+    const second = new URL([...all.view.posted].reverse().find(message => message.method === 'ui/open-link')!.params!.url);
+    const other = hostedBrowser(retailer), begun = await other.get(second.pathname + second.search);
+    const bound = await other.post('/checkout/guest', { token: second.searchParams.get('token')!, csrf: hiddenField(begun.body, 'csrf'), ...syntheticRecipient });
+    const reviewed = await other.get(String(bound.headers.location));
+    assert.equal((await other.post(`${bound.headers.location}/confirm`, { csrf: hiddenField(reviewed.body, 'csrf') })).statusCode, 303);
+    for (let n = 0; n < 200 && !/Synthetic order placed/.test(all.text()); n++) await new Promise(resolve => setTimeout(resolve, 25));
+    await all.settle();
+    assert.match(all.text(), /Synthetic order placed/); assert.match(all.text(), /Waiting for you to confirm on the retailer page/);
+    assert.equal(all.find('Open the confirmation page of Street Style Shop'), undefined); assert(all.find('Open the confirmation page of ShowMeOut Official'));
   } finally {
     await agent?.close(); await mcp?.close(); await retailer.close(); await pool.end(); await retailerDb.end();
     await pg.postgres.stop(); await rm(pg.directory, { recursive: true, force: true });

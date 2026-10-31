@@ -70,6 +70,7 @@ TypeScript · Node 22.14–24 · pnpm 11.19.0 · Fastify 5 · PostgreSQL (embedd
 **Guest shopping**
 - Private per-session cart, vouchers, retailer-hosted checkout (guest form or retailer account), a clear confirmation step, a synthetic order, and status checks by authenticated polling.
 - One session has only one cart: creating a second cart is refused with `active_cart_exists`.
+- A checkout waiting for the shopper's confirmation on the retailer page updates **by itself**: the web agent's cart panel polls `GET /shopping/status` every 4 seconds (and the moment the shopper returns to the tab) and reloads when a status changed, never while a message is being typed or quantities are edited; the MCP view re-reads the checkout with `get_checkout` every 4 seconds and turns into "Order placed". Both stop after about 15 minutes; the manual Refresh / Check order status buttons stay.
 - A cart with items from several shops is checked out **one shop at a time**: checking out one shop does not change the other shops' lines, prices or promotions, and a price change or stock problem at one shop does not block the others.
 
 **Demo billing (no payment is taken)**

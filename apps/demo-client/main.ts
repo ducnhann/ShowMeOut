@@ -10,7 +10,7 @@ import { defaultMapping } from '../../packages/contracts/catalog.ts';
 import { CommerceJournal } from './journal.ts';
 import { clientSession, registerClientLogin, requireClientSession, type LoginConfig } from './auth.ts';
 import { bootstrapGuest, readCommerce, redactExchange, responseRevision } from './commerce.ts';
-import { loadShoppingState, performShoppingAction, recoverShoppingAction, shoppingActionSchema, shoppingContext } from './shopping-controller.ts';
+import { checkoutStatuses, loadShoppingState, performShoppingAction, recoverShoppingAction, shoppingActionSchema, shoppingContext } from './shopping-controller.ts';
 import { gemini, type Content, type ModelReply } from './agent.ts';
 import { registerShoppingChat } from './chat.ts';
 import { endedConversationPage, renderShoppingPage, shoppingScript } from './shopping-view.ts';
@@ -116,6 +116,12 @@ if (journal) {
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => done(null, Object.fromEntries(new URLSearchParams(String(body)))));
   if (options.login && !options.guestShopping) registerClientLogin(app, journal, { ...options.login, origin });
   app.addHook('onClose', async () => journal.close());
+  // Polled by the cart panel while a checkout waits for confirmation on the retailer page; read-only, no state is saved.
+  if (options.guestShopping) app.get('/shopping/status', async (request, reply) => {
+    z.object({}).strict().parse(request.query ?? {});
+    const session = requireSession(journal, request);
+    return reply.header('cache-control', 'no-store').send({ checkouts: await checkoutStatuses(journal, config, session) });
+  });
   app.get('/shopping', async (request, reply) => {
     const session = requireSession(journal, request);
     const entries = journal.recent(session.owner);

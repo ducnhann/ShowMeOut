@@ -21,8 +21,9 @@ import { approveFixtureMapping as approveMapping } from './fixtures/channels.ts'
 import { demoClient } from '../apps/demo-client/main.ts';
 import { portalFixture } from './fixtures/retailer-portal.ts';
 import { setChannelPolicy } from '../apps/api/retailer-settings.ts';
+import { hiddenField, syntheticRecipient } from './fixtures/checkout-policy.ts';
 
-type Wire = { status: number; body: any; etag?: string; cookie?: string };
+type Wire = { status: number; body: any; etag?: string; cookie?: string; location?: string };
 const wire = (origin: string, uri: string, method: string, headers: Record<string, string> = {}, body?: unknown) => new Promise<Wire>((resolve, reject) => {
   const bytes = body === undefined ? undefined : Buffer.from(JSON.stringify(body));
   const sent = httpRequest(origin + uri, { method, headers: { ...headers, ...(bytes ? { 'content-type': 'application/json', 'content-length': String(bytes.length) } : {}) } }, response => {
@@ -31,7 +32,7 @@ const wire = (origin: string, uri: string, method: string, headers: Record<strin
     response.on('end', () => { try {
       const text = Buffer.concat(chunks).toString();
       resolve({ status: response.statusCode!, body: String(response.headers['content-type']).includes('application/json') ? JSON.parse(text) : text,
-        ...(response.headers.etag ? { etag: String(response.headers.etag) } : {}),
+        ...(response.headers.etag ? { etag: String(response.headers.etag) } : {}), ...(response.headers.location ? { location: String(response.headers.location) } : {}),
         ...(response.headers['set-cookie'] ? { cookie: response.headers['set-cookie'][0]!.split(';')[0] } : {}) });
     } catch (error) { reject(error); } });
     response.on('error', reject);
@@ -41,7 +42,7 @@ const wire = (origin: string, uri: string, method: string, headers: Record<strin
 
 // The web agent's own shopping panel against the real API and retailer: two shops in one guest cart.
 async function twoShopWebAgent(run: (agent: { page: () => Promise<string>; act: (input: object) => Promise<Wire>; ids: { official: string; pho: string };
-  reprice: (variantId: string, by: number) => Promise<void> }) => Promise<void>) {
+  reprice: (variantId: string, by: number) => Promise<void>; status: (headers?: Record<string, string>) => Promise<Wire>; payOnRetailerPage: (checkoutId: string) => Promise<void> }) => Promise<void>) {
   const pg = await localPostgres(); const pool = database(pg.databaseUrl); const retailerDb = database(pg.retailerUrl);
   const scope: Scope = { tenant: randomUUID(), environment: 'test' }; const token = randomUUID() + randomUUID();
   const retailer = retailerServer(retailerDb, token, { hostedOrigin: 'https://retailer.example' });
@@ -75,7 +76,24 @@ async function twoShopWebAgent(run: (agent: { page: () => Promise<string>; act: 
     await run({ ids: { official: official.id, pho: pho.id },
       reprice: async (variantId, by) => seedRetailer(retailerDb, marketplaceRetailerItems().map(item => item.ma_bien_the === variantId ? { ...item, gia_ban: String(Number(item.gia_ban) + by) } : item), 4),
       page: async () => (await wire(origin, '/', 'GET', headers)).body as string,
-      act: input => wire(origin, '/commerce/action', 'POST', headers, { csrf, ...input }) });
+      act: input => wire(origin, '/commerce/action', 'POST', headers, { csrf, ...input }),
+      status: (extra = {}) => wire(origin, '/shopping/status', 'GET', { ...headers, ...extra }),
+      // What the shopper does in the retailer's page: open the link the web agent handed over, fill the form and confirm.
+      payOnRetailerPage: async checkoutId => {
+        const handoff = await wire(origin, `/shopping/handoff/${checkoutId}`, 'GET', headers); assert.equal(handoff.status, 302, JSON.stringify(handoff.body));
+        const jar = new Map<string, string>(); const cookies = () => ({ cookie: [...jar].map(([name, value]) => `${name}=${value}`).join('; ') });
+        const send = async (method: 'GET' | 'POST', url: string, form?: Record<string, string>) => {
+          const response = await retailer.inject({ method, url, headers: { accept: 'text/html', ...(jar.size ? cookies() : {}), ...(form ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
+            ...(form ? { payload: new URLSearchParams(form).toString() } : {}) });
+          for (const header of [response.headers['set-cookie']].flat().filter(Boolean)) { const pair = String(header).split(';')[0]!; const at = pair.indexOf('='); jar.set(pair.slice(0, at), pair.slice(at + 1)); }
+          return response;
+        };
+        const link = new URL(handoff.location!);
+        const start = await send('GET', link.pathname + link.search);
+        const signed = await send('POST', '/checkout/guest', { token: link.searchParams.get('token')!, csrf: hiddenField(start.body, 'csrf'), ...syntheticRecipient });
+        const review = await send('GET', String(signed.headers.location));
+        assert.equal((await send('POST', `${signed.headers.location}/confirm`, { csrf: hiddenField(review.body, 'csrf') })).statusCode, 303);
+      } });
   } finally {
     await client?.close(); await api?.close(); await retailer.close(); await pool.end(); await retailerDb.end();
     await pg.postgres.stop(); await rm(pg.directory, { recursive: true, force: true }); await rm(directory, { recursive: true, force: true });
@@ -220,5 +238,27 @@ test('web agent: canceling one shop\'s checkout puts its items back in the cart 
     // Both shops are in the open cart again, each with its own checkout button.
     assert.match(html, /value="checkout:smo-official"/); assert.match(html, /value="checkout:street-style"/);
     assert.match(html, /name="quantity_[^"]+" aria-label="[^"]+" type="number" min="0" max="20" value="2"/);
+  });
+});
+
+test('web agent: the panel learns by itself that a checkout was paid on the retailer page, without pressing Refresh status', { timeout: 120000 }, async () => {
+  await twoShopWebAgent(async ({ page, act, ids, status, payOnRetailerPage }) => {
+    await act({ action: 'create', key: randomUUID(), items: [{ variantId: ids.official, quantity: 1 }, { variantId: ids.pho, quantity: 2 }] });
+    const cart = cartOf(await page());
+    assert.equal((await act({ action: 'checkout_all', kind: 'cart', id: cart.id, key: randomUUID(), expectedRevision: cart.revision })).body.state, 'confirmed');
+    const html = await page();
+    // Each waiting checkout carries its id, and the page ships the script that polls for it.
+    const cards = [...html.matchAll(/<article class="owned-resource checkout-card"[^>]*data-status="requires_escalation" data-id="([0-9a-f-]{36})"/g)].map(match => match[1]!);
+    assert.equal(cards.length, 2);
+    const waiting = await status(); assert.equal(waiting.status, 200); assert.equal(waiting.body.checkouts.length, 2);
+    assert.deepEqual(waiting.body.checkouts.map((entry: { status: string }) => entry.status), ['requires_escalation', 'requires_escalation']);
+    assert.deepEqual(Object.keys(waiting.body.checkouts[0]).sort(), ['id', 'status']);
+    // One shop is paid on its retailer page: the poll reports it, and the page itself now shows the placed order, not a link.
+    await payOnRetailerPage(cards[0]!);
+    const paid = (await status()).body.checkouts as { id: string; status: string }[];
+    assert.equal(paid.find(entry => entry.id === cards[0])!.status, 'completed'); assert.equal(paid.find(entry => entry.id === cards[1])!.status, 'requires_escalation');
+    assert.equal(handoffs(await page()).length, 1);
+    // Per guest: a visitor arriving without this guest's cookie is a new guest and sees none of these checkouts.
+    assert.deepEqual((await status({ cookie: '' })).body, { checkouts: [] });
   });
 });
