@@ -130,15 +130,17 @@ test('failed checkouts are counted by confirmed reason and channel, explained on
       const op=await prepareOperation(f.pool,f.scope,owner,{type:'create_checkout',cartId:cart.id,expectedRevision:revision});
       assert.equal((await executeOperation(f.pool,f.scope,owner,op.id,retailer)).state,'failed_confirmed');
     }
-    const listed=await orders(f.pool,f.scope,{});
+    // One report time for every read below, a second ahead: the failure time is the database's clock and the window end is this
+    // process's, so a read right after the failure must not depend on the two clocks agreeing to the millisecond.
+    const at=new Date(Date.now()+1000),listed=await orders(f.pool,f.scope,{},at);
     assert.equal(listed.failedCheckouts.length,1);assert.deepEqual(Object.keys(listed.failedCheckouts[0]!).sort(),['channel','count','error','last_at']);
     assert.equal(listed.failedCheckouts[0]!.error,'revision_conflict');assert.equal(listed.failedCheckouts[0]!.channel,'claude');assert.equal(listed.failedCheckouts[0]!.count,2);
-    assert.deepEqual((await orders(f.pool,f.scope,{channel:'web_agent'})).failedCheckouts,[]);
-    const {sales}=await import('../apps/api/retailer-settings.ts');assert.equal((await sales(f.pool,f.scope,7)).failedCheckoutCount,2);
+    assert.deepEqual((await orders(f.pool,f.scope,{channel:'web_agent'},at)).failedCheckouts,[]);
+    const {sales}=await import('../apps/api/retailer-settings.ts');assert.equal((await sales(f.pool,f.scope,7,at)).failedCheckoutCount,2);
     // The report outlives the guest's own shopping data, which is deleted once the guest is idle.
     await scoped(f.pool,f.scope,async db=>{await db.query("UPDATE guest_sessions SET expires_at=now()-interval '1 minute'");const {purgeIdleGuests}=await import('../apps/api/guest-shopping.ts');await purgeIdleGuests(db);});
     assert.equal((await scoped(f.pool,f.scope,db=>db.query("SELECT count(*)::int AS n FROM operation_intents WHERE kind='create_checkout'"))).rows[0].n,0);
-    assert.equal((await orders(f.pool,f.scope,{})).failedCheckouts[0]!.count,2);
+    assert.equal((await orders(f.pool,f.scope,{},at)).failedCheckouts[0]!.count,2);
     const response=await f.apiCall('/admin/orders');const encoded=JSON.stringify(response.body);
     for(const secret of [issued.shoppingSession,owner.subject,cart.id])assert(!encoded.includes(secret),secret);
     const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!,headers={host:'operator.example',cookie};
