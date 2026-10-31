@@ -19,7 +19,7 @@ test('a cart with several shops shows one section and one checkout per shop, and
   assert.match(page,/<button class="primary" name="action" value="checkout_all">Check out all 2 shops · 445,000 VND<\/button>/);
   assert(!page.includes('value="checkout">'));
   // Each checkout card names its shop, so the page can show one shop's checkout on its own; the focus bar waits hidden.
-  assert.match(page,/<article class="owned-resource checkout-card" data-seller="street-style" data-shop="Street Style Shop" data-status="requires_escalation">/);
+  assert.match(page,/<article class="owned-resource checkout-card" data-seller="street-style" data-shop="Street Style Shop" data-status="requires_escalation" data-id="[0-9a-f-]{36}">/);
   assert.match(page,/<div class="focus-bar" hidden>[\s\S]*data-focus-cart>Back to cart<\/button>[\s\S]*data-focus-shop>Back to shop<\/button>/);
   // The cart is one card: header with the item count, totals, and the checkouts inside it.
   assert.match(page,/<section id="shopping-state" class="cart-card"/);assert.match(page,/3 items from 2 shops/);
@@ -235,4 +235,41 @@ test('a product card adds its first available offer in one tap; Enter in a cart 
   assert.match(rail,/<button class="add-button quick-add" data-variant="[^"]+" data-title="[^"]+" data-key="[^"]+" aria-label="Add [^"]+ to cart"/);
   assert.match(rail,/class="quick-offer"/);
   assert.match(shoppingScript,/event\.key!=='Enter'[^}]*preventDefault\(\);const update=form\.querySelector\('\[value=update\]'\);if\(update\)form\.requestSubmit\(update\)/);
+});
+
+// The cart panel polls a checkout that waits for the shopper's confirmation on the retailer page, and reloads once its status has
+// changed, but never under the shopper's hands (a message being typed, edited quantities).
+function pollingPage(options: { typed?: string; dirty?: boolean; answer: { id: string; status: string }[]; hidden?: boolean }) {
+  const card = { dataset: { id: 'c-1', status: 'requires_escalation' } };
+  const timers: (() => void)[] = []; const listeners = new Map<string, () => void>(); const reloads: number[] = []; const fetched: string[] = []; const stored = new Map<string, string>();
+  const nodes: Record<string, unknown> = { 'shopping-state': { dataset: { csrf: 'csrf' } }, 'commerce-status': { textContent: '' }, 'recover-shopping': { hidden: true, dataset: {}, addEventListener: () => {} },
+    prompt: { value: options.typed ?? '', addEventListener: () => {} } };
+  const document = { hidden: Boolean(options.hidden), getElementById: (id: string) => nodes[id] ?? null, addEventListener: (name: string, handler: () => void) => listeners.set(name, handler),
+    querySelector: (selector: string) => selector === '.commerce-form[data-dirty]' && options.dirty ? {} : null,
+    querySelectorAll: (selector: string) => selector === '.checkout-card[data-status="requires_escalation"]' || selector === '.checkout-card' ? [card] : [] };
+  runInNewContext(shoppingScript, { document, window: { location: { reload: () => reloads.push(1), assign: () => {} }, addEventListener: () => {} },
+    sessionStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key) },
+    setInterval: (run: () => void) => timers.push(run), fetch: async (url: string) => { fetched.push(url); return { ok: true, json: async () => ({ checkouts: options.answer }) }; },
+    requestAnimationFrame: () => 0 });
+  const poll = async () => { for (const run of timers) run(); await new Promise(resolve => setImmediate(resolve)); await new Promise(resolve => setImmediate(resolve)); };
+  return { poll, reloads, fetched, stored, timers, listeners, document };
+}
+test('a checkout paid on the retailer page reloads the cart panel by itself', async () => {
+  const page = pollingPage({ answer: [{ id: 'c-1', status: 'completed' }] });
+  assert.equal(page.timers.length, 1);
+  await page.poll();
+  assert.deepEqual(page.fetched, ['/shopping/status']); assert.equal(page.reloads.length, 1); assert.equal(page.stored.get('shopping-scroll'), 'cart');
+  // Back in this tab after paying: checked right away, not after the next tick.
+  const back = pollingPage({ answer: [{ id: 'c-1', status: 'canceled' }] });
+  back.listeners.get('visibilitychange')!(); await new Promise(resolve => setImmediate(resolve)); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(back.reloads.length, 1);
+});
+test('the cart panel does not reload while nothing changed, the tab is hidden, or the shopper is typing or editing', async () => {
+  const same = pollingPage({ answer: [{ id: 'c-1', status: 'requires_escalation' }] }); await same.poll();
+  assert.equal(same.fetched.length, 1); assert.equal(same.reloads.length, 0);
+  const unknown = pollingPage({ answer: [] }); await unknown.poll(); assert.equal(unknown.reloads.length, 0, 'a checkout the poll could not read is left as it is');
+  const hidden = pollingPage({ answer: [{ id: 'c-1', status: 'completed' }], hidden: true }); await hidden.poll();
+  assert.equal(hidden.fetched.length, 0); assert.equal(hidden.reloads.length, 0);
+  const typing = pollingPage({ answer: [{ id: 'c-1', status: 'completed' }], typed: 'do you have a red cap' }); await typing.poll(); assert.equal(typing.reloads.length, 0);
+  const editing = pollingPage({ answer: [{ id: 'c-1', status: 'completed' }], dirty: true }); await editing.poll(); assert.equal(editing.reloads.length, 0);
 });
