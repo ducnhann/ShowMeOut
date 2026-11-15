@@ -98,7 +98,8 @@ test('Orders view shows formatted rows, truncation and empty states',()=>{
 test('each confirmed order keeps its shop: orders filter by shop and sales add up per shop',{timeout:120000},async()=>{
   const f=await portalFixture();
   try{
-    const now=new Date('2026-10-15T12:00:00Z'),hours=(n:number)=>new Date(now.getTime()-n*3600000);
+    // Real clock: the portal page below filters the last 30 days by its own clock, so a fixed date would age out of the window.
+    const now=new Date(),hours=(n:number)=>new Date(now.getTime()-n*3600000);
     const street={id:'street-style',name:'Street Style Shop'},depot={id:'depot-24h',name:'Fashion Depot 24h'};
     const rows=[[order(hours(1),100),street],[order(hours(2),200),depot],[order(hours(3),300),street],[order(hours(4),400),undefined]] as const;
     for(const [value,seller] of rows)await scoped(f.pool,f.scope,db=>recordConfirmedOrder(db,f.scope,value,'claude',seller));
