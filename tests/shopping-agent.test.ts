@@ -257,6 +257,15 @@ test('shopping instruction keeps catalog search replies compact (content only, n
   assert.match(shoppingSystemInstruction, /up to five queries/);
 });
 
+test('shopping instruction teaches occasion reasoning: need -> properties -> one grouped batch of concrete kinds, evidence-only claims', () => {
+  const section = shoppingSystemInstruction.slice(shoppingSystemInstruction.indexOf('Occasion reasoning'), shoppingSystemInstruction.indexOf('Responses / intents'));
+  assert.ok(section.length > 0, 'the section sits before Responses / intents');
+  for (const phrase of ['one grouped search_catalog batch', 'two to four concrete product kinds', 'Summer or hot weather', 'Winter or cold weather', 'Beach or pool', 'Party or event',
+    'not a closed list', 'search first and ask at most one short follow-up', 'never claim fabric, weight or weather resistance']) assert.match(section, new RegExp(phrase));
+  // Carried conditions stay inside the query string, as the Routing section demands.
+  assert.match(section, /"summer tee under 200k"/);
+});
+
 test('get_store_policies hands the shop text to the model as one read, without product rails, and an unavailable read is said, not guessed', async () => {
   const policies = { revision: 2, shipping: 'Delivery in 2-4 days.', returns: 'Returns within 7 days.', contact: 'support@shop.example', faq: [] };
   let seen: unknown;
