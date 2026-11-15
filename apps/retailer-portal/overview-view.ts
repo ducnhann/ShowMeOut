@@ -24,6 +24,37 @@ export function overviewAttention(source:Source,status?:Status,channels?:Channel
   return items;
 }
 
+// What a new retailer still has to do, in the order the demo walks through it. Each step is read from what this page already
+// loaded; a fact the middleware did not report leaves its step unknown rather than claiming it is done.
+export type OnboardingStep={title:string;detail:string;href:string;state:'done'|'now'|'later'|'unknown'};
+export function onboardingSteps(source:Source,status?:Status,channels?:ChannelPolicy,sales?:Sales):OnboardingStep[]{
+  const imported=status?(status.imports[0]?.accepted??0)>0:undefined;
+  const live=channels?channels.channels.claude||channels.channels.web_agent:undefined;
+  const sold=sales?sales.orderCount>0:undefined;
+  const steps:(Omit<OnboardingStep,'state'>&{done?:boolean})[]=[
+    {title:'Connect the catalog source',detail:source.state==='connected'?`Connected · ${source.total??0} source rows`:'The source is not ready yet.',href:'/catalog',done:source.state==='connected'},
+    {title:'Approve a field mapping',detail:status?.imports.length?'A mapping has been approved and used.':'Preview the source fields, then approve the mapping.',href:'/catalog#preview',done:status?Boolean(status.imports.length):undefined},
+    {title:'Import the catalog',detail:imported===undefined?'Import status is unavailable.':imported?`${plural(status!.imports[0]!.accepted,'product')} accepted in the last import`:'Nothing has been imported yet.',href:'/imports',done:imported},
+    {title:'Turn on an AI channel',detail:live===undefined?'Channel status is unavailable.':live?'Shoppers can find your products.':'Both channels are off, so nothing is discoverable.',href:'/channels',done:live},
+    {title:'Take the first order',detail:sold===undefined?'Order reporting is unavailable.':sold?`${plural(sales!.orderCount,'order')} in the last ${sales!.days} days`:'No order yet. Shop as a buyer to try the whole path.',href:'/orders',done:sold},
+  ];
+  let next=true;
+  return steps.map(step=>{
+    if(step.done===undefined)return {...step,state:'unknown' as const};
+    if(step.done)return {...step,state:'done' as const};
+    const state=next?'now' as const:'later' as const; next=false; return {...step,state};
+  });
+}
+const stepMark={done:'✓',now:'→',later:'○',unknown:'?'} as const;
+const stepLabel={done:'Done',now:'Do this next',later:'Later',unknown:'Unknown'} as const;
+function onboardingView(source:Source,status?:Status,channels?:ChannelPolicy,sales?:Sales){
+  const steps=onboardingSteps(source,status,channels,sales);
+  const left=steps.filter(step=>step.state!=='done').length;
+  return `<section class="card" id="onboarding"><div class="split"><h2>Getting started</h2><span class="badge ${left?'':'ok'}">${left?`${plural(left,'step')} left`:'All steps done'}</span></div>`+
+    `<ol class="onboarding-steps">${steps.map(step=>`<li class="step-${step.state}"><span class="step-mark" aria-hidden="true">${stepMark[step.state]}</span><div><p class="step-title">${escape(step.title)} <span class="sr">(${stepLabel[step.state]})</span></p>`+
+      `<p class="muted">${escape(step.detail)} · <a href="${step.href}">Open</a></p></div></li>`).join('')}</ol></section>`;
+}
+
 export function overviewView(source:Source,status?:Status,channels?:ChannelPolicy,sales?:Sales){
   const last=status?.imports[0];
   const enabled=channels?(Object.keys(channelLabels) as (keyof typeof channelLabels)[]).filter(key=>channels.channels[key]).map(key=>channelLabels[key]):[];
@@ -34,5 +65,5 @@ export function overviewView(source:Source,status?:Status,channels?:ChannelPolic
     tile('AI channels',channels?(enabled.length?escape(enabled.join(', ')):'None enabled'):'Status unavailable',channels?`${enabled.length} of 2 on`:'Not reported','/channels')}</div></section>`;
   const items=overviewAttention(source,status,channels,sales);
   const attention=`<section class="card" id="needs-attention"><h2>Needs attention</h2>${items.length?`<ul>${items.map(item=>`<li>${escape(item.text)} <a href="${item.href}">${escape(item.action)} →</a></li>`).join('')}</ul>`:'<p role="status">Nothing needs attention.</p>'}</section>`;
-  return row+attention;
+  return row+onboardingView(source,status,channels,sales)+attention;
 }

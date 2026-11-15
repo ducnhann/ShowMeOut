@@ -8,7 +8,7 @@ import {syncBuiltinESMExports} from 'node:module';
 import path from 'node:path';
 import {retailerPortal} from '../apps/retailer-portal/server.ts';
 import {portalPage} from '../apps/retailer-portal/view.ts';
-import {overviewAttention} from '../apps/retailer-portal/overview-view.ts';
+import {onboardingSteps,overviewAttention} from '../apps/retailer-portal/overview-view.ts';
 import {portalFixture} from './fixtures/retailer-portal.ts';
 import {acceptedCatalogStatus,emptyCatalogStatus} from './fixtures/retailer-status.ts';
 
@@ -88,10 +88,32 @@ test('Overview fetches channels and sales and lists only real problems, each lin
     for(const secret of ['overview-token','secret-client'])assert(!problems.body.includes(secret));
     state='healthy';
     const healthy=(await app.inject({url:'/',headers})).body;
-    assert.match(healthy,/Nothing needs attention\./);assert(!healthy.includes('<a href="/orders">'));
+    assert.match(healthy,/Nothing needs attention\./);
+    // Nothing is flagged for attention; the Getting started list below may still link to orders.
+    const attentionCard=healthy.slice(healthy.indexOf('id="needs-attention"'));
+    assert(!attentionCard.includes('<a href="/orders">'));
     assert.match(healthy,/Claude \/ MCP<\/p>/);assert.match(healthy,/1 of 2 on/);assert.match(healthy,/12 source rows · revision 4/);
     assert(calls.includes('/admin/sales?days=7'));
   }finally{await app.close();}
+});
+
+test('Getting started walks a new retailer from source to first order, marking only what the middleware reported',()=>{
+  const fresh=onboardingSteps({state:'not_configured'},{imports:[],jobs:[]},{revision:1,channels:{claude:false,web_agent:false}},
+    {currency:'VND',synthetic:true,days:7,from:'',to:'',orderCount:0,orderAmountMinor:0,pendingCount:0,failedCheckoutCount:0,byChannel:[],bySeller:[]} as never);
+  assert.deepEqual(fresh.map(step=>step.state),['now','later','later','later','later'],'only the first open step is the next one');
+  assert.deepEqual(fresh.map(step=>step.href),['/catalog','/catalog#preview','/imports','/channels','/orders']);
+  const importing=onboardingSteps({state:'connected',total:12},{imports:[{accepted:10,quarantined:0,created_at:'2026-10-20T09:00:00.000Z'}],jobs:[]},
+    {revision:2,channels:{claude:false,web_agent:false}},{currency:'VND',synthetic:true,days:7,from:'',to:'',orderCount:0,orderAmountMinor:0,pendingCount:0,failedCheckoutCount:0,byChannel:[],bySeller:[]} as never);
+  assert.deepEqual(importing.map(step=>step.state),['done','done','done','now','later']);
+  assert.match(importing[2]!.detail,/10 products accepted/);
+  // A fact the middleware did not report is unknown, never "done", and does not make a later step look like the next one.
+  const blind=onboardingSteps({state:'connected'});
+  assert.deepEqual(blind.map(step=>step.state),['done','unknown','unknown','unknown','unknown']);
+  const page=portalPage('/',undefined,{},{state:'connected',fields:[],total:12,revision:4},{...acceptedCatalogStatus},[],undefined,undefined,
+    {policy:{revision:1,channels:{claude:true,web_agent:true}}} as never);
+  assert.match(page,/<h2>Getting started<\/h2>/);assert.match(page,/Turn on an AI channel/);assert.match(page,/Take the first order/);
+  // The old one-line onboarding card is gone, so the demo follows one list.
+  assert(!page.includes('Preview → Approve mapping'));
 });
 
 test('Overview summary escapes values and adds nothing for data it was not given',()=>{
