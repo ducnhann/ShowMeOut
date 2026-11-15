@@ -8,7 +8,9 @@ import { database } from '../apps/api/db.ts';
 import { apiServer } from '../apps/api/server.ts';
 import { searchCatalog } from '../apps/api/catalog.ts';
 import { defaultMapping, mapItem, type Scope } from '../packages/contracts/catalog.ts';
-import { marketplaceRetailerItems, retailerItems } from '../packages/contracts/retailer-fixture.ts';
+import { marketplaceRetailerItems, photoNameOf, retailerItems } from '../packages/contracts/retailer-fixture.ts';
+import { photoKeyPattern, productPhotoKeys } from '../packages/contracts/product-photos.ts';
+import { readdir, readFile } from 'node:fs/promises';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
 import { executeRetailerOperation } from '../apps/mock-retailer/commerce.ts';
 import { retailerOperations } from '../apps/api/retailer.ts';
@@ -39,6 +41,25 @@ test('marketplace fixture: explicit options, 2-3 synthetic sellers per product a
     assert.throws(() => mapItem({ ...base, ...invalid }), JSON.stringify(invalid));
   const art = productArt({ category: 'tops', color: 'red', label: '<script>"x"</script>' });
   assert(art.startsWith('<svg') && !art.includes('<script') && art.includes('#d23a3a'));
+});
+
+test('every shipped product photo has a file and a credit, and only those products name a .jpg', async () => {
+  const names = (await readdir(new URL('../assets/products/', import.meta.url))).filter(name => name.endsWith('.jpg')).map(name => name.slice(0, -4)).sort();
+  // The folder, the list the code reads and the credits can never drift apart.
+  assert.deepEqual(names, [...productPhotoKeys].sort(), 'assets/products and productPhotoKeys must hold the same photos');
+  const credits = await readFile(new URL('../assets/products/SOURCES.md', import.meta.url), 'utf8');
+  for (const name of names) {
+    assert.match(credits, new RegExp('`' + name + '\\.jpg`'), name + ' needs a credit in SOURCES.md');
+    const bytes = await readFile(new URL(`../assets/products/${name}.jpg`, import.meta.url));
+    assert(bytes[0] === 0xff && bytes[1] === 0xd8, name + ' must be a JPEG');
+    assert(bytes.length < 400_000, name + ' must stay under 400 KB');
+    assert.match(name, photoKeyPattern);
+  }
+  // The feed names a photo only where one exists; every other product keeps its illustration.
+  const items = marketplaceRetailerItems('https://shop.example/');
+  const photographed = new Set(items.filter(item => item.anh.endsWith('.jpg')).map(item => photoNameOf(item.anh)!));
+  assert.deepEqual([...photographed].sort(), names);
+  assert(items.filter(item => item.anh.endsWith('.svg')).length > items.length / 2, 'most products still use the illustration');
 });
 
 test('marketplace retailer: offers priced per seller, bundle promotions, vouchers and grouped search', { timeout: 120000 }, async () => {
@@ -158,6 +179,11 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     assert.deepEqual(await ucpSearch({ query: 'tee', filters: { categories: ['socks'] } }), []);
     const twoKinds = await ucpSearch({ query: '', filters: { categories: ['socks', 'bottoms'] }, pagination: { limit: 50 } });
     assert(twoKinds.some(item => categoryOf(item)?.value === 'socks') && twoKinds.some(item => categoryOf(item)?.value === 'bottoms') && twoKinds.every(item => ['socks', 'bottoms'].includes(categoryOf(item)!.value)));
+    // A product that ships with a photograph names it, so a client can show the photo from its own files.
+    const belts = await ucpSearch({ query: 'belt' }) as unknown as { variants: { metadata?: { showmeout?: { photo?: string } } }[] }[];
+    assert(belts.length > 0 && belts.every(item => item.variants.every(each => each.metadata?.showmeout?.photo === 'belt-01-brown')));
+    const unphotographed = await ucpSearch({ query: 'blue tee' }) as unknown as { variants: { metadata?: { showmeout?: { photo?: string } } }[] }[];
+    assert(unphotographed.every(item => item.variants.every(each => each.metadata?.showmeout?.photo === undefined)), 'products without a photo say nothing');
     const badCategories = await api.inject({ method: 'POST', url: '/ucp/catalog/search', headers: { host: 'business.example', 'ucp-agent': `profile="${platformUrl}"`, 'request-id': randomUUID() },
       payload: { query: '', filters: { categories: Array(11).fill('socks') } } });
     assert.equal(badCategories.statusCode, 400); assert.match(badCategories.body, /categories must be/);

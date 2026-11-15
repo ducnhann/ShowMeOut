@@ -66,6 +66,21 @@ test('missing model configuration is readable while direct shopping remains usab
   assert.equal((await app.inject({ url: '/search?q=shirt', headers: { host: 'platform.example', cookie } })).statusCode, 200);
 });
 
+test('the web agent serves the product photographs it ships, and nothing else, from its own origin', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'chat-photos-'));
+  const app = await demoClient({ origin: 'https://platform.example', businessProfileUrl: 'https://business.example/.well-known/ucp', guestShopping: true, journalPath: path.join(dir, 'journal.sqlite'),
+    remote: { loadProfile: async () => businessProfile('https://business.example'), transport: async () => ({ status: 200, body: found }) } });
+  t.after(async () => { await app.close(); await rm(dir, { recursive: true, force: true }); });
+  const get = (url: string) => app.inject({ url, headers: { host: 'platform.example' } });
+  const photo = await get('/assets/photos/belt-01-brown.jpg');
+  assert.equal(photo.statusCode, 200); assert.equal(photo.headers['content-type'], 'image/jpeg');
+  assert.equal(photo.rawPayload[0], 0xff, 'a real JPEG, read from assets/products');
+  for (const url of ['/assets/photos/no-such-photo.jpg', '/assets/photos/..%2F..%2Fpackage.json.jpg', '/assets/photos/belt-01-brown.png', '/assets/photos/SOURCES.md'])
+    assert.equal((await get(url)).statusCode, 404, url);
+  // The page may only load images from this client itself, so a photo can never come from the retailer's origin.
+  assert.match(String((await get('/')).headers['content-security-policy']), /img-src 'self'/);
+});
+
 test('Category Apply browses the catalog by category without the model and saves the result in the conversation', async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'chat-browse-'));
   const file = path.join(dir, 'journal.sqlite'); const bodies: unknown[] = [];

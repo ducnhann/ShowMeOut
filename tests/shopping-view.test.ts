@@ -216,6 +216,21 @@ test('a saved browser request keeps add blocked and explains recovery',()=>{
   assert.equal(status.textContent,'A prior request needs recovery before another change.');
 });
 
+test('a product with a shipped photograph shows it from this client, and says so in the alt text',()=>{
+  const response=structuredClone(found) as any;
+  const product=response.products[0]!;product.title='Leather belt';
+  product.variants[0].metadata={showmeout:{category:'accessories',snapshotFresh:true,photo:'belt-01-brown'}};
+  const page=renderShoppingPage([{role:'model',text:'Here.',results:[{query:'belt',response}]}],'csrf',false,true);
+  assert.match(page,/<img src="\/assets\/photos\/belt-01-brown\.jpg" loading="lazy" alt="Photograph of Leather belt">/);
+  assert.match(page,/<img class="detail-image" src="\/assets\/photos\/belt-01-brown\.jpg" alt="Photograph of Leather belt">/);
+  // A name this client does not ship is ignored: the card falls back to the illustration and never points at a strange file.
+  const forged=structuredClone(response) as any;
+  forged.products[0].variants[0].metadata={showmeout:{category:'accessories',snapshotFresh:true,photo:'../secret'}};
+  const safe=renderShoppingPage([{role:'model',text:'Here.',results:[{query:'belt',response:forged}]}],'csrf',false,true);
+  assert.doesNotMatch(safe,/secret/);assert.match(safe,/product-art\.svg\?category=accessories/);
+  assert.match(safe,/alt="Synthetic illustration of Leather belt"/);
+});
+
 test('a sent message shows at once with a replying indicator; a failure takes both back and returns the text',()=>{
   const page=renderShoppingPage([{role:'user',text:'a blue tee'}],'csrf',false,true);
   // The indicator ships hidden at the end of the transcript, with dots for sighted shoppers and a sentence for screen readers.

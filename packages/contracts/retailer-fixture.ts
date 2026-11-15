@@ -29,6 +29,7 @@ export const expandedRetailerItems: SourceItem[] = [
   }))),
 ];
 
+import { productPhotos } from './product-photos.ts';
 // Synthetic marketplace snapshot (revision 3): the same products, now with explicit size/colour options, a category, an image per
 // product colour and offers from two or three synthetic sellers. Every offer is its own retailer variant (its own price, delivery
 // fee and estimate), so the retailer prices each cart line from its snapshot exactly as before. All sellers, prices and delivery
@@ -54,6 +55,7 @@ const categoryOf = (id: string) => /^(shirt|polo|hoodie|jacket|tank|crop|sweater
   /^(jeans|pants|shorts|jogger|leggings)/.test(id) ? 'bottoms' : /^(skirt|dress)/.test(id) ? 'dresses' : /^socks/.test(id) ? 'socks' :
   /^shoes/.test(id) ? 'shoes' : 'accessories';
 const slug = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+export const photoNameOf = (url: string) => { const name = url.split('/').pop() ?? ''; return name.endsWith('.jpg') ? name.slice(0, -4) : undefined; };
 type MarketProduct = { id: string; title: string; colors: string[]; sizes: string[]; price: number; multiColor: boolean; sellers?: SellerCode[] };
 const marketProducts: MarketProduct[] = [
   { id: 'shirt-01', title: 'Blue tee', colors: ['blue'], sizes: ['M', 'L'], price: 150000, multiColor: false },
@@ -127,7 +129,8 @@ export function marketplaceRetailerItems(assetOrigin = 'https://retailer.example
         ton_kho: product.id === 'hoodie-02' && size === 'L' && seller.ma === 'street-style' ? 'tam_het' as const : 'con_hang' as const,
         // Encoded: "One size" would put a space into the URL, which UCP rejects as an invalid uri on every response that lists the product.
         revision, url: `https://retailer.example/products/${product.id}?size=${encodeURIComponent(size)}`,
-        anh: `${assets}/assets/${product.id}-${slug(color)}.svg`,
+        // A product with a real photograph names the .jpg; the rest keep the generated illustration.
+        anh: `${assets}/assets/${product.id}-${slug(color)}.${productPhotos.has(`${product.id}-${slug(color)}`) ? 'jpg' : 'svg'}`,
         ten_san_pham: product.title, danh_muc: categoryOf(product.id), thuoc_tinh: { kich_co: size, mau: color },
         nguoi_ban: { ma: seller.ma, ten: seller.ten },
         giao_hang: { phi: String(seller.fee), ngay_toi_thieu: seller.days[0], ngay_toi_da: seller.days[1] },

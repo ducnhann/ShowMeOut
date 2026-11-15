@@ -15,6 +15,8 @@ import { gemini, type Content, type ModelReply } from './agent.ts';
 import { registerShoppingChat } from './chat.ts';
 import { endedConversationPage, renderShoppingPage, shoppingScript } from './shopping-view.ts';
 import { productArt } from '../../packages/contracts/product-art.ts';
+import { photoKeyPattern, productPhotos } from '../../packages/contracts/product-photos.ts';
+import { readProductPhoto } from '../../packages/contracts/product-photo-file.ts';
 import { guestIdleMinutes } from '../../packages/contracts/guest-session.ts';
 
 export async function demoClient(options: { origin: string; businessProfileUrl: string; guestShopping?: boolean; remote?: ClientTransport; login?: Omit<LoginConfig, 'origin'>; journalPath?: string;
@@ -70,6 +72,13 @@ if (journal && options.guestShopping) {
 app.get('/.well-known/ucp', async () => platformProfile(commerce));
 app.get('/assets/product-placeholder.svg', async (_request, reply) => reply.type('image/svg+xml').send(productPlaceholder));
 app.get('/assets/shopping.js', async (_request, reply) => reply.type('text/javascript').send(shoppingScript));
+// The photographs this repo ships, served from this client's own origin so the page needs no remote image (its CSP is img-src 'self').
+app.get('/assets/photos/:file', async (request, reply) => {
+  const parsed = z.object({ file: z.string().max(84).endsWith('.jpg') }).strict().safeParse(request.params);
+  const key = parsed.success ? parsed.data.file.slice(0, -4) : '';
+  if (!photoKeyPattern.test(key) || !productPhotos.has(key)) return reply.code(404).send({ error: 'not_found' });
+  return reply.type('image/jpeg').header('cache-control', 'public, max-age=3600').send(await readProductPhoto(key));
+});
 app.get('/assets/product-art.svg', async (request, reply) => {
   const input = z.object({ category: z.enum(['tops','bottoms','dresses','socks','shoes','accessories']), color: z.string().max(40).optional() }).strict().parse(request.query);
   return reply.type('image/svg+xml').send(productArt(input));

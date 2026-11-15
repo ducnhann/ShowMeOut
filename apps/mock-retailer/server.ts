@@ -9,6 +9,7 @@ import { registerRetailerCommerce } from './commerce.ts';
 import { registerHostedCheckout,hostedFailure,secure } from './hosted.ts';
 import { admitHosted } from './admission.ts';
 import { productArt } from '../../packages/contracts/product-art.ts';
+import { productPhotos, readProductPhoto } from '../../packages/contracts/product-photo-file.ts';
 import {registerCheckoutPolicy} from './checkout-policy.ts';
 import {registerStorePolicies} from './store-policies.ts';
 
@@ -57,13 +58,20 @@ export function retailerServer(pool: Pool, token: string, options: { allowTestFa
     const item = items?.find(item => item.ma_bien_the === id);
     return item ?? reply.code(404).send({ error: 'not_found' });
   });
-  // The image a snapshot row names in anh, drawn from that row's own category and colour.
+  // The image a snapshot row names in anh: a real photograph that ships with the repo, or an illustration drawn from that row's
+  // own category and colour. Either way the file must be named by a row of the current snapshot.
   app.get('/assets/:file', async (request, reply) => {
-    const parsed = z.object({ file: z.string().regex(/^[a-z0-9-]{1,80}\.svg$/) }).strict().safeParse(request.params);
+    const parsed = z.object({ file: z.string().regex(/^[a-z0-9-]{1,80}\.(svg|jpg)$/) }).strict().safeParse(request.params);
     if (!parsed.success) return reply.code(404).send({ error: 'not_found' });
     const items = (await pool.query('SELECT items FROM snapshots ORDER BY revision DESC LIMIT 1')).rows[0]?.items as typeof retailerItems | undefined;
     const item = items?.find(row => { try { return new URL(row.anh).pathname === `/assets/${parsed.data.file}`; } catch { return false; } });
     if (!item) return reply.code(404).send({ error: 'not_found' });
+    if (parsed.data.file.endsWith('.jpg')) {
+      const name = parsed.data.file.slice(0, -4);
+      if (!productPhotos.has(name)) return reply.code(404).send({ error: 'not_found' });
+      return reply.type('image/jpeg').header('cache-control', 'public, max-age=3600').header('x-content-type-options', 'nosniff')
+        .send(await readProductPhoto(name));
+    }
     return reply.type('image/svg+xml').header('cache-control', 'public, max-age=3600').header('x-content-type-options', 'nosniff')
       .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'")
       .send(productArt({ category: item.danh_muc, color: item.thuoc_tinh?.mau, label: item.ten_san_pham ?? item.ten }));

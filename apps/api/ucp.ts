@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { normalizeSearch, searchableText, type Scope } from '../../packages/contracts/catalog.ts';
 import { matchesSearch, mergeBounds, parsePriceQuery, searchTerms } from '../../packages/contracts/search.ts';
+import { photoNameOf } from '../../packages/contracts/retailer-fixture.ts';
 import { ucpValidator } from '../../packages/contracts/ucp/validate.ts';
 import { currentGeneration, listCatalogItems } from './catalog.ts';
 import { commerceCapabilities } from '../../packages/contracts/ucp/commerce.ts';
@@ -45,6 +46,8 @@ function variant(item: Item, inputs?: { id: string; match: string }[]) {
     ...(item.seller ? { seller: { name: item.seller.name } } : {}),
     metadata: { showmeout: { snapshotFresh: item.snapshotFresh, observedAt: item.observedAt, commercialExpiresAt: item.commercialExpiresAt,
       ...(item.category ? { category: item.category } : {}), ...(item.seller ? { sellerId: item.seller.id } : {}),
+      // The name of a real photograph both ends of the demo ship, so a client can show it from its own origin.
+      ...(photoNameOf(String(item.imageUrl ?? '')) ? { photo: photoNameOf(String(item.imageUrl))! } : {}),
       ...(item.delivery ? { delivery: item.delivery } : {}) } },
     media: [{ type: 'image', url: item.imageUrl, alt_text: item.title }], ...(inputs ? { inputs } : {}) };
 }

@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { responseRevision } from './commerce.ts';
 import { guestIdleMinutes } from '../../packages/contracts/guest-session.ts';
 import { checkoutsOf, type ShoppingState } from './shopping-controller.ts';
+import { photoKeyPattern, productPhotos } from '../../packages/contracts/product-photos.ts';
 
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const price = z.object({ amount: z.number().int().nonnegative(), currency: z.string() });
@@ -14,6 +15,9 @@ const variantSchema = z.object({ id: z.string(), title: z.string(), price: price
   metadata: z.record(z.string(), z.unknown()).optional() });
 const productSchema = z.object({ id: z.string(), title: z.string(), variants: z.array(variantSchema).optional() });
 const extensionSchema = z.object({ category: z.enum(['tops','bottoms','dresses','socks','shoes','accessories']).optional(), snapshotFresh: z.boolean().optional(),
+  // The name of a photograph this client also ships; it is shown from this client's own origin, never fetched from the retailer.
+  // A name this client does not ship is dropped (not a parse failure), so the offer keeps its other facts and its illustration.
+  photo: z.string().max(80).regex(photoKeyPattern).refine(value => productPhotos.has(value)).optional().catch(undefined),
   observedAt: z.string().optional(), commercialExpiresAt: z.string().optional(),
   delivery: z.object({ feeMinor: z.number().int().nonnegative().nullable(), minDays: z.number().int().nonnegative(), maxDays: z.number().int().nonnegative() })
     .refine(value => value.maxDays >= value.minDays).optional() });
@@ -34,7 +38,9 @@ export function catalogGroups(results: AgentTurnResult['results']) {
         return { id: variant.id, title: variant.title, price: variant.price, options, seller: variant.seller?.name,
           availability: variant.availability?.status, snapshotFresh: facts.snapshotFresh, delivery: facts.delivery,
           selectable: variant.availability?.available === true && Boolean(variant.price) && facts.snapshotFresh !== false,
-          image: facts.category ? '/assets/product-art.svg?category=' + facts.category + '&color=' + encodeURIComponent(color ?? '') : '/assets/product-placeholder.svg' };
+          photo: Boolean(facts.photo),
+          image: facts.photo ? '/assets/photos/' + facts.photo + '.jpg' :
+            facts.category ? '/assets/product-art.svg?category=' + facts.category + '&color=' + encodeURIComponent(color ?? '') : '/assets/product-placeholder.svg' };
       }) }];
     }) };
   });
@@ -116,7 +122,7 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
   const products = [...new Map(groups.flatMap(group => group.products).map(product => [product.id, product])).values()];
   const cards = groups.map(group => '<section class="query-group"><h3>' + escape(group.query) + '</h3><div class="product-rail" tabindex="0" role="region" aria-label="Products for ' + escape(group.query) + '">' +
     (group.products.map(product => { const first = product.variants[0]; return '<article class="product-card"><img src="' + escape(first?.image ?? '/assets/product-placeholder.svg') +
-      '" alt="Synthetic illustration of ' + escape(product.title) + '"><div><h4>' + escape(product.title) + '</h4><p class="muted">' + escape(money(first?.price)) +
+      '" loading="lazy" alt="' + (first?.photo ? 'Photograph of ' : 'Synthetic illustration of ') + escape(product.title) + '"><div><h4>' + escape(product.title) + '</h4><p class="muted">' + escape(money(first?.price)) +
       '</p>' + quickAdd(product, disabled) + '<button class="detail-button" data-open="detail-' + escape(product.id) + '">Other sizes and sellers <span aria-hidden="true">↗</span></button></div></article>'; }).join('') || '<p class="empty">No products returned. Send a new message to search again.</p>') + '</div></section>').join('');
   const details = products.map(product => productDetail(product, disabled)).join('');
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ShowMeOut · shopping assistant</title><style>' + shoppingStyles +
@@ -184,7 +190,7 @@ function productDetail(product: Product, disabled: boolean) {
     '<label class="quantity">Quantity <input name="quantity" type="number" min="1" max="20" value="1" required></label><div class="offers" role="list" aria-label="' + (multi ? 'Colour and size' : 'Size, colour and seller') + '">' + offers +
     '</div><p class="selection-status" role="status"></p></div>';
   return '<section class="product-detail" id="detail-' + escape(product.id) + '"' + (multi ? ' data-shops="' + shops.length + '" data-page="0"' : '') + ' hidden><button class="back" data-back>← Back to shop</button><div class="detail-layout"><img class="detail-image" src="' +
-    escape(product.variants[0]?.image ?? '/assets/product-placeholder.svg') + '" alt="Synthetic illustration"><div><p class="eyebrow">SYNTHETIC CATALOG</p><h2>' + escape(product.title) + '</h2>' + shopStep + optionStep + '</div></div></section>';
+    escape(product.variants[0]?.image ?? '/assets/product-placeholder.svg') + '" alt="' + (product.variants[0]?.photo ? 'Photograph of ' + escape(product.title) : 'Synthetic illustration') + '"><div><p class="eyebrow">SYNTHETIC CATALOG</p><h2>' + escape(product.title) + '</h2>' + shopStep + optionStep + '</div></div></section>';
 }
 // A product card adds its first offer that can be bought (quantity 1) in one click and says which offer that is; the detail
 // lists every other size, colour and seller, each with its own Add to cart.
