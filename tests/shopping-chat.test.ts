@@ -66,6 +66,43 @@ test('missing model configuration is readable while direct shopping remains usab
   assert.equal((await app.inject({ url: '/search?q=shirt', headers: { host: 'platform.example', cookie } })).statusCode, 200);
 });
 
+test('the web agent serves the retailer store policies to its checkout dialog: validated, cached, 503 when unreadable', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'chat-policies-'));
+  const policies = { revision: 3, shipping: 'Ships in 2-4 days.', returns: '7 days.', contact: 'hello@shop.example', faq: [{ question: 'Gift wrap?', answer: 'Yes.' }] };
+  let reads = 0, failing = false;
+  const app = await demoClient({ origin: 'https://platform.example', businessProfileUrl: 'https://business.example/.well-known/ucp', guestShopping: true, journalPath: path.join(dir, 'journal.sqlite'),
+    remote: { loadProfile: async () => businessProfile('https://business.example'), transport: async url => {
+      if (!String(url).endsWith('/store-policies')) return { status: 200, body: found };
+      reads++; return failing ? { status: 503, body: {} } : { status: 200, body: policies };
+    } } });
+  t.after(async () => { await app.close(); await rm(dir, { recursive: true, force: true }); });
+  const headers = { host: 'platform.example' };
+  const first = await app.inject({ url: '/store-policies', headers });
+  assert.equal(first.statusCode, 200); assert.deepEqual(first.json(), policies); assert.equal(first.headers['cache-control'], 'no-store');
+  failing = true;
+  assert.deepEqual((await app.inject({ url: '/store-policies', headers })).json(), policies, 'served from the five-minute cache');
+  assert.equal(reads, 1);
+  // A page served to a guest carries the dialog and no policy text of its own (it is read on demand).
+  const page = await app.inject({ url: '/', headers });
+  assert.match(page.body, /<dialog id="policy-dialog"/); assert.doesNotMatch(page.body, /Ships in 2-4 days/);
+});
+
+test('the web agent answers 503 for store policies it cannot read, and does not cache that', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'chat-policies-down-'));
+  let reads = 0;
+  const app = await demoClient({ origin: 'https://platform.example', businessProfileUrl: 'https://business.example/.well-known/ucp', guestShopping: true, journalPath: path.join(dir, 'journal.sqlite'),
+    remote: { loadProfile: async () => businessProfile('https://business.example'), transport: async url => {
+      if (String(url).endsWith('/store-policies')) { reads++; return { status: 200, body: { not: 'policies' } }; }
+      return { status: 200, body: found };
+    } } });
+  t.after(async () => { await app.close(); await rm(dir, { recursive: true, force: true }); });
+  for (let i = 0; i < 2; i++) {
+    const response = await app.inject({ url: '/store-policies', headers: { host: 'platform.example' } });
+    assert.equal(response.statusCode, 503); assert.deepEqual(response.json(), { error: 'store_policies_unavailable' });
+  }
+  assert.equal(reads, 2);
+});
+
 test('private replay signatures and thought text never reach HTTP, journal, UI or next-turn history', async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'chat-private-'));
   const file = path.join(dir, 'journal.sqlite'); let rounds = 0;

@@ -94,7 +94,7 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
   const commerce = '<section id="shopping-state" class="cart-card" aria-labelledby="cart-title" data-csrf="' + escape(csrf) + '" data-revision="' + escape(revision) + '">' +
     '<div class="cart-head"><span class="cart-icon" aria-hidden="true">' + bagIcon + '</span><div class="cart-heading"><h2 id="cart-title">Your retailer cart</h2><p>' +
     (count ? count + (count === 1 ? ' item' : ' items') + (shopCount > 1 ? ' from ' + shopCount + ' shops' : '') : 'No items yet') +
-    '</p></div><a class="cart-refresh" href="/">Refresh status</a></div>' +
+    '</p></div>' + policyButton() + '<a class="cart-refresh" href="/">Refresh status</a></div>' +
     (state?.summary ? '<p class="cart-note" role="status">' + escape(state.summary) + '</p>' : '') +
     (shopCount > 1 ? '<p class="cart-note">Your cart has items from ' + shopCount + ' shops. Check out one shop on its own (the other shops stay in the cart), or all shops at once with one confirmation page per shop.</p>' : '') +
     (state?.unavailable && failureInfo?.step === 'shopping_session' && status === 401 ? '<p class="cart-alert" role="alert">Your guest shopping session ended after ' +
@@ -110,7 +110,7 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
       checkouts.map(checkout => shoppingResource(checkout, 'checkout', disabled)).join('') + grandTotal(checkouts) +
       (items.length ? '<p class="remaining-note">The rest is still in your cart. <a class="remaining-cart" href="#cart-remaining">View remaining cart</a></p>' : '') + '</div>' : '') +
     '<p id="commerce-status" role="status" aria-live="polite">' + (pending ? 'Outcome pending. Recover the original request before another change.' : '') + '</p>' +
-    '<button id="recover-shopping" data-key="' + escape(state?.pending?.key) + '"' + (pending ? '' : ' hidden') + '>Recover original request</button></section>';
+    '<button id="recover-shopping" data-key="' + escape(state?.pending?.key) + '"' + (pending ? '' : ' hidden') + '>Recover original request</button></section>' + policyDialog;
   const latest = [...messages].reverse().find(message => message.results?.length)?.results ?? [];
   const groups = catalogGroups(latest);
   const products = [...new Map(groups.flatMap(group => group.products).map(product => [product.id, product])).values()];
@@ -224,8 +224,9 @@ function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'c
   const totals = '<dl class="cart-totals">' + (body.totals ?? []).map((entry: any) => '<div class="total-' + escape(entry.type) + '"><dt>' + escape(totalLabels[entry.type] ?? entry.type) +
     '</dt><dd>' + amount(entry.amount) + '</dd></div>').join('') + '</dl>';
   const codes = escape((body.discounts?.codes ?? []).join(','));
+  // Every checkout offers the shop's shipping, returns and contact text (read from the retailer on demand, see the policy dialog).
   const head = cart ? '' : '<div class="checkout-head"><h4>Checkout' + (shop ? ' · ' + escape(shop) : '') + '</h4><span class="pill pill-' + escape(body.status) + '">' +
-    escape(statusLabels[body.status] ?? body.status) + '</span></div>';
+    escape(statusLabels[body.status] ?? body.status) + '</span>' + policyButton(shop) + '</div>';
   const sellerId = !cart && shops.length === 1 ? shops[0]!.id : undefined;
   return '<article class="owned-resource ' + (cart ? 'cart-body" id="cart-remaining' : 'checkout-card"' + (sellerId ? ' data-seller="' + escape(sellerId) + '" data-shop="' + escape(shop ?? 'this shop') + '"' : '') +
     ' data-status="' + escape(body.status) + '" data-id="' + escape(body.id)) + '">' + head + messages +
@@ -241,6 +242,16 @@ function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'c
     (body.status === 'completed' && body.order ? '<p class="order-done" role="status">Order placed: ' + escape(body.order.id) + '. No payment was collected.</p>' : '') +
     '</article>';
 }
+
+// Opens the store policy dialog. The policies belong to the retailer this client is connected to (one retailer per deployment), so
+// every shop in the cart shares them; the button names the shop it sits next to only so the shopper knows what they are reading.
+const policyButton = (shop?: string) => '<button type="button" class="link policy-button" data-policies' + (shop ? ' data-shop="' + escape(shop) + '"' : '') +
+  ' aria-haspopup="dialog">Shop policies</button>';
+// The dialog is filled by the script from GET /store-policies (plain text from the retailer, set as text, never as HTML).
+const policyDialog = '<dialog id="policy-dialog" aria-labelledby="policy-title"><div class="policy-head"><h2 id="policy-title">Shop policies</h2><button type="button" class="link" data-policy-close aria-label="Close shop policies">×</button></div>' +
+  '<p class="policy-status" role="status"></p><div class="policy-body" hidden>' +
+  ['shipping', 'returns', 'contact'].map(key => '<section data-policy="' + key + '"><h3>' + { shipping: 'Shipping and delivery', returns: 'Returns and exchanges', contact: 'Contact the shop' }[key] + '</h3><p></p></section>').join('') +
+  '<section data-policy="faq" hidden><h3>Frequently asked questions</h3><dl></dl></section></div></dialog>';
 
 // One total across the shops' checkouts (same currency only; otherwise each card's own total stands alone).
 function grandTotal(checkouts: NonNullable<ShoppingState['cart']>[]) {
@@ -291,6 +302,7 @@ footer{flex:none;text-align:center;font-size:10px;color:var(--muted);padding:6px
 .commerce-buttons{display:flex;gap:8px;flex-wrap:wrap;align-items:center}button.primary{background:var(--ink);color:white;border-color:var(--ink);font-weight:600;padding:10px 14px}.commerce-buttons .primary{margin-left:auto}button.secondary{background:#f0f2eb}button.link{border:0;background:transparent;padding:6px 4px;text-decoration:underline;text-underline-offset:3px;font-size:13px}button.danger{color:#8a1c1c}
 .checkouts{display:flex;flex-direction:column;gap:12px}.checkouts>h3{margin:4px 0 0;font-size:13px;font-weight:600}.checkout-card{border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px}.checkout-head{display:flex;align-items:center;gap:10px}.checkout-head h4{flex:1;margin:0;font-size:14px}.pill{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;background:#eef0dc;white-space:nowrap}.pill-completed{background:#e3f1e6;color:#2f6b3a}.pill-incomplete,.pill-canceled{background:#f3e9e9;color:#8a1c1c}
 .cart-msg{margin:0;font-size:12px;color:var(--muted)}.remaining-note{margin:0;padding:10px 12px;border-radius:10px;background:#f0f2eb;font-size:13px}.cart-badge{display:inline-flex;align-items:center;gap:6px;text-decoration:none;font-weight:600}.cart-badge .count{background:var(--yellow);border-radius:999px;padding:0 7px;font-size:11px;line-height:18px}.grand-total{margin:0}.handoff{margin:0;display:flex;flex-direction:column;gap:6px}#shopping-state a.cta-link{display:block;text-align:center;background:var(--ink);color:white;text-decoration:none;font-weight:600;font-size:14px;padding:11px 14px;border-radius:10px}.handoff small{font-size:11px;text-align:center}.order-done{margin:0;padding:10px 12px;border-radius:10px;background:#e3f1e6;color:#2f6b3a;font-size:13px}
+.policy-button{font-size:12px;white-space:nowrap}#policy-dialog{width:min(560px,calc(100vw - 32px));max-height:85vh;border:1px solid var(--line);border-radius:16px;padding:20px;color:var(--ink);background:white}#policy-dialog::backdrop{background:rgba(34,38,36,.35)}.policy-head{display:flex;align-items:center;gap:10px}.policy-head h2{flex:1;margin:0;font-size:18px}.policy-head button{font-size:22px;text-decoration:none;line-height:1}.policy-status{margin:8px 0 0;font-size:13px;color:var(--muted)}.policy-status:empty{display:none}.policy-body section{margin-top:16px}.policy-body h3{margin:0 0 6px;font-size:13px}.policy-body p{margin:0;font-size:14px;white-space:pre-wrap}.policy-body dl{margin:0}.policy-body dt{font-weight:600;font-size:14px;margin-top:10px}.policy-body dd{margin:2px 0 0;font-size:14px;white-space:pre-wrap}
 @media(max-width:600px){.cart-card{padding:14px;border-radius:14px}.cart-line{grid-template-columns:minmax(0,1fr) auto auto}.line-total{grid-column:1/-1;justify-self:end;margin-top:-6px}.commerce-buttons .primary{margin-left:0;width:100%}}
 @media(max-width:800px){.app-shell{flex-direction:column}.sidebar nav{display:block}.sidebar{width:auto;border-right:0;border-bottom:1px solid var(--line);max-height:34vh;padding:4px 14px}}
 @media(max-width:600px){header{padding:16px;align-items:flex-start}.brand{font-size:14px}nav{gap:8px;font-size:11px;flex-wrap:wrap;justify-content:flex-end}main{padding:0 14px}#chat-scroll{padding-top:14px}.welcome{padding:8px 0}.detail-layout{grid-template-columns:1fr;padding:14px}.detail-image{height:160px}.product-card img{height:120px}.shop-heading span{max-width:80px;text-align:right}}
@@ -408,10 +420,14 @@ document.addEventListener('focusin',event=>{
 });
 
 document.addEventListener('click',event=>{
+ // A click on the dialog's backdrop (the dialog element itself, outside its content) closes the shop policies.
+ if(policyDialog&&event.target===policyDialog&&policyDialog.open){closePolicies();return;}
  // A tap anywhere on an offer row adds that offer, like its button.
  const row=event.target.closest?.('.offer');if(row&&!event.target.closest('button')){const add=row.querySelector('.add-button');if(add&&!add.disabled)add.click();return;}
  const shopRow=event.target.closest?.('.shop-row');if(shopRow&&!event.target.closest('button')){const choose=shopRow.querySelector('[data-shop-pick]');if(choose&&!choose.disabled)choose.click();return;}
  const button=event.target.closest('button');if(!button)return;
+ if(button.hasAttribute('data-policies')){openPolicies(button);return;}
+ if(button.hasAttribute('data-policy-close')){closePolicies();return;}
  if(button.dataset.open){opener=button;document.getElementById('shop-list').hidden=true;document.querySelectorAll('.product-detail').forEach(node=>node.hidden=true);const panel=document.getElementById(button.dataset.open);panel.hidden=false;showShopStep(panel,'shops','',false);panel.querySelector('[data-back]').focus();}
  if(button.dataset.shopPick!==undefined){const panel=button.closest('.product-detail');if(panel)showShopStep(panel,'options',button.dataset.shopPick,true);return;}
  if(button.hasAttribute('data-shop-change')){const panel=button.closest('.product-detail');if(panel)showShopStep(panel,'shops','',true);return;}
@@ -433,4 +449,22 @@ if(composer)composer.addEventListener('submit',async event=>{
  catch{status.textContent='Connection interrupted. Direct shopping and recovery are still available.';}finally{send.disabled=false;chatBusy=false;}
 });
 document.getElementById('prompt')?.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();composer.requestSubmit();}});
+// Shop policies: read once from this client's /store-policies (the retailer's plain text) and shown in a dialog over the checkout, so
+// the shopper never leaves the page. Text is set with textContent; nothing from the retailer is rendered as HTML.
+const policyDialog=document.getElementById('policy-dialog');let policies,policyOpener;
+async function openPolicies(button){
+ if(!policyDialog)return;policyOpener=button;const title=policyDialog.querySelector('#policy-title'),note=policyDialog.querySelector('.policy-status'),body=policyDialog.querySelector('.policy-body');
+ title.textContent=button.dataset.shop?'Shop policies · '+button.dataset.shop:'Shop policies';
+ if(typeof policyDialog.showModal==='function'){if(!policyDialog.open)policyDialog.showModal();}else policyDialog.setAttribute('open','');
+ if(policies===undefined){note.textContent='Reading the shop\\u2019s policies\\u2026';body.hidden=true;
+  try{const response=await fetch('/store-policies',{headers:{accept:'application/json'}});policies=response.ok?await response.json():null;}catch{policies=null;}}
+ if(!policies){note.textContent='The shop has not published its policies yet, or they could not be read right now. Ask the shop before confirming the order.';body.hidden=true;return;}
+ note.textContent='';body.hidden=false;
+ for(const key of ['shipping','returns','contact']){const section=body.querySelector('[data-policy="'+key+'"]');const text=String(policies[key]||'').trim();section.hidden=!text;section.querySelector('p').textContent=text;}
+ const faq=body.querySelector('[data-policy="faq"]'),list=faq.querySelector('dl');list.textContent='';const entries=Array.isArray(policies.faq)?policies.faq:[];faq.hidden=!entries.length;
+ for(const entry of entries){const dt=document.createElement('dt');dt.textContent=String(entry.question||'');const dd=document.createElement('dd');dd.textContent=String(entry.answer||'');list.append(dt,dd);}
+ if(!entries.length&&['shipping','returns','contact'].every(key=>!String(policies[key]||'').trim()))note.textContent='The shop has not written any policy text yet.';
+}
+function closePolicies(){if(!policyDialog)return;if(typeof policyDialog.close==='function'&&policyDialog.open)policyDialog.close();else policyDialog.removeAttribute('open');if(policyOpener)policyOpener.focus();}
+policyDialog?.addEventListener('close',()=>{if(policyOpener)policyOpener.focus();});
 `;

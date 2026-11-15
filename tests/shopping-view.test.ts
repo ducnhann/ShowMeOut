@@ -111,6 +111,22 @@ test('hosted handoff preserves the shop with safe announced tab navigation', () 
   assert(!page.includes(handoff.continue_url));
 });
 
+test('the cart and every checkout offer the shop policies in a dialog that is filled as text, without leaving the page', () => {
+  const page = renderShoppingPage([], 'csrf', false, true, {checkout:{body:{...handoff,line_items:handoff.line_items.map((line:any)=>({...line,seller:{id:'street-style',name:'Street Style Shop'}}))}}});
+  // One button in the cart head and one in the checkout head (named after its shop); one dialog for the page.
+  assert.match(page,/<div class="cart-head">[\s\S]*?<button type="button" class="link policy-button" data-policies aria-haspopup="dialog">Shop policies<\/button>/);
+  assert.match(page,/<div class="checkout-head">[\s\S]*?<button type="button" class="link policy-button" data-policies data-shop="Street Style Shop" aria-haspopup="dialog">Shop policies<\/button><\/div>/);
+  assert.equal((page.match(/<dialog id="policy-dialog"/g)??[]).length,1);
+  for(const section of ['shipping','returns','contact','faq'])assert.match(page,new RegExp('<section data-policy="'+section+'"'));
+  // The script reads this client's own route and only ever sets text, so retailer text can never run as markup.
+  assert.match(shoppingScript,/fetch\('\/store-policies'/);
+  const policyPart=shoppingScript.slice(shoppingScript.indexOf('async function openPolicies'));
+  assert.doesNotMatch(policyPart,/innerHTML|insertAdjacentHTML|outerHTML/);
+  assert.match(policyPart,/textContent=text/);assert.match(policyPart,/could not be read right now/);
+  // An empty cart page has the button too: policies matter before the first item as well.
+  assert.match(renderShoppingPage([],'csrf',false,true),/data-policies aria-haspopup="dialog">Shop policies/);
+});
+
 test('script handles already failed and late images with one fallback attempt', () => {
   class Image {
     dataset: Record<string, string> = {};
