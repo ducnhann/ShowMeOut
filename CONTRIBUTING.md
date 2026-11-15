@@ -74,7 +74,7 @@ All concrete values in `.env.example` are synthetic/local or placeholders. Actua
 | `RETAILER_ORIGIN`, `RETAILER_TOKEN` | Trusted configured adapter endpoint and bearer; persistent API/worker/retailer need matching secret, at least 32 chars. Live stack generates its own |
 | `PUBLIC_ORIGIN` | Exact public API HTTPS origin; Host checks and metadata; required by API/live |
 | `AUTH_ISSUER`, `AUTH_AUDIENCE`, `AUTH_CLIENT_IDS` | Managed operator auth/startup; audience currently exact public origin plus `/mcp`; nonempty allowed clients. Does not require MCP shoppers to authenticate |
-| `AUTH_OPERATOR_SUBJECTS` | Comma-separated trusted Auth0 subjects bound to this deployment's `TENANT_ID` / `APP_ENVIRONMENT`. Required by API/live startup; every admin route fails closed without it |
+| `AUTH_OPERATOR_SUBJECTS`, `AUTH_SUPER_ADMIN_SUBJECTS` | Comma-separated trusted Auth0 subjects bound to this deployment's `TENANT_ID` / `APP_ENVIRONMENT`, seeded into the `operators` table as approved (super admins may approve or revoke the others on the portal's Portal access page). API/live startup needs at least one subject across the two; every admin route fails closed without it |
 | `PORTAL_ORIGIN`, `PORTAL_CLIENT_ID`, `PORTAL_CLIENT_SECRET` | Separate operator HTTPS origin and confidential Auth0 application. Allow its callback at `PORTAL_ORIGIN/auth/callback`, include the client in `AUTH_CLIENT_IDS`, and grant the bound operator `catalog:read` and `catalog:write` permissions |
 | `UCP_PLATFORM_PROFILE_URL` | Public platform profile URL fetched at API startup; required for UCP guest commerce and catalog negotiation |
 | `CLIENT_ORIGIN`, `BUSINESS_PROFILE_URL` | Independent HTTPS browser origin and middleware business-profile URL; required by UCP browser |

@@ -12,7 +12,8 @@ Một retailer hoàn toàn mới để demo từ đầu: TENANT_ID riêng, datab
 ## Chuẩn bị (một lần)
 
 1. Copy `.env.demo-tenant.example` thành `.env.demo-tenant` (file này bị git bỏ qua) và điền một UUID mới vào `TENANT_ID`. Trên máy Nhím, file này đã được tạo sẵn với một UUID mới.
-2. Đăng nhập operator: mặc định dùng lại tài khoản Auth0 operator trong `AUTH_OPERATOR_SUBJECTS` của `.env`, vì quyền operator gắn với deployment đang chạy (TENANT_ID hiện tại). Nếu muốn một tài khoản riêng cho retailer demo, tạo user trong Auth0 Dashboard rồi đặt `AUTH_OPERATOR_SUBJECTS=auth0|...` trong `.env.demo-tenant`.
+2. Đăng nhập operator: đặt `AUTH_SUPER_ADMIN_SUBJECTS` trong `.env` (hoặc `.env.demo-tenant`) là tài khoản Auth0 của bạn. Tài khoản đó được tạo sẵn ở trạng thái đã duyệt và có quyền duyệt người khác.
+3. Thêm người dùng mới mà không cần vào Auth0 Dashboard: họ đăng nhập portal bằng tài khoản Auth0 của họ, portal đưa tới trang **Portal access** để gửi yêu cầu, super admin mở trang đó bấm Approve. Thu hồi bằng Revoke, có hiệu lực ngay ở request kế tiếp. Lưu ý: tài khoản Auth0 mới chỉ tự đăng ký được nếu connection trong Auth0 đang bật Sign up; nếu tắt, phải tạo user trong Auth0 Dashboard trước (chỉ bước tạo tài khoản, còn quyền thì duyệt trong portal).
 
 ## Khởi động
 
@@ -39,7 +40,7 @@ pnpm dev:live:demo-tenant:reset
 
 ## Luồng demo
 
-1. Mở `PORTAL_ORIGIN` và đăng nhập bằng tài khoản Auth0 operator.
+1. Mở `PORTAL_ORIGIN` và đăng nhập bằng tài khoản Auth0 operator. Trang Overview có mục **Getting started** liệt kê đủ 5 bước dưới đây và đánh dấu bước đang tới.
 2. Trang Catalog: xem nguồn catalog đã kết nối và bấm Preview để xem dữ liệu nguồn.
 3. Chỉnh mapping, Preview lại, bấm Approve.
 4. Bấm Import. Vài giây sau, trang Catalog hiện số sản phẩm đã nhận và số bị quarantine.
