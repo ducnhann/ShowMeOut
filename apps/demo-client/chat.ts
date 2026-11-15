@@ -10,10 +10,16 @@ import type { ClientSession } from './auth.ts';
 
 export type AgentTurnResult = { answer: string; calls: number; results: { query: string; response: unknown }[] };
 const query = z.string().trim().min(1).max(200);
+// The retailer's category words ("tops", "shoes"); the catalog matches them whole. At most six, as the page's category picker offers.
+export const categoryName = z.string().trim().min(1).max(40).regex(/^[a-z0-9][a-z0-9 _-]*$/i);
+export const categoryList = z.array(categoryName).min(1).max(6);
 const searchArgs = z.union([
-  z.object({ query }).strict(),
-  z.object({ queries: z.array(query).min(1).max(5) }).strict(),
+  z.object({ query, categories: categoryList.optional() }).strict(),
+  z.object({ queries: z.array(query).min(1).max(5), categories: categoryList.optional() }).strict(),
+  // Categories alone browse a whole category ("show me the shoes") without a word to match.
+  z.object({ categories: categoryList }).strict(),
 ]);
+export const searchLabel = (text: string, categories?: readonly string[]) => categories?.length ? (text ? text + ' · ' : '') + 'in ' + categories.join(', ') : text;
 const detailArgs = z.object({ id: z.string().min(1).max(120) }).strict();
 const contentSchema = z.object({ role: z.literal('model'), parts: z.array(z.object({
   text: z.string().optional(),
@@ -41,8 +47,10 @@ async function validatedRead(path: 'search' | 'product', value: unknown) {
 export async function runShoppingTurn(prompt: string, history: Content[],
   model: (contents: Content[], forced: boolean) => Promise<ModelReply>,
   catalog: (path: 'search' | 'product', body: unknown) => Promise<unknown>, requireRead = false,
-  storePolicies?: () => Promise<unknown>): Promise<AgentTurnResult> {
+  storePolicies?: () => Promise<unknown>, filters: { categories?: string[] } = {}): Promise<AgentTurnResult> {
   if (!prompt.trim() || prompt.length > 1000) throw new Error('invalid_prompt');
+  // The category filter the shopper applied on the page holds for every search of this turn unless the model narrows it further.
+  const pageCategories = filters.categories?.length ? categoryList.parse(filters.categories) : undefined;
   const known = new Set<string>();
   const remember = (response: Record<string, unknown>, path: 'search' | 'product') => {
     const products = path === 'search' ? response.products as { id: string; variants?: { id: string }[] }[] :
@@ -79,7 +87,7 @@ export async function runShoppingTurn(prompt: string, history: Content[],
     }
     if (parts.length) contents.push({ role: content.role, parts });
   }
-  contents.push({ role: 'user', parts: [{ text: prompt }] });
+  contents.push({ role: 'user', parts: [{ text: pageCategories ? prompt + '\n\n(The shopper limited the page to these categories: ' + pageCategories.join(', ') + '. Searches are filtered to them.)' : prompt }] });
   const results: AgentTurnResult['results'] = [];
   let calls = 0; let searchStopped = false;
   for (let turn = 0; turn < 5; turn++) {
@@ -114,7 +122,9 @@ export async function runShoppingTurn(prompt: string, history: Content[],
       const bodies = path === 'search' ? (() => {
         const args = searchArgs.parse(call.args);
         if (searchStopped) throw new Error('agent_search_stopped_after_empty');
-        return ('queries' in args ? args.queries : [args.query]).map(query => ({ query }));
+        const categories = args.categories ?? pageCategories;
+        const texts = 'queries' in args ? args.queries : 'query' in args ? [args.query] : [''];
+        return texts.map(text => ({ query: text, ...(categories ? { filters: { categories } } : {}) }));
       })() : [detailArgs.parse(call.args)];
       if (calls + bodies.length > 6) throw new Error('agent_tool_limit');
       const batch: unknown[] = [];
@@ -126,7 +136,7 @@ export async function runShoppingTurn(prompt: string, history: Content[],
         if ('id' in body && !products.some(product => product.id === body.id || product.variants?.some(variant => variant.id === body.id)))
           throw new Error('ucp_product_mismatch');
         if (path === 'search' && products.length === 0) searchStopped = true;
-        results.push({ query: 'query' in body ? body.query : body.id, response });
+        results.push({ query: 'query' in body ? searchLabel(body.query, body.filters?.categories) : body.id, response });
         batch.push(response); calls++;
       }
       responses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name: call.name,
@@ -149,7 +159,8 @@ export function registerShoppingChat(app: FastifyInstance, journal: CommerceJour
   });
   const active = new Set<string>();
   app.post('/chat', async (request, reply) => {
-    const body = z.object({ prompt: z.string().trim().min(1).max(1000), csrf: z.string().min(1).max(128), conversationId: z.string().uuid().optional() }).strict().parse(request.body);
+    const body = z.object({ prompt: z.string().trim().min(1).max(1000), csrf: z.string().min(1).max(128), conversationId: z.string().uuid().optional(),
+      categories: categoryList.optional() }).strict().parse(request.body);
     const session = requireGuestClientSession(journal, request, body.csrf);
     if (body.conversationId && !journal.ownsConversation(session.owner, body.conversationId)) return reply.code(404).send({ error: 'Conversation not found.' });
     if (!available) return reply.code(503).send({ error: 'Chat is unavailable. You can still search products and use shopping/recovery.' });
@@ -169,13 +180,34 @@ export function registerShoppingChat(app: FastifyInstance, journal: CommerceJour
       }
       if (currentShopping) history.push({ role: 'user', parts: [{ text: await currentShopping(session) }] });
       const result = await runShoppingTurn(body.prompt, history, model, async (path, value) => (await catalogCall(config, path, value)).result, false,
-        () => storePoliciesCall(config));
+        () => storePoliciesCall(config), { ...(body.categories ? { categories: body.categories } : {}) });
       const conversationId = body.conversationId ?? journal.createConversation(session.owner);
       journal.appendChat(session.owner, { role: 'user', text: body.prompt }, conversationId);
       journal.appendChat(session.owner, { role: 'model', text: result.answer, results: result.results }, conversationId);
       return { answer: result.answer, results: result.results, conversationId };
     } catch {
       return reply.code(502).send({ error: 'Chat could not finish. Your shopping state is unchanged. Use direct search or try a new message.' });
+    } finally { active.delete(session.owner); }
+  });
+  // The Category button: one validated catalog search by category, no model involved, saved in the conversation like an agent
+  // turn so the page shows its product cards and the next chat turn knows what was shown. Works while chat is unavailable too.
+  app.post('/catalog/browse', async (request, reply) => {
+    const body = z.object({ categories: categoryList, csrf: z.string().min(1).max(128), conversationId: z.string().uuid().optional() }).strict().parse(request.body);
+    const session = requireGuestClientSession(journal, request, body.csrf);
+    if (body.conversationId && !journal.ownsConversation(session.owner, body.conversationId)) return reply.code(404).send({ error: 'Conversation not found.' });
+    if (active.has(session.owner)) return reply.code(409).send({ error: 'Please wait for the current reply.' });
+    active.add(session.owner);
+    try {
+      const response = await validatedRead('search', (await catalogCall(config, 'search', { query: '', filters: { categories: body.categories } })).result);
+      const products = response.products as unknown[];
+      const label = searchLabel('', body.categories);
+      const conversationId = body.conversationId ?? journal.createConversation(session.owner);
+      journal.appendChat(session.owner, { role: 'user', text: 'Show me everything ' + label + '.' }, conversationId);
+      journal.appendChat(session.owner, { role: 'model', text: products.length ? 'Showing ' + products.length + (products.length === 1 ? ' product ' : ' products ') + label + '. Open a card for sizes, colours and shops.'
+        : 'This shop has nothing ' + label + ' right now.', results: [{ query: label, response }] }, conversationId);
+      return { count: products.length, conversationId };
+    } catch {
+      return reply.code(502).send({ error: 'The catalog could not be read. Your shopping state is unchanged.' });
     } finally { active.delete(session.owner); }
   });
 }

@@ -125,7 +125,8 @@ export function marketplaceRetailerItems(assetOrigin = 'https://retailer.example
         gia_ban: String(product.price + seller.priceDelta), tien_te: 'VND' as const,
         // One synthetic offer is out of stock, to show an unavailable seller next to available ones.
         ton_kho: product.id === 'hoodie-02' && size === 'L' && seller.ma === 'street-style' ? 'tam_het' as const : 'con_hang' as const,
-        revision, url: `https://retailer.example/products/${product.id}?size=${size}`,
+        // Encoded: "One size" would put a space into the URL, which UCP rejects as an invalid uri on every response that lists the product.
+        revision, url: `https://retailer.example/products/${product.id}?size=${encodeURIComponent(size)}`,
         anh: `${assets}/assets/${product.id}-${slug(color)}.svg`,
         ten_san_pham: product.title, danh_muc: categoryOf(product.id), thuoc_tinh: { kich_co: size, mau: color },
         nguoi_ban: { ma: seller.ma, ten: seller.ten },

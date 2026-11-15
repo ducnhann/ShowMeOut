@@ -55,6 +55,8 @@ function product(items: Item[], inputs?: Map<string, { id: string; match: string
     description: { plain: first.productTitle ?? first.title }, url: first.retailerUrl,
     price_range: { min: { amount: Math.min(...prices), currency: first.currency }, max: { amount: Math.max(...prices), currency: first.currency } },
     media: [{ type: 'image', url: first.imageUrl, alt_text: first.title }],
+    // The retailer's own category, so a client can offer it as a filter (UCP search_filters.categories matches this value).
+    ...(first.category ? { categories: [{ value: String(first.category), taxonomy: 'merchant' }] } : {}),
     variants: items.map(item => variant(item, inputs?.get(item.id))) };
 }
 function groups(items: Item[]) {
@@ -100,10 +102,18 @@ export function registerUcp(app: FastifyInstance, pool: Pool, scope: Scope, orig
       }
       const body = request.body as Record<string, unknown>;
       const filters = isRecord(body.filters) ? body.filters : {};
-      if (Object.keys(filters).some(key => key !== 'price')) {
-        const denied = error(capability, 'unsupported_filter', 'Only price filters are supported by this catalog');
+      // Search takes price and category filters; lookups take price only (a category cannot narrow an id).
+      if (Object.keys(filters).some(key => key !== 'price' && !(key === 'categories' && path === 'search'))) {
+        const denied = error(capability, 'unsupported_filter', path === 'search' ? 'Only price and category filters are supported by this catalog' : 'Only price filters are supported by this catalog');
         return reply.code(denied.status).send(denied.body);
       }
+      // Categories are the retailer's own words ("tops", "shoes"), matched whole and case-insensitively; any listed category matches.
+      const categoryList = filters.categories === undefined ? [] : filters.categories;
+      if (!Array.isArray(categoryList) || categoryList.length > 10 || categoryList.some(value => typeof value !== 'string' || !value.trim() || value.length > 40)) {
+        const denied = error(capability, 'invalid_request', 'categories must be up to 10 names of at most 40 characters');
+        return reply.code(denied.status).send(denied.body);
+      }
+      const categories = new Set((categoryList as string[]).map(value => value.trim().toLowerCase()));
       const price = isRecord(filters.price) ? filters.price : {};
       if (Object.keys(price).length && (!isRecord(body.context) || body.context.currency !== 'VND')) {
         const denied = error(capability, 'unsupported_currency', 'Price filters require VND context');
@@ -135,6 +145,7 @@ export function registerUcp(app: FastifyInstance, pool: Pool, scope: Scope, orig
         const bounds = mergeBounds(parsed, { ...(price.min === undefined ? {} : { min: Number(price.min) }), ...(price.max === undefined ? {} : { max: Number(price.max) }) });
         const terms = searchTerms(parsed.text);
         const matching = all.map(group => group.filter(item => matchesSearch(searchableText({ ...item, variantId: item.retailerVariantId }), terms) &&
+          (!categories.size || categories.has(String(item.category ?? '').toLowerCase())) &&
           (bounds.min === undefined || (item.priceMinor as number) >= bounds.min) &&
           (bounds.max === undefined || (item.priceMinor as number) <= bounds.max))).filter(group => group.length);
         const generation = await currentGeneration(pool, scope) ?? 0;

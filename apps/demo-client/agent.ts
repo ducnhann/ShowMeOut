@@ -6,8 +6,9 @@ type Part = { text?: string; thought?: boolean; thoughtSignature?: string; funct
 export type Content = { role: 'user' | 'model'; parts: Part[] };
 export type ModelReply = { candidates?: { content?: Content }[] };
 const tools = [{ functionDeclarations: [
-  { name: 'search_catalog', description: 'Search the live ShowMeOut UCP product catalog by Vietnamese or English terms.',
-    parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' }, queries: { type: 'ARRAY', items: { type: 'STRING' }, maxItems: 5 } } } },
+  { name: 'search_catalog', description: 'Search the live ShowMeOut UCP product catalog by Vietnamese or English terms. Optional categories (the shop\'s own: tops, bottoms, dresses, socks, shoes, accessories) keep only products of those categories; categories alone browse a whole category.',
+    parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' }, queries: { type: 'ARRAY', items: { type: 'STRING' }, maxItems: 5 },
+      categories: { type: 'ARRAY', items: { type: 'STRING' }, maxItems: 6 } } } },
   { name: 'get_product', description: 'Get live details for a product or variant ID returned by search_catalog.',
     parameters: { type: 'OBJECT', properties: { id: { type: 'STRING' } }, required: ['id'] } },
   { name: 'get_store_policies', description: 'Read the shop\'s current shipping, returns and contact information and its FAQ, as plain text the retailer wrote. Call it when the shopper asks about delivery, shipping fees or times, returns, exchanges, how to contact the shop or other store questions.',

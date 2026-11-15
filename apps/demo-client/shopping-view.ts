@@ -126,7 +126,7 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
     '<section id="shop-block" aria-label="Shopping results"' + (groups.length ? '' : ' hidden') + '><div class="shop-heading"><h2>From the catalog</h2><span>Synthetic offers</span></div><div id="shop-list">' + cards + '</div>' + details + '</section>' + commerce +
     (pending ? '<p class="notice" role="status">A shopping request is pending. <a href="/shopping">Recover the original request</a>.</p>' : '') +
     (!available || !csrf ? '<p class="notice" role="status">Chat is unavailable. You can still <a href="/search?q=tee">browse products</a> and <a href="/shopping">use shopping & recovery</a>.</p>' : '') +
-    '</div><form id="composer" method="post" action="/chat"' + (history?.selected ? ' data-conversation="' + escape(history.selected) + '"' : '') + '><input type="hidden" name="csrf" value="' + escape(csrf) + '"><label for="prompt">What are you looking for?</label><div class="composer-box"><textarea id="prompt" name="prompt" maxlength="1000" rows="2" placeholder="A blue shirt and a pair of jeans…" required' + (!available || !csrf ? ' disabled' : '') +
+    '</div><form id="composer" method="post" action="/chat"' + (history?.selected ? ' data-conversation="' + escape(history.selected) + '"' : '') + '><input type="hidden" name="csrf" value="' + escape(csrf) + '"><div class="composer-tools"><label for="prompt">What are you looking for?</label>' + categoryPicker(Boolean(csrf)) + '</div><div class="composer-box"><textarea id="prompt" name="prompt" maxlength="1000" rows="2" placeholder="A blue shirt and a pair of jeans…" required' + (!available || !csrf ? ' disabled' : '') +
     '></textarea><button type="submit" aria-label="Send message"' + (!available || !csrf ? ' disabled' : '') + '>↑</button></div><p id="chat-status" role="status" aria-live="polite"></p><small>Synthetic shopping. No payment collected.</small></form></main></div><footer>Powered by your independent UCP client</footer></body></html>';
 }
 
@@ -243,6 +243,18 @@ function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'c
     '</article>';
 }
 
+// The shop's categories, as the retailer feed names them (the catalog matches these words whole). The Category button opens a
+// popup of checkboxes; Apply shows that category's products at once (POST /catalog/browse) and keeps the filter on later chat
+// searches until Clear. The picker works without the model, so it stays usable while chat is unavailable.
+export const shopCategories = [['tops', 'Tops'], ['bottoms', 'Bottoms'], ['dresses', 'Dresses & skirts'], ['socks', 'Socks'], ['shoes', 'Shoes'], ['accessories', 'Accessories']] as const;
+function categoryPicker(enabled: boolean) {
+  return '<div class="category-tools"><button type="button" id="category-button" class="category-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="category-popup"' + (enabled ? '' : ' disabled') + '>Category</button>' +
+    '<span id="category-chips" class="category-chips" aria-live="polite"></span>' +
+    '<div id="category-popup" class="category-popup" role="dialog" aria-label="Choose categories" hidden><p class="category-title">Show only</p><div class="category-list">' +
+    shopCategories.map(([value, label]) => '<label class="category-option"><input type="checkbox" name="category" value="' + value + '"> ' + label + '</label>').join('') +
+    '</div><div class="commerce-buttons"><button type="button" class="link" data-category-clear>Clear</button><button type="button" class="primary" data-category-apply>Apply</button></div><p class="category-status" role="status"></p></div></div>';
+}
+
 // Opens the store policy dialog. The policies belong to the retailer this client is connected to (one retailer per deployment), so
 // every shop in the cart shares them; the button names the shop it sits next to only so the shopper knows what they are reading.
 const policyButton = (shop?: string) => '<button type="button" class="link policy-button" data-policies' + (shop ? ' data-shop="' + escape(shop) + '"' : '') +
@@ -302,6 +314,8 @@ footer{flex:none;text-align:center;font-size:10px;color:var(--muted);padding:6px
 .commerce-buttons{display:flex;gap:8px;flex-wrap:wrap;align-items:center}button.primary{background:var(--ink);color:white;border-color:var(--ink);font-weight:600;padding:10px 14px}.commerce-buttons .primary{margin-left:auto}button.secondary{background:#f0f2eb}button.link{border:0;background:transparent;padding:6px 4px;text-decoration:underline;text-underline-offset:3px;font-size:13px}button.danger{color:#8a1c1c}
 .checkouts{display:flex;flex-direction:column;gap:12px}.checkouts>h3{margin:4px 0 0;font-size:13px;font-weight:600}.checkout-card{border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px}.checkout-head{display:flex;align-items:center;gap:10px}.checkout-head h4{flex:1;margin:0;font-size:14px}.pill{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;background:#eef0dc;white-space:nowrap}.pill-completed{background:#e3f1e6;color:#2f6b3a}.pill-incomplete,.pill-canceled{background:#f3e9e9;color:#8a1c1c}
 .cart-msg{margin:0;font-size:12px;color:var(--muted)}.remaining-note{margin:0;padding:10px 12px;border-radius:10px;background:#f0f2eb;font-size:13px}.cart-badge{display:inline-flex;align-items:center;gap:6px;text-decoration:none;font-weight:600}.cart-badge .count{background:var(--yellow);border-radius:999px;padding:0 7px;font-size:11px;line-height:18px}.grand-total{margin:0}.handoff{margin:0;display:flex;flex-direction:column;gap:6px}#shopping-state a.cta-link{display:block;text-align:center;background:var(--ink);color:white;text-decoration:none;font-weight:600;font-size:14px;padding:11px 14px;border-radius:10px}.handoff small{font-size:11px;text-align:center}.order-done{margin:0;padding:10px 12px;border-radius:10px;background:#e3f1e6;color:#2f6b3a;font-size:13px}
+.composer-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}.composer-tools>label{margin:0;flex:1;min-width:10em}.category-tools{position:relative;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.category-button{font-size:12px;padding:5px 10px;border-radius:999px}.category-button[aria-expanded=true]{background:var(--ink);color:white;border-color:var(--ink)}.category-chips:empty{display:none}.category-chips{display:inline-flex;align-items:center;gap:6px;font-size:12px;background:var(--yellow);border-radius:999px;padding:3px 6px 3px 10px}.category-chips button{border:0;background:transparent;padding:0 4px;font-size:14px;line-height:1}
+.category-popup{position:absolute;right:0;bottom:calc(100% + 8px);z-index:4;width:min(320px,calc(100vw - 48px));background:white;border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px rgba(34,38,36,.12);padding:14px}.category-title{margin:0 0 8px;font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}.category-list{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-bottom:12px}.category-option{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}.category-status{margin:8px 0 0;font-size:12px;color:var(--muted)}.category-status:empty{display:none}
 .policy-button{font-size:12px;white-space:nowrap}#policy-dialog{width:min(560px,calc(100vw - 32px));max-height:85vh;border:1px solid var(--line);border-radius:16px;padding:20px;color:var(--ink);background:white}#policy-dialog::backdrop{background:rgba(34,38,36,.35)}.policy-head{display:flex;align-items:center;gap:10px}.policy-head h2{flex:1;margin:0;font-size:18px}.policy-head button{font-size:22px;text-decoration:none;line-height:1}.policy-status{margin:8px 0 0;font-size:13px;color:var(--muted)}.policy-status:empty{display:none}.policy-body section{margin-top:16px}.policy-body h3{margin:0 0 6px;font-size:13px}.policy-body p{margin:0;font-size:14px;white-space:pre-wrap}.policy-body dl{margin:0}.policy-body dt{font-weight:600;font-size:14px;margin-top:10px}.policy-body dd{margin:2px 0 0;font-size:14px;white-space:pre-wrap}
 @media(max-width:600px){.cart-card{padding:14px;border-radius:14px}.cart-line{grid-template-columns:minmax(0,1fr) auto auto}.line-total{grid-column:1/-1;justify-self:end;margin-top:-6px}.commerce-buttons .primary{margin-left:0;width:100%}}
 @media(max-width:800px){.app-shell{flex-direction:column}.sidebar nav{display:block}.sidebar{width:auto;border-right:0;border-bottom:1px solid var(--line);max-height:34vh;padding:4px 14px}}
@@ -422,6 +436,8 @@ document.addEventListener('focusin',event=>{
 document.addEventListener('click',event=>{
  // A click on the dialog's backdrop (the dialog element itself, outside its content) closes the shop policies.
  if(policyDialog&&event.target===policyDialog&&policyDialog.open){closePolicies();return;}
+ // A click outside the category picker closes it (its own buttons are handled by the picker).
+ if(categoryPopup&&!categoryPopup.hidden&&!event.target.closest?.('.category-tools'))toggleCategories(false);
  // A tap anywhere on an offer row adds that offer, like its button.
  const row=event.target.closest?.('.offer');if(row&&!event.target.closest('button')){const add=row.querySelector('.add-button');if(add&&!add.disabled)add.click();return;}
  const shopRow=event.target.closest?.('.shop-row');if(shopRow&&!event.target.closest('button')){const choose=shopRow.querySelector('[data-shop-pick]');if(choose&&!choose.disabled)choose.click();return;}
@@ -444,11 +460,38 @@ document.addEventListener('click',event=>{
 if(composer)composer.addEventListener('submit',async event=>{
  event.preventDefault();const send=composer.querySelector('button');if(send.disabled)return;const prompt=composer.querySelector('[name=prompt]');if(!prompt.reportValidity())return;
  send.disabled=true;chatBusy=true;status.textContent='Working on your message…';
- try{const response=await fetch('/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:prompt.value,csrf:composer.querySelector('[name=csrf]').value,...(composer.dataset.conversation?{conversationId:composer.dataset.conversation}:{})})});
+ try{const response=await fetch('/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:prompt.value,csrf:composer.querySelector('[name=csrf]').value,...(composer.dataset.conversation?{conversationId:composer.dataset.conversation}:{}),...(chosenCategories().length?{categories:chosenCategories()}:{})})});
  if(response.ok){try{sessionStorage.removeItem(SCROLL);}catch{}const saved=await response.json().catch(()=>({}));if(saved.conversationId&&!composer.dataset.conversation)window.location.assign('/?c='+encodeURIComponent(saved.conversationId));else window.location.reload();return;}const value=await response.json().catch(()=>({}));status.textContent=value.error||'Chat could not finish. Direct shopping and recovery are still available.';}
  catch{status.textContent='Connection interrupted. Direct shopping and recovery are still available.';}finally{send.disabled=false;chatBusy=false;}
 });
 document.getElementById('prompt')?.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();composer.requestSubmit();}});
+// Category picker: the chosen categories live in sessionStorage (per guest, keyed by the csrf) so they survive the reload that shows
+// the results and keep filtering later chat searches. Apply browses the categories at once; Clear drops the filter.
+const CATEGORIES='shopping-categories';const categoryButton=document.getElementById('category-button'),categoryPopup=document.getElementById('category-popup'),categoryChips=document.getElementById('category-chips');
+const categoryBoxes=()=>categoryPopup?[...categoryPopup.querySelectorAll('input[name=category]')]:[];
+function chosenCategories(){try{const saved=JSON.parse(sessionStorage.getItem(CATEGORIES)||'null');if(saved&&saved.csrf===composer?.querySelector('[name=csrf]')?.value&&Array.isArray(saved.categories))return saved.categories.filter(value=>typeof value==='string').slice(0,6);}catch{}return [];}
+function saveCategories(values){try{if(values.length)sessionStorage.setItem(CATEGORIES,JSON.stringify({csrf:composer.querySelector('[name=csrf]').value,categories:values}));else sessionStorage.removeItem(CATEGORIES);}catch{}}
+function showCategories(){if(!categoryChips)return;const values=chosenCategories();categoryChips.textContent='';if(!values.length)return;
+ const labels=values.map(value=>{const box=categoryBoxes().find(input=>input.value===value);return box?box.parentElement.textContent.trim():value;});
+ categoryChips.append('Only: '+labels.join(', '));const clear=document.createElement('button');clear.type='button';clear.textContent='\\u00d7';clear.setAttribute('aria-label','Clear category filter');clear.dataset.categoryClear='';categoryChips.append(clear);
+ categoryBoxes().forEach(box=>{box.checked=values.includes(box.value);});}
+function toggleCategories(open){if(!categoryPopup||!categoryButton)return;categoryPopup.hidden=!open;categoryButton.setAttribute('aria-expanded',String(open));if(open){categoryBoxes().forEach(box=>{box.checked=chosenCategories().includes(box.value);});(categoryBoxes()[0]||categoryButton).focus();}else categoryButton.focus();}
+async function applyCategories(){
+ const values=categoryBoxes().filter(box=>box.checked).map(box=>box.value);const note=categoryPopup.querySelector('.category-status');
+ if(!values.length){note.textContent='Choose at least one category, or Clear to show everything.';return;}
+ if(chatBusy||commerceBusy)return;saveCategories(values);showCategories();note.textContent='Loading '+values.length+(values.length===1?' category':' categories')+'\\u2026';chatBusy=true;
+ try{const response=await fetch('/catalog/browse',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({categories:values,csrf:composer.querySelector('[name=csrf]').value,...(composer.dataset.conversation?{conversationId:composer.dataset.conversation}:{})})});
+  if(response.ok){try{sessionStorage.removeItem(SCROLL);}catch{}const saved=await response.json().catch(()=>({}));if(saved.conversationId&&!composer.dataset.conversation)window.location.assign('/?c='+encodeURIComponent(saved.conversationId));else window.location.reload();return;}
+  const value=await response.json().catch(()=>({}));note.textContent=value.error||'The catalog could not be read right now.';}
+ catch{note.textContent='Connection interrupted. Try again.';}finally{chatBusy=false;}
+}
+showCategories();
+categoryButton?.addEventListener('click',()=>toggleCategories(categoryPopup.hidden));
+categoryPopup?.addEventListener('click',event=>{const button=event.target.closest?.('button');if(!button)return;
+ if(button.hasAttribute('data-category-apply'))applyCategories();
+ else if(button.hasAttribute('data-category-clear')){saveCategories([]);categoryBoxes().forEach(box=>{box.checked=false;});showCategories();toggleCategories(false);}});
+categoryChips?.addEventListener('click',event=>{if(event.target.closest?.('[data-category-clear]')){saveCategories([]);showCategories();}});
+categoryPopup?.addEventListener('keydown',event=>{if(event.key==='Escape'){event.stopPropagation();toggleCategories(false);}});
 // Shop policies: read once from this client's /store-policies (the retailer's plain text) and shown in a dialog over the checkout, so
 // the shopper never leaves the page. Text is set with textContent; nothing from the retailer is rendered as HTML.
 const policyDialog=document.getElementById('policy-dialog');let policies,policyOpener;

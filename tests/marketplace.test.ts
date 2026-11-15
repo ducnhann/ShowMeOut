@@ -29,6 +29,8 @@ test('marketplace fixture: explicit options, 2-3 synthetic sellers per product a
     sellers.set(item.ma_san_pham, (sellers.get(item.ma_san_pham) ?? new Set()).add(item.nguoi_ban!.ma));
   }
   assert([...sellers.values()].every(set => set.size >= 2 && set.size <= 3));
+  // Every product URL is a valid URI even for "One size" items (a raw space fails UCP's uri format on every response that lists them).
+  assert(items.every(item => !/\s/.test(item.url) && new URL(item.url).searchParams.get('size') === item.thuoc_tinh!.kich_co));
   // Earlier items without offer facts stay valid; malformed offer facts are rejected.
   assert.equal(mapItem(retailerItems[0]).seller, undefined);
   const base = items[0]!;
@@ -135,9 +137,12 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     assert.equal(offer.seller.name, fast.seller!.name); assert.equal(offer.price.amount, fast.priceMinor);
     assert.deepEqual(offer.metadata.showmeout.delivery, fast.delivery); assert.equal(offer.metadata.showmeout.snapshotFresh, true);
     // UCP answers the same questions: only the matching variants of a product, and a price in the query or in filters.price bounds them.
-    const ucpSearch = async (payload: unknown) => (await api!.inject({ method: 'POST', url: '/ucp/catalog/search',
-      headers: { host: 'business.example', 'ucp-agent': `profile="${platformUrl}"`, 'request-id': randomUUID() }, payload: payload as object })).json().products as
-      { title: string; variants: { price: { amount: number }; options: { name: string; label: string }[] }[] }[];
+    const ucpSearch = async (payload: unknown) => {
+      const response = await api!.inject({ method: 'POST', url: '/ucp/catalog/search',
+        headers: { host: 'business.example', 'ucp-agent': `profile="${platformUrl}"`, 'request-id': randomUUID() }, payload: payload as object });
+      assert.equal(response.statusCode, 200, response.body);
+      return response.json().products as { title: string; variants: { price: { amount: number }; options: { name: string; label: string }[] }[] }[];
+    };
     const ucpBlack = await ucpSearch({ query: 'black jeans' });
     assert(ucpBlack.length > 0 && ucpBlack.every(item => /jeans/.test(item.title) && item.variants.every(each => each.options.some(option => option.name === 'color' && option.label === 'black'))));
     const ucpDear = await ucpSearch({ query: 'polo over 200k' });
@@ -145,6 +150,17 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     const ucpFiltered = await ucpSearch({ query: 'tee', filters: { price: { max: 100000 } }, context: { currency: 'VND' } });
     assert(ucpFiltered.length > 0 && ucpFiltered.every(item => item.variants.every(each => each.price.amount <= 100000)));
     assert.deepEqual(await ucpSearch({ query: 'tee under 50k' }), []);
+    // filters.categories narrows a search to the retailer's own categories (any listed one), with or without words; each product
+    // answers with its category so a client can offer the filter. A category cannot narrow a lookup (400, as before).
+    const categoryOf = (item: unknown) => (item as { categories?: { value: string; taxonomy: string }[] }).categories?.[0];
+    const sockItems = await ucpSearch({ query: '', filters: { categories: ['Socks'] } });
+    assert(sockItems.length > 0 && sockItems.every(item => categoryOf(item)?.value === 'socks' && categoryOf(item)?.taxonomy === 'merchant'), JSON.stringify(sockItems.map(categoryOf)));
+    assert.deepEqual(await ucpSearch({ query: 'tee', filters: { categories: ['socks'] } }), []);
+    const twoKinds = await ucpSearch({ query: '', filters: { categories: ['socks', 'bottoms'] }, pagination: { limit: 50 } });
+    assert(twoKinds.some(item => categoryOf(item)?.value === 'socks') && twoKinds.some(item => categoryOf(item)?.value === 'bottoms') && twoKinds.every(item => ['socks', 'bottoms'].includes(categoryOf(item)!.value)));
+    const badCategories = await api.inject({ method: 'POST', url: '/ucp/catalog/search', headers: { host: 'business.example', 'ucp-agent': `profile="${platformUrl}"`, 'request-id': randomUUID() },
+      payload: { query: '', filters: { categories: Array(11).fill('socks') } } });
+    assert.equal(badCategories.statusCode, 400); assert.match(badCategories.body, /categories must be/);
     const proof = guestToken();
     const headers = () => ({ host: 'business.example', 'content-type': 'application/json', 'ucp-agent': `profile="${platformUrl}"`,
       'x-shopping-session': proof, 'request-id': randomUUID(), 'idempotency-key': randomUUID() });

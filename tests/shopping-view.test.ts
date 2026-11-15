@@ -216,6 +216,22 @@ test('a saved browser request keeps add blocked and explains recovery',()=>{
   assert.equal(status.textContent,'A prior request needs recovery before another change.');
 });
 
+test('the composer has a Category button whose popup lists the shop categories; Apply browses them and the filter rides on chat',()=>{
+  const page=renderShoppingPage([],'csrf',false,true);
+  assert.match(page,/<form id="composer"[^>]*>[\s\S]*?<div class="composer-tools"><label for="prompt">What are you looking for\?<\/label><div class="category-tools"><button type="button" id="category-button" class="category-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="category-popup">Category<\/button>/);
+  assert.match(page,/<div id="category-popup" class="category-popup" role="dialog" aria-label="Choose categories" hidden>/);
+  const boxes=page.match(/<input type="checkbox" name="category" value="([a-z]+)">/g)??[];
+  assert.deepEqual(boxes.map(box=>/value="([a-z]+)"/.exec(box)![1]),['tops','bottoms','dresses','socks','shoes','accessories']);
+  assert.match(page,/<button type="button" class="link" data-category-clear>Clear<\/button><button type="button" class="primary" data-category-apply>Apply<\/button>/);
+  // The popup sits inside the composer form but its buttons never submit it (type="button"), and the button is off without a guest session.
+  assert.doesNotMatch(page.slice(page.indexOf('<div id="category-popup"'),page.indexOf('</div></div>',page.indexOf('<div id="category-popup"'))),/<button type="submit"/);
+  assert.match(renderShoppingPage([],undefined,false,false),/id="category-button"[^>]* disabled>Category/);
+  // Apply posts the chosen categories to the client's own browse route; a chat message carries the saved filter along.
+  assert.match(shoppingScript,/fetch\('\/catalog\/browse',\{method:'POST'/);
+  assert.match(shoppingScript,/categories:chosenCategories\(\)/);
+  assert.match(shoppingScript,/sessionStorage\.setItem\(CATEGORIES/);assert.match(shoppingScript,/event\.key==='Escape'\)\{event\.stopPropagation\(\);toggleCategories\(false\)/);
+});
+
 test('transcript and product rails live in one labelled scroll region; composer sits outside it',()=>{
   const messages=Array.from({length:30},(_,i)=>({role:i%2?'model' as const:'user' as const,text:'m'+i,results:i%2?[{query:'q'+i,response:found}]:[]}));
   const page=renderShoppingPage(messages,'csrf',false,true);

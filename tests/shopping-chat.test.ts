@@ -66,6 +66,34 @@ test('missing model configuration is readable while direct shopping remains usab
   assert.equal((await app.inject({ url: '/search?q=shirt', headers: { host: 'platform.example', cookie } })).statusCode, 200);
 });
 
+test('Category Apply browses the catalog by category without the model and saves the result in the conversation', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'chat-browse-'));
+  const file = path.join(dir, 'journal.sqlite'); const bodies: unknown[] = [];
+  const app = await demoClient({ origin: 'https://platform.example', businessProfileUrl: 'https://business.example/.well-known/ucp', guestShopping: true, journalPath: file,
+    remote: { loadProfile: async () => businessProfile('https://business.example'), transport: async (url, _method, _headers, body) => {
+      if (String(url).endsWith('/catalog/search')) bodies.push(body); return { status: 200, body: found }; } } });
+  const journal = new CommerceJournal(file);
+  t.after(async () => { journal.close(); await app.close(); await rm(dir, { recursive: true, force: true }); });
+  const page = await app.inject({ url: '/', headers: { host: 'platform.example' } });
+  const cookie = String(page.headers['set-cookie']).split(';')[0]!, csrf = /name="csrf" value="([^"]+)"/.exec(page.body)![1]!;
+  const headers = { host: 'platform.example', origin: 'https://platform.example', cookie };
+  for (const payload of [{ categories: ['shoes'], csrf: 'wrong' }, { categories: [], csrf }, { categories: ['shoes'], csrf, extra: 1 }, { csrf }])
+    assert((await app.inject({ method: 'POST', url: '/catalog/browse', headers, payload })).statusCode >= 400, JSON.stringify(payload));
+  assert.deepEqual(bodies, []);
+  const browsed = await app.inject({ method: 'POST', url: '/catalog/browse', headers, payload: { categories: ['shoes', 'socks'], csrf } });
+  assert.equal(browsed.statusCode, 200, browsed.body);
+  assert.deepEqual(bodies, [{ query: '', filters: { categories: ['shoes', 'socks'] } }]);
+  const { count, conversationId } = browsed.json();
+  assert.equal(count, found.products.length); assert.match(conversationId, /^[0-9a-f-]{36}$/);
+  // The conversation holds the browse like an agent turn: a user line, a model line with the products, so the cards render.
+  const shown = await app.inject({ url: '/?c=' + conversationId, headers });
+  assert.match(shown.body, /Show me everything in shoes, socks\./); assert.match(shown.body, /Showing \d+ products? in shoes, socks\./);
+  assert.match(shown.body, /<section class="query-group"><h3>in shoes, socks<\/h3>/);
+  // A later chat message in that conversation sends the page filter with it.
+  const owner = String(journal.db.prepare('SELECT id FROM guests WHERE csrf=?').get(csrf)!.id);
+  assert.equal(journal.chat(owner, conversationId).length, 2);
+});
+
 test('the web agent serves the retailer store policies to its checkout dialog: validated, cached, 503 when unreadable', async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'chat-policies-'));
   const policies = { revision: 3, shipping: 'Ships in 2-4 days.', returns: '7 days.', contact: 'hello@shop.example', faq: [{ question: 'Gift wrap?', answer: 'Yes.' }] };

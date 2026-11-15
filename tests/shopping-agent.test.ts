@@ -155,6 +155,31 @@ test('known detail IDs require successful read evidence; invented ID never dispa
   assert.equal(result.calls, 2);
 });
 
+test('categories narrow a search as a UCP filter: with the model\'s words, alone, or applied by the page to every search', async () => {
+  const bodies: unknown[] = [];
+  const catalog = async (_path: string, body: unknown) => { bodies.push(body); return found; };
+  // The model names categories: each query of the batch carries them as filters.categories, and the label says so.
+  const named = await runShoppingTurn('Shoes and socks', [], script(search({ queries: ['sneaker', 'ankle'], categories: ['shoes', 'socks'] }), text()), catalog);
+  assert.deepEqual(bodies, [{ query: 'sneaker', filters: { categories: ['shoes', 'socks'] } }, { query: 'ankle', filters: { categories: ['shoes', 'socks'] } }]);
+  assert.deepEqual(named.results.map(row => row.query), ['sneaker · in shoes, socks', 'ankle · in shoes, socks']);
+  // Categories alone browse the whole category: an empty query with the filter.
+  bodies.length = 0;
+  const alone = await runShoppingTurn('Show me the shoes', [], script(search({ categories: ['shoes'] }), text()), catalog);
+  assert.deepEqual(bodies, [{ query: '', filters: { categories: ['shoes'] } }]); assert.deepEqual(alone.results.map(row => row.query), ['in shoes']);
+  // The page's filter reaches every search the model makes and is told to the model; the model's own categories win when given.
+  bodies.length = 0; let told = '';
+  await runShoppingTurn('a tee', [], async contents => { told = String(contents.at(-1)?.parts[0]?.text ?? told); return bodies.length ? text() : search({ query: 'tee' }); }, catalog, false, undefined, { categories: ['tops'] });
+  assert.deepEqual(bodies, [{ query: 'tee', filters: { categories: ['tops'] } }]);
+  assert.match(told, /limited the page to these categories: tops/);
+  bodies.length = 0;
+  await runShoppingTurn('a tee', [], script(search({ query: 'tee', categories: ['dresses'] }), text()), catalog, false, undefined, { categories: ['tops'] });
+  assert.deepEqual(bodies, [{ query: 'tee', filters: { categories: ['dresses'] } }]);
+  // Malformed category lists never reach the catalog.
+  for (const args of [{ categories: [] }, { categories: Array(7).fill('tops') }, { categories: ['<b>'] }, { query: 'tee', categories: 'tops' }])
+    await assert.rejects(runShoppingTurn('Find', [], script(search(args)), async () => { throw new Error('unexpected_read'); }));
+  await assert.rejects(runShoppingTurn('Find', [], script(search()), async () => { throw new Error('unexpected_read'); }, false, undefined, { categories: ['x'.repeat(41)] }));
+});
+
 test('unknown mutation tools and malformed/oversized arguments fail before dispatch', async () => {
   for (const args of [{ query: '' }, { query: 'x'.repeat(201) }, { queries: [] }, { queries: Array(6).fill('shirt') },
     { query: 'shirt', queries: ['shirt'] }, { query: 'shirt', secret: 'sentinel' }]) {
