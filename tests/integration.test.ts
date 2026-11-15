@@ -378,7 +378,9 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
       const port = await availablePort();
       const origin = `http://127.0.0.1:${port}`;
       api = apiServer(pool, { origin, issuer: 'https://identity.example/', scope, operatorSubjects: ['test'],
-        authenticate: async header => { if (header !== 'Bearer local-test-only') throw new AppError('unauthorized', 401); return { subject: 'test', client: 'test-client', scopes: ['catalog:read'] }; } });
+        // Both scopes, as this operator's token really carries: /admin/imports is read by the portal but counts as a write route,
+        // and the gate now holds a token to the scopes it reports.
+        authenticate: async header => { if (header !== 'Bearer local-test-only') throw new AppError('unauthorized', 401); return { subject: 'test', client: 'test-client', scopes: ['catalog:read', 'catalog:write'] }; } });
       await api.listen({ host: '127.0.0.1', port });
       const denied = await fetch(`${origin}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', connection: 'close' }, body: '{}' });
       assert.equal(denied.status, 400); assert.equal(denied.headers.get('www-authenticate'), null);

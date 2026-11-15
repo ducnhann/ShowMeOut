@@ -66,9 +66,11 @@ test('release controls, two-instance limits and isolated cold restore with dispa
     } };
   };
   const makeApi = (connection: typeof pool, guestShopping = false) => own(apiServer(connection, { origin: 'https://business.example', issuer: 'https://identity.example/', scope, guestShopping,
+    // The /admin gate asks for identity (no scope) and then holds the token to the scopes it was issued with, so the stub must
+    // report them: only "Bearer operator" carries catalog:write. The commerce routes still ask for their own scope.
     operatorSubjects: [owner.subject], authenticate: async (authorization, required) => {
       if (required === 'catalog:write' && authorization !== 'Bearer operator') throw new AppError('insufficient_scope', 403);
-      return { ...owner, scopes: [required] };
+      return { ...owner, scopes: required ? [required] : authorization === 'Bearer operator' ? ['catalog:read', 'catalog:write'] : ['catalog:read'] };
     }, ucp: { platformProfileUrl: platformUrl, platformProfile: platformProfile(true) },
     ucpCommerce: { retailer: adapter(), buyerSubject: owner.subject, clients: [owner.client] } }), value => value.close());
   let api: ReturnType<typeof apiServer> | undefined, secondApi: ReturnType<typeof apiServer> | undefined, guestApi: ReturnType<typeof apiServer> | undefined;
