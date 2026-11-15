@@ -73,11 +73,7 @@ TypeScript · Node 22.14–24 · pnpm 11.19.0 · Fastify 5 · PostgreSQL (embedd
 - A checkout waiting for the shopper's confirmation on the retailer page updates **by itself**: the web agent's cart panel polls `GET /shopping/status` every 4 seconds (and the moment the shopper returns to the tab) and reloads when a status changed, never while a message is being typed or quantities are edited; the MCP view re-reads the checkout with `get_checkout` every 4 seconds and turns into "Order placed". Both stop after about 15 minutes; the manual Refresh / Check order status buttons stay.
 - A cart with items from several shops is checked out **one shop at a time**: checking out one shop does not change the other shops' lines, prices or promotions, and a price change or stock problem at one shop does not block the others.
 
-**Demo billing (no payment is taken)**
-- Plans in `packages/contracts/billing.ts`: Free (0 VND, 2,000 AI requests and 20 orders a month, no paid extra usage), Starter (199,000 VND, 20,000 requests, 300 orders, then 10 VND per request and 2,000 VND per order) and Pro (990,000 VND, 200,000 requests, 3,000 orders, then 5 VND and 1,000 VND). Prices are illustrative. A month is a calendar month in Vietnam time.
-- The API counts every answered MCP and UCP request per channel and month (`usage_counters`, catalog migration `010-billing.sql`); orders come from the same confirmed-order rows as the sales report. A refused request (4xx, 5xx) is not billed.
-- Retailer Portal **Billing** page: plan, usage bars, estimate for the running month, plan switch (from next month) and issued invoices. A closed month is invoiced the first time billing is read after it ends, with its plan and prices copied in. The Overview lists usage at 80% of a limit and above.
-- `BILLING_ENFORCE=1` makes a plan without paid extra usage (Free) refuse AI requests with `quota_exceeded` (HTTP 402) once its included requests are used; by default it only warns.
+**Billing**: removed on 2026-11-15. The demo plans, usage counters and invoices (migration `010-billing.sql`) are dropped by `011-drop-billing.sql`; there is no Billing page, no `/admin/billing` route and no `BILLING_ENFORCE` setting.
 
 ## 6. MCP Apps view (the view inside the chat frame)
 

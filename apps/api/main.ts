@@ -17,8 +17,6 @@ function guestCleanupMinutes() {
   return value;
 }
 guestCleanupMinutes();
-const billingEnforce = process.env.BILLING_ENFORCE?.trim() ?? '';
-if (!['', '0', '1'].includes(billingEnforce)) throw new Error('BILLING_ENFORCE must be 1 (refuse AI requests over a Free plan\'s included amount) or 0');
 const scope = ScopeSchema.parse({ tenant: process.env.TENANT_ID, environment: process.env.APP_ENVIRONMENT });
 const operatorSubjects=process.env.AUTH_OPERATOR_SUBJECTS?.split(',').map(value=>value.trim()).filter(Boolean);
 if(!operatorSubjects?.length)throw new Error('AUTH_OPERATOR_SUBJECTS binding to this retailer scope is required');
@@ -46,7 +44,6 @@ const app = apiServer(pool, { scope, operatorSubjects, origin: PUBLIC_ORIGIN, is
     clients: [] } : undefined,
   // Secret-filtered: route pattern, status, timing, error code and MCP method/tool name only (see RequestLogEntry).
   guestCleanupMinutes: guestCleanupMinutes(),
-  billingEnforced: billingEnforce === '1',
   requestLog: entry => console.log(JSON.stringify(entry)) });
 await app.listen({ host: '127.0.0.1', port: 3100 });
 console.log('ShowMeOut API listening on loopback:3100; put the configured HTTPS proxy in front');

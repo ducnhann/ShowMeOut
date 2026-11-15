@@ -10,7 +10,6 @@ import { clientSession, registerClientLogin, requireClientSession, type LoginCon
 import { portalPage, type PortalState } from './view.ts';
 import {loadOperations} from './operations-view.ts';
 import {CheckoutPolicySchema,CheckoutPolicyWriteSchema,recipientFields} from '../../packages/contracts/retailer-policy.ts';
-import {BillingSchema} from '../../packages/contracts/billing.ts';
 import {StorePoliciesSchema,StorePoliciesWriteSchema,storePolicyLimits} from '../../packages/contracts/store-policies.ts';
 
 const sourceSchema=z.object({state:z.enum(['connected','unavailable','not_configured']),origin:z.string().optional(),fields:z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/)).max(100),total:z.number().optional(),revision:z.number().optional(),checkedAt:z.string().optional()});
@@ -63,7 +62,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   };
   const save=(owner:string,state:PortalState)=>journal.db.prepare('INSERT INTO portal_drafts VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET state=excluded.state').run(owner,JSON.stringify(state));
   const busy=new Set<string>();
-  for(const route of ['/','/catalog','/imports','/orders','/checkout','/channels','/policies','/operations','/billing'])app.get(route,async(request,reply)=>{
+  for(const route of ['/','/catalog','/imports','/orders','/checkout','/channels','/policies','/operations'])app.get(route,async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
     if(!session)return reply.redirect('/login');
     // Every page verifies backend operator authorization.
@@ -81,13 +80,11 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const sales=route==='/'?SalesSchema.parse(await call(session.accessToken,'/admin/sales?days='+(query.days??'7'))):undefined;
     const orders=route==='/orders'?ordersSchema.parse(await call(session.accessToken,'/admin/orders?'+new URLSearchParams(Object.entries({days:query.days??'7',channel:query.channel,status:query.status,seller:query.seller}).filter((entry):entry is [string,string]=>Boolean(entry[1]))))):undefined;
     const operations=route==='/operations'?await loadOperations(path=>call(session.accessToken,path)):undefined;
-    // The Overview only adds a usage warning, so an unreadable billing response leaves it out there.
-    const billing=route==='/billing'?BillingSchema.parse(await call(session.accessToken,'/admin/billing')):route==='/'?await optional('/admin/billing',BillingSchema):undefined;
-    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy,channels,sales,undefined,orders,storePolicies,operations,billing));
+    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy,channels,sales,undefined,orders,storePolicies,operations));
   });
   // Store policy text is longer than other form fields; URL-encoded Vietnamese text takes up to nine bytes per character.
   app.post('/actions/:action',{bodyLimit:131072},async(request,reply)=>{
-    const action=z.enum(['preview','approve','import','checkout-policy','channels','store-policies','billing-plan']).parse((request.params as {action:string}).action);
+    const action=z.enum(['preview','approve','import','checkout-policy','channels','store-policies']).parse((request.params as {action:string}).action);
     const body=z.record(z.string(),z.string().max(action==='store-policies'?storePolicyLimits.shipping*2:200)).parse(request.body);
     const session=requireClientSession(journal,request,body.csrf,'operator');
     if(busy.has(session.owner))throw new AppError('action_in_progress',409);
@@ -97,11 +94,6 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
         if(Object.keys(body).some(key=>!['csrf','expectedRevision','claude','web_agent'].includes(key))||['claude','web_agent'].some(key=>body[key]!==undefined&&body[key]!=='on'))throw new AppError('invalid_input');
         ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels','PUT',{expectedRevision:Number(body.expectedRevision),channels:{claude:body.claude==='on',web_agent:body.web_agent==='on'}}));
         return reply.redirect('/channels#channel-settings');
-      }
-      if(action==='billing-plan'){
-        const plan=z.object({csrf:z.string(),plan:z.enum(['free','starter','pro'])}).strict().parse(body).plan;
-        BillingSchema.parse(await call(session.accessToken,'/admin/billing/plan','PUT',{plan}));
-        return reply.redirect('/billing#plans');
       }
       if(action==='store-policies'){
         const rows=Array.from({length:storePolicyLimits.faq},(_,index)=>index);
@@ -160,7 +152,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       const mappings=await attempt('/admin/mappings',z.object({mappings:z.array(z.object({id:z.string().uuid(),definition:MappingSchema,approved_at:z.string()})).max(20)}));
       return reply.code(status).type('text/html').send(portalPage('/catalog',session,load(session.owner),source,imports,mappings?.mappings??[],code,undefined,undefined,undefined,failedAction));
     }
-    reply.code(status).type('text/html').send(portalPage(request.url==='/actions/checkout-policy'?'/checkout':request.url==='/actions/channels'?'/channels':request.url==='/actions/store-policies'?'/policies':request.url==='/actions/billing-plan'?'/billing':'/error',undefined,{},{state:'unavailable',fields:[]},undefined,[],code));
+    reply.code(status).type('text/html').send(portalPage(request.url==='/actions/checkout-policy'?'/checkout':request.url==='/actions/channels'?'/channels':request.url==='/actions/store-policies'?'/policies':'/error',undefined,{},{state:'unavailable',fields:[]},undefined,[],code));
   });
   return app;
 }

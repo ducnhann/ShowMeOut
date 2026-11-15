@@ -41,7 +41,7 @@ test('operations summary is an operator read with hashed actors and exact rate-l
     assert.match(page.body,/deployment administrator action/);
     for(const secret of ['portal-fixture:operator','limited-client',f.token])assert(!page.body.includes(secret));
     assert.doesNotMatch(page.body,/action="\/actions\//);
-    assert.match(page.body,/<a href="\/channels" >AI channels<\/a><a href="\/policies" >Store policies<\/a><a href="\/operations" aria-current="page">Operations<\/a><a href="\/billing" >Billing<\/a><\/nav>/);
+    assert.match(page.body,/<a href="\/channels" >AI channels<\/a><a href="\/policies" >Store policies<\/a><a href="\/operations" aria-current="page">Operations<\/a><\/nav>/);
   }finally{await f.close();}
 });
 

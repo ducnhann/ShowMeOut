@@ -104,7 +104,6 @@ try {
     checkoutPolicy:retailerCheckoutPolicy(retailerOrigin,retailerToken,true),storePolicies:retailerStorePolicies(retailerOrigin,retailerToken,true),
     commerce: commerceEnabled ? { retailer: commerceRetailer! } : undefined,
     ucpCommerce: ucpCommerceEnabled ? { retailer: commerceRetailer!, clients: [] } : undefined,
-    billingEnforced: process.env.BILLING_ENFORCE?.trim() === '1',
     requestLog: entry => console.log(JSON.stringify(entry)) });
   await api.listen({ host: '127.0.0.1', port: 3100 });
   // The operator portal runs with the stack, so its Auth0 sign-in is there on the portal's own HTTPS origin (not on 127.0.0.1:3201).

@@ -25,7 +25,6 @@ import { requireChannel } from './retailer-settings.ts';
 import { registerRetailerAdmin } from './retailer-admin.ts';
 import { operationsSummary } from './operations-summary.ts';
 import { REQUEST_LIMIT_PER_MINUTE } from '../../packages/contracts/operations.ts';
-import { billing, meterUsage, requestQuotaReached, setPlan } from './billing.ts';
 
 // One line per HTTP request, safe to keep: the route pattern (never the query or IDs), status, timing, error code and, for /mcp,
 // the JSON-RPC method and tool name. Arguments, shoppingSession, continuation URLs, Authorization, cookies and buyer data are
@@ -70,8 +69,6 @@ export type ApiConfig = {
   requestLog?: (entry: RequestLogEntry) => void;
   // Minutes between deletions of idle guest shopping while the server runs (default 15; 0 turns the timer off).
   guestCleanupMinutes?: number;
-  // Demo billing: refuse AI channel requests once a plan without paid extra usage (Free) has used its included requests.
-  billingEnforced?: boolean;
 };
 export function apiServer(pool: Pool, config: ApiConfig) {
   ScopeSchema.parse(config.scope);
@@ -80,17 +77,6 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   const verifiedAdmins=new WeakMap<FastifyRequest,Principal>();
   const adminPrincipal=(request:FastifyRequest)=>{const principal=verifiedAdmins.get(request);if(!principal)throw new AppError('operator_not_bound',403);return principal;};
   const guestRoute = (url: string) => url.split('?')[0] === '/mcp' || Boolean(config.guestShopping && config.ucpCommerce && url.startsWith('/ucp/'));
-  // The AI channel a request is billed to: Claude through MCP, the web agent through UCP.
-  const billedChannel = (url: string) => url.split('?')[0] === '/mcp' ? 'claude' as const : url.startsWith('/ucp/') ? 'web_agent' as const : undefined;
-  // Only answered requests are billed: a refusal (bad input, closed channel, rate or quota limit) or a server error is not.
-  const billable = (status: number) => status < 400;
-  const meter = (request: FastifyRequest, status: number, searches: number) => {
-    const channel = billedChannel(request.url);
-    if (!channel || !billable(status)) return;
-    // Counting never fails the shopper's request; a lost count is reported in the request log.
-    return meterUsage(pool, config.scope, channel, searches).catch(() => config.requestLog?.({ at: new Date().toISOString(), id: request.id, method: request.method,
-      route: request.routeOptions.url ?? '(unmatched)', status, ms: 0, error: 'usage_meter_failed' }));
-  };
   const app = Fastify({ logger: false, bodyLimit: 65536, requestTimeout: 10000, trustProxy: false, genReqId: () => randomUUID() });
   const errorCodes = new WeakMap<FastifyRequest, string>(); const loggedInHandler = new WeakSet<FastifyRequest>();
   const startedAt = new WeakMap<FastifyRequest, number>();
@@ -119,7 +105,6 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     app.addHook('onRequest', async request => { startedAt.set(request, performance.now()); });
     app.addHook('onResponse', async (request, reply) => { if (!loggedInHandler.has(request)) log(request, reply.statusCode); });
   }
-  app.addHook('onResponse', async (request, reply) => { if (request.url.startsWith('/ucp/')) await meter(request, reply.statusCode, request.routeOptions.url === '/ucp/catalog/search' ? 1 : 0); });
   boundHttpWork(app, url => url.split('?')[0] === '/mcp' || Boolean(config.guestShopping && url.startsWith('/ucp/')));
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
@@ -130,14 +115,13 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     // gets 405 rather than a parse error and a GET does not hold a stream open that tunnels without SSE support would break.
     if (request.url.split('?')[0] === '/mcp' && request.method !== 'POST') return reply.code(405).header('allow', 'POST').send({ error: 'method_not_allowed' });
     if (request.url.startsWith('/.well-known/') || request.url === '/health' || request.url === '/ready') return;
-    if (config.billingEnforced && billedChannel(request.url) && await requestQuotaReached(pool, config.scope)) throw new AppError('quota_exceeded', 402);
     const publicCatalog = Boolean(config.ucp && (request.url.startsWith('/ucp/catalog/') || request.url.split('?')[0] === '/ucp/store-policies'));
     if (guestRoute(request.url)) { await admitShopping(pool, config.scope, request.ip, request.url.split('?')[0] === '/mcp' ? 'mcp' : ucpGuestClient(config.ucp!.platformProfileUrl), 'request'); return; }
     if (!publicCatalog && !request.headers.authorization) throw new AppError('unauthorized', 401);
     const path=request.url.split('?')[0]!;
     if(/^\/admin(?:\/|$)/.test(path)){
       if(!operators.size)throw new AppError('operator_binding_required',403);
-      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/store-policies','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/operations-summary','/admin/billing'].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
+      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/store-policies','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/operations-summary'].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
       const principal=await config.authenticate(request.headers.authorization,read?'catalog:read':'catalog:write');
       if(!operators.has(principal.subject))throw new AppError('operator_not_bound',403);
       verifiedAdmins.set(request,principal);
@@ -213,16 +197,6 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       quarantineReasons: (await db.query(`SELECT q.reason,count(*)::int AS count FROM quarantine q
         WHERE q.import_id=(SELECT id FROM imports ORDER BY created_at DESC LIMIT 1) GROUP BY q.reason ORDER BY count DESC,q.reason LIMIT 50`)).rows }));
   });
-  app.get('/admin/billing', async request => {
-    adminPrincipal(request);
-    z.object({}).strict().parse(request.query);
-    return billing(pool, config.scope, { enforced: Boolean(config.billingEnforced) });
-  });
-  app.put('/admin/billing/plan', async request => {
-    const principal = adminPrincipal(request);
-    await setPlan(pool, config.scope, request.body, `${principal.client}:${principal.subject}`);
-    return billing(pool, config.scope, { enforced: Boolean(config.billingEnforced) });
-  });
   registerRetailerAdmin(app,pool,config.scope,adminPrincipal,config.catalogSource,config.checkoutPolicy,config.storePolicies);
   app.route({ method: ['GET','POST','DELETE'], url: '/mcp', handler: async (request, reply) => {
     // The server version names the view too, for hosts that key their cached views by server version rather than by URI.
@@ -296,7 +270,6 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       await server.close();
       // The reply is hijacked, so Fastify's onResponse hook does not cover it; log here once the transport has answered.
       if (config.requestLog) { loggedInHandler.add(request); log(request, reply.raw.statusCode, { rpc: rpcCalls(request.body), ...(toolErrors.length ? { toolErrors } : {}) }); }
-      await meter(request, reply.raw.statusCode, rpcCalls(request.body).filter(call => call.tool === 'search_products').length);
     }
   } });
   if (config.ucp) registerUcp(app, pool, config.scope, origin.origin, config.ucp, Boolean(config.ucpCommerce));
