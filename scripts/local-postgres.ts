@@ -81,7 +81,21 @@ export async function localPostgres(snapshot?: { directory: string; password: st
 // holding its (random, never committed) password and the retailer token. The first start creates it; later starts only reopen
 // it and re-run the idempotent migrations, so retailer data, carts, orders and the operator's channel settings are kept.
 // Pass reset to delete everything and start over. Only for local development: .cache is ignored by git.
-export type LiveState = { password: string; retailerToken: string };
+// Where a live stack keeps its saved databases. LIVE_DATA_DIR lets a second retailer (another TENANT_ID) keep its own data next to
+// the main one. --reset deletes this folder, so it must be a subfolder of .cache, never .cache itself or anything outside it; an
+// empty-catalog stack must also never reuse the main stack's .cache/live.
+export function liveDataRoot(raw: string | undefined, options: { emptyCatalog?: boolean; cwd?: string } = {}) {
+  const cache = path.resolve(options.cwd ?? '.', '.cache'); const main = path.join(cache, 'live');
+  const value = raw?.trim(); if (!value) {
+    if (options.emptyCatalog) throw new Error('An empty-catalog stack needs its own LIVE_DATA_DIR (for example .cache/live-demo-tenant)');
+    return main;
+  }
+  const root = path.resolve(options.cwd ?? '.', value); const inside = path.relative(cache, root);
+  if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) throw new Error('LIVE_DATA_DIR must be a folder inside .cache');
+  if (options.emptyCatalog && root === main) throw new Error('An empty-catalog stack cannot use the main .cache/live data');
+  return root;
+}
+export type LiveState ={ password: string; retailerToken: string };
 export const parseLiveState = (text: string): LiveState | undefined => {
   try {
     const value = JSON.parse(text) as Partial<LiveState>;

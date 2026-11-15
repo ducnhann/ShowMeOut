@@ -206,7 +206,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!CLIENT_ORIGIN || !BUSINESS_PROFILE_URL) throw new Error('Demo client HTTPS origins are required');
   const enabled = process.env.UCP_COMMERCE_DEMO === 'enabled';
   const app = await demoClient({ origin: CLIENT_ORIGIN.trim(), businessProfileUrl: BUSINESS_PROFILE_URL.trim(),
-    guestShopping: enabled });
+    guestShopping: enabled, journalPath: process.env.CLIENT_JOURNAL_PATH?.trim() || undefined });
   await app.listen({ host: '127.0.0.1', port: 3200 });
   console.log('ShowMeOut UCP demo client listening on loopback:3200');
   for (const signal of ['SIGINT','SIGTERM'] as const) process.once(signal, () => { void app.close(); });

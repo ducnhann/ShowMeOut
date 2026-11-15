@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { localPostgres, persistentPostgres } from './local-postgres.ts';
+import { liveDataRoot, localPostgres, persistentPostgres } from './local-postgres.ts';
 import { database, scoped } from '../apps/api/db.ts';
 import { authenticator } from '../apps/api/auth.ts';
 import { apiServer } from '../apps/api/server.ts';
@@ -56,14 +56,19 @@ if (ucpCommerceEnabled && !ucp) throw new Error('UCP_COMMERCE_DEMO requires a pl
 const fresh = process.argv.includes('--fresh') || process.env.LIVE_FRESH === '1';
 const reset = process.argv.includes('--reset') || process.env.LIVE_RESET === '1';
 if (fresh && reset) throw new Error('Use either --fresh or --reset, not both');
-const pg = fresh ? await localPostgres() : await persistentPostgres({ reset });
+// LIVE_EMPTY_CATALOG=1 starts a retailer that has no catalog yet: no mapping is approved and nothing is imported until the operator
+// does it in the portal (source preview, mapping, import, channels). The retailer's own source still holds its products.
+const emptyCatalog = process.env.LIVE_EMPTY_CATALOG === '1';
+const dataRoot = liveDataRoot(process.env.LIVE_DATA_DIR, { emptyCatalog });
+console.log(`Retailer tenant ${scope.tenant} (${scope.environment}); ${emptyCatalog ? 'catalog starts empty, import it from the portal' : 'catalog imported at start'}; data in ${fresh ? 'a disposable database' : dataRoot}.`);
+const pg = fresh ? await localPostgres() : await persistentPostgres({ root: dataRoot, reset });
 console.log(fresh ? 'Database: disposable (--fresh); it is not kept.'
-  : `Database: saved in .cache/live (${'created' in pg && pg.created ? 'new' : 'reused'}). Use --reset to start over.`);
+  : `Database: saved in ${dataRoot} (${'created' in pg && pg.created ? 'new' : 'reused'}). Use --reset to start over.`);
 if (Boolean(process.env.DEMO_BUYER_SUBJECT) !== Boolean(process.env.DEMO_BUYER_SECRET)) throw new Error('Set both optional retailer buyer credentials or neither');
 const pool = database(pg.databaseUrl); const retailerDb = database(pg.retailerUrl);
 const retailerToken = 'retailerToken' in pg && typeof pg.retailerToken === 'string' ? pg.retailerToken : randomUUID();
 const retailer = retailerServer(retailerDb, retailerToken, { hostedOrigin: anyCommerce ? hostedOrigin : undefined });
-let api: ReturnType<typeof apiServer> | undefined; let portal: Awaited<ReturnType<typeof retailerPortal>> | undefined; let refresh: NodeJS.Timeout | undefined; let refreshing = false;
+let api: ReturnType<typeof apiServer> | undefined; let portal: Awaited<ReturnType<typeof retailerPortal>> | undefined; let refresh: NodeJS.Timeout | undefined; let importPoll: NodeJS.Timeout | undefined; let refreshing = false;
 try {
   // The first start seeds the fixture. A saved database keeps its retailer data; only a changed fixture (for example a new
   // RETAILER_HOSTED_ORIGIN in the picture addresses, or the English catalog) is added as the next snapshot revision. Its items
@@ -83,9 +88,15 @@ try {
   // A saved database keeps the mapping the operator approved in the portal; the bootstrap mapping is only for an empty scope.
   const kept = fresh || ('created' in pg && pg.created) ? undefined
     : await scoped(pool, scope, async db => (await db.query('SELECT id FROM mappings ORDER BY approved_at DESC LIMIT 1')).rows[0]?.id as string | undefined);
-  const mapping = kept ?? await approveMapping(pool, scope, mappingDefinition, 'local-live-bootstrap');
-  await enqueueImport(pool, scope, mapping);
-  await runImportJob(pool, scope, source.origin, source.token, true);
+  const mapping = kept ?? (emptyCatalog ? undefined : await approveMapping(pool, scope, mappingDefinition, 'local-live-bootstrap'));
+  if (mapping) {
+    await enqueueImport(pool, scope, mapping);
+    await runImportJob(pool, scope, source.origin, source.token, true);
+  }
+  // An empty-catalog stack follows the operator: the refresh uses the newest approved mapping (none yet: nothing to refresh).
+  const latestMapping = async () => emptyCatalog
+    ? await scoped(pool, scope, async db => (await db.query('SELECT id FROM mappings ORDER BY approved_at DESC LIMIT 1')).rows[0]?.id as string | undefined)
+    : mapping;
   const authenticate = authenticator({ issuer: AUTH_ISSUER, audience: AUTH_AUDIENCE,
     clients: AUTH_CLIENT_IDS.split(',').map(value => value.trim()).filter(Boolean) });
   const commerceRetailer = anyCommerce ? retailerOperations(retailerOrigin, retailerToken, true, hostedOrigin!) : undefined;
@@ -112,15 +123,27 @@ try {
   refresh = setInterval(async () => {
     if (refreshing) return;
     refreshing = true;
-    try { await enqueueImport(pool, scope, mapping); await runImportJob(pool, scope, source.origin, source.token, true); }
+    try {
+      const current = await latestMapping();
+      if (current) { await enqueueImport(pool, scope, current); await runImportJob(pool, scope, source.origin, source.token, true); }
+    }
     catch (error) { console.error(error instanceof Error ? error.message : 'catalog_refresh_failed'); }
     finally { refreshing = false; }
   }, 5 * 60 * 1000);
+  // The portal's Import button only queues a job. An empty-catalog stack runs queued jobs within seconds so the demo does not
+  // wait for the five-minute refresh; it shares the refresh's guard, so the two never run at once.
+  if (emptyCatalog) importPoll = setInterval(async () => {
+    if (refreshing) return;
+    refreshing = true;
+    try { const result = await runImportJob(pool, scope, source.origin, source.token, true); if (result) console.log(JSON.stringify(result)); }
+    catch (error) { console.error(error instanceof Error ? error.message : 'import_failed'); }
+    finally { refreshing = false; }
+  }, 3000);
   console.log('ShowMeOut is ready on http://127.0.0.1:3100 for the configured HTTPS tunnel. Press Ctrl+C to stop.');
   await new Promise<void>(resolve => {
     process.once('SIGINT', resolve); process.once('SIGTERM', resolve);
   });
 } finally {
-  if (refresh) clearInterval(refresh);
+  if (refresh) clearInterval(refresh); if (importPoll) clearInterval(importPoll);
   await portal?.close(); await api?.close(); await retailer.close(); await pool.end(); await retailerDb.end(); await pg.postgres.stop();
 }

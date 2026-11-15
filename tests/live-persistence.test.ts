@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
-import { persistentPostgres, parseLiveState } from '../scripts/local-postgres.ts';
+import { liveDataRoot, persistentPostgres, parseLiveState } from '../scripts/local-postgres.ts';
 import { database } from '../apps/api/db.ts';
 
 test('live state file: only a complete state with a real password and token is accepted', () => {
@@ -11,6 +11,17 @@ test('live state file: only a complete state with a real password and token is a
   assert.deepEqual(parseLiveState(JSON.stringify(good)), good);
   for (const bad of ['', 'not json', '{}', JSON.stringify({ ...good, password: 'short' }), JSON.stringify({ ...good, retailerToken: 'short' }), JSON.stringify({ password: 1, retailerToken: 2 })])
     assert.equal(parseLiveState(bad), undefined, bad);
+});
+
+test('live data folder: a second retailer keeps its own folder inside .cache, and reset can never reach outside it', () => {
+  const cwd = path.resolve('repo-root'); const cache = path.join(cwd, '.cache');
+  assert.equal(liveDataRoot(undefined, { cwd }), path.join(cache, 'live'));
+  assert.equal(liveDataRoot('  ', { cwd }), path.join(cache, 'live'));
+  assert.equal(liveDataRoot('.cache/live-demo-tenant', { cwd, emptyCatalog: true }), path.join(cache, 'live-demo-tenant'));
+  for (const bad of ['.', '.cache', '..', '../elsewhere', '.cache/../src', path.resolve('/tmp/x')])
+    assert.throws(() => liveDataRoot(bad, { cwd }), /inside \.cache/, bad);
+  assert.throws(() => liveDataRoot('.cache/live', { cwd, emptyCatalog: true }), /cannot use the main/);
+  assert.throws(() => liveDataRoot(undefined, { cwd, emptyCatalog: true }), /its own LIVE_DATA_DIR/);
 });
 
 test('persistent live database: data and retailer token survive a restart, and reset starts clean', { timeout: 240000 }, async () => {
