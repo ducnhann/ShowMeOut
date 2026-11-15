@@ -139,8 +139,9 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       if(!operators.size&&!superAdmins.size)throw new AppError('operator_binding_required',403);
       // Asking for access, and reading one's own standing, are the only routes an unapproved signed-in person may use.
       const selfRoute=(request.method==='GET'&&path==='/admin/access')||(request.method==='POST'&&path==='/admin/access/request');
-      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/store-policies','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/operations-summary','/admin/access','/admin/operators','/admin/operators/history'].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
-      const principal=await config.authenticate(request.headers.authorization,read?'catalog:read':'catalog:write');
+      // Identity only: Auth0 proves who this is, and the operators table says what they may do. A new Auth0 account has no role
+      // there, so demanding an Auth0 permission here would keep an approved operator out of their own workspace.
+      const principal=await config.authenticate(request.headers.authorization,'');
       await seedOnce();
       const standing=await operatorAccess(pool,config.scope,principal.subject);
       if(!selfRoute&&standing?.state!=='approved')throw new AppError('operator_not_bound',403);

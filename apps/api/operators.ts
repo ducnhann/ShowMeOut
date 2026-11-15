@@ -38,9 +38,17 @@ export async function seedOperators(pool: Pool, scope: Scope, seeds: { operators
     for (const [subject, role] of rows) {
       if (seen.has(subject)) continue;
       seen.add(subject);
-      const result = await db.query(`INSERT INTO operators(tenant_id,environment,subject,role,state,decided_at,decided_by)
-        VALUES($1,$2,$3,$4,'approved',now(),'deployment-configuration') ON CONFLICT(tenant_id,environment,subject) DO NOTHING`,
-      [scope.tenant, scope.environment, subject, role]);
+      // A configured super admin is always made one, even if the row already exists as a plain operator: the deployment's own
+      // configuration is the trust root, and without this nobody could ever approve anyone. A plain operator is only ever
+      // inserted, so a revocation decided in the portal survives a restart.
+      const result = role === 'super_admin'
+        ? await db.query(`INSERT INTO operators(tenant_id,environment,subject,role,state,decided_at,decided_by)
+            VALUES($1,$2,$3,'super_admin','approved',now(),'deployment-configuration')
+            ON CONFLICT(tenant_id,environment,subject) DO UPDATE SET role='super_admin',state='approved',decided_at=now(),decided_by='deployment-configuration'
+            WHERE operators.role<>'super_admin' OR operators.state<>'approved'`, [scope.tenant, scope.environment, subject])
+        : await db.query(`INSERT INTO operators(tenant_id,environment,subject,role,state,decided_at,decided_by)
+            VALUES($1,$2,$3,'operator','approved',now(),'deployment-configuration') ON CONFLICT(tenant_id,environment,subject) DO NOTHING`,
+        [scope.tenant, scope.environment, subject]);
       written += result.rowCount ?? 0;
     }
     return written;

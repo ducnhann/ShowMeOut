@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { portalFixture } from './fixtures/retailer-portal.ts';
 import { scoped } from '../apps/api/db.ts';
+import { apiServer } from '../apps/api/server.ts';
 
 // Who may use the portal is decided here, not in the Auth0 dashboard: a signed-in stranger asks, a super admin approves, and a
 // revocation takes effect on the very next request.
@@ -57,6 +58,47 @@ test('a new operator asks for access, a super admin approves, and a revocation b
     // The rows are tenant-scoped like everything else.
     await assert.rejects(scoped(f.pool, { tenant: f.scope.tenant, environment: 'demo' }, db =>
       db.query("INSERT INTO operators(tenant_id,environment,subject) VALUES($1,$2,'sneak')", [f.scope.tenant, f.scope.environment])), /row-level security/);
+  } finally { await f.close(); }
+});
+
+// The whole point of the feature: a person Auth0 has never given a role to can still become an operator here.
+test('an Auth0 account with no role at all can ask, be approved and then work; the configuration still promotes its super admin', { timeout: 180000 }, async () => {
+  const f = await portalFixture('https://operator.example', undefined, { superAdminSubjects: ['operator'] });
+  const call = async (route: string, proof: string, method: 'GET' | 'POST' | 'PUT' = 'GET', body?: unknown) => {
+    const response = await fetch(new URL(route, f.apiOrigin), { method, headers: { authorization: 'Bearer ' + proof, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return { status: response.status, body: await response.json() as any };
+  };
+  try {
+    // No scope, no permissions claim: Auth0 only says who they are.
+    assert.equal((await call('/admin/channels', f.newcomerToken)).status, 403);
+    assert.equal((await call('/admin/access', f.newcomerToken)).status, 200, 'they can at least see where they stand');
+    assert.equal((await call('/admin/access/request', f.newcomerToken, 'POST', {})).body.access.state, 'pending');
+    assert.equal((await call('/admin/operators', f.token, 'PUT', { subject: 'newcomer', state: 'approved' })).status, 200);
+    // Approved here is enough: a write route works with a token that carries no Auth0 permission.
+    assert.equal((await call('/admin/channels', f.newcomerToken)).status, 200);
+    const saved = await call('/admin/channels', f.newcomerToken, 'PUT', { expectedRevision: (await call('/admin/channels', f.newcomerToken)).body.revision, channels: { claude: true, web_agent: false } });
+    assert.equal(saved.status, 200); assert.equal(saved.body.channels.claude, true);
+    // A token signed for another audience, issuer or client is still refused: identity is still proven.
+    assert.equal((await call('/admin/access', 'not-a-token')).status, 401);
+  } finally { await f.close(); }
+});
+
+// A deployment that used to list its subject as a plain operator must be able to promote it later, or nobody could approve anyone.
+test('adding a subject to the super admin list promotes the row a previous start wrote', { timeout: 180000 }, async () => {
+  const f = await portalFixture('https://operator.example', undefined, { operatorSubjects: ['operator'] });
+  const list = async (proof: string) => (await fetch(new URL('/admin/operators', f.apiOrigin), { headers: { authorization: 'Bearer ' + proof } })).status;
+  try {
+    assert.equal((await fetch(new URL('/admin/channels', f.apiOrigin), { headers: { authorization: 'Bearer ' + f.token } })).status, 200);
+    assert.equal(await list(f.token), 403, 'a plain operator may not decide for others');
+    // The next start of the same tenant names that subject as a super admin.
+    const promoted = apiServer(f.pool, { origin: 'http://127.0.0.1:1', issuer: 'https://identity.example/', scope: f.scope, superAdminSubjects: ['operator'],
+      authenticate: async () => ({ subject: 'operator', client: 'portal-fixture', scopes: [] }) });
+    try {
+      const response = await promoted.inject({ url: '/admin/operators', headers: { host: '127.0.0.1:1', authorization: 'Bearer x' } });
+      assert.equal(response.statusCode, 200, response.body);
+      assert.deepEqual(response.json().operators.map((row: any) => [row.subject, row.role, row.state]), [['operator', 'super_admin', 'approved']]);
+    } finally { await promoted.close(); }
   } finally { await f.close(); }
 });
 

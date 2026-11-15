@@ -72,7 +72,9 @@ export async function portalFixture(portalOrigin='https://operator.example',chec
         return reply.header('set-cookie',`__Host-smo_operator=${raw}; Path=/; Secure; HttpOnly; SameSite=Lax`).redirect('/catalog');
       });},
       remote:boundedRemote});
-    return {portal,api,pool,scope,admin,apiCall,token,foreignToken,readToken,sourceToken,csrf,sourceOrigin,journalPath,close,wireReads,checkoutRetailer,checkoutDb,checkoutOrigin,checkoutProof,apiOrigin,pg,
+    // A brand-new Auth0 account carries no role, so its token has no scope and no permissions claim: identity only.
+    const newcomerToken=await new SignJWT({sub:'newcomer',azp:'portal-fixture'}).setProtectedHeader({alg:'RS256',kid:'fixture'}).setIssuer('https://identity.example/').setAudience(audience).setIssuedAt().setExpirationTime('30m').sign(keys.privateKey);
+    return {portal,api,pool,scope,admin,apiCall,token,foreignToken,readToken,newcomerToken,sourceToken,csrf,sourceOrigin,journalPath,close,wireReads,checkoutRetailer,checkoutDb,checkoutOrigin,checkoutProof,apiOrigin,pg,
       worker:async()=>{now+=300001;return runImportJob(pool,scope,sourceOrigin,sourceToken,true);}};
   }catch(error){await close();throw error;}
 }
