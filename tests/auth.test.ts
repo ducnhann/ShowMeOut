@@ -12,7 +12,12 @@ test('every admin route binds an otherwise valid operator subject to the configu
   const issue=(sub:string)=>new SignJWT({sub,azp:'portal',scope:'catalog:read catalog:write',permissions:['catalog:read','catalog:write']})
     .setProtectedHeader({alg:'RS256',kid:'operator-test'}).setIssuer('https://identity.example/').setAudience('https://api.example/mcp').setIssuedAt().setExpirationTime('5m').sign(keys.privateKey);
   const foreign=await issue('foreign-operator');assert.equal((await authenticate('Bearer '+foreign,'catalog:write')).subject,'foreign-operator');
-  let databaseWork=0;const pool={connect:async()=>{databaseWork++;throw new Error('admin denial must precede DB work');}} as unknown as Pool;
+  // Portal access now lives in the database, so the gate reads the operators table (and seeds the configured subjects) before it
+  // can refuse. Nothing else may be touched: this client answers those statements and records every query, so any catalog,
+  // mapping or import work by a subject that is not an approved operator shows up here as a failure.
+  const statements:string[]=[];
+  const client={query:async(text:string)=>{statements.push(text);return {rows:[],rowCount:0};},release:()=>{}};
+  let databaseWork=0;const pool={connect:async()=>{databaseWork++;return client;}} as unknown as Pool;
   const config={origin:'https://api.example',issuer:'https://identity.example/',scope:{tenant:'00000000-0000-4000-8000-000000000001',environment:'test' as const},authenticate,operatorSubjects:['retailer-operator']};
   const app=apiServer(pool,config);
   try{
@@ -21,13 +26,17 @@ test('every admin route binds an otherwise valid operator subject to the configu
     }
     for(const url of ['/admin/imports/00000000-0000-4000-8000-000000000003','/admin/mappings/00000000-0000-4000-8000-000000000003','/admin/future'])assert.equal((await app.inject({url,headers:{host:'api.example',authorization:'Bearer '+foreign}})).statusCode,403,url);
     for(const method of ['GET','PUT'] as const)assert.equal((await app.inject({method,url:'/admin/checkout-policy',headers:{host:'api.example',authorization:'Bearer '+foreign},...(method==='PUT'?{payload:{}}:{})})).statusCode,403);
-    assert.equal(databaseWork,0);
+    assert(databaseWork>0,'the gate reads who may act');
+    const touched=statements.filter(text=>!/^(BEGIN|COMMIT|ROLLBACK)$/.test(text)&&!text.includes('set_config')&&!text.includes('operators'));
+    assert.deepEqual(touched,[],'a refused operator reaches nothing but the access lookup');
   }finally{await app.close();}
+  // Configuration that names nobody still refuses before any database work at all.
+  statements.length=0;databaseWork=0;
   const unbound=apiServer(pool,{...config,operatorSubjects:undefined});
   try{assert.equal((await unbound.inject({url:'/admin/capabilities',headers:{host:'api.example',authorization:'Bearer '+await issue('retailer-operator')}})).statusCode,403);assert.equal(databaseWork,0);}finally{await unbound.close();}
 });
 
-test('JWT auth verifies issuer, audience, client, expiry, scope and user permission', async () => {
+test('JWT auth verifies issuer, audience, client and expiry; a scope is checked when one is asked for, and identity alone when it is not', async () => {
   const keys = await generateKeyPair('RS256');
   const jwk = await exportJWK(keys.publicKey); jwk.kid = 'test';
   const auth = authenticator({ issuer: 'https://identity.example/', audience: 'https://demo.example/mcp', clients: ['claude'] }, createLocalJWKSet({ keys: [jwk] }));
@@ -41,6 +50,14 @@ test('JWT auth verifies issuer, audience, client, expiry, scope and user permiss
   for (const claims of [{ azp: 'foreign' }, { gty: 'client-credentials' }]) await assert.rejects(auth(`Bearer ${await issue(claims)}`, 'catalog:read'), /unauthorized/);
   await assert.rejects(auth(`Bearer ${await issue()}`, 'catalog:write'), /insufficient_scope/);
   await assert.rejects(auth('Bearer claimed-user', 'catalog:read'), /unauthorized/);
+  // Identity only (the empty scope the /admin gate asks for): a token with no scope and no permissions is accepted as proof of
+  // who this is, and what they may do is decided by the operators table. Everything else about the token is still demanded.
+  const bare = await new SignJWT({ sub: 'person-a', azp: 'claude' }).setProtectedHeader({ alg: 'RS256', kid: 'test' })
+    .setIssuer('https://identity.example/').setAudience('https://demo.example/mcp').setIssuedAt().setExpirationTime('5m').sign(keys.privateKey);
+  assert.equal((await auth(`Bearer ${bare}`, '')).subject, 'person-a');
+  assert.deepEqual((await auth(`Bearer ${bare}`, '')).scopes, []);
+  await assert.rejects(auth(`Bearer ${bare}`, 'catalog:read'), /insufficient_scope/);
+  for (const claims of [{ azp: 'foreign' }, { gty: 'client-credentials' }]) await assert.rejects(auth(`Bearer ${await issue(claims)}`, ''), /unauthorized/);
   const wrong = await new SignJWT({ sub: 'person-a', azp: 'claude', scope: 'catalog:read' }).setProtectedHeader({ alg: 'RS256', kid: 'test' }).setIssuer('https://attacker.example/').setAudience('https://demo.example/mcp').setIssuedAt().setExpirationTime('5m').sign(keys.privateKey);
   await assert.rejects(auth(`Bearer ${wrong}`, 'catalog:read'), /unauthorized/);
   for (const [audience, expiration] of [['https://foreign.example/mcp', '5m'], ['https://demo.example/mcp', '0']] as const) {
