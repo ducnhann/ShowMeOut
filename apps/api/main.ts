@@ -18,8 +18,12 @@ function guestCleanupMinutes() {
 }
 guestCleanupMinutes();
 const scope = ScopeSchema.parse({ tenant: process.env.TENANT_ID, environment: process.env.APP_ENVIRONMENT });
-const operatorSubjects=process.env.AUTH_OPERATOR_SUBJECTS?.split(',').map(value=>value.trim()).filter(Boolean);
-if(!operatorSubjects?.length)throw new Error('AUTH_OPERATOR_SUBJECTS binding to this retailer scope is required');
+const subjectList=(value:string|undefined)=>value?.split(',').map(entry=>entry.trim()).filter(Boolean)??[];
+const operatorSubjects=subjectList(process.env.AUTH_OPERATOR_SUBJECTS);
+// Both lists seed the operators table; from then on the portal decides. At least one subject must be named, or nobody could ever
+// approve anyone. A super admin is the one who may approve the rest.
+const superAdminSubjects=subjectList(process.env.AUTH_SUPER_ADMIN_SUBJECTS);
+if(!operatorSubjects.length&&!superAdminSubjects.length)throw new Error('AUTH_SUPER_ADMIN_SUBJECTS (or AUTH_OPERATOR_SUBJECTS) binding to this retailer scope is required');
 if (scope.environment === 'production') throw new Error('This synthetic catalog slice has not passed live activation gates');
 const commerceEnabled = process.env.MCP_COMMERCE_DEMO === 'enabled';
 const ucpCommerceEnabled = process.env.UCP_COMMERCE_DEMO === 'enabled';
@@ -35,7 +39,7 @@ const ucp = platformProfileUrl ? {
   platformProfileUrl,
   platformProfile: await fetchUcpProfile(platformProfileUrl) } : undefined;
 if (ucpCommerceEnabled && !ucp) throw new Error('UCP_COMMERCE_DEMO requires a platform profile');
-const app = apiServer(pool, { scope, operatorSubjects, origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, catalogSource:catalogSource(process.env), guestShopping: commerceEnabled || ucpCommerceEnabled,
+const app = apiServer(pool, { scope, operatorSubjects, superAdminSubjects, origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, catalogSource:catalogSource(process.env), guestShopping: commerceEnabled || ucpCommerceEnabled,
   checkoutPolicy:policySource?retailerCheckoutPolicy(policySource.origin,policySource.token,true):undefined,
   storePolicies:policySource?retailerStorePolicies(policySource.origin,policySource.token,true):undefined,
   authenticate: authenticator({ issuer: AUTH_ISSUER, audience: AUTH_AUDIENCE, clients: AUTH_CLIENT_IDS.split(',').map(value => value.trim()).filter(Boolean) }), ucp,

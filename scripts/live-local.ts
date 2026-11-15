@@ -17,8 +17,10 @@ const { PUBLIC_ORIGIN, AUTH_ISSUER, AUTH_AUDIENCE, AUTH_CLIENT_IDS } = process.e
 if (!PUBLIC_ORIGIN || !AUTH_ISSUER || !AUTH_AUDIENCE || !AUTH_CLIENT_IDS) throw new Error('PUBLIC_ORIGIN and managed Auth0 settings are required');
 if (new URL(PUBLIC_ORIGIN).protocol !== 'https:' || AUTH_AUDIENCE !== `${new URL(PUBLIC_ORIGIN).origin}/mcp`) throw new Error('AUTH_AUDIENCE must be the public HTTPS origin plus /mcp');
 const scope = ScopeSchema.parse({ tenant: process.env.TENANT_ID, environment: process.env.APP_ENVIRONMENT });
-const operatorSubjects=process.env.AUTH_OPERATOR_SUBJECTS?.split(',').map(value=>value.trim()).filter(Boolean);
-if(!operatorSubjects?.length)throw new Error('AUTH_OPERATOR_SUBJECTS binding to this retailer scope is required');
+const subjectList=(value:string|undefined)=>value?.split(',').map(entry=>entry.trim()).filter(Boolean)??[];
+const operatorSubjects=subjectList(process.env.AUTH_OPERATOR_SUBJECTS);
+const superAdminSubjects=subjectList(process.env.AUTH_SUPER_ADMIN_SUBJECTS);
+if(!operatorSubjects.length&&!superAdminSubjects.length)throw new Error('AUTH_SUPER_ADMIN_SUBJECTS (or AUTH_OPERATOR_SUBJECTS) binding to this retailer scope is required');
 if (scope.environment === 'production') throw new Error('The local live stack cannot run as production');
 const commerceEnabled = process.env.MCP_COMMERCE_DEMO === 'enabled';
 const ucpCommerceEnabled = process.env.UCP_COMMERCE_DEMO === 'enabled';
@@ -100,7 +102,7 @@ try {
   const authenticate = authenticator({ issuer: AUTH_ISSUER, audience: AUTH_AUDIENCE,
     clients: AUTH_CLIENT_IDS.split(',').map(value => value.trim()).filter(Boolean) });
   const commerceRetailer = anyCommerce ? retailerOperations(retailerOrigin, retailerToken, true, hostedOrigin!) : undefined;
-  api = apiServer(pool, { origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, scope, operatorSubjects, authenticate, ucp, catalogSource:source, guestShopping: anyCommerce,
+  api = apiServer(pool, { origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, scope, operatorSubjects, superAdminSubjects, authenticate, ucp, catalogSource:source, guestShopping: anyCommerce,
     checkoutPolicy:retailerCheckoutPolicy(retailerOrigin,retailerToken,true),storePolicies:retailerStorePolicies(retailerOrigin,retailerToken,true),
     commerce: commerceEnabled ? { retailer: commerceRetailer! } : undefined,
     ucpCommerce: ucpCommerceEnabled ? { retailer: commerceRetailer!, clients: [] } : undefined,

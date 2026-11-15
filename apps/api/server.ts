@@ -13,6 +13,7 @@ import { approveMapping, catalogImageOrigins, getCatalogItem, preview, searchCat
 import { scoped } from './db.ts';
 import { enqueueImport } from '../worker/jobs.ts';
 import type { Principal } from './auth.ts';
+import { decideOperator, listOperators, operatorAccess, operatorHistory, requestAccess, seedOperators, type Access } from './operators.ts';
 import { registerUcp, type UcpConfig } from './ucp.ts';
 import { registerMcpCommerce } from './mcp-commerce.ts';
 import { MCP_APP_VERSION, NO_MATCH_NOTICE, NO_PRICE_MATCH_NOTICE, productsView, productView, registerMcpApp, toolResult, viewTool } from './mcp-app.ts';
@@ -59,7 +60,9 @@ export type ApiConfig = {
   guestShopping?: boolean;
   origin: string; issuer: string; scope: Scope;
   authenticate: (authorization: string | undefined, scope: string) => Promise<Principal>;
+  // Seeds for the operators table: these subjects start approved, the super admins with the right to approve the others.
   operatorSubjects?: string[];
+  superAdminSubjects?: string[];
   ucp?: UcpConfig;
   catalogSource?: CatalogSource;
   checkoutPolicy?:ReturnType<typeof retailerCheckoutPolicy>;
@@ -74,8 +77,21 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   ScopeSchema.parse(config.scope);
   const origin = new URL(config.origin);
   const operators=new Set(z.array(z.string().trim().min(1).max(200)).max(100).parse(config.operatorSubjects??[]));
+  const superAdmins=new Set(z.array(z.string().trim().min(1).max(200)).max(100).parse(config.superAdminSubjects??[]));
   const verifiedAdmins=new WeakMap<FastifyRequest,Principal>();
+  const access=new WeakMap<FastifyRequest,Access>();
   const adminPrincipal=(request:FastifyRequest)=>{const principal=verifiedAdmins.get(request);if(!principal)throw new AppError('operator_not_bound',403);return principal;};
+  // A super admin decides who else may use the portal. Everyone else, approved or not, is refused those routes.
+  const superAdminPrincipal=(request:FastifyRequest)=>{
+    const principal=adminPrincipal(request);
+    if(access.get(request)?.role!=='super_admin')throw new AppError('super_admin_required',403);
+    return principal;
+  };
+  // The configured subjects are written as approved rows once, so the deployment's own operators keep working and the first super
+  // admin exists before anyone signs in. It runs at most once per process and never blocks a request twice.
+  let seeded:Promise<unknown>|undefined;
+  const seedOnce=()=>seeded??=seedOperators(pool,config.scope,{operators:[...operators],superAdmins:[...superAdmins]})
+    .catch((error:unknown)=>{seeded=undefined;throw error;});
   const guestRoute = (url: string) => url.split('?')[0] === '/mcp' || Boolean(config.guestShopping && config.ucpCommerce && url.startsWith('/ucp/'));
   const app = Fastify({ logger: false, bodyLimit: 65536, requestTimeout: 10000, trustProxy: false, genReqId: () => randomUUID() });
   const errorCodes = new WeakMap<FastifyRequest, string>(); const loggedInHandler = new WeakSet<FastifyRequest>();
@@ -120,10 +136,15 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     if (!publicCatalog && !request.headers.authorization) throw new AppError('unauthorized', 401);
     const path=request.url.split('?')[0]!;
     if(/^\/admin(?:\/|$)/.test(path)){
-      if(!operators.size)throw new AppError('operator_binding_required',403);
-      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/store-policies','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/operations-summary'].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
+      if(!operators.size&&!superAdmins.size)throw new AppError('operator_binding_required',403);
+      // Asking for access, and reading one's own standing, are the only routes an unapproved signed-in person may use.
+      const selfRoute=(request.method==='GET'&&path==='/admin/access')||(request.method==='POST'&&path==='/admin/access/request');
+      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/store-policies','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/operations-summary','/admin/access','/admin/operators','/admin/operators/history'].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
       const principal=await config.authenticate(request.headers.authorization,read?'catalog:read':'catalog:write');
-      if(!operators.has(principal.subject))throw new AppError('operator_not_bound',403);
+      await seedOnce();
+      const standing=await operatorAccess(pool,config.scope,principal.subject);
+      if(!selfRoute&&standing?.state!=='approved')throw new AppError('operator_not_bound',403);
+      if(standing)access.set(request,standing);
       verifiedAdmins.set(request,principal);
     }
     const client = createHash('sha256').update(request.ip).digest('hex');
@@ -196,6 +217,32 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       // Complete reason counts for the latest import, independent of the record list's limit.
       quarantineReasons: (await db.query(`SELECT q.reason,count(*)::int AS count FROM quarantine q
         WHERE q.import_id=(SELECT id FROM imports ORDER BY created_at DESC LIMIT 1) GROUP BY q.reason ORDER BY count DESC,q.reason LIMIT 50`)).rows }));
+  });
+  // Portal access: anyone signed in can read their own standing and ask once; only a super admin sees or decides the others.
+  app.get('/admin/access', async request => {
+    const principal = adminPrincipal(request);
+    z.object({}).strict().parse(request.query);
+    const standing = access.get(request);
+    return { subject: principal.subject, access: standing ?? null };
+  });
+  app.post('/admin/access/request', async request => {
+    const principal = adminPrincipal(request);
+    const body = z.object({ email: z.string().trim().min(3).max(254).optional() }).strict().parse(request.body ?? {});
+    return { access: await requestAccess(pool, config.scope, principal.subject, body.email) };
+  });
+  app.get('/admin/operators', async request => {
+    superAdminPrincipal(request);
+    z.object({}).strict().parse(request.query);
+    return listOperators(pool, config.scope);
+  });
+  app.get('/admin/operators/history', async request => {
+    superAdminPrincipal(request);
+    z.object({}).strict().parse(request.query);
+    return operatorHistory(pool, config.scope);
+  });
+  app.put('/admin/operators', async request => {
+    const principal = superAdminPrincipal(request);
+    return { access: await decideOperator(pool, config.scope, request.body, { subject: principal.subject, label: `${principal.client}:${principal.subject}` }) };
   });
   registerRetailerAdmin(app,pool,config.scope,adminPrincipal,config.catalogSource,config.checkoutPolicy,config.storePolicies);
   app.route({ method: ['GET','POST','DELETE'], url: '/mcp', handler: async (request, reply) => {

@@ -1,0 +1,94 @@
+import { createHash } from 'node:crypto';
+import type { Pool } from 'pg';
+import { z } from 'zod';
+import { scoped } from './db.ts';
+import { AppError } from '../../packages/contracts/errors.ts';
+import type { Scope } from '../../packages/contracts/catalog.ts';
+
+// Portal access for this tenant. Auth0 proves identity; these rows say who may act, so a new retailer is approved in the portal
+// rather than in the Auth0 dashboard. Access is read on every admin request (one small indexed read), so a revocation takes
+// effect at once and there is no cache to invalidate.
+export const AccessSchema = z.object({ subject: z.string().min(1).max(200), email: z.string().max(254).nullable(),
+  role: z.enum(['operator', 'super_admin']), state: z.enum(['pending', 'approved', 'revoked']),
+  requestedAt: z.string().datetime(), decidedAt: z.string().datetime().nullable() }).strict();
+export type Access = z.infer<typeof AccessSchema>;
+export const AccessListSchema = z.object({ operators: z.array(AccessSchema).max(200) }).strict();
+export const DecisionSchema = z.object({ subject: z.string().min(1).max(200), state: z.enum(['approved', 'revoked']),
+  role: z.enum(['operator', 'super_admin']).optional() }).strict();
+const subjectSchema = z.string().trim().min(1).max(200);
+const emailSchema = z.string().trim().min(3).max(254).optional();
+const actorHash = (actor: string) => createHash('sha256').update(actor).digest('hex');
+const row = (value: Record<string, unknown>): Access => AccessSchema.parse({ subject: String(value.subject),
+  email: value.email === null ? null : String(value.email), role: String(value.role), state: String(value.state),
+  requestedAt: new Date(String(value.requested_at)).toISOString(),
+  decidedAt: value.decided_at ? new Date(String(value.decided_at)).toISOString() : null });
+
+// Subjects configured for this deployment start out approved, so an existing .env keeps working and the first super admin exists
+// before anyone can sign in. Seeding never lowers an existing row: a subject already in the table keeps the state the portal gave it.
+export async function seedOperators(pool: Pool, scope: Scope, seeds: { operators?: string[]; superAdmins?: string[] }) {
+  const rows = [
+    ...(seeds.superAdmins ?? []).map(subject => [subjectSchema.parse(subject), 'super_admin'] as const),
+    ...(seeds.operators ?? []).map(subject => [subjectSchema.parse(subject), 'operator'] as const),
+  ];
+  if (!rows.length) return 0;
+  // A subject named as both is a super admin: that row is inserted first and the later insert cannot change it.
+  const seen = new Set<string>();
+  return scoped(pool, scope, async db => {
+    let written = 0;
+    for (const [subject, role] of rows) {
+      if (seen.has(subject)) continue;
+      seen.add(subject);
+      const result = await db.query(`INSERT INTO operators(tenant_id,environment,subject,role,state,decided_at,decided_by)
+        VALUES($1,$2,$3,$4,'approved',now(),'deployment-configuration') ON CONFLICT(tenant_id,environment,subject) DO NOTHING`,
+      [scope.tenant, scope.environment, subject, role]);
+      written += result.rowCount ?? 0;
+    }
+    return written;
+  });
+}
+export async function operatorAccess(pool: Pool, scope: Scope, subject: string) {
+  const value = subjectSchema.parse(subject);
+  return scoped(pool, scope, async db => {
+    const result = await db.query('SELECT subject,email,role,state,requested_at,decided_at FROM operators WHERE subject=$1', [value]);
+    return result.rows[0] ? row(result.rows[0]) : undefined;
+  });
+}
+// Anyone who signs in with a valid token may ask for access once; asking again changes nothing, so a refusal cannot be undone by
+// re-requesting, and a request can never grant anything by itself.
+export async function requestAccess(pool: Pool, scope: Scope, subject: string, email?: string) {
+  const value = subjectSchema.parse(subject); const address = emailSchema.parse(email);
+  return scoped(pool, scope, async db => {
+    await db.query(`INSERT INTO operators(tenant_id,environment,subject,email) VALUES($1,$2,$3,$4)
+      ON CONFLICT(tenant_id,environment,subject) DO NOTHING`, [scope.tenant, scope.environment, value, address ?? null]);
+    const result = await db.query('SELECT subject,email,role,state,requested_at,decided_at FROM operators WHERE subject=$1', [value]);
+    return row(result.rows[0]);
+  });
+}
+export async function listOperators(pool: Pool, scope: Scope) {
+  return scoped(pool, scope, async db => AccessListSchema.parse({ operators: (await db.query(
+    `SELECT subject,email,role,state,requested_at,decided_at FROM operators
+     ORDER BY CASE state WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,requested_at,subject LIMIT 200`)).rows.map(row) }));
+}
+// Only a super admin may decide, and never about their own access: that keeps one approved super admin from locking themselves
+// out or quietly promoting themselves, and makes every change traceable to another person.
+export async function decideOperator(pool: Pool, scope: Scope, input: unknown, actor: { subject: string; label: string }) {
+  const decision = DecisionSchema.parse(input);
+  if (decision.subject === actor.subject) throw new AppError('cannot_decide_own_access', 409);
+  return scoped(pool, scope, async db => {
+    const current = (await db.query('SELECT role FROM operators WHERE subject=$1 FOR UPDATE', [decision.subject])).rows[0];
+    if (!current) throw new AppError('operator_not_found', 404);
+    const role = decision.role ?? String(current.role);
+    const updated = await db.query(`UPDATE operators SET state=$2,role=$3,decided_at=now(),decided_by=$4 WHERE subject=$1
+      RETURNING subject,email,role,state,requested_at,decided_at`, [decision.subject, decision.state, role, actor.subject]);
+    await db.query('INSERT INTO operator_events(tenant_id,environment,subject,state,role,actor_hash) VALUES($1,$2,$3,$4,$5,$6)',
+      [scope.tenant, scope.environment, decision.subject, decision.state, role, actorHash(actor.label)]);
+    return row(updated.rows[0]);
+  });
+}
+export async function operatorHistory(pool: Pool, scope: Scope, limit = 20) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new AppError('invalid_history_limit');
+  return scoped(pool, scope, async db => ({ history: (await db.query(
+    `SELECT subject,state,role,actor_hash,changed_at FROM operator_events ORDER BY changed_at DESC LIMIT $1`, [limit])).rows
+    .map(value => ({ subject: String(value.subject), state: String(value.state), role: String(value.role),
+      actor: String(value.actor_hash).slice(0, 8), changedAt: new Date(String(value.changed_at)).toISOString() })) }));
+}
