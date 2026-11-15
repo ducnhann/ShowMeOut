@@ -216,6 +216,20 @@ test('a saved browser request keeps add blocked and explains recovery',()=>{
   assert.equal(status.textContent,'A prior request needs recovery before another change.');
 });
 
+test('a sent message shows at once with a replying indicator; a failure takes both back and returns the text',()=>{
+  const page=renderShoppingPage([{role:'user',text:'a blue tee'}],'csrf',false,true);
+  // The indicator ships hidden at the end of the transcript, with dots for sighted shoppers and a sentence for screen readers.
+  assert.match(page,/<article class="message assistant typing" id="typing-indicator" hidden><span class="speaker">SMO<\/span><div class="message-body"><p class="typing-dots" aria-hidden="true"><span><\/span><span><\/span><span><\/span><\/p><p class="sr" role="status" aria-live="polite">Your message was received\. The assistant is replying\.<\/p><\/div><\/article><\/section>/);
+  assert.equal((page.match(/id="typing-indicator"/g)??[]).length,1);
+  // The script writes the shopper's own text as text, never as markup, and puts it back if the request fails.
+  const part=shoppingScript.slice(shoppingScript.indexOf('function showTyping'));
+  assert.match(part,/line\.textContent=text/);assert.doesNotMatch(part.slice(0,part.indexOf('if(composer)')),/innerHTML/);
+  assert.match(shoppingScript,/const sent=prompt\.value;const hideTyping=showTyping\(sent\);prompt\.value=''/);
+  assert.match(shoppingScript,/hideTyping\(\);prompt\.value=sent/);
+  // Apply on the category popup is slow too, so it shows the same indicator.
+  assert.match(shoppingScript,/const hideTyping=showTyping\(''\)/);
+});
+
 test('the composer has a Category button whose popup lists the shop categories; Apply browses them and the filter rides on chat',()=>{
   const page=renderShoppingPage([],'csrf',false,true);
   assert.match(page,/<form id="composer"[^>]*>[\s\S]*?<div class="composer-tools"><label for="prompt">What are you looking for\?<\/label><div class="category-tools"><button type="button" id="category-button" class="category-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="category-popup">Category<\/button>/);

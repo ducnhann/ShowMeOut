@@ -122,7 +122,7 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ShowMeOut · shopping assistant</title><style>' + shoppingStyles +
     '</style><script src="/assets/shopping.js" defer></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="/"><span>SMO</span>ShowMeOut</a><nav><a class="cart-badge" href="#shopping-state" aria-label="Cart' + (count ? ', ' + count + (count === 1 ? ' item' : ' items') : '') + '">Cart' + (count ? ' <span class="count">' + count + '</span>' : '') + '</a><a href="/search?q=tee">Browse</a><a href="/shopping">Shopping & recovery</a></nav></header><div class="app-shell">' + sidebar + '<main id="content" tabindex="-1"><div id="chat-scroll" role="region" aria-label="Conversation and shopping results" tabindex="0"><div class="welcome"><p class="eyebrow">YOUR UCP SHOPPING ASSISTANT</p><h1>A little help finding<br>your next favourite.</h1><p class="muted">Tell me what you’re looking for. Explore returned catalog offers.</p></div><section id="transcript" aria-label="Conversation">' + (messages.length ? '' : onboarding) +
     messages.map(message => '<article class="message ' + (message.role === 'user' ? 'user' : 'assistant') + '"><span class="speaker">' + (message.role === 'user' ? 'You' : 'SMO') +
-      '</span><div class="message-body">' + (message.role === 'model' ? catalogActivity(message.results ?? []) : '') + '<p>' + escape(message.text) + '</p></div></article>').join('') + '</section>' +
+      '</span><div class="message-body">' + (message.role === 'model' ? catalogActivity(message.results ?? []) : '') + '<p>' + escape(message.text) + '</p></div></article>').join('') + typingIndicator + '</section>' +
     '<section id="shop-block" aria-label="Shopping results"' + (groups.length ? '' : ' hidden') + '><div class="shop-heading"><h2>From the catalog</h2><span>Synthetic offers</span></div><div id="shop-list">' + cards + '</div>' + details + '</section>' + commerce +
     (pending ? '<p class="notice" role="status">A shopping request is pending. <a href="/shopping">Recover the original request</a>.</p>' : '') +
     (!available || !csrf ? '<p class="notice" role="status">Chat is unavailable. You can still <a href="/search?q=tee">browse products</a> and <a href="/shopping">use shopping & recovery</a>.</p>' : '') +
@@ -243,6 +243,12 @@ function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'c
     '</article>';
 }
 
+// Shown the moment a message is sent: the shopper's own line appears at once (their message was received) and this bubble says the
+// assistant is working on the answer. The dots are decoration; the sentence inside is what a screen reader announces.
+const typingIndicator = '<article class="message assistant typing" id="typing-indicator" hidden><span class="speaker">SMO</span>' +
+  '<div class="message-body"><p class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></p>' +
+  '<p class="sr" role="status" aria-live="polite">Your message was received. The assistant is replying.</p></div></article>';
+
 // The shop's categories, as the retailer feed names them (the catalog matches these words whole). The Category button opens a
 // popup of checkboxes; Apply shows that category's products at once (POST /catalog/browse) and keeps the filter on later chat
 // searches until Clear. The picker works without the model, so it stays usable while chat is unavailable.
@@ -314,6 +320,8 @@ footer{flex:none;text-align:center;font-size:10px;color:var(--muted);padding:6px
 .commerce-buttons{display:flex;gap:8px;flex-wrap:wrap;align-items:center}button.primary{background:var(--ink);color:white;border-color:var(--ink);font-weight:600;padding:10px 14px}.commerce-buttons .primary{margin-left:auto}button.secondary{background:#f0f2eb}button.link{border:0;background:transparent;padding:6px 4px;text-decoration:underline;text-underline-offset:3px;font-size:13px}button.danger{color:#8a1c1c}
 .checkouts{display:flex;flex-direction:column;gap:12px}.checkouts>h3{margin:4px 0 0;font-size:13px;font-weight:600}.checkout-card{border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px}.checkout-head{display:flex;align-items:center;gap:10px}.checkout-head h4{flex:1;margin:0;font-size:14px}.pill{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;background:#eef0dc;white-space:nowrap}.pill-completed{background:#e3f1e6;color:#2f6b3a}.pill-incomplete,.pill-canceled{background:#f3e9e9;color:#8a1c1c}
 .cart-msg{margin:0;font-size:12px;color:var(--muted)}.remaining-note{margin:0;padding:10px 12px;border-radius:10px;background:#f0f2eb;font-size:13px}.cart-badge{display:inline-flex;align-items:center;gap:6px;text-decoration:none;font-weight:600}.cart-badge .count{background:var(--yellow);border-radius:999px;padding:0 7px;font-size:11px;line-height:18px}.grand-total{margin:0}.handoff{margin:0;display:flex;flex-direction:column;gap:6px}#shopping-state a.cta-link{display:block;text-align:center;background:var(--ink);color:white;text-decoration:none;font-weight:600;font-size:14px;padding:11px 14px;border-radius:10px}.handoff small{font-size:11px;text-align:center}.order-done{margin:0;padding:10px 12px;border-radius:10px;background:#e3f1e6;color:#2f6b3a;font-size:13px}
+.typing-dots{display:inline-flex;gap:5px;align-items:center;background:#e9ece4;padding:14px 16px;border-radius:18px 18px 18px 3px;margin:0}.typing-dots span{width:7px;height:7px;border-radius:50%;background:var(--muted);opacity:.45}
+@media(prefers-reduced-motion:no-preference){.typing-dots span{animation:blink 1.2s infinite}.typing-dots span:nth-child(2){animation-delay:.2s}.typing-dots span:nth-child(3){animation-delay:.4s}@keyframes blink{0%,60%,100%{opacity:.45;transform:none}30%{opacity:1;transform:translateY(-3px)}}}
 .composer-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}.composer-tools>label{margin:0;flex:1;min-width:10em}.category-tools{position:relative;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.category-button{font-size:12px;padding:5px 10px;border-radius:999px}.category-button[aria-expanded=true]{background:var(--ink);color:white;border-color:var(--ink)}.category-chips:empty{display:none}.category-chips{display:inline-flex;align-items:center;gap:6px;font-size:12px;background:var(--yellow);border-radius:999px;padding:3px 6px 3px 10px}.category-chips button{border:0;background:transparent;padding:0 4px;font-size:14px;line-height:1}
 .category-popup{position:absolute;right:0;bottom:calc(100% + 8px);z-index:4;width:min(320px,calc(100vw - 48px));background:white;border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px rgba(34,38,36,.12);padding:14px}.category-title{margin:0 0 8px;font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}.category-list{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-bottom:12px}.category-option{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}.category-status{margin:8px 0 0;font-size:12px;color:var(--muted)}.category-status:empty{display:none}
 .policy-button{font-size:12px;white-space:nowrap}#policy-dialog{width:min(560px,calc(100vw - 32px));max-height:85vh;border:1px solid var(--line);border-radius:16px;padding:20px;color:var(--ink);background:white}#policy-dialog::backdrop{background:rgba(34,38,36,.35)}.policy-head{display:flex;align-items:center;gap:10px}.policy-head h2{flex:1;margin:0;font-size:18px}.policy-head button{font-size:22px;text-decoration:none;line-height:1}.policy-status{margin:8px 0 0;font-size:13px;color:var(--muted)}.policy-status:empty{display:none}.policy-body section{margin-top:16px}.policy-body h3{margin:0 0 6px;font-size:13px}.policy-body p{margin:0;font-size:14px;white-space:pre-wrap}.policy-body dl{margin:0}.policy-body dt{font-weight:600;font-size:14px;margin-top:10px}.policy-body dd{margin:2px 0 0;font-size:14px;white-space:pre-wrap}
@@ -457,12 +465,26 @@ document.addEventListener('click',event=>{
  const selection={variantId:button.dataset.variant,quantity:qty?Number(qty.value):1};document.dispatchEvent(new CustomEvent('shopping:selection',{detail:selection}));if(note)note.textContent='Adding '+selection.quantity+' × '+button.dataset.title+' to the cart…';else commerceStatus.textContent='Adding '+button.dataset.title+' to the cart…';
  change({action:'add',key:button.dataset.key,items:[selection],...(shop.dataset.revision?{expectedRevision:Number(shop.dataset.revision)}:{})});}
 });
+// The sent message and the "replying" bubble appear at once, before the server answers; the reload that follows replaces both with
+// the saved conversation. A failure takes them away again and gives the shopper their text back.
+const transcript=document.getElementById('transcript');const typing=document.getElementById('typing-indicator');
+function showTyping(text){
+ if(!transcript)return()=>{};const added=[];
+ if(text){const article=document.createElement('article');article.className='message user';
+  const speaker=document.createElement('span');speaker.className='speaker';speaker.textContent='You';
+  const body=document.createElement('div');body.className='message-body';const line=document.createElement('p');line.textContent=text;body.append(line);
+  article.append(speaker,body);transcript.append(article);added.push(article);}
+ if(typing){transcript.append(typing);typing.hidden=false;}
+ const last=added[0]||typing;if(last&&last.scrollIntoView)last.scrollIntoView({block:'start'});
+ return()=>{if(typing)typing.hidden=true;for(const node of added)node.remove();};
+}
 if(composer)composer.addEventListener('submit',async event=>{
  event.preventDefault();const send=composer.querySelector('button');if(send.disabled)return;const prompt=composer.querySelector('[name=prompt]');if(!prompt.reportValidity())return;
  send.disabled=true;chatBusy=true;status.textContent='Working on your message…';
- try{const response=await fetch('/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:prompt.value,csrf:composer.querySelector('[name=csrf]').value,...(composer.dataset.conversation?{conversationId:composer.dataset.conversation}:{}),...(chosenCategories().length?{categories:chosenCategories()}:{})})});
- if(response.ok){try{sessionStorage.removeItem(SCROLL);}catch{}const saved=await response.json().catch(()=>({}));if(saved.conversationId&&!composer.dataset.conversation)window.location.assign('/?c='+encodeURIComponent(saved.conversationId));else window.location.reload();return;}const value=await response.json().catch(()=>({}));status.textContent=value.error||'Chat could not finish. Direct shopping and recovery are still available.';}
- catch{status.textContent='Connection interrupted. Direct shopping and recovery are still available.';}finally{send.disabled=false;chatBusy=false;}
+ const sent=prompt.value;const hideTyping=showTyping(sent);prompt.value='';
+ try{const response=await fetch('/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:sent,csrf:composer.querySelector('[name=csrf]').value,...(composer.dataset.conversation?{conversationId:composer.dataset.conversation}:{}),...(chosenCategories().length?{categories:chosenCategories()}:{})})});
+ if(response.ok){try{sessionStorage.removeItem(SCROLL);}catch{}const saved=await response.json().catch(()=>({}));if(saved.conversationId&&!composer.dataset.conversation)window.location.assign('/?c='+encodeURIComponent(saved.conversationId));else window.location.reload();return;}const value=await response.json().catch(()=>({}));hideTyping();prompt.value=sent;status.textContent=value.error||'Chat could not finish. Direct shopping and recovery are still available.';}
+ catch{hideTyping();prompt.value=sent;status.textContent='Connection interrupted. Direct shopping and recovery are still available.';}finally{send.disabled=false;chatBusy=false;}
 });
 document.getElementById('prompt')?.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();composer.requestSubmit();}});
 // Category picker: the chosen categories live in sessionStorage (per guest, keyed by the csrf) so they survive the reload that shows
@@ -480,10 +502,11 @@ async function applyCategories(){
  const values=categoryBoxes().filter(box=>box.checked).map(box=>box.value);const note=categoryPopup.querySelector('.category-status');
  if(!values.length){note.textContent='Choose at least one category, or Clear to show everything.';return;}
  if(chatBusy||commerceBusy)return;saveCategories(values);showCategories();note.textContent='Loading '+values.length+(values.length===1?' category':' categories')+'\\u2026';chatBusy=true;
+ const hideTyping=showTyping('');
  try{const response=await fetch('/catalog/browse',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({categories:values,csrf:composer.querySelector('[name=csrf]').value,...(composer.dataset.conversation?{conversationId:composer.dataset.conversation}:{})})});
   if(response.ok){try{sessionStorage.removeItem(SCROLL);}catch{}const saved=await response.json().catch(()=>({}));if(saved.conversationId&&!composer.dataset.conversation)window.location.assign('/?c='+encodeURIComponent(saved.conversationId));else window.location.reload();return;}
-  const value=await response.json().catch(()=>({}));note.textContent=value.error||'The catalog could not be read right now.';}
- catch{note.textContent='Connection interrupted. Try again.';}finally{chatBusy=false;}
+  const value=await response.json().catch(()=>({}));hideTyping();note.textContent=value.error||'The catalog could not be read right now.';}
+ catch{hideTyping();note.textContent='Connection interrupted. Try again.';}finally{chatBusy=false;}
 }
 showCategories();
 categoryButton?.addEventListener('click',()=>toggleCategories(categoryPopup.hidden));
