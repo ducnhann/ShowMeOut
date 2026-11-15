@@ -11,6 +11,7 @@ import { portalPage, type PortalState } from './view.ts';
 import {loadOperations} from './operations-view.ts';
 import {CheckoutPolicySchema,CheckoutPolicyWriteSchema,recipientFields} from '../../packages/contracts/retailer-policy.ts';
 import {StorePoliciesSchema,StorePoliciesWriteSchema,storePolicyLimits} from '../../packages/contracts/store-policies.ts';
+import {AccessListSchema,AccessSchema} from '../api/operators.ts';
 
 const sourceSchema=z.object({state:z.enum(['connected','unavailable','not_configured']),origin:z.string().optional(),fields:z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/)).max(100),total:z.number().optional(),revision:z.number().optional(),checkedAt:z.string().optional()});
 const previewSchema=z.object({rows:z.array(z.object({item:z.object({title:z.string().max(200),variantId:z.string().max(120),priceMinor:z.number(),currency:z.literal('VND'),availability:z.enum(['in_stock','out_of_stock'])}).nullable(),issue:z.literal('invalid_source_item').nullable()})).max(100),total:z.number(),revision:z.number(),sampled:z.number()});
@@ -25,6 +26,7 @@ const ordersSchema=z.object({synthetic:z.literal(true),days:z.union([z.literal(7
   uncertain:z.array(z.object({id:z.string().uuid(),state:z.enum(['executing','unknown_outcome']),channel:channelSchema,dispatched_at:isoSchema}).strict()).max(100),uncertainTruncated:z.boolean(),
   failedCheckouts:z.array(z.object({error:z.string().regex(/^[a-z][a-z0-9_]{0,119}$/),channel:channelSchema,count:z.number().int().positive(),last_at:isoSchema}).strict()).max(50).default([])}).strict();
 export type Orders=z.infer<typeof ordersSchema>;
+const historySchema=z.object({history:z.array(z.object({subject:z.string().max(200),state:z.string().max(20),role:z.string().max(20),actor:z.string().max(64),changedAt:z.string()}).strict()).max(50)}).strict();
 const storePoliciesSchema=z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policies:StorePoliciesSchema}).strict(),z.object({state:z.literal('not_configured')}).strict()]);
 export async function retailerPortal(options:{origin:string;middlewareOrigin:string;login:Omit<LoginConfig,'origin'|'scopes'|'returnPath'|'namespace'>;journalPath?:string;
   registerLogin?:typeof registerClientLogin;remote?:(endpoint:URL,token:string,method:'GET'|'POST'|'PUT',body?:unknown)=>Promise<{status:number;body:unknown}>}) {
@@ -62,6 +64,18 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   };
   const save=(owner:string,state:PortalState)=>journal.db.prepare('INSERT INTO portal_drafts VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET state=excluded.state').run(owner,JSON.stringify(state));
   const busy=new Set<string>();
+  // The one page an operator who is not approved yet may open: their own standing, and, for a super admin, everyone else's.
+  const accessSchema=z.object({subject:z.string().min(1).max(200),access:AccessSchema.nullable()}).strict();
+  app.get('/access',async(request,reply)=>{
+    const session=clientSession(journal,request,'operator');
+    if(!session)return reply.redirect('/login');
+    const self=accessSchema.parse(await call(session.accessToken,'/admin/access'));
+    const superAdmin=self.access?.role==='super_admin'&&self.access.state==='approved';
+    const operators=superAdmin?AccessListSchema.parse(await call(session.accessToken,'/admin/operators')).operators:undefined;
+    const history=superAdmin?historySchema.parse(await call(session.accessToken,'/admin/operators/history')).history:undefined;
+    return reply.type('text/html').send(portalPage('/access',session,load(session.owner),{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,
+      {self:self.access,subject:self.subject,...(operators?{operators}:{}),...(history?{history}:{})}));
+  });
   for(const route of ['/','/catalog','/imports','/orders','/checkout','/channels','/policies','/operations'])app.get(route,async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
     if(!session)return reply.redirect('/login');
@@ -84,7 +98,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   });
   // Store policy text is longer than other form fields; URL-encoded Vietnamese text takes up to nine bytes per character.
   app.post('/actions/:action',{bodyLimit:131072},async(request,reply)=>{
-    const action=z.enum(['preview','approve','import','checkout-policy','channels','store-policies']).parse((request.params as {action:string}).action);
+    const action=z.enum(['preview','approve','import','checkout-policy','channels','store-policies','access-request','access-decide']).parse((request.params as {action:string}).action);
     const body=z.record(z.string(),z.string().max(action==='store-policies'?storePolicyLimits.shipping*2:200)).parse(request.body);
     const session=requireClientSession(journal,request,body.csrf,'operator');
     if(busy.has(session.owner))throw new AppError('action_in_progress',409);
@@ -94,6 +108,16 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
         if(Object.keys(body).some(key=>!['csrf','expectedRevision','claude','web_agent'].includes(key))||['claude','web_agent'].some(key=>body[key]!==undefined&&body[key]!=='on'))throw new AppError('invalid_input');
         ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels','PUT',{expectedRevision:Number(body.expectedRevision),channels:{claude:body.claude==='on',web_agent:body.web_agent==='on'}}));
         return reply.redirect('/channels#channel-settings');
+      }
+      if(action==='access-request'){
+        const form=z.object({csrf:z.string(),email:z.string().max(254)}).strict().parse(body);
+        await call(session.accessToken,'/admin/access/request','POST',form.email.trim()?{email:form.email.trim()}:{});
+        return reply.redirect('/access');
+      }
+      if(action==='access-decide'){
+        const form=z.object({csrf:z.string(),subject:z.string().min(1).max(200),state:z.enum(['approved','revoked'])}).strict().parse(body);
+        await call(session.accessToken,'/admin/operators','PUT',{subject:form.subject,state:form.state});
+        return reply.redirect('/access#waiting');
       }
       if(action==='store-policies'){
         const rows=Array.from({length:storePolicyLimits.faq},(_,index)=>index);
@@ -142,6 +166,8 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const message=error instanceof Error?error.message:'';
     const code=error instanceof AppError?error.code:error instanceof ZodError?'invalid_input':message==='csrf_denied'?'csrf_denied':message==='sign_in_required'?'sign_in_required':'portal_request_failed';
     const status=error instanceof AppError?error.status:code==='csrf_denied'?403:code==='sign_in_required'?401:code==='invalid_input'?400:502;
+    // Someone who signed in but has not been approved is not an error: send them to the page that explains it and lets them ask.
+    if(code==='operator_not_bound'&&request.method==='GET'&&!request.url.startsWith('/access'))return reply.redirect('/access');
     const failedAction=/^\/actions\/(preview|approve|import)$/.exec(request.url)?.[1] as 'preview'|'approve'|'import'|undefined;
     const session=failedAction?clientSession(journal,request,'operator'):undefined;
     if(failedAction&&session){
