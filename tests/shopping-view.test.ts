@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { catalogGroups, renderShoppingPage, shoppingScript } from '../apps/demo-client/shopping-view.ts';
+import { platformPolicy } from '../packages/contracts/platform-policy.ts';
 import { catalogSearchResponseFixture as found, handoff } from '../packages/contracts/ucp/fixtures.ts';
 
 test('a cart with several shops shows one section and one checkout per shop, and every checkout keeps its own retailer link',()=>{
@@ -112,25 +113,19 @@ test('hosted handoff preserves the shop with safe announced tab navigation', () 
   assert(!page.includes(handoff.continue_url));
 });
 
-test('the cart and every checkout offer the shop policies in a dialog that is filled as text, without leaving the page', () => {
-  const page = renderShoppingPage([], 'csrf', false, true, {checkout:{body:{...handoff,line_items:handoff.line_items.map((line:any)=>({...line,seller:{id:'street-style',name:'Street Style Shop'}}))}}});
-  // One button in the cart head and one in the checkout head (named after its shop); one dialog for the page.
-  assert.match(page,/<div class="cart-head">[\s\S]*?<button type="button" class="link policy-button" data-policies aria-haspopup="dialog">Shop policies<\/button>/);
-  assert.match(page,/<div class="checkout-head">[\s\S]*?<button type="button" class="link policy-button" data-policies data-shop="Street Style Shop" aria-haspopup="dialog">Shop policies<\/button><\/div>/);
+test('the cart and every checkout open the ShowMeOut terms, written into the page with every heading in bold', () => {
+  const page = renderShoppingPage([],'csrf',false,true,{checkout:{body:{...handoff,line_items:handoff.line_items.map((line:any)=>({...line,seller:{id:'street-style',name:'Street Style Shop'}}))}}});
+  assert.match(page,/<div class="cart-head">[\s\S]*?<button type="button" class="link policy-button" data-policies aria-haspopup="dialog">ShowMeOut terms<\/button>/);
+  assert.match(page,/<div class="checkout-head">[\s\S]*?ShowMeOut terms<\/button><\/div>/);
   assert.equal((page.match(/<dialog id="policy-dialog"/g)??[]).length,1);
-  for(const section of ['shipping','returns','contact','faq'])assert.match(page,new RegExp('<section data-policy="'+section+'"'));
-  // The sheet names the shop, says whose words these are, and shows placeholder bars while it reads them.
-  assert.match(page,/<p class="policy-shop"><\/p>/);assert.match(page,/<div class="policy-skeleton" aria-hidden="true">/);
-  assert.match(page,/the shop's own words/i);
-  // Questions fold away one by one rather than listing every answer at once.
-  assert.match(shoppingScript,/document\.createElement\('details'\)/);assert.match(shoppingScript,/createElement\('summary'\)/);
-  // The script reads this client's own route and only ever sets text, so retailer text can never run as markup.
-  assert.match(shoppingScript,/fetch\('\/store-policies'/);
-  const policyPart=shoppingScript.slice(shoppingScript.indexOf('async function openPolicies'));
-  assert.doesNotMatch(policyPart,/innerHTML|insertAdjacentHTML|outerHTML/);
-  assert.match(policyPart,/textContent=text/);assert.match(policyPart,/cannot be read right now/);
-  // An empty cart page has the button too: policies matter before the first item as well.
-  assert.match(renderShoppingPage([],'csrf',false,true),/data-policies aria-haspopup="dialog">Shop policies/);
+  // Every section of the terms is in the page, each heading bold, and the lead explains who is responsible for what.
+  for(const section of platformPolicy)assert.match(page,new RegExp('<h3>'+section.title.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'<\/h3>'));
+  assert.match(page,/<h2 id="policy-title">ShowMeOut terms<\/h2>/);
+  const styles=page.slice(page.indexOf('<style>'),page.indexOf('</style>'));
+  assert.match(styles,/\.policy-body h3\{[^}]*font-weight:700/);
+  // A shop's own terms are not here: they belong on that shop's checkout page.
+  assert(!page.includes('Shop policies'));assert.match(page,/that shop's checkout page/);
+  assert.doesNotMatch(shoppingScript,/\/store-policies/,'the terms need no network read');
 });
 
 test('script handles already failed and late images with one fallback attempt', () => {

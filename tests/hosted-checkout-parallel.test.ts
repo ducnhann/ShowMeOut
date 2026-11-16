@@ -53,17 +53,25 @@ test('two retailers\' hosted checkouts open in one browser stay independent: sig
     assert.equal(phoIn.statusCode, 303, phoIn.body);
 
     // Review both, then confirm one: the other stays waiting for its own confirmation.
+    const reviewed: Record<string, string> = {};
+    const termsBlock = (body: string) => { const start = body.indexOf('<details class="shop-policies">'); return body.slice(start, body.indexOf('<form method="post"', start)); };
     const review = async (id: string) => {
       const form = await shopper.get(`/checkout/${id}/requirements`); assert.equal(form.statusCode, 200, form.body);
       assert.equal((await shopper.post(`/checkout/${id}/requirements`, { csrf: hiddenField(form.body, 'csrf'), ...syntheticRecipient })).statusCode, 303);
       const page = await shopper.get(`/checkout/${id}`); assert.equal(page.statusCode, 200, page.body); assert.match(page.body, /Confirm order/);
-      // The shop's own shipping, returns and contact text is on the page where the buyer decides, folded above the button.
-      assert.match(page.body, /<details class="shop-policies"><summary>Shipping, returns and contact<\/summary>/);
-      assert.match(page.body, /Nationwide delivery/);
-      assert(page.body.indexOf('shop-policies') < page.body.indexOf('Confirm order'), 'policies sit above the confirm button');
+      // The shop's own terms are on the page where the buyer decides, named after that shop and folded above the button.
+      assert.match(page.body, /<details class="shop-policies"><summary>[^<]+’s terms<\/summary>/);
+      assert(page.body.indexOf('shop-policies') < page.body.indexOf('Confirm order'), 'the terms sit above the confirm button');
+      reviewed[id] = page.body;
       return hiddenField(page.body, 'csrf');
     };
     const phoCsrf = await review(pho.id); const officialCsrf = await review(official.id);
+    // Two shops, two different sets of terms: each checkout page carries the terms of the shop it belongs to. Read from the
+    // pages already fetched above, because asking for a page again would retire the confirmation token taken with it.
+    const streetTerms = termsBlock(reviewed[pho.id]!), officialTerms = termsBlock(reviewed[official.id]!);
+    assert.match(streetTerms, /Street Style Shop’s terms/); assert.match(streetTerms, /We ship on Tuesdays and Fridays/);
+    assert.match(officialTerms, /ShowMeOut Official’s terms/); assert.match(officialTerms, /free over 500,000 VND/);
+    assert(!streetTerms.includes('free over 500,000 VND') && !officialTerms.includes('Tuesdays and Fridays'), 'neither shop shows the other shop\'s terms');
     const placed = await shopper.post(`/checkout/${pho.id}/confirm`, { csrf: phoCsrf });
     assert.equal(placed.statusCode, 303, placed.body);
     assert.equal((await state(pho.id)).status, 'completed'); assert.equal((await state(official.id)).status, 'requires_buyer');

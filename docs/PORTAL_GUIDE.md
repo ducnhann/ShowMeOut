@@ -77,7 +77,9 @@ Lưu ý: đổi quy định làm **mất hiệu lực các phiên checkout đang
 
 Bốn mục: vận chuyển, đổi trả, liên hệ, và tối đa 10 câu hỏi thường gặp. Đây là **văn bản thuần**, không phải HTML — chính vì vậy nó an toàn khi hiển thị trong Claude và trên web agent.
 
-Agent đọc đúng văn bản này qua `get_store_policies` và **chỉ được trích dẫn**, không được tự suy diễn thêm. Khách bấm "Shop policies" ở giỏ hàng cũng đọc đúng nội dung này.
+Agent đọc đúng văn bản này qua `get_store_policies` và **chỉ được trích dẫn**, không được tự suy diễn thêm.
+
+Đây là văn bản **chung của sàn**: nó được dùng khi một shop chưa viết điều khoản riêng. Mỗi shop trong chợ có bộ điều khoản của mình (bảng `seller_store_policies`), hiện trên trang thanh toán của shop đó. Còn nút khách thấy trong giỏ hàng là **điều khoản của ShowMeOut**, nằm trong mã nguồn (`packages/contracts/platform-policy.ts`), không sửa từ portal.
 
 ---
 

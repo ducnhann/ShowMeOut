@@ -93,8 +93,8 @@ Mở `CLIENT_ORIGIN`:
 1. Gõ **"đồ đi biển"** → agent suy ra tính chất (nhẹ, mau khô, che nắng) rồi tìm nhiều loại cùng lúc; gửi xong thấy ngay tin của mình kèm chỉ báo đang trả lời.
 2. Bấm nút **Category**, chọn *Shoes*, **Apply** → chỉ còn giày, và bộ lọc giữ nguyên cho câu hỏi tiếp theo.
 3. Mở một card sản phẩm → danh sách shop bán món đó → chọn shop → chọn màu, size → **Add to cart**.
-4. Trong giỏ bấm **Shop policies** → popup hiện vận chuyển, đổi trả, liên hệ, FAQ do retailer tự nhập.
-5. **Create checkout** → mở trang retailer ở tab mới → xác nhận đơn → quay lại, giỏ tự cập nhật thành "Order placed".
+4. Trong giỏ bấm **ShowMeOut terms** → mở điều khoản của nền tảng: ShowMeOut chịu trách nhiệm gì, shop chịu trách nhiệm gì, giá và tồn kho, dữ liệu, khiếu nại. Nói rõ: điều khoản riêng của **từng shop** không nằm ở đây mà nằm ở trang thanh toán của chính shop đó.
+5. **Create checkout** → mở trang retailer ở tab mới. Ngay trên nút Confirm có khối **"&lt;tên shop&gt;'s terms"**: giao hàng, đổi trả, liên hệ và hỏi đáp **của riêng shop đó**. Giỏ nhiều shop thì mỗi trang xác nhận hiện điều khoản khác nhau — mở hai trang cạnh nhau để cho thấy. Xác nhận đơn → quay lại, giỏ tự cập nhật thành "Order placed".
 
 > **Nói gì**: "Không có thanh toán thật. AI không bao giờ tự bấm mua: mọi thay đổi đều do người dùng bấm nút, và đơn cuối cùng được xác nhận trên trang của chính cửa hàng."
 

@@ -8,6 +8,14 @@ export async function storePolicies(db:Pool|PoolClient):Promise<StorePolicies>{
   if(!row)throw new AppError('store_policies_unavailable',503);
   return StorePoliciesSchema.parse({...row,revision:Number(row.revision)});
 }
+// One shop's own policy. A shop that has published nothing falls back to the marketplace text, so a checkout page is never blank.
+export async function sellerStorePolicies(db:Pool|PoolClient,sellerId?:string|null):Promise<{policies:StorePolicies;own:boolean}>{
+  if(sellerId){
+    const row=(await db.query('SELECT revision,shipping,returns,contact,faq FROM seller_store_policies WHERE seller_id=$1',[sellerId])).rows[0];
+    if(row)return {policies:StorePoliciesSchema.parse({...row,revision:Number(row.revision)}),own:true};
+  }
+  return {policies:await storePolicies(db),own:false};
+}
 export function registerStorePolicies(app:FastifyInstance,pool:Pool){
   app.get('/commerce/store-policies',async()=>storePolicies(pool));
   app.put('/commerce/store-policies',async request=>{

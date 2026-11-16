@@ -45,7 +45,9 @@ Bảng ví dụ trong prompt: hè, đông, đi biển, đi tiệc, công sở, c
 
 **Tình trạng trước**: agent đọc được policy qua tool `get_store_policies`, nhưng giao diện không có chỗ nào hiện — khách phải hỏi agent mới biết.
 
-**Đã làm**: nút **Shop policies** ở giỏ hàng và ở **từng** khối checkout, mở hộp thoại ngay trên trang (không rời giỏ).
+**Đã làm**: nút mở hộp thoại ngay trên trang, không rời giỏ.
+
+> **Cập nhật 16/11**: chia làm hai tầng rõ ràng. Agent (web + Claude) chỉ hiện **điều khoản của ShowMeOut** — văn bản tĩnh nằm trong `packages/contracts/platform-policy.ts`, tiêu đề in đậm, không gọi mạng nên không bao giờ lỗi. Còn **điều khoản riêng của từng shop** (giao hàng, đổi trả, liên hệ, hỏi đáp) nằm trong bảng `seller_store_policies`, mỗi shop một bộ khác nhau, và hiện ở **trang thanh toán của chính shop đó** — đúng chỗ người mua ra quyết định. Shop nào chưa viết gì thì lấy văn bản chung của sàn.
 
 **Cách làm**:
 - Web agent có route riêng `GET /store-policies` (`apps/demo-client/main.ts`): gọi retailer, validate bằng `StorePoliciesSchema`, cache 5 phút, trả 503 nếu không đọc được (và **không** cache cái lỗi đó).

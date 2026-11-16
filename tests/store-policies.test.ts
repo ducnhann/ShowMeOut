@@ -10,19 +10,42 @@ import {retailerServer,seedRetailer} from '../apps/mock-retailer/server.ts';
 import {channelPolicy,setChannelPolicy} from '../apps/api/retailer-settings.ts';
 import {portalFixture} from './fixtures/retailer-portal.ts';
 import {policySummary} from '../apps/mock-retailer/hosted.ts';
+import {sellerStorePolicies} from '../apps/mock-retailer/store-policies.ts';
 
 const write=(policies:{revision:number;shipping:string;returns:string;contact:string;faq:{question:string;answer:string}[]},changes:Record<string,unknown>={})=>{
   const {revision,...rest}=policies;return {expectedRevision:revision,...rest,...changes};
 };
 
 test('the confirm page block shows what the shop wrote, escapes it, and disappears when the shop wrote nothing',()=>{
-  const block=policySummary({shipping:'Ships in 2 days',returns:'',contact:'<script>alert(1)</script>',faq:[{question:'Gift wrap?',answer:'Yes & free'}]});
+  const block=policySummary({shipping:'Ships in 2 days',returns:'',contact:'<script>alert(1)</script>',faq:[{question:'Gift wrap?',answer:'Yes & free'}]},'Street <b>Style</b>');
   assert.match(block,/<details class="shop-policies">/);
+  // The shop is named on the block and its name is escaped like every other value.
+  assert.match(block,/<summary>Street &lt;b&gt;Style&lt;\/b&gt;’s terms<\/summary>/);
   assert.match(block,/<h3>Delivery<\/h3><p>Ships in 2 days<\/p>/);
   assert(!block.includes('<h3>Returns</h3>'),'a fact the shop left empty is left out');
   assert(!block.includes('<script>'));assert.match(block,/&lt;script&gt;/);
   assert.match(block,/<details><summary>Gift wrap\?<\/summary><p>Yes &amp; free<\/p><\/details>/);
   assert.equal(policySummary({shipping:' ',returns:'',contact:'',faq:[]}),'','nothing written means nothing shown');
+});
+
+test('each shop has its own terms, and a shop with none falls back to the marketplace text',{timeout:120000},async()=>{
+  const pg=await localPostgres();const db=database(pg.retailerUrl);
+  try{
+    const street=await sellerStorePolicies(db,'street-style'),depot=await sellerStorePolicies(db,'depot-24h');
+    assert.equal(street.own,true);assert.equal(depot.own,true);
+    assert.match(street.policies.shipping,/Tuesdays and Fridays/);assert.match(depot.policies.shipping,/free on every order/);
+    assert.notEqual(street.policies.returns,depot.policies.returns);
+    assert(street.policies.faq.length&&depot.policies.faq.length);
+    assert.notEqual(street.policies.faq[0]!.question,depot.policies.faq[0]!.question);
+    // Six synthetic shops, six different delivery texts.
+    const all=await Promise.all(['smo-official','street-style','depot-24h','urban-outlet','sneaker-hub','saigon-basics'].map(id=>sellerStorePolicies(db,id)));
+    assert.equal(new Set(all.map(entry=>entry.policies.shipping)).size,6);
+    assert(all.every(entry=>entry.own));
+    // A shop that has published nothing reads the marketplace text instead of showing a blank page.
+    const unknown=await sellerStorePolicies(db,'no-such-shop');
+    assert.equal(unknown.own,false);assert.equal(unknown.policies.revision>0,true);
+    assert.deepEqual(unknown.policies,(await sellerStorePolicies(db,null)).policies);
+  }finally{await db.end();await pg.postgres.stop();}
 });
 
 test('retailer owns revisioned plain-text store policies behind its bearer token with enforced limits',{timeout:120000},async()=>{

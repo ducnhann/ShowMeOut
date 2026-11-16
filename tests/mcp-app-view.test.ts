@@ -5,6 +5,7 @@ import { cartView, checkoutView, operationView, productsView, productView, viewO
 import { FakeNode, mountView, tick, type Posted } from './fixtures/view-harness.ts';
 import { mcpAppHtml } from '../apps/api/mcp-app-view.ts';
 import { shopCategoryLabels, shopCategoryNames } from '../packages/contracts/product-art.ts';
+import { platformPolicy, platformPolicyLead, platformPolicyTitle, platformPolicyVersion } from '../packages/contracts/platform-policy.ts';
 
 // The view is one static page, so its category list is spelled out there; it must stay equal to the one the server filters by.
 test('MCP App view: its category list is the shop\'s own list', () => {
@@ -260,24 +261,28 @@ test('MCP App view: category chips filter the shop, stay on for the next search 
   assert.deepEqual(browse.categories, ['dresses']); assert.equal(browse.query, undefined); assert.equal(browse.queries, undefined);
 });
 
-test('MCP App view: the shop page offers the policies and reads them through the same tool Claude uses', async () => {
+test('MCP App view: the ShowMeOut terms are part of the page, with no shop policy and no tool call', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-input', { arguments: { query: 'tee', shoppingSession: SESSION } });
   view.notify('ui/notifications/tool-result', { structuredContent: products });
-  button(view, 'Read this shop’s policies').fire('click');
-  await nextCall(view, 'get_store_policies');
-  view.reply('tools/call', { content: [{ type: 'text', text: '{}' }], structuredContent: { revision: 2, shipping: 'Ships in 2-4 days.', returns: '', contact: 'support@shop.example', faq: [{ question: 'Gift wrap?', answer: 'Yes.' }] } });
-  await tick();
-  assert.match(view.text(), /Delivery/); assert.match(view.text(), /Ships in 2-4 days\./);
-  assert.match(view.text(), /Contact/); assert.match(view.text(), /support@shop\.example/);
-  assert(!view.text().includes('Returns'), 'a fact the shop left empty is left out');
-  assert.match(view.text(), /Questions this shop answers/); assert.match(view.text(), /Gift wrap\?/); assert.match(view.text(), /Written by the shop/);
-  // Read once, then shown from memory: going away and back asks for nothing.
+  const before = view.posted.filter(message => message.method === 'tools/call').length;
+  button(view, 'Read the ShowMeOut terms').fire('click'); await tick();
+  assert.equal(view.posted.filter(message => message.method === 'tools/call').length, before, 'the terms need no tool call');
+  for (const section of platformPolicy) assert.match(view.text(), new RegExp(section.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(view.text(), new RegExp(platformPolicy[0]!.lines[0]!.slice(0, 40).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(view.text(), /that shop’s checkout page/);
+  assert(!view.text().includes('Questions this shop answers'), 'a shop\'s own policy is not shown here');
   button(view, 'Back to shop').fire('click');
-  button(view, 'Read this shop’s policies').fire('click'); await tick();
-  assert.equal(last(view.posted, 'tools/call').params!.name, 'get_store_policies');
-  assert.equal(view.posted.filter(message => message.method === 'tools/call' && (message.params as any).name === 'get_store_policies').length, 1);
-  assert.match(view.text(), /Ships in 2-4 days\./);
+  assert.match(view.text(), /ShowMeOut terms/, 'the way back to the terms stays on the shop page');
+});
+
+// The view is one static page, so the terms are written into it; they must stay equal to the ones the web agent shows.
+test('MCP App view: its copy of the terms is the repository\'s copy', () => {
+  const block = /var PLATFORM_POLICY = (\{.*?\});\n/.exec(mcpAppHtml)?.[1];
+  assert(block, 'the view carries the terms');
+  const held = JSON.parse(block) as { title: string; lead: string; version: string; sections: { title: string; lines: string[] }[] };
+  assert.equal(held.title, platformPolicyTitle); assert.equal(held.lead, platformPolicyLead); assert.equal(held.version, platformPolicyVersion);
+  assert.deepEqual(held.sections, platformPolicy.map(section => ({ title: section.title, lines: section.lines })));
 });
 
 test('MCP App view: a search Claude is running says the request arrived and an answer is coming', async () => {

@@ -517,6 +517,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
   // shows instead of adding another card to the chat. "Back to shop" on every screen leads here or to the last results.
   var SHORTCUTS = ['Tops', 'Pants', 'Skirts', 'Shoes', 'Socks', 'Caps', 'Bags'];
   // The shop's own categories. Spelled out because this page is one static string; a test keeps them equal to shopCategoryNames.
+  var PLATFORM_POLICY = {"title":"ShowMeOut terms","lead":"What ShowMeOut is responsible for, and what each shop is responsible for.","version":"2026-11-16","sections":[{"title":"What ShowMeOut does","lines":["ShowMeOut is a shopping assistant over the catalogues of shops that join the platform. We show products, keep your basket and hand you to the shop to confirm the order.","We never sell anything ourselves. The sales contract is between you and the shop you buy from."]},{"title":"Orders and payment","lines":["Adding to the basket reserves nothing. An order exists only after you confirm it on the shop’s own page.","This is a synthetic demonstration: no payment is taken and no real goods are shipped."]},{"title":"Prices and availability","lines":["Prices and stock are snapshots from the shop, refreshed regularly. The shop checks both again before it accepts an order, so the price on its page is the one that counts.","When a snapshot is older than fifteen minutes we hide the price instead of showing one we cannot stand behind."]},{"title":"Delivery, returns and exchanges","lines":["Each shop sets its own delivery fee, delivery time and return window. You see that shop’s terms on its checkout page before you confirm.","Requests to return or exchange go to the shop that sold the item. ShowMeOut passes nothing on for you."]},{"title":"Your data","lines":["Shopping as a guest needs no account. Your conversation and basket live in your browser session and are deleted when it ends.","Recipient details are typed on the shop’s page and go to that shop. The assistant never asks for card numbers, passwords or one-time codes."]},{"title":"The assistant","lines":["The assistant answers from what the catalogue states. It can be wrong about anything the catalogue does not say, so treat its words as help, not as a promise.","It never buys for you: every change to the basket and every order is a button you press yourself."]},{"title":"Complaints","lines":["About a product, a delivery or a refund: contact the shop, whose details are on its checkout page.","About ShowMeOut itself: support@showmeout.example."]}]};
   var CATEGORY_NAMES = ['tops', 'bottoms', 'dresses', 'socks', 'shoes', 'accessories'];
   var CATEGORY_LABELS = { tops: 'Tops', bottoms: 'Bottoms', dresses: 'Dresses & skirts', socks: 'Socks', shoes: 'Shoes', accessories: 'Accessories' };
   function runSearch(text) {
@@ -577,46 +578,20 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
       add(app, policyLink());
     });
   }
-  // The shop's own shipping, returns and contact text, read through the same tool Claude uses and shown here as plain text.
-  var policies = null;
-  function policyLink() { return button('Shipping, returns and contact', 'ghost policy-link', openPolicies, 'Read this shop’s policies'); }
-  function openPolicies() {
-    if (policies) { policyScreen(); return; }
-    act('Reading the shop policies', function () {
-      // This tool answers with the retailer's own fields, not a view payload, so they are read straight off the result.
-      return callTool('get_store_policies', {}).then(checked).then(function (result) {
-        var data = result.structuredContent || {};
-        policies = { shipping: String(data.shipping || ''), returns: String(data.returns || ''), contact: String(data.contact || ''),
-          faq: Array.isArray(data.faq) ? data.faq.slice(0, 10) : [] };
-        policyScreen();
-      });
-    }, 'Read this shop’s shipping, returns and contact policies.');
-  }
+  // ShowMeOut's own terms: part of this page, so opening them reads nothing and cannot fail. A shop's delivery, returns and
+  // contact terms are that shop's own and appear on its checkout page, next to the order they cover.
+  function policyLink() { return button(PLATFORM_POLICY.title, 'ghost policy-link', policyScreen, 'Read the ShowMeOut terms'); }
   function policyScreen() {
     screen(function () {
-      header('Shop policies', { back: backToShop, nobag: true });
-      var facts = [['Delivery', 'shipping'], ['Returns', 'returns'], ['Contact', 'contact']];
-      var written = false;
-      facts.forEach(function (pair) {
-        var text = String((policies && policies[pair[1]]) || '').trim();
-        if (!text) return;
-        written = true;
+      header(PLATFORM_POLICY.title, { back: backToShop, nobag: true });
+      add(app, el('p', 'muted', PLATFORM_POLICY.lead));
+      PLATFORM_POLICY.sections.forEach(function (section) {
         var block = el('div', 'policy-block');
-        add(block, el('h2', '', pair[0]), el('p', 'policy-text', text));
+        add(block, el('h2', '', section.title));
+        section.lines.forEach(function (line) { add(block, el('p', 'policy-text', line)); });
         add(app, block);
       });
-      var questions = policies && Array.isArray(policies.faq) ? policies.faq : [];
-      if (questions.length) {
-        written = true;
-        add(app, el('h2', '', 'Questions this shop answers'));
-        questions.forEach(function (entry) {
-          var item = el('div', 'policy-block');
-          add(item, el('p', 'policy-q', String(entry.question || '')), el('p', 'policy-text', String(entry.answer || '')));
-          add(app, item);
-        });
-      }
-      if (!written) add(app, el('p', 'muted', 'This shop has not published its policies yet. Ask the shop before you confirm an order.'));
-      else add(app, el('p', 'muted note', 'Written by the shop, shown exactly as the retailer wrote it.'));
+      add(app, el('p', 'muted note', 'ShowMeOut terms of ' + PLATFORM_POLICY.version + '. Each shop sets its own delivery, returns and contact terms; they are on that shop’s checkout page.'));
       add(app, shopLink(false));
     });
   }

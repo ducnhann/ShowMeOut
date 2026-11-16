@@ -83,18 +83,6 @@ app.get('/assets/product-art.svg', async (request, reply) => {
   const input = z.object({ category: z.enum(['tops','bottoms','dresses','socks','shoes','accessories']), color: z.string().max(40).optional() }).strict().parse(request.query);
   return reply.type('image/svg+xml').send(productArt(input));
 });
-// The shop's policies for the checkout dialog: the same retailer text the agent reads with get_store_policies, validated, cached for
-// five minutes, public like the catalog (the API already gates it behind the web agent channel). 503 when it cannot be read.
-if (journal && options.guestShopping) {
-  let cached: { at: number; value: unknown } | undefined;
-  app.get('/store-policies', async (_request, reply) => {
-    if (!cached || Date.now() - cached.at > 5 * 60_000) {
-      try { cached = { at: Date.now(), value: await storePoliciesCall(config) }; }
-      catch { return reply.code(503).send({ error: 'store_policies_unavailable' }); }
-    }
-    return reply.header('cache-control', 'no-store').send(cached.value);
-  });
-}
 if (journal && options.guestShopping) registerShoppingChat(app, journal, config, options.model ?? gemini, chatAvailable,
   async session => shoppingContext(await loadShoppingState(journal, config, session)));
 app.get('/', async (request, reply) => {

@@ -7,6 +7,7 @@ import { guestIdleMinutes } from '../../packages/contracts/guest-session.ts';
 import { checkoutsOf, type ShoppingState } from './shopping-controller.ts';
 import { photoKeyPattern, productPhotos } from '../../packages/contracts/product-photos.ts';
 import { shopCategoryLabels, shopCategoryNames } from '../../packages/contracts/product-art.ts';
+import { platformPolicy, platformPolicyLead, platformPolicyTitle, platformPolicyVersion } from '../../packages/contracts/platform-policy.ts';
 
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const price = z.object({ amount: z.number().int().nonnegative(), currency: z.string() });
@@ -235,7 +236,7 @@ function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'c
   const codes = escape((body.discounts?.codes ?? []).join(','));
   // Every checkout offers the shop's shipping, returns and contact text (read from the retailer on demand, see the policy dialog).
   const head = cart ? '' : '<div class="checkout-head"><h4>Checkout' + (shop ? ' · ' + escape(shop) : '') + '</h4><span class="pill pill-' + escape(body.status) + '">' +
-    escape(statusLabels[body.status] ?? body.status) + '</span>' + policyButton(shop) + '</div>';
+    escape(statusLabels[body.status] ?? body.status) + '</span>' + policyButton() + '</div>';
   const sellerId = !cart && shops.length === 1 ? shops[0]!.id : undefined;
   return '<article class="owned-resource ' + (cart ? 'cart-body" id="cart-remaining' : 'checkout-card"' + (sellerId ? ' data-seller="' + escape(sellerId) + '" data-shop="' + escape(shop ?? 'this shop') + '"' : '') +
     ' data-status="' + escape(body.status) + '" data-id="' + escape(body.id)) + '">' + head + messages +
@@ -270,24 +271,19 @@ function categoryPicker(enabled: boolean) {
     '</div><div class="commerce-buttons"><button type="button" class="link" data-category-clear>Clear</button><button type="button" class="primary" data-category-apply>Apply</button></div><p class="category-status" role="status"></p></div></div>';
 }
 
-// Opens the store policy dialog. The policies belong to the retailer this client is connected to (one retailer per deployment), so
-// every shop in the cart shares them; the button names the shop it sits next to only so the shopper knows what they are reading.
-const policyButton = (shop?: string) => '<button type="button" class="link policy-button" data-policies' + (shop ? ' data-shop="' + escape(shop) + '"' : '') +
-  ' aria-haspopup="dialog">Shop policies</button>';
-// The sheet is filled by the script from GET /store-policies (plain text from the retailer, set as text, never as HTML).
-// Three facts a shopper checks before confirming an order, then the shop's own questions and answers.
-const policyFacts = [['shipping', 'Delivery', 'How and when orders arrive'], ['returns', 'Returns', 'What happens if it does not fit'],
-  ['contact', 'Contact', 'How to reach the shop']] as const;
+// Opens ShowMeOut's terms. A shop's own terms are not here: they are on that shop's checkout page, next to the order it covers.
+const policyButton = () => '<button type="button" class="link policy-button" data-policies aria-haspopup="dialog">ShowMeOut terms</button>';
+// ShowMeOut's own terms, written in the repository and rendered here: no shop's text and no network read. Each shop's delivery,
+// returns and contact terms belong to that shop and appear on its checkout page, where the buyer confirms the order.
 const policyDialog = '<dialog id="policy-dialog" class="policy-sheet" aria-labelledby="policy-title">' +
   '<div class="policy-head"><span class="policy-mark" aria-hidden="true">' + bagIcon + '</span>' +
-  '<div class="policy-heading"><h2 id="policy-title">Shop policies</h2><p class="policy-shop"></p></div>' +
-  '<button type="button" class="policy-close" data-policy-close aria-label="Close shop policies">×</button></div>' +
-  '<p class="policy-status" role="status"></p>' +
-  '<div class="policy-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>' +
-  '<div class="policy-body" hidden>' +
-  policyFacts.map(([key, label, hint]) => '<section data-policy="' + key + '"><h3>' + label + '<small>' + hint + '</small></h3><p></p></section>').join('') +
-  '<section data-policy="faq" hidden><h3>Questions this shop answers</h3><div class="policy-faq"></div></section>' +
-  '<p class="policy-foot">These are the shop\'s own words, shown exactly as the retailer wrote them.</p></div></dialog>';
+  '<div class="policy-heading"><h2 id="policy-title">' + escape(platformPolicyTitle) + '</h2><p class="policy-shop">' + escape(platformPolicyLead) + '</p></div>' +
+  '<button type="button" class="policy-close" data-policy-close aria-label="Close the terms">×</button></div>' +
+  '<div class="policy-body">' +
+  platformPolicy.map(section => '<section><h3>' + escape(section.title) + '</h3>' +
+    section.lines.map(line => '<p>' + escape(line) + '</p>').join('') + '</section>').join('') +
+  '<p class="policy-foot">ShowMeOut terms of ' + escape(platformPolicyVersion) + '. Each shop sets its own delivery, returns and contact terms; you read them on that shop\'s checkout page before you confirm.</p>' +
+  '</div></dialog>';
 
 // One total across the shops' checkouts (same currency only; otherwise each card's own total stands alone).
 function grandTotal(checkouts: NonNullable<ShoppingState['cart']>[]) {
@@ -367,9 +363,8 @@ footer{flex:none;text-align:center;font-size:10px;color:var(--muted);padding:6px
 @media(prefers-reduced-motion:no-preference){.policy-skeleton span{animation:sweep 1.4s linear infinite}@keyframes sweep{0%{background-position:140% 0}100%{background-position:-40% 0}}}
 .policy-body{padding:4px 20px 20px;overflow-y:auto}
 .policy-body section{padding:16px 0;border-bottom:1px dashed var(--line)}.policy-body section:last-of-type{border-bottom:0}
-.policy-body h3{margin:0 0 6px;font-size:15px;font-weight:600;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
-.policy-body h3 small{font-size:12px;font-weight:400;color:var(--muted)}
-.policy-body p{margin:0;font-size:14px;line-height:1.55;white-space:pre-wrap;max-width:62ch}
+.policy-body h3{margin:0 0 8px;font-size:15px;font-weight:700;letter-spacing:-.01em}
+.policy-body p{margin:0 0 8px;font-size:14px;line-height:1.6;white-space:pre-wrap;max-width:62ch}.policy-body p:last-child{margin-bottom:0}
 .policy-faq details{border-top:1px solid var(--line);padding:10px 0}.policy-faq details:first-child{border-top:0}
 .policy-faq summary{cursor:pointer;font-size:14px;font-weight:550;list-style:none;display:flex;justify-content:space-between;gap:12px;align-items:baseline}
 .policy-faq summary::-webkit-details-marker{display:none}.policy-faq summary::after{content:'+';color:var(--muted);font-weight:400}
@@ -575,29 +570,12 @@ categoryPopup?.addEventListener('click',event=>{const button=event.target.closes
  else if(button.hasAttribute('data-category-clear')){saveCategories([]);categoryBoxes().forEach(box=>{box.checked=false;});showCategories();toggleCategories(false);}});
 categoryChips?.addEventListener('click',event=>{if(event.target.closest?.('[data-category-clear]')){saveCategories([]);showCategories();}});
 categoryPopup?.addEventListener('keydown',event=>{if(event.key==='Escape'){event.stopPropagation();toggleCategories(false);}});
-// Shop policies: read once from this client's /store-policies (the retailer's plain text) and shown in a dialog over the checkout, so
-// the shopper never leaves the page. Text is set with textContent; nothing from the retailer is rendered as HTML.
-const policyDialog=document.getElementById('policy-dialog');let policies,policyOpener;
-async function openPolicies(button){
+// The ShowMeOut terms sheet: its text is part of this page, so opening it leaves the shopper where they are and reads nothing.
+const policyDialog=document.getElementById('policy-dialog');let policyOpener;
+// ShowMeOut's terms are part of the page, so opening them reads nothing and can never fail.
+function openPolicies(button){
  if(!policyDialog)return;policyOpener=button;
- const note=policyDialog.querySelector('.policy-status'),body=policyDialog.querySelector('.policy-body'),bars=policyDialog.querySelector('.policy-skeleton');
- const shop=policyDialog.querySelector('.policy-shop');shop.textContent=button.dataset.shop||'';
  if(typeof policyDialog.showModal==='function'){if(!policyDialog.open)policyDialog.showModal();}else policyDialog.setAttribute('open','');
- if(policies===undefined){note.textContent='';bars.hidden=false;body.hidden=true;
-  try{const response=await fetch('/store-policies',{headers:{accept:'application/json'}});policies=response.ok?await response.json():null;}catch{policies=null;}}
- bars.hidden=true;
- if(!policies){note.textContent='This shop has not published its policies, or they cannot be read right now. Ask the shop before you confirm the order.';body.hidden=true;return;}
- note.textContent='';body.hidden=false;
- for(const key of ['shipping','returns','contact']){const section=body.querySelector('[data-policy="'+key+'"]');const text=String(policies[key]||'').trim();section.hidden=!text;section.querySelector('p').textContent=text;}
- // Questions fold away: a shopper opens the one that applies to them instead of reading the whole list.
- const faq=body.querySelector('[data-policy="faq"]'),list=faq.querySelector('.policy-faq');list.textContent='';
- const entries=Array.isArray(policies.faq)?policies.faq:[];faq.hidden=!entries.length;
- for(const entry of entries){
-  const item=document.createElement('details');const head=document.createElement('summary');head.textContent=String(entry.question||'');
-  const answer=document.createElement('p');answer.textContent=String(entry.answer||'');
-  item.append(head,answer);list.append(item);
- }
- if(!entries.length&&['shipping','returns','contact'].every(key=>!String(policies[key]||'').trim()))note.textContent='This shop has not written any policy text yet.';
 }
 function closePolicies(){if(!policyDialog)return;if(typeof policyDialog.close==='function'&&policyDialog.open)policyDialog.close();else policyDialog.removeAttribute('open');if(policyOpener)policyOpener.focus();}
 policyDialog?.addEventListener('close',()=>{if(policyOpener)policyOpener.focus();});
