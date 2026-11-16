@@ -260,6 +260,26 @@ test('MCP App view: category chips filter the shop, stay on for the next search 
   assert.deepEqual(browse.categories, ['dresses']); assert.equal(browse.query, undefined); assert.equal(browse.queries, undefined);
 });
 
+test('MCP App view: the shop page offers the policies and reads them through the same tool Claude uses', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-input', { arguments: { query: 'tee', shoppingSession: SESSION } });
+  view.notify('ui/notifications/tool-result', { structuredContent: products });
+  button(view, 'Read this shop’s policies').fire('click');
+  await nextCall(view, 'get_store_policies');
+  view.reply('tools/call', { content: [{ type: 'text', text: '{}' }], structuredContent: { revision: 2, shipping: 'Ships in 2-4 days.', returns: '', contact: 'support@shop.example', faq: [{ question: 'Gift wrap?', answer: 'Yes.' }] } });
+  await tick();
+  assert.match(view.text(), /Delivery/); assert.match(view.text(), /Ships in 2-4 days\./);
+  assert.match(view.text(), /Contact/); assert.match(view.text(), /support@shop\.example/);
+  assert(!view.text().includes('Returns'), 'a fact the shop left empty is left out');
+  assert.match(view.text(), /Questions this shop answers/); assert.match(view.text(), /Gift wrap\?/); assert.match(view.text(), /Written by the shop/);
+  // Read once, then shown from memory: going away and back asks for nothing.
+  button(view, 'Back to shop').fire('click');
+  button(view, 'Read this shop’s policies').fire('click'); await tick();
+  assert.equal(last(view.posted, 'tools/call').params!.name, 'get_store_policies');
+  assert.equal(view.posted.filter(message => message.method === 'tools/call' && (message.params as any).name === 'get_store_policies').length, 1);
+  assert.match(view.text(), /Ships in 2-4 days\./);
+});
+
 test('MCP App view: a search Claude is running says the request arrived and an answer is coming', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-input', { arguments: { query: 'tee', categories: ['shoes', 'nonsense'], shoppingSession: SESSION } });

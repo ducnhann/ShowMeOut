@@ -274,11 +274,20 @@ function categoryPicker(enabled: boolean) {
 // every shop in the cart shares them; the button names the shop it sits next to only so the shopper knows what they are reading.
 const policyButton = (shop?: string) => '<button type="button" class="link policy-button" data-policies' + (shop ? ' data-shop="' + escape(shop) + '"' : '') +
   ' aria-haspopup="dialog">Shop policies</button>';
-// The dialog is filled by the script from GET /store-policies (plain text from the retailer, set as text, never as HTML).
-const policyDialog = '<dialog id="policy-dialog" aria-labelledby="policy-title"><div class="policy-head"><h2 id="policy-title">Shop policies</h2><button type="button" class="link" data-policy-close aria-label="Close shop policies">×</button></div>' +
-  '<p class="policy-status" role="status"></p><div class="policy-body" hidden>' +
-  ['shipping', 'returns', 'contact'].map(key => '<section data-policy="' + key + '"><h3>' + { shipping: 'Shipping and delivery', returns: 'Returns and exchanges', contact: 'Contact the shop' }[key] + '</h3><p></p></section>').join('') +
-  '<section data-policy="faq" hidden><h3>Frequently asked questions</h3><dl></dl></section></div></dialog>';
+// The sheet is filled by the script from GET /store-policies (plain text from the retailer, set as text, never as HTML).
+// Three facts a shopper checks before confirming an order, then the shop's own questions and answers.
+const policyFacts = [['shipping', 'Delivery', 'How and when orders arrive'], ['returns', 'Returns', 'What happens if it does not fit'],
+  ['contact', 'Contact', 'How to reach the shop']] as const;
+const policyDialog = '<dialog id="policy-dialog" class="policy-sheet" aria-labelledby="policy-title">' +
+  '<div class="policy-head"><span class="policy-mark" aria-hidden="true">' + bagIcon + '</span>' +
+  '<div class="policy-heading"><h2 id="policy-title">Shop policies</h2><p class="policy-shop"></p></div>' +
+  '<button type="button" class="policy-close" data-policy-close aria-label="Close shop policies">×</button></div>' +
+  '<p class="policy-status" role="status"></p>' +
+  '<div class="policy-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>' +
+  '<div class="policy-body" hidden>' +
+  policyFacts.map(([key, label, hint]) => '<section data-policy="' + key + '"><h3>' + label + '<small>' + hint + '</small></h3><p></p></section>').join('') +
+  '<section data-policy="faq" hidden><h3>Questions this shop answers</h3><div class="policy-faq"></div></section>' +
+  '<p class="policy-foot">These are the shop\'s own words, shown exactly as the retailer wrote them.</p></div></dialog>';
 
 // One total across the shops' checkouts (same currency only; otherwise each card's own total stands alone).
 function grandTotal(checkouts: NonNullable<ShoppingState['cart']>[]) {
@@ -341,7 +350,32 @@ footer{flex:none;text-align:center;font-size:10px;color:var(--muted);padding:6px
 @media(prefers-reduced-motion:no-preference){.typing-dots span{animation:blink 1.2s infinite}.typing-dots span:nth-child(2){animation-delay:.2s}.typing-dots span:nth-child(3){animation-delay:.4s}@keyframes blink{0%,60%,100%{opacity:.45;transform:none}30%{opacity:1;transform:translateY(-3px)}}}
 .composer-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}.composer-tools>label{margin:0;flex:1;min-width:10em}.category-tools{position:relative;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.category-button{font-size:12px;padding:5px 10px;border-radius:999px}.category-button[aria-expanded=true]{background:var(--ink);color:white;border-color:var(--ink)}.category-chips:empty{display:none}.category-chips{display:inline-flex;align-items:center;gap:6px;font-size:12px;background:var(--yellow);border-radius:999px;padding:3px 6px 3px 10px}.category-chips button{border:0;background:transparent;padding:0 4px;font-size:14px;line-height:1}
 .category-popup{position:absolute;right:0;bottom:calc(100% + 8px);z-index:4;width:min(320px,calc(100vw - 48px));background:white;border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px rgba(34,38,36,.12);padding:14px}.category-title{margin:0 0 8px;font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}.category-list{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-bottom:12px}.category-option{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}.category-status{margin:8px 0 0;font-size:12px;color:var(--muted)}.category-status:empty{display:none}
-.policy-button{font-size:12px;white-space:nowrap}#policy-dialog{width:min(560px,calc(100vw - 32px));max-height:85vh;border:1px solid var(--line);border-radius:16px;padding:20px;color:var(--ink);background:white}#policy-dialog::backdrop{background:rgba(34,38,36,.35)}.policy-head{display:flex;align-items:center;gap:10px}.policy-head h2{flex:1;margin:0;font-size:18px}.policy-head button{font-size:22px;text-decoration:none;line-height:1}.policy-status{margin:8px 0 0;font-size:13px;color:var(--muted)}.policy-status:empty{display:none}.policy-body section{margin-top:16px}.policy-body h3{margin:0 0 6px;font-size:13px}.policy-body p{margin:0;font-size:14px;white-space:pre-wrap}.policy-body dl{margin:0}.policy-body dt{font-weight:600;font-size:14px;margin-top:10px}.policy-body dd{margin:2px 0 0;font-size:14px;white-space:pre-wrap}
+.policy-button{font-size:12px;white-space:nowrap}
+/* A sheet, not a dialog box: the shop's own words sit on paper, each fact behind the shop's mark, questions folded away. */
+.policy-sheet{width:min(560px,calc(100vw - 32px));max-height:min(85vh,720px);border:0;border-radius:20px;padding:0;color:var(--ink);background:var(--paper);box-shadow:0 18px 50px rgba(34,38,36,.22)}
+.policy-sheet::backdrop{background:rgba(34,38,36,.42)}
+.policy-head{display:flex;align-items:center;gap:12px;padding:20px 20px 14px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--paper);border-radius:20px 20px 0 0}
+.policy-mark{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:var(--yellow);color:var(--ink)}
+.policy-heading{flex:1;min-width:0}.policy-heading h2{margin:0;font-size:18px;font-weight:600;letter-spacing:-.01em}
+.policy-shop{margin:1px 0 0;font-size:12px;color:var(--muted)}.policy-shop:empty{display:none}
+.policy-close{flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--line);background:white;font-size:17px;line-height:1;color:var(--muted)}
+.policy-close:hover{color:var(--ink);border-color:var(--ink)}
+.policy-status{margin:0;padding:14px 20px;font-size:13px;color:var(--muted)}.policy-status:empty{display:none}
+.policy-skeleton{padding:18px 20px;display:flex;flex-direction:column;gap:10px}.policy-skeleton[hidden]{display:none}
+.policy-skeleton span{height:12px;border-radius:6px;background:linear-gradient(90deg,#e9ece4 25%,#f3f5ef 50%,#e9ece4 75%);background-size:280% 100%}
+.policy-skeleton span:nth-child(2){width:86%}.policy-skeleton span:nth-child(3){width:62%}
+@media(prefers-reduced-motion:no-preference){.policy-skeleton span{animation:sweep 1.4s linear infinite}@keyframes sweep{0%{background-position:140% 0}100%{background-position:-40% 0}}}
+.policy-body{padding:4px 20px 20px;overflow-y:auto}
+.policy-body section{padding:16px 0;border-bottom:1px dashed var(--line)}.policy-body section:last-of-type{border-bottom:0}
+.policy-body h3{margin:0 0 6px;font-size:15px;font-weight:600;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.policy-body h3 small{font-size:12px;font-weight:400;color:var(--muted)}
+.policy-body p{margin:0;font-size:14px;line-height:1.55;white-space:pre-wrap;max-width:62ch}
+.policy-faq details{border-top:1px solid var(--line);padding:10px 0}.policy-faq details:first-child{border-top:0}
+.policy-faq summary{cursor:pointer;font-size:14px;font-weight:550;list-style:none;display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.policy-faq summary::-webkit-details-marker{display:none}.policy-faq summary::after{content:'+';color:var(--muted);font-weight:400}
+.policy-faq details[open] summary::after{content:'\\2212'}.policy-faq details p{margin:8px 0 2px;color:#4a514b}
+.policy-foot{margin:14px 0 0;font-size:12px;color:var(--muted);max-width:62ch}
+@media(max-width:600px){.policy-sheet{width:100%;max-width:100%;margin:auto 0 0;border-radius:20px 20px 0 0;max-height:88vh}.policy-head{border-radius:20px 20px 0 0}}
 @media(max-width:600px){.cart-card{padding:14px;border-radius:14px}.cart-line{grid-template-columns:minmax(0,1fr) auto auto}.line-total{grid-column:1/-1;justify-self:end;margin-top:-6px}.commerce-buttons .primary{margin-left:0;width:100%}}
 @media(max-width:800px){.app-shell{flex-direction:column}.sidebar nav{display:block}.sidebar{width:auto;border-right:0;border-bottom:1px solid var(--line);max-height:34vh;padding:4px 14px}}
 @media(max-width:600px){header{padding:16px;align-items:flex-start}.brand{font-size:14px}nav{gap:8px;font-size:11px;flex-wrap:wrap;justify-content:flex-end}main{padding:0 14px}#chat-scroll{padding-top:14px}.welcome{padding:8px 0}.detail-layout{grid-template-columns:1fr;padding:14px}.detail-image{height:160px}.product-card img{height:120px}.shop-heading span{max-width:80px;text-align:right}}
@@ -545,17 +579,25 @@ categoryPopup?.addEventListener('keydown',event=>{if(event.key==='Escape'){event
 // the shopper never leaves the page. Text is set with textContent; nothing from the retailer is rendered as HTML.
 const policyDialog=document.getElementById('policy-dialog');let policies,policyOpener;
 async function openPolicies(button){
- if(!policyDialog)return;policyOpener=button;const title=policyDialog.querySelector('#policy-title'),note=policyDialog.querySelector('.policy-status'),body=policyDialog.querySelector('.policy-body');
- title.textContent=button.dataset.shop?'Shop policies · '+button.dataset.shop:'Shop policies';
+ if(!policyDialog)return;policyOpener=button;
+ const note=policyDialog.querySelector('.policy-status'),body=policyDialog.querySelector('.policy-body'),bars=policyDialog.querySelector('.policy-skeleton');
+ const shop=policyDialog.querySelector('.policy-shop');shop.textContent=button.dataset.shop||'';
  if(typeof policyDialog.showModal==='function'){if(!policyDialog.open)policyDialog.showModal();}else policyDialog.setAttribute('open','');
- if(policies===undefined){note.textContent='Reading the shop\\u2019s policies\\u2026';body.hidden=true;
+ if(policies===undefined){note.textContent='';bars.hidden=false;body.hidden=true;
   try{const response=await fetch('/store-policies',{headers:{accept:'application/json'}});policies=response.ok?await response.json():null;}catch{policies=null;}}
- if(!policies){note.textContent='The shop has not published its policies yet, or they could not be read right now. Ask the shop before confirming the order.';body.hidden=true;return;}
+ bars.hidden=true;
+ if(!policies){note.textContent='This shop has not published its policies, or they cannot be read right now. Ask the shop before you confirm the order.';body.hidden=true;return;}
  note.textContent='';body.hidden=false;
  for(const key of ['shipping','returns','contact']){const section=body.querySelector('[data-policy="'+key+'"]');const text=String(policies[key]||'').trim();section.hidden=!text;section.querySelector('p').textContent=text;}
- const faq=body.querySelector('[data-policy="faq"]'),list=faq.querySelector('dl');list.textContent='';const entries=Array.isArray(policies.faq)?policies.faq:[];faq.hidden=!entries.length;
- for(const entry of entries){const dt=document.createElement('dt');dt.textContent=String(entry.question||'');const dd=document.createElement('dd');dd.textContent=String(entry.answer||'');list.append(dt,dd);}
- if(!entries.length&&['shipping','returns','contact'].every(key=>!String(policies[key]||'').trim()))note.textContent='The shop has not written any policy text yet.';
+ // Questions fold away: a shopper opens the one that applies to them instead of reading the whole list.
+ const faq=body.querySelector('[data-policy="faq"]'),list=faq.querySelector('.policy-faq');list.textContent='';
+ const entries=Array.isArray(policies.faq)?policies.faq:[];faq.hidden=!entries.length;
+ for(const entry of entries){
+  const item=document.createElement('details');const head=document.createElement('summary');head.textContent=String(entry.question||'');
+  const answer=document.createElement('p');answer.textContent=String(entry.answer||'');
+  item.append(head,answer);list.append(item);
+ }
+ if(!entries.length&&['shipping','returns','contact'].every(key=>!String(policies[key]||'').trim()))note.textContent='This shop has not written any policy text yet.';
 }
 function closePolicies(){if(!policyDialog)return;if(typeof policyDialog.close==='function'&&policyDialog.open)policyDialog.close();else policyDialog.removeAttribute('open');if(policyOpener)policyOpener.focus();}
 policyDialog?.addEventListener('close',()=>{if(policyOpener)policyOpener.focus();});

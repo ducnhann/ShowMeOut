@@ -79,6 +79,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .sizes{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
 button.chip{min-width:46px;padding:7px 14px;border-radius:8px;background:transparent;color:var(--ink);border:1.5px solid var(--line);font-variant-numeric:tabular-nums}
     button.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}button.chip.ghost{border-style:dashed}
+    button.policy-link{display:block;width:100%;margin-top:14px;text-align:left}
+    .policy-block{padding:12px 0;border-bottom:1px solid var(--line)}.policy-block:last-of-type{border-bottom:0}
+    .policy-q{margin:0 0 4px;font-weight:600}.policy-text{margin:0;white-space:pre-wrap}
     .working{display:inline-flex;gap:5px;align-items:center;vertical-align:middle;margin-left:8px}
     .working i{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.4;animation:blink 1.2s infinite}
     .working i:nth-child(2){animation-delay:.2s}.working i:nth-child(3){animation-delay:.4s}
@@ -569,7 +572,52 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
       header('Shop');
       add(app, searchBox(''));
       add(app, el('p', 'muted note', 'Search by kind of product. Search several kinds at once with commas, for example "tee, jeans".'));
+      add(app, categoryRow());
       add(app, shortcuts());
+      add(app, policyLink());
+    });
+  }
+  // The shop's own shipping, returns and contact text, read through the same tool Claude uses and shown here as plain text.
+  var policies = null;
+  function policyLink() { return button('Shipping, returns and contact', 'ghost policy-link', openPolicies, 'Read this shop’s policies'); }
+  function openPolicies() {
+    if (policies) { policyScreen(); return; }
+    act('Reading the shop policies', function () {
+      // This tool answers with the retailer's own fields, not a view payload, so they are read straight off the result.
+      return callTool('get_store_policies', {}).then(checked).then(function (result) {
+        var data = result.structuredContent || {};
+        policies = { shipping: String(data.shipping || ''), returns: String(data.returns || ''), contact: String(data.contact || ''),
+          faq: Array.isArray(data.faq) ? data.faq.slice(0, 10) : [] };
+        policyScreen();
+      });
+    }, 'Read this shop’s shipping, returns and contact policies.');
+  }
+  function policyScreen() {
+    screen(function () {
+      header('Shop policies', { back: backToShop, nobag: true });
+      var facts = [['Delivery', 'shipping'], ['Returns', 'returns'], ['Contact', 'contact']];
+      var written = false;
+      facts.forEach(function (pair) {
+        var text = String((policies && policies[pair[1]]) || '').trim();
+        if (!text) return;
+        written = true;
+        var block = el('div', 'policy-block');
+        add(block, el('h2', '', pair[0]), el('p', 'policy-text', text));
+        add(app, block);
+      });
+      var questions = policies && Array.isArray(policies.faq) ? policies.faq : [];
+      if (questions.length) {
+        written = true;
+        add(app, el('h2', '', 'Questions this shop answers'));
+        questions.forEach(function (entry) {
+          var item = el('div', 'policy-block');
+          add(item, el('p', 'policy-q', String(entry.question || '')), el('p', 'policy-text', String(entry.answer || '')));
+          add(app, item);
+        });
+      }
+      if (!written) add(app, el('p', 'muted', 'This shop has not published its policies yet. Ask the shop before you confirm an order.'));
+      else add(app, el('p', 'muted note', 'Written by the shop, shown exactly as the retailer wrote it.'));
+      add(app, shopLink(false));
     });
   }
   // Back to the products this view last showed, else to the shop page; never a request to Claude.
@@ -742,6 +790,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     header(single ? 'Product details' : total ? 'Search results (' + total + ')' : 'Shop');
     add(app, searchBox(S.query));
     add(app, categoryRow());
+    add(app, policyLink());
     if (!items.length) {
       add(app, el('p', 'note', 'No matching products' + (S.query ? ' for "' + S.query + '"' : '') + '.'));
       add(app, el('p', 'muted', 'The shop does not carry this. Try another kind below.'));

@@ -57,6 +57,10 @@ test('two retailers\' hosted checkouts open in one browser stay independent: sig
       const form = await shopper.get(`/checkout/${id}/requirements`); assert.equal(form.statusCode, 200, form.body);
       assert.equal((await shopper.post(`/checkout/${id}/requirements`, { csrf: hiddenField(form.body, 'csrf'), ...syntheticRecipient })).statusCode, 303);
       const page = await shopper.get(`/checkout/${id}`); assert.equal(page.statusCode, 200, page.body); assert.match(page.body, /Confirm order/);
+      // The shop's own shipping, returns and contact text is on the page where the buyer decides, folded above the button.
+      assert.match(page.body, /<details class="shop-policies"><summary>Shipping, returns and contact<\/summary>/);
+      assert.match(page.body, /Nationwide delivery/);
+      assert(page.body.indexOf('shop-policies') < page.body.indexOf('Confirm order'), 'policies sit above the confirm button');
       return hiddenField(page.body, 'csrf');
     };
     const phoCsrf = await review(pho.id); const officialCsrf = await review(official.id);

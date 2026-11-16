@@ -9,10 +9,21 @@ import {database} from '../apps/api/db.ts';
 import {retailerServer,seedRetailer} from '../apps/mock-retailer/server.ts';
 import {channelPolicy,setChannelPolicy} from '../apps/api/retailer-settings.ts';
 import {portalFixture} from './fixtures/retailer-portal.ts';
+import {policySummary} from '../apps/mock-retailer/hosted.ts';
 
 const write=(policies:{revision:number;shipping:string;returns:string;contact:string;faq:{question:string;answer:string}[]},changes:Record<string,unknown>={})=>{
   const {revision,...rest}=policies;return {expectedRevision:revision,...rest,...changes};
 };
+
+test('the confirm page block shows what the shop wrote, escapes it, and disappears when the shop wrote nothing',()=>{
+  const block=policySummary({shipping:'Ships in 2 days',returns:'',contact:'<script>alert(1)</script>',faq:[{question:'Gift wrap?',answer:'Yes & free'}]});
+  assert.match(block,/<details class="shop-policies">/);
+  assert.match(block,/<h3>Delivery<\/h3><p>Ships in 2 days<\/p>/);
+  assert(!block.includes('<h3>Returns</h3>'),'a fact the shop left empty is left out');
+  assert(!block.includes('<script>'));assert.match(block,/&lt;script&gt;/);
+  assert.match(block,/<details><summary>Gift wrap\?<\/summary><p>Yes &amp; free<\/p><\/details>/);
+  assert.equal(policySummary({shipping:' ',returns:'',contact:'',faq:[]}),'','nothing written means nothing shown');
+});
 
 test('retailer owns revisioned plain-text store policies behind its bearer token with enforced limits',{timeout:120000},async()=>{
   const pg=await localPostgres(),pool=database(pg.retailerUrl),token=randomUUID(),app=retailerServer(pool,token);
