@@ -231,6 +231,18 @@ test('a product with a shipped photograph shows it from this client, and says so
   assert.match(safe,/alt="Synthetic illustration of Leather belt"/);
 });
 
+test('the composer shows focus on its rounded box, and the send arrow is centred by layout rather than by text baseline',()=>{
+  const page=renderShoppingPage([],'csrf',false,true);
+  const styles=page.slice(page.indexOf('<style>'),page.indexOf('</style>'));
+  assert.match(styles,/\.composer-box:focus-within\{border-color:#566e40;box-shadow:[^}]+\}/);
+  assert.match(styles,/\.composer-box textarea:focus-visible\{outline:none\}/);
+  const button=/\.composer-box button\{[^}]*\}/.exec(styles)?.[0];
+  assert(button,'the send button is styled');
+  assert.match(button,/display:grid;place-items:center/);assert.match(button,/line-height:1/);
+  // Keyboard users still see where focus is: the box itself, not a square outline inside it.
+  assert.match(styles,/:focus-visible\{outline:3px solid #566e40/);
+});
+
 test('a sent message shows at once with a replying indicator; a failure takes both back and returns the text',()=>{
   const page=renderShoppingPage([{role:'user',text:'a blue tee'}],'csrf',false,true);
   // The indicator ships hidden at the end of the transcript, with dots for sighted shoppers and a sentence for screen readers.
