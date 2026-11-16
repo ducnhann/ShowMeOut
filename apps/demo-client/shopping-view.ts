@@ -6,6 +6,7 @@ import { responseRevision } from './commerce.ts';
 import { guestIdleMinutes } from '../../packages/contracts/guest-session.ts';
 import { checkoutsOf, type ShoppingState } from './shopping-controller.ts';
 import { photoKeyPattern, productPhotos } from '../../packages/contracts/product-photos.ts';
+import { shopCategoryLabels, shopCategoryNames } from '../../packages/contracts/product-art.ts';
 
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const price = z.object({ amount: z.number().int().nonnegative(), currency: z.string() });
@@ -258,7 +259,7 @@ const typingIndicator = '<article class="message assistant typing" id="typing-in
 // The shop's categories, as the retailer feed names them (the catalog matches these words whole). The Category button opens a
 // popup of checkboxes; Apply shows that category's products at once (POST /catalog/browse) and keeps the filter on later chat
 // searches until Clear. The picker works without the model, so it stays usable while chat is unavailable.
-export const shopCategories = [['tops', 'Tops'], ['bottoms', 'Bottoms'], ['dresses', 'Dresses & skirts'], ['socks', 'Socks'], ['shoes', 'Shoes'], ['accessories', 'Accessories']] as const;
+export const shopCategories = shopCategoryNames.map(name => [name, shopCategoryLabels[name]] as const);
 function categoryPicker(enabled: boolean) {
   return '<div class="category-tools"><button type="button" id="category-button" class="category-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="category-popup"' + (enabled ? '' : ' disabled') + '>Category</button>' +
     '<span id="category-chips" class="category-chips" aria-live="polite"></span>' +

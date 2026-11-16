@@ -78,6 +78,12 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .big-price{font-size:24px;letter-spacing:-.02em;margin:4px 0 12px}
 .sizes{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
 button.chip{min-width:46px;padding:7px 14px;border-radius:8px;background:transparent;color:var(--ink);border:1.5px solid var(--line);font-variant-numeric:tabular-nums}
+    button.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}button.chip.ghost{border-style:dashed}
+    .working{display:inline-flex;gap:5px;align-items:center;vertical-align:middle;margin-left:8px}
+    .working i{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.4;animation:blink 1.2s infinite}
+    .working i:nth-child(2){animation-delay:.2s}.working i:nth-child(3){animation-delay:.4s}
+    @keyframes blink{0%,60%,100%{opacity:.35}30%{opacity:1}}
+    @media(prefers-reduced-motion:reduce){.working i{animation:none}}
 button.chip.on{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
 .sellers{display:flex;flex-direction:column;margin:6px 0 4px}
 .seller{display:flex;align-items:center;gap:12px;padding:11px 8px 11px 12px;border-top:1px solid var(--line);cursor:pointer}
@@ -143,7 +149,8 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
   var host = { tools: 'unknown', context: false };
   // The shopping session lives only here. own = this view started it (so Claude must be told); otherwise Claude's call supplied it.
   // checkouts: the checkouts this view saw, by id. The bill is split per seller, so several can wait for confirmation at once.
-  var S = { session: null, own: false, cart: null, lastCart: null, products: null, groups: null, query: '', op: null, busy: false, checkouts: {} };
+  // categories: the kinds of product the shopper is filtering to, chosen in this view and kept across searches until cleared.
+  var S = { session: null, own: false, cart: null, lastCart: null, products: null, groups: null, query: '', categories: [], op: null, busy: false, checkouts: {} };
   var noticeEl = null;
   var CART_STATUS = { active: 'Open', canceled: 'Canceled', checked_out: 'Moved to checkout' };
   var CHECKOUT_STATUS = { requires_buyer: 'Waiting for you to confirm on the retailer page', completed: 'Synthetic order placed, no payment collected', canceled: 'Canceled' };
@@ -212,6 +219,17 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     return b;
   }
   function message(text) { stopWatching(); clear(app); add(app, el('p', 'muted', text)); schedule(); }
+  // The same line as message(), with three animated dots: the request arrived and the answer is on its way.
+  function working(text) {
+    stopWatching(); clear(app);
+    var line = el('p', 'muted', text);
+    var dots = el('span', 'working');
+    dots.setAttribute('aria-hidden', 'true');
+    add(dots, el('i'), el('i'), el('i'));
+    line.appendChild(dots);
+    add(app, line);
+    schedule();
+  }
   function describeError(code) {
     if (typeof code !== 'string' || !/^[a-z_]{1,64}$/.test(code)) return 'Invalid request.';
     return Object.prototype.hasOwnProperty.call(ERRORS, code) ? ERRORS[code] : 'Could not complete this (error code: ' + code + ').';
@@ -336,17 +354,24 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     return function () { return callTool(name, { shoppingSession: S.session, id: id }).then(checked).then(viewData); };
   }
 
-  function setNotice(text, kind) {
+  function setNotice(text, kind, working) {
     if (!noticeEl) return;
     noticeEl.className = 'note ' + (kind || 'muted');
     noticeEl.textContent = text;
+    // While the shop is working, three dots say the request was received and an answer is coming, as the web agent does.
+    if (working) {
+      var dots = el('span', 'working');
+      dots.setAttribute('aria-hidden', 'true');
+      add(dots, el('i'), el('i'), el('i'));
+      noticeEl.appendChild(dots);
+    }
   }
   function done() { S.busy = false; app.classList.remove('busy'); }
   // Runs one action. fn is null when it cannot run directly; fallbackText is the request typed on the shopper's behalf.
   function act(label, fn, fallbackText, mutating) {
     if (S.busy) return;
     if (!fn || host.tools === 'no') { ask(fallbackText); return; }
-    S.busy = true; app.classList.add('busy'); setNotice(label + '...', 'muted'); schedule();
+    S.busy = true; app.classList.add('busy'); setNotice(label, 'muted', true); schedule();
     fn().then(function (data) {
       done(); host.tools = 'yes';
       if (mutating && data.kind === 'status' && data.error === 'revision_conflict' && S.session) { reload(); return; }
@@ -418,7 +443,9 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     var query = list.filter(function (q) { return typeof q === 'string' && q.trim(); }).slice(0, 5)
       .map(function (q) { return q.trim(); }).join('", "').slice(0, 200);
     S.query = query.split('", "').join(', ');
-    message(query ? 'Searching for "' + query + '"...' : 'Loading results...');
+    if (args && Array.isArray(args.categories)) S.categories = args.categories.filter(function (c) { return CATEGORY_NAMES.indexOf(c) >= 0; }).slice(0, 6);
+    // Claude is running the search: say so with the same three dots the shopper sees when this view searches.
+    working(query ? 'Searching for "' + query + '"' : 'Loading results');
   }
   function failure(result) {
     stopWatching(); clear(app);
@@ -486,17 +513,42 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
   // The view searches through the same search_products tool Claude uses (a tool_call), so a new search replaces what this view
   // shows instead of adding another card to the chat. "Back to shop" on every screen leads here or to the last results.
   var SHORTCUTS = ['Tops', 'Pants', 'Skirts', 'Shoes', 'Socks', 'Caps', 'Bags'];
+  // The shop's own categories. Spelled out because this page is one static string; a test keeps them equal to shopCategoryNames.
+  var CATEGORY_NAMES = ['tops', 'bottoms', 'dresses', 'socks', 'shoes', 'accessories'];
+  var CATEGORY_LABELS = { tops: 'Tops', bottoms: 'Bottoms', dresses: 'Dresses & skirts', socks: 'Socks', shoes: 'Shoes', accessories: 'Accessories' };
   function runSearch(text) {
     var parts = String(text || '').split(',').map(function (t) { return t.trim().slice(0, 120); }).filter(Boolean).slice(0, 5);
-    if (!parts.length) { setNotice('Type the kind of product you want, for example "tee".', 'muted'); schedule(); return; }
+    // With categories chosen, no words are needed: the search browses those categories.
+    if (!parts.length && !S.categories.length) { setNotice('Type the kind of product you want, for example "tee", or choose a category.', 'muted'); schedule(); return; }
     S.query = parts.join(', ');
+    var chosen = S.categories.slice();
+    var inWords = chosen.length ? ' in ' + chosen.map(categoryLabel).join(' and ') : '';
     act('Searching', function () {
       return ensureSession().then(function (session) {
-        var args = parts.length > 1 ? { queries: parts } : { query: parts[0] };
+        var args = parts.length > 1 ? { queries: parts } : parts.length ? { query: parts[0] } : {};
+        if (chosen.length) args.categories = chosen;
         args.shoppingSession = session;
         return callTool('search_products', args).then(checked).then(viewData);
       });
-    }, 'Search the shop for ' + parts.join(' and ') + '. Use the current shopping session.');
+    }, 'Search the shop for ' + (parts.length ? parts.join(' and ') : 'everything') + inWords + '. Use the current shopping session.');
+  }
+  function categoryLabel(name) { return CATEGORY_LABELS[name] || name; }
+  // One row of category chips: tapping one turns that kind on or off and searches again at once, so the shopper never has to
+  // know the words the shop uses. The chosen kinds stay on for the next search until they are turned off.
+  function categoryRow() {
+    var row = el('div', 'sizes categories');
+    CATEGORY_NAMES.forEach(function (name) {
+      var on = S.categories.indexOf(name) >= 0;
+      var chip = button(categoryLabel(name), on ? 'chip on' : 'chip', function () {
+        var at = S.categories.indexOf(name);
+        if (at >= 0) S.categories.splice(at, 1); else if (S.categories.length < 6) S.categories.push(name);
+        runSearch(S.query);
+      }, (on ? 'Stop showing only ' : 'Show only ') + categoryLabel(name));
+      chip.setAttribute('aria-pressed', on ? 'true' : 'false');
+      add(row, chip);
+    });
+    if (S.categories.length) add(row, button('Clear', 'chip ghost', function () { S.categories = []; runSearch(S.query); }, 'Clear the category filter'));
+    return row;
   }
   function searchBox(value) {
     var form = el('div', 'form');
@@ -689,6 +741,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     if (single && total === 1) { detail(sections[0].cards[0], false); return; }
     header(single ? 'Product details' : total ? 'Search results (' + total + ')' : 'Shop');
     add(app, searchBox(S.query));
+    add(app, categoryRow());
     if (!items.length) {
       add(app, el('p', 'note', 'No matching products' + (S.query ? ' for "' + S.query + '"' : '') + '.'));
       add(app, el('p', 'muted', 'The shop does not carry this. Try another kind below.'));

@@ -9,6 +9,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { AppError } from '../../packages/contracts/errors.ts';
 import { ScopeSchema, MappingSchema, normalizeSearch, type Scope } from '../../packages/contracts/catalog.ts';
 import { mergeBounds, parsePriceQuery } from '../../packages/contracts/search.ts';
+import { shopCategoryNames } from '../../packages/contracts/product-art.ts';
 import { approveMapping, catalogImageOrigins, getCatalogItem, preview, searchCatalog } from './catalog.ts';
 import { scoped } from './db.ts';
 import { enqueueImport } from '../worker/jobs.ts';
@@ -268,26 +269,30 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       inputSchema: z.object({ query: z.string().max(200).optional(), queries: z.array(z.string().trim().min(1).max(200)).min(1).max(5).optional(),
         limit: z.number().int().min(1).max(50).default(10).describe('Maximum products per query; every size, colour and seller offer of each product is returned'),
         minPrice: z.number().int().min(0).optional().describe('Only offers priced at least this many VND'),
-        maxPrice: z.number().int().min(0).optional().describe('Only offers priced at most this many VND'), ...sessionArg }).strict(),
+        maxPrice: z.number().int().min(0).optional().describe('Only offers priced at most this many VND'),
+        categories: z.array(z.enum(shopCategoryNames)).min(1).max(6).optional()
+          .describe('Keep only products of these categories, as the shop names them. Use it when the shopper asks for a kind of product (shoes, a dress) or to browse one category; it may be passed on its own, with no query'),
+        ...sessionArg }).strict(),
       annotations: { readOnlyHint: true, openWorldHint: false }, ...viewTool,
     }, args => result(async () => {
       await checkSession((args as { shoppingSession?: string }).shoppingSession);
-      const { query, queries, limit, minPrice, maxPrice } = args;
-      if ((query === undefined) === (queries === undefined)) throw new AppError('invalid_search');
+      const { query, queries, limit, minPrice, maxPrice, categories } = args;
+      // A query or a batch of queries, as before; categories alone browse a whole category with no word to match.
+      if ((query === undefined) === (queries === undefined) && !(query === undefined && queries === undefined && categories?.length)) throw new AppError('invalid_search');
       const price = { ...(minPrice === undefined ? {} : { min: minPrice }), ...(maxPrice === undefined ? {} : { max: maxPrice }) };
       const bounded = (text: string) => Object.keys(price).length > 0 || Object.keys(mergeBounds(parsePriceQuery(normalizeSearch(text)))).length > 0;
       try {
-      if (query !== undefined) {
-        const items = await searchCatalog(pool, config.scope, query, limit, 'claude', price);
-        return items.length || !bounded(query) ? items : { groups: [{ query, items }], notice: NO_PRICE_MATCH_NOTICE };
+      if (queries === undefined) {
+        const items = await searchCatalog(pool, config.scope, query ?? '', limit, 'claude', price, categories ?? []);
+        return items.length || !bounded(query ?? '') ? items : { groups: [{ query: query ?? '', items }], notice: NO_PRICE_MATCH_NOTICE };
       }
       const groups = [];
-      for (const each of queries!) groups.push({ query: each, items: await searchCatalog(pool, config.scope, each, limit, 'claude', price) });
-      if (groups.every(group => group.items.length === 0) && queries!.some(bounded)) return { groups, notice: NO_PRICE_MATCH_NOTICE };
+      for (const each of queries) groups.push({ query: each, items: await searchCatalog(pool, config.scope, each, limit, 'claude', price, categories ?? []) });
+      if (groups.every(group => group.items.length === 0) && queries.some(bounded)) return { groups, notice: NO_PRICE_MATCH_NOTICE };
       return { groups };
       } catch (error) {
         if (!(error instanceof AppError) || error.code !== 'channel_disabled') throw error;
-        return { groups: (queries ?? [query!]).map(query => ({query,items:[]})), notice: 'channel_disabled: Retailer disabled MCP discovery. Products are hidden until the retailer enables this channel.' };
+        return { groups: (queries ?? [query ?? '']).map(query => ({query,items:[]})), notice: 'channel_disabled: Retailer disabled MCP discovery. Products are hidden until the retailer enables this channel.' };
       }
     }, productsView, value => 'notice' in value ? value.notice : ('groups' in value ? value.groups.every(group => group.items.length === 0) : value.length === 0) ? NO_MATCH_NOTICE : undefined));
     server.registerTool('get_product', {

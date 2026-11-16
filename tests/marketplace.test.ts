@@ -104,6 +104,14 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     assert.equal((await searchCatalog(pool, scope, 'tee', 50, undefined, { min: 200000 })).every(row => row.priceMinor! >= 200000), true);
     assert.equal((await searchCatalog(pool, scope, 'tee over 5 million', 50)).length, 0);
     assert.equal((await searchCatalog(pool, scope, 'red jacket', 50)).length, 0); // No jacket comes in red.
+    // A category filter keeps only those kinds; it works with words, with a price bound, and on its own with no words at all.
+    const onlyShoes = await searchCatalog(pool, scope, '', 50, undefined, {}, ['Shoes']);
+    assert(onlyShoes.length > 0 && onlyShoes.every(row => row.category === 'shoes'));
+    assert.equal((await searchCatalog(pool, scope, 'tee', 50, undefined, {}, ['shoes'])).length, 0);
+    const bothKinds = await searchCatalog(pool, scope, '', 50, undefined, {}, ['socks', 'shoes']);
+    assert(bothKinds.some(row => row.category === 'socks') && bothKinds.some(row => row.category === 'shoes') && bothKinds.every(row => ['socks', 'shoes'].includes(row.category!)));
+    assert((await searchCatalog(pool, scope, '', 50, undefined, { min: 500000 }, ['shoes'])).every(row => row.priceMinor! >= 500000));
+    await assert.rejects(searchCatalog(pool, scope, '', 50, undefined, {}, Array(11).fill('shoes')), /invalid_search/);
     assert.equal((await searchCatalog(pool, scope, 'black hoodie', 1)).find(row => row.seller?.id === 'street-style' && row.options?.size === 'L')?.availability, 'out_of_stock');
 
     // The retailer prices each offer from its own snapshot and applies the bundle before SAVE10.

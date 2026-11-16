@@ -3,6 +3,17 @@ import assert from 'node:assert/strict';
 import { cartView, checkoutView, operationView, productsView, productView, viewOutputSchema } from '../apps/api/mcp-app.ts';
 
 import { FakeNode, mountView, tick, type Posted } from './fixtures/view-harness.ts';
+import { mcpAppHtml } from '../apps/api/mcp-app-view.ts';
+import { shopCategoryLabels, shopCategoryNames } from '../packages/contracts/product-art.ts';
+
+// The view is one static page, so its category list is spelled out there; it must stay equal to the one the server filters by.
+test('MCP App view: its category list is the shop\'s own list', () => {
+  const names = /var CATEGORY_NAMES = (\[[^\]]*\])/.exec(mcpAppHtml)?.[1];
+  const labels = /var CATEGORY_LABELS = (\{[^}]*\})/.exec(mcpAppHtml)?.[1];
+  assert(names && labels, 'the view declares both lists');
+  assert.deepEqual(JSON.parse(names.replace(/'/g, '"')), [...shopCategoryNames]);
+  assert.deepEqual(JSON.parse(labels.replace(/'/g, '"').replace(/(\w+):/g, '"$1":')), shopCategoryLabels);
+});
 
 const last = (posted: Posted[], method: string) => [...posted].reverse().find(message => message.method === method)!;
 
@@ -219,6 +230,50 @@ const PANTS = '44444444-4444-4444-8444-444444444444';
 const grouped = { v: 1, kind: 'products', items: [products.items[0], { ...products.items[0], id: PANTS, title: 'Jeans' }],
   groups: [{ query: 'tee', itemIds: [ITEM] }, { query: 'jeans', itemIds: [PANTS, ITEM] }] };
 const revised = (lines: Record<string, unknown>[], revision: number) => ({ ...cartOf(lines), cart: { ...cartOf(lines).cart, revision } });
+
+test('MCP App view: category chips filter the shop, stay on for the next search and can be cleared', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-input', { arguments: { query: 'tee', shoppingSession: SESSION } });
+  view.notify('ui/notifications/tool-result', { structuredContent: products });
+  // The same six categories as every other surface, offered under the search box.
+  assert.deepEqual(shopCategoryNames.map(name => shopCategoryLabels[name]).filter(label => view.text().includes(label)).length, 6);
+  button(view, 'Show only Shoes').fire('click');
+  const first = await nextCall(view, 'search_products');
+  assert.deepEqual(first.categories, ['shoes']); assert.equal(first.query, 'tee');
+  ok(view, products); await tick();
+  // Chosen kinds stay on: a second kind adds to the filter, and a new search keeps both.
+  button(view, 'Show only Socks').fire('click');
+  assert.deepEqual((await nextCall(view, 'search_products')).categories, ['shoes', 'socks']);
+  ok(view, products); await tick();
+  assert.equal(button(view, 'Stop showing only Shoes').attributes['aria-pressed'], 'true');
+  // Clearing drops the filter, and a search by category alone needs no words at all.
+  button(view, 'Clear the category filter').fire('click');
+  const cleared = await nextCall(view, 'search_products');
+  assert.equal(cleared.categories, undefined);
+  ok(view, products); await tick();
+  button(view, 'Show only Dresses & skirts').fire('click');
+  await nextCall(view, 'search_products'); ok(view, products); await tick();
+  // Nothing typed, one category on: the search browses that category.
+  (view.app.find(node => node.tag === 'input')!).value = '';
+  button(view, 'Search').fire('click');
+  const browse = await nextCall(view, 'search_products');
+  assert.deepEqual(browse.categories, ['dresses']); assert.equal(browse.query, undefined); assert.equal(browse.queries, undefined);
+});
+
+test('MCP App view: a search Claude is running says the request arrived and an answer is coming', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-input', { arguments: { query: 'tee', categories: ['shoes', 'nonsense'], shoppingSession: SESSION } });
+  assert.match(view.text(), /Searching for "tee"/);
+  // Three dots, hidden from screen readers (the sentence already says it), and only the shop's real categories are adopted.
+  const dots = all(view, node => node.className === 'working')[0];
+  assert(dots, 'the working indicator is shown');
+  assert.equal(dots.attributes['aria-hidden'], 'true');
+  assert.equal(dots.children.filter(child => child.tag === 'i').length, 3);
+  view.notify('ui/notifications/tool-result', { structuredContent: products });
+  assert.equal(all(view, node => node.className === 'working').length, 0, 'it goes away with the answer');
+  assert.equal(button(view, 'Stop showing only Shoes').attributes['aria-pressed'], 'true');
+  assert(!view.text().includes('nonsense'));
+});
 
 test('MCP App view: a multi-query search is one grouped result, and adding from both rows keeps one cart', async () => {
   const view = mountView(); await connected(view);

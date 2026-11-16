@@ -15,6 +15,11 @@ const shapes: Record<string, string> = {
 };
 const escapeXml = (value: string) => value.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
 
+// The categories the retailer feed uses, in the order a picker should offer them. One list for every surface that filters by them.
+export const shopCategoryNames = ['tops', 'bottoms', 'dresses', 'socks', 'shoes', 'accessories'] as const;
+export const shopCategoryLabels: Record<(typeof shopCategoryNames)[number], string> =
+  { tops: 'Tops', bottoms: 'Bottoms', dresses: 'Dresses & skirts', socks: 'Socks', shoes: 'Shoes', accessories: 'Accessories' };
+
 export function productArt(input: { category?: string; color?: string; label?: string }) {
   const fill = palette[input.color ?? ''] ?? '#9aa4af';
   const shape = shapes[input.category ?? ''] ?? shapes.accessories!;

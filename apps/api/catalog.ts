@@ -116,8 +116,12 @@ export async function activate(pool: Pool, scope: Scope, mappingId: string, expe
 // limit counts products, not rows: every matching offer (size, colour, seller) of the first `limit` products is returned, so a
 // product card can offer all of its variants and sellers. Rows of one product stay together, in source order.
 // A price condition in the query ("tee over 200k") or in `price` (VND) bounds the offers; only offers with a fresh price can satisfy it.
-export async function searchCatalog(pool: Pool, scope: Scope, query: string, limit = 10, channel?: Channel, price: { min?: number; max?: number } = {}) {
+export async function searchCatalog(pool: Pool, scope: Scope, query: string, limit = 10, channel?: Channel, price: { min?: number; max?: number } = {},
+  // The retailer's own category words ("tops", "shoes"); any listed one matches, and an empty list means every category.
+  categories: readonly string[] = []) {
   if (query.length > 200 || !Number.isInteger(limit) || limit < 1 || limit > 50) throw new AppError('invalid_search');
+  if (categories.length > 10 || categories.some(value => typeof value !== 'string' || !value.trim() || value.length > 40)) throw new AppError('invalid_search');
+  const wanted = categories.map(value => value.trim().toLowerCase());
   const parsed = parsePriceQuery(normalizeSearch(query));
   const bounds = mergeBounds(parsed, price);
   const terms = searchTerms(parsed.text).map(wordStartRegex);
@@ -127,10 +131,11 @@ export async function searchCatalog(pool: Pool, scope: Scope, query: string, lim
         commercial_expires_at, commercial_expires_at>now() AS fresh
         FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND (' ' || search_text || ' ') ~ ALL($1::text[])
           AND ($3::bigint IS NULL OR (commercial_expires_at>now() AND (item->>'priceMinor')::bigint >= $3))
-          AND ($4::bigint IS NULL OR (commercial_expires_at>now() AND (item->>'priceMinor')::bigint <= $4))),
+          AND ($4::bigint IS NULL OR (commercial_expires_at>now() AND (item->>'priceMinor')::bigint <= $4))
+          AND ($5::text[] IS NULL OR lower(item->>'category')=ANY($5))),
       products AS (SELECT product_id, min(source_id) AS first FROM matched GROUP BY product_id ORDER BY first LIMIT $2)
       SELECT matched.* FROM matched JOIN products USING (product_id) ORDER BY products.first, matched.source_id LIMIT 600`,
-    [terms, limit, bounds.min ?? null, bounds.max ?? null]);
+    [terms, limit, bounds.min ?? null, bounds.max ?? null, wanted.length ? wanted : null]);
     return result.rows.map(publicItem);
   });
 }
