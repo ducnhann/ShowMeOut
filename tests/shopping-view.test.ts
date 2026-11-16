@@ -100,7 +100,8 @@ test('zero-read chat has no empty activity; failures and commerce recovery stay 
   const disclosure=unavailable.match(/<details class="catalog-activity"[\s\S]*?<\/details>/)![0];
   assert(!disclosure.includes('Request rejected'));assert(!disclosure.includes('Recover original'));
   assert.match(unavailable,/Current shopping state is unavailable/);assert.match(unavailable,/Request rejected\. channel_disabled/);assert.match(unavailable,/Outcome pending/);assert.match(unavailable,/Recover original request/);assert.match(unavailable,/Chat is unavailable/);
-  assert.equal((shoppingScript.match(/Working on your message…/g)??[]).length,1);
+  // One place sets the working status (the ellipsis is added when it is drawn, next to the moving bar).
+  assert.equal((shoppingScript.match(/Working on your message/g)??[]).length,1);
 });
 
 test('hosted handoff preserves the shop with safe announced tab navigation', () => {
@@ -239,6 +240,13 @@ test('the composer shows focus on its rounded box, and the send arrow is centred
   const button=/\.composer-box button\{[^}]*\}/.exec(styles)?.[0];
   assert(button,'the send button is styled');
   assert.match(button,/display:grid;place-items:center/);assert.match(button,/line-height:1/);
+  // A drawn arrow, not a text glyph: a glyph sits where its font puts it and never looks centred in a circle.
+  assert.match(page,/aria-label="Send message"><svg viewBox="0 0 24 24"/);
+  assert(!page.includes('>↑<'),'no arrow character');
+  // The status line moves while a request runs, so a slow answer does not look like a frozen page.
+  assert.match(shoppingScript,/function busyStatus\(text\)\{/);
+  assert.match(shoppingScript,/busyStatus\('Working on your message'\)/);
+  assert.match(styles,/#chat-status\.working/);assert.match(styles,/@keyframes slide/);
   // Keyboard users still see where focus is: the box itself, not a square outline inside it.
   assert.match(styles,/:focus-visible\{outline:3px solid #566e40/);
 });

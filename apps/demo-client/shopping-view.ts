@@ -134,7 +134,7 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
     (pending ? '<p class="notice" role="status">A shopping request is pending. <a href="/shopping">Recover the original request</a>.</p>' : '') +
     (!available || !csrf ? '<p class="notice" role="status">Chat is unavailable. You can still <a href="/search?q=tee">browse products</a> and <a href="/shopping">use shopping & recovery</a>.</p>' : '') +
     '</div><form id="composer" method="post" action="/chat"' + (history?.selected ? ' data-conversation="' + escape(history.selected) + '"' : '') + '><input type="hidden" name="csrf" value="' + escape(csrf) + '"><div class="composer-tools"><label for="prompt">What are you looking for?</label>' + categoryPicker(Boolean(csrf)) + '</div><div class="composer-box"><textarea id="prompt" name="prompt" maxlength="1000" rows="2" placeholder="A blue shirt and a pair of jeans…" required' + (!available || !csrf ? ' disabled' : '') +
-    '></textarea><button type="submit" aria-label="Send message"' + (!available || !csrf ? ' disabled' : '') + '>↑</button></div><p id="chat-status" role="status" aria-live="polite"></p><small>Synthetic shopping. No payment collected.</small></form></main></div><footer>Powered by your independent UCP client</footer></body></html>';
+    '></textarea><button type="submit" aria-label="Send message"' + (!available || !csrf ? ' disabled' : '') + '>' + sendIcon + '</button></div><p id="chat-status" role="status" aria-live="polite"></p><small>Synthetic shopping. No payment collected.</small></form></main></div><footer>Powered by your independent UCP client</footer></body></html>';
 }
 
 type Product = ReturnType<typeof catalogGroups>[number]['products'][number];
@@ -204,7 +204,9 @@ function quickAdd(product: ReturnType<typeof catalogGroups>[number]['products'][
 }
 const statusLabels: Record<string, string> = { requires_escalation: 'Waiting for your confirmation', completed: 'Order placed', incomplete: 'Expired', canceled: 'Canceled' };
 const totalLabels: Record<string, string> = { subtotal: 'Subtotal', discount: 'Discount', total: 'Total' };
-const bagIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/></svg>';
+// A drawn arrow, not the "↑" character: a glyph sits wherever its font puts it inside the line, so it never looks centred in a circle.
+const sendIcon = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>';
+const bagIcon ='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/></svg>';
 function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'cart'|'checkout', disabled: boolean) {
   const body = resource.body;
   const cart = kind === 'cart';
@@ -333,6 +335,9 @@ footer{flex:none;text-align:center;font-size:10px;color:var(--muted);padding:6px
 .checkouts{display:flex;flex-direction:column;gap:12px}.checkouts>h3{margin:4px 0 0;font-size:13px;font-weight:600}.checkout-card{border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px}.checkout-head{display:flex;align-items:center;gap:10px}.checkout-head h4{flex:1;margin:0;font-size:14px}.pill{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;background:#eef0dc;white-space:nowrap}.pill-completed{background:#e3f1e6;color:#2f6b3a}.pill-incomplete,.pill-canceled{background:#f3e9e9;color:#8a1c1c}
 .cart-msg{margin:0;font-size:12px;color:var(--muted)}.remaining-note{margin:0;padding:10px 12px;border-radius:10px;background:#f0f2eb;font-size:13px}.cart-badge{display:inline-flex;align-items:center;gap:6px;text-decoration:none;font-weight:600}.cart-badge .count{background:var(--yellow);border-radius:999px;padding:0 7px;font-size:11px;line-height:18px}.grand-total{margin:0}.handoff{margin:0;display:flex;flex-direction:column;gap:6px}#shopping-state a.cta-link{display:block;text-align:center;background:var(--ink);color:white;text-decoration:none;font-weight:600;font-size:14px;padding:11px 14px;border-radius:10px}.handoff small{font-size:11px;text-align:center}.order-done{margin:0;padding:10px 12px;border-radius:10px;background:#e3f1e6;color:#2f6b3a;font-size:13px}
 .typing-dots{display:inline-flex;gap:5px;align-items:center;background:#e9ece4;padding:14px 16px;border-radius:18px 18px 18px 3px;margin:0}.typing-dots span{width:7px;height:7px;border-radius:50%;background:var(--muted);opacity:.45}
+/* The status line moves while the shop is working, so a slow answer never looks like a frozen page. */
+#chat-status.working{display:flex;align-items:center;gap:8px}#chat-status.working .bar{flex:none;width:72px;height:3px;border-radius:2px;background:#dfe3d9;overflow:hidden}#chat-status.working .bar i{display:block;width:40%;height:100%;border-radius:2px;background:var(--ink);opacity:.55}
+@media(prefers-reduced-motion:no-preference){#chat-status.working .bar i{animation:slide 1.1s ease-in-out infinite}#chat-status.working span.pulse{animation:fade 1.4s ease-in-out infinite}@keyframes slide{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}@keyframes fade{0%,100%{opacity:.55}50%{opacity:1}}}
 @media(prefers-reduced-motion:no-preference){.typing-dots span{animation:blink 1.2s infinite}.typing-dots span:nth-child(2){animation-delay:.2s}.typing-dots span:nth-child(3){animation-delay:.4s}@keyframes blink{0%,60%,100%{opacity:.45;transform:none}30%{opacity:1;transform:translateY(-3px)}}}
 .composer-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}.composer-tools>label{margin:0;flex:1;min-width:10em}.category-tools{position:relative;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.category-button{font-size:12px;padding:5px 10px;border-radius:999px}.category-button[aria-expanded=true]{background:var(--ink);color:white;border-color:var(--ink)}.category-chips:empty{display:none}.category-chips{display:inline-flex;align-items:center;gap:6px;font-size:12px;background:var(--yellow);border-radius:999px;padding:3px 6px 3px 10px}.category-chips button{border:0;background:transparent;padding:0 4px;font-size:14px;line-height:1}
 .category-popup{position:absolute;right:0;bottom:calc(100% + 8px);z-index:4;width:min(320px,calc(100vw - 48px));background:white;border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px rgba(34,38,36,.12);padding:14px}.category-title{margin:0 0 8px;font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}.category-list{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-bottom:12px}.category-option{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}.category-status{margin:8px 0 0;font-size:12px;color:var(--muted)}.category-status:empty{display:none}
@@ -480,6 +485,15 @@ document.addEventListener('click',event=>{
 // The sent message and the "replying" bubble appear at once, before the server answers; the reload that follows replaces both with
 // the saved conversation. A failure takes them away again and gives the shopper their text back.
 const transcript=document.getElementById('transcript');const typing=document.getElementById('typing-indicator');
+// The status line while a request runs: the words pulse and a small bar travels, so the page is visibly alive. Plain text again
+// as soon as there is something to say, and the message itself is what a screen reader announces.
+function busyStatus(text){
+ if(!status)return;status.textContent='';status.className='working';
+ const label=document.createElement('span');label.className='pulse';label.textContent=text+'\\u2026';
+ const bar=document.createElement('span');bar.className='bar';bar.appendChild(document.createElement('i'));
+ status.append(label,bar);
+}
+function plainStatus(text){if(!status)return;status.className='';status.textContent=text;}
 function showTyping(text){
  if(!transcript)return()=>{};const added=[];
  if(text){const article=document.createElement('article');article.className='message user';
@@ -492,11 +506,11 @@ function showTyping(text){
 }
 if(composer)composer.addEventListener('submit',async event=>{
  event.preventDefault();const send=composer.querySelector('button');if(send.disabled)return;const prompt=composer.querySelector('[name=prompt]');if(!prompt.reportValidity())return;
- send.disabled=true;chatBusy=true;status.textContent='Working on your message…';
+ send.disabled=true;chatBusy=true;busyStatus('Working on your message');
  const sent=prompt.value;const hideTyping=showTyping(sent);prompt.value='';
  try{const response=await fetch('/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:sent,csrf:composer.querySelector('[name=csrf]').value,...(composer.dataset.conversation?{conversationId:composer.dataset.conversation}:{}),...(chosenCategories().length?{categories:chosenCategories()}:{})})});
- if(response.ok){try{sessionStorage.removeItem(SCROLL);}catch{}const saved=await response.json().catch(()=>({}));if(saved.conversationId&&!composer.dataset.conversation)window.location.assign('/?c='+encodeURIComponent(saved.conversationId));else window.location.reload();return;}const value=await response.json().catch(()=>({}));hideTyping();prompt.value=sent;status.textContent=value.error||'Chat could not finish. Direct shopping and recovery are still available.';}
- catch{hideTyping();prompt.value=sent;status.textContent='Connection interrupted. Direct shopping and recovery are still available.';}finally{send.disabled=false;chatBusy=false;}
+ if(response.ok){try{sessionStorage.removeItem(SCROLL);}catch{}const saved=await response.json().catch(()=>({}));if(saved.conversationId&&!composer.dataset.conversation)window.location.assign('/?c='+encodeURIComponent(saved.conversationId));else window.location.reload();return;}const value=await response.json().catch(()=>({}));hideTyping();prompt.value=sent;plainStatus(value.error||'Chat could not finish. Direct shopping and recovery are still available.');}
+ catch{hideTyping();prompt.value=sent;plainStatus('Connection interrupted. Direct shopping and recovery are still available.');}finally{send.disabled=false;chatBusy=false;}
 });
 document.getElementById('prompt')?.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();composer.requestSubmit();}});
 // Category picker: the chosen categories live in sessionStorage (per guest, keyed by the csrf) so they survive the reload that shows
