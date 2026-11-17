@@ -15,6 +15,8 @@ const tools = [{ functionDeclarations: [
   { name: 'search_catalog', description: 'Search the live ShowMeOut UCP product catalog by Vietnamese or English terms. Optional categories (the shop\'s own: tops, bottoms, dresses, socks, shoes, accessories) keep only products of those categories; categories alone browse a whole category.',
     parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' }, queries: { type: 'ARRAY', items: { type: 'STRING' }, maxItems: 5 },
       categories: { type: 'ARRAY', items: { type: 'STRING' }, maxItems: 6 } } } },
+  { name: 'list_categories', description: 'List the categories this shop really has right now, with how many products each holds, the specific types inside them (sandals, hoodie, dress) and the occasions its products suit (beach, party, winter). Call it first when the shopper describes a need, an occasion, the weather or a kind of product, then choose from what it lists.',
+    parameters: { type: 'OBJECT', properties: {} } },
   { name: 'get_product', description: 'Get live details for a product or variant ID returned by search_catalog.',
     parameters: { type: 'OBJECT', properties: { id: { type: 'STRING' } }, required: ['id'] } },
   { name: 'get_store_policies', description: 'Read the shop\'s current shipping, returns and contact information and its FAQ, as plain text the retailer wrote. Call it when the shopper asks about delivery, shipping fees or times, returns, exchanges, how to contact the shop or other store questions.',

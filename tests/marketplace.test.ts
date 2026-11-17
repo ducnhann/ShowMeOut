@@ -19,6 +19,7 @@ import { platformProfile } from '../apps/demo-client/ucp.ts';
 import { guestToken, ucpGuestClient } from '../apps/api/guest-shopping.ts';
 import { AppError } from '../packages/contracts/errors.ts';
 import { productArt } from '../packages/contracts/product-art.ts';
+import { summarizeShop } from '../apps/demo-client/shop-overview.ts';
 
 test('marketplace fixture: explicit options, 2-3 synthetic sellers per product and strict offer facts', () => {
   const items = marketplaceRetailerItems('https://shop.example/');
@@ -179,6 +180,23 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     const ucpFiltered = await ucpSearch({ query: 'tee', filters: { price: { max: 100000 } }, context: { currency: 'VND' } });
     assert(ucpFiltered.length > 0 && ucpFiltered.every(item => item.variants.every(each => each.price.amount <= 100000)));
     assert.deepEqual(await ucpSearch({ query: 'tee under 50k' }), []);
+    // What a product is beyond its name reaches the shopper: a need ("beach") finds products by their occasion, the specific type
+    // narrows a category, and the product carries its own description and tags rather than repeating its title.
+    type Facts = { id: string; title: string; description: { plain: string }; tags: string[]; categories: { value: string; taxonomy: string }[] };
+    const beach = await ucpSearch({ query: 'beach', pagination: { limit: 50 } }) as unknown as Facts[];
+    assert(beach.length >= 5 && beach.every(item => item.tags.includes('beach')), 'every product found for "beach" is tagged for the beach');
+    assert(beach.some(item => item.title === 'Quick-dry board shorts') && beach.some(item => item.title === 'Slide sandals'));
+    const sandals = await ucpSearch({ query: '', filters: { categories: ['sandals'] } }) as unknown as Facts[];
+    assert(sandals.length > 0 && sandals.every(item => item.categories.some(entry => entry.taxonomy === 'showmeout_type' && entry.value === 'sandals') && item.categories[0]!.value === 'shoes'));
+    assert.notEqual(sandals[0]!.description.plain, sandals[0]!.title);
+    // The exact request list_categories sends for one category, read back through the shop overview the agent is given.
+    const shoesRead = (await api!.inject({ method: 'POST', url: '/ucp/catalog/search',
+      headers: { host: 'business.example', 'ucp-agent': `profile="${platformUrl}"`, 'request-id': randomUUID() },
+      payload: { query: '', filters: { categories: ['shoes'] }, pagination: { limit: 50 } } })).json();
+    const shoes = summarizeShop([{ category: 'shoes', response: shoesRead }]).categories[0]!;
+    assert(shoes.products >= 6 && shoes.types.some(type => type.name === 'sandals') && shoes.types.some(type => type.name === 'boots'), JSON.stringify(shoes));
+    assert((await ucpSearch({ query: 'party', pagination: { limit: 50 } }) as unknown as Facts[]).some(item => item.title === 'Sequin party dress'));
+    assert((await ucpSearch({ query: 'winter', pagination: { limit: 50 } }) as unknown as Facts[]).some(item => item.title === 'Long wool-blend coat'));
     // filters.categories narrows a search to the retailer's own categories (any listed one), with or without words; each product
     // answers with its category so a client can offer the filter. A category cannot narrow a lookup (400, as before).
     const categoryOf = (item: unknown) => (item as { categories?: { value: string; taxonomy: string }[] }).categories?.[0];

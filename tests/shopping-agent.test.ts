@@ -306,7 +306,7 @@ test('Gemini uses the shared instruction, read-only declarations and explicit mo
   globalThis.fetch = async (_url, init) => { request = JSON.parse(String(init?.body)); return new Response(JSON.stringify(text('Hello!'))); };
   await gemini([], false);
   assert.equal(request.systemInstruction.parts[0].text, shoppingSystemInstruction);
-  assert.deepEqual(request.tools[0].functionDeclarations.map((tool: { name: string }) => tool.name), ['search_catalog', 'get_product', 'get_store_policies']);
+  assert.deepEqual(request.tools[0].functionDeclarations.map((tool: { name: string }) => tool.name), ['search_catalog', 'list_categories', 'get_product', 'get_store_policies']);
   assert.doesNotMatch(JSON.stringify(request.contents), /synthetic-key/);
   for (const section of ['Role', 'Evidence', 'Routing', 'Responses', 'Interaction', 'State', 'Recovery', 'Privacy']) assert.match(shoppingSystemInstruction, new RegExp(section));
 });
@@ -319,13 +319,53 @@ test('shopping instruction keeps catalog search replies compact (content only, n
   assert.match(shoppingSystemInstruction, /up to five queries/);
 });
 
-test('shopping instruction teaches occasion reasoning: need -> properties -> one grouped batch of concrete kinds, evidence-only claims', () => {
+test('shopping instruction teaches category-first reasoning: read what the shop has, choose among it, then search, with evidence-only claims', () => {
   const section = shoppingSystemInstruction.slice(shoppingSystemInstruction.indexOf('Occasion reasoning'), shoppingSystemInstruction.indexOf('Responses / intents'));
   assert.ok(section.length > 0, 'the section sits before Responses / intents');
-  for (const phrase of ['one grouped search_catalog batch', 'two to four concrete product kinds', 'Summer or hot weather', 'Winter or cold weather', 'Beach or pool', 'Party or event',
-    'not a closed list', 'search first and ask at most one short follow-up', 'never claim fabric, weight or weather resistance']) assert.match(section, new RegExp(phrase));
+  for (const phrase of ['First call list_categories', 'Choose only names list_categories printed', 'not in this shop', 'one grouped batch of up to five',
+    'search straight away, then ask at most one short follow-up', 'Never claim anything about a product that its record does not state']) assert.match(section, new RegExp(phrase));
   // Carried conditions stay inside the query string, as the Routing section demands.
-  assert.match(section, /"summer tee under 200k"/);
+  assert.match(section, /"beach dress under 500k"/);
+  assert.match(shoppingSystemInstruction, /call list_categories before searching/);
+});
+
+const shoesPage = (count: number) => ({ ...structuredClone(found), products: count ? [{ ...structuredClone(found.products[0]!),
+  categories: [{ value: 'shoes', taxonomy: 'merchant' }, { value: 'sandals', taxonomy: 'showmeout_type' }],
+  tags: ['beach', 'summer', 'season:hot', 'for:unisex'] }] : [], pagination: { has_next_page: false, total_count: count } });
+
+test('list_categories reads what the shop really has, counts it as one read and shows no product cards', async () => {
+  let seen: { result: unknown } | undefined; const asked: unknown[] = [];
+  const result = await runShoppingTurn('đồ đi biển', [], async contents => {
+    const last = contents.at(-1)!.parts[0]!.functionResponse as { response: { result: unknown } } | undefined;
+    if (!last) return reply([{ functionCall: { id: 'c', name: 'list_categories', args: {} } }]);
+    seen = last.response; return text('Sandals fit the beach.');
+  }, async (_path, body) => { asked.push(body); return (body as { filters: { categories: string[] } }).filters.categories[0] === 'shoes' ? shoesPage(1) : shoesPage(0); }, false);
+  assert.equal(result.calls, 1); assert.deepEqual(result.results, []);
+  assert.equal(asked.length, 6, 'one read per category the shop sells, none of them shown as cards');
+  assert.deepEqual((seen!.result as { categories: unknown }).categories, [{ name: 'shoes', products: 1, types: [{ name: 'sandals', products: 1 }] }]);
+  assert.deepEqual((seen!.result as { occasions: unknown }).occasions, [{ name: 'beach', products: 1 }, { name: 'summer', products: 1 }]);
+});
+
+test('list_categories does not call a shop empty when its products simply are not in the known categories', async () => {
+  let seen: { result: { total: number; note: string } } | undefined;
+  await runShoppingTurn('show me something', [], async contents => {
+    const last = contents.at(-1)!.parts[0]!.functionResponse as { response: { result: { total: number; note: string } } } | undefined;
+    if (!last) return reply([{ functionCall: { name: 'list_categories' } }]);
+    seen = last.response; return text('Let me search by words.');
+  }, async (_path, body) => (body as { filters: { categories?: string[] } }).filters.categories ? shoesPage(0) : { ...shoesPage(0), pagination: { has_next_page: false, total_count: 12 } }, false);
+  assert.equal(seen!.result.total, 0);
+  assert.match(seen!.result.note, /12 products/); assert.doesNotMatch(seen!.result.note, /no products/);
+});
+
+test('list_categories on an empty shop is an answer the agent can give, not a failed turn', async () => {
+  let seen: { result: { total: number; note: string } } | undefined;
+  const result = await runShoppingTurn('show me something', [], async contents => {
+    const last = contents.at(-1)!.parts[0]!.functionResponse as { response: { result: { total: number; note: string } } } | undefined;
+    if (!last) return reply([{ functionCall: { name: 'list_categories' } }]);
+    seen = last.response; return text('The shop has no products yet.');
+  }, async () => shoesPage(0), false);
+  assert.equal(seen!.result.total, 0); assert.match(seen!.result.note, /no products/);
+  assert.equal(result.answer, 'The shop has no products yet.');
 });
 
 test('get_store_policies hands the shop text to the model as one read, without product rails, and an unavailable read is said, not guessed', async () => {

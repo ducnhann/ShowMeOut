@@ -146,7 +146,7 @@ function publicItem(row: { item: CatalogItem; id: string; product_id: string; fr
     snapshotFresh: row.fresh, observedAt: row.observed_at, commercialExpiresAt: row.commercial_expires_at,
     mappingId: row.mapping_id, generation: row.generation, retailerUrl: item.url, imageUrl: item.imageUrl,
     // Offer facts when the retailer supplies them. The delivery fee is commercial, so it is suppressed with the price when stale.
-    ...(item.productTitle ? { productTitle: item.productTitle } : {}), ...(item.category ? { category: item.category } : {}),
+    ...(item.productTitle ? { productTitle: item.productTitle } : {}), ...(item.category ? { category: item.category } : {}), ...(item.attributes ? { attributes: item.attributes } : {}),
     ...(item.options ? { options: item.options } : {}), ...(item.seller ? { seller: item.seller } : {}),
     ...(item.delivery ? { delivery: { ...item.delivery, feeMinor: row.fresh ? item.delivery.feeMinor : null } } : {}) };
 }

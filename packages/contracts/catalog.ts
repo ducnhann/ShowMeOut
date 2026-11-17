@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { occasions, seasons, audiences } from './taxonomy.ts';
 
 export const ScopeSchema = z.object({ tenant: z.string().uuid(), environment: z.enum(['test', 'demo', 'production']) }).strict();
 export type Scope = z.infer<typeof ScopeSchema>;
@@ -12,6 +13,9 @@ export const SourceItemSchema = z.object({
   // each with its own variant id, price and delivery. Options are explicit fields, never parsed from titles.
   ten_san_pham: z.string().trim().min(1).max(200).optional(),
   danh_muc: z.string().regex(/^[a-z_]{1,30}$/).optional(),
+  // What the product is beyond its name (taxonomy.ts): a specific type, occasions, season, audience, material, fit and a short description.
+  dac_diem: z.object({ loai: z.string().regex(/^[a-z][a-z-]{0,39}$/), dip: z.array(z.enum(occasions)).max(9), mua: z.enum(seasons), doi_tuong: z.enum(audiences),
+    chat_lieu: z.string().trim().min(1).max(60), dang: z.string().trim().min(1).max(40), mo_ta: z.string().trim().min(1).max(300) }).strict().optional(),
   thuoc_tinh: z.object({ kich_co: z.string().trim().min(1).max(20).optional(), mau: z.string().trim().min(1).max(40).optional() }).strict().optional(),
   nguoi_ban: z.object({ ma: z.string().regex(/^[a-z0-9-]{1,40}$/), ten: z.string().trim().min(1).max(80) }).strict().optional(),
   giao_hang: z.object({ phi: z.string().max(30), ngay_toi_thieu: z.number().int().min(0).max(60), ngay_toi_da: z.number().int().min(0).max(60) })
@@ -44,7 +48,8 @@ export const defaultMapping = V1MappingSchema.parse({ version: 1, fields: {
 export type CatalogItem = {
   productId: string; variantId: string; title: string; priceMinor: number; currency: 'VND';
   availability: 'in_stock' | 'out_of_stock'; url: string; imageUrl: string; sourceRevision: number;
-  productTitle?: string; category?: string; options?: { size?: string; color?: string };
+  productTitle?: string; category?: string; attributes?: { type: string; occasions: string[]; season: string; audience: string; material: string; fit: string; description: string };
+  options?: { size?: string; color?: string };
   seller?: { id: string; name: string }; delivery?: { feeMinor: number; minDays: number; maxDays: number };
 };
 // VND has no fractional minor unit. Reject rounding and ambiguous grouping.
@@ -83,6 +88,8 @@ export function mapItem(input: unknown, mapping: Mapping = defaultMapping): Cata
     url: row.url, imageUrl: row.anh, sourceRevision: row.revision,
     ...(row.ten_san_pham ? { productTitle: row.ten_san_pham } : {}),
     ...(row.danh_muc ? { category: row.danh_muc } : {}),
+    ...(row.dac_diem ? { attributes: { type: row.dac_diem.loai, occasions: row.dac_diem.dip, season: row.dac_diem.mua, audience: row.dac_diem.doi_tuong,
+      material: row.dac_diem.chat_lieu, fit: row.dac_diem.dang, description: row.dac_diem.mo_ta } } : {}),
     ...(row.thuoc_tinh && (row.thuoc_tinh.kich_co || row.thuoc_tinh.mau) ? { options: {
       ...(row.thuoc_tinh.kich_co ? { size: row.thuoc_tinh.kich_co } : {}), ...(row.thuoc_tinh.mau ? { color: row.thuoc_tinh.mau } : {}) } } : {}),
     ...(row.nguoi_ban ? { seller: { id: row.nguoi_ban.ma, name: row.nguoi_ban.ten } } : {}),
@@ -91,5 +98,9 @@ export function mapItem(input: unknown, mapping: Mapping = defaultMapping): Cata
 }
 export const normalizeSearch = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLowerCase().trim();
 // The text a variant is searched by: the stored search text (MCP) and the UCP matcher both use these fields.
-export const searchableText = (item: { title: string; variantId: string; productTitle?: string; category?: string; options?: { size?: string; color?: string } }) =>
-  normalizeSearch([item.title, item.variantId, item.productTitle, item.options?.color, item.options?.size, item.category ? 'cat:' + item.category : ''].filter(Boolean).join(' '));
+export const searchableText = (item: { title: string; variantId: string; productTitle?: string; category?: string; attributes?: CatalogItem['attributes']; options?: { size?: string; color?: string } }) =>
+  normalizeSearch([item.title, item.variantId, item.productTitle, item.options?.color, item.options?.size, item.category ? 'cat:' + item.category : '',
+    // The facts a shopper's words land on: "beach", "winter", "women", "linen", "sandals". The free description is left out so a
+    // passing word in it does not make a product match a search it does not answer.
+    item.attributes ? [item.attributes.type, item.attributes.type.replaceAll('-', ' '), ...item.attributes.occasions, item.attributes.season === 'hot' ? 'hot summer' : item.attributes.season === 'cold' ? 'cold winter' : '',
+      item.attributes.audience, item.attributes.material, item.attributes.fit].join(' ') : ''].filter(Boolean).join(' '));

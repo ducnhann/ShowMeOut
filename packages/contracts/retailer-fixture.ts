@@ -30,6 +30,7 @@ export const expandedRetailerItems: SourceItem[] = [
 ];
 
 import { productPhotos } from './product-photos.ts';
+import { productAttributes } from './taxonomy.ts';
 // Synthetic marketplace snapshot (revision 3): the same products, now with explicit size/colour options, a category, an image per
 // product colour and offers from two or three synthetic sellers. Every offer is its own retailer variant (its own price, delivery
 // fee and estimate), so the retailer prices each cart line from its snapshot exactly as before. All sellers, prices and delivery
@@ -51,9 +52,14 @@ const colorOf: Record<string, string> = {
   'dress-02': 'white', 'socks-01': 'white', 'socks-02': 'black', 'cap-01': 'blue', 'cap-02': 'black', 'scarf-01': 'red', 'scarf-02': 'beige',
   'bag-01': 'brown', 'bag-02': 'blue', 'belt-01': 'brown',
 };
-const categoryOf = (id: string) => /^(shirt|polo|hoodie|jacket|tank|crop|sweater|cardigan|blazer)/.test(id) ? 'tops' :
-  /^(jeans|pants|shorts|jogger|leggings)/.test(id) ? 'bottoms' : /^(skirt|dress)/.test(id) ? 'dresses' : /^socks/.test(id) ? 'socks' :
+const categoryOf = (id: string) => /^(shirt|polo|hoodie|jacket|tank|crop|sweater|cardigan|blazer|coat)/.test(id) ? 'tops' :
+  /^(jeans|pants|shorts|jogger|leggings|swim)/.test(id) ? 'bottoms' : /^(skirt|dress)/.test(id) ? 'dresses' : /^socks/.test(id) ? 'socks' :
   /^shoes/.test(id) ? 'shoes' : 'accessories';
+// The product's own facts (taxonomy.ts) in the feed's field names; a product without them is still sold, only less findable by need.
+const attributesOf = (id: string) => {
+  const facts = productAttributes[id];
+  return facts ? { dac_diem: { loai: facts.type, dip: facts.occasions, mua: facts.season, doi_tuong: facts.audience, chat_lieu: facts.material, dang: facts.fit, mo_ta: facts.description } } : {};
+};
 const slug = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 export const photoNameOf = (url: string) => { const name = url.split('/').pop() ?? ''; return name.endsWith('.jpg') ? name.slice(0, -4) : undefined; };
 type MarketProduct = { id: string; title: string; colors: string[]; sizes: string[]; price: number; multiColor: boolean; sellers?: SellerCode[] };
@@ -105,6 +111,13 @@ const marketProducts: MarketProduct[] = [
     ['glasses-01', 'Square sunglasses', ['black', 'tan'], 'O', 249000, ['depot-24h', 'urban-outlet']],
     ['watch-01', 'Minimalist watch', ['silver', 'black'], 'O', 990000, ['depot-24h']],
     ['wallet-01', 'Leather card wallet', ['brown', 'black'], 'O', 219000, ['saigon-basics']],
+    ['shirt-10', 'Aloha print shirt', ['blue', 'yellow'], 'ML', 279000, ['street-style', 'saigon-basics']],
+    ['swim-01', 'Quick-dry board shorts', ['navy', 'blue'], 'MLX', 189000, ['sneaker-hub', 'street-style']],
+    ['coat-01', 'Long wool-blend coat', ['camel', 'black'], 'SML', 899000, ['urban-outlet', 'depot-24h']],
+    ['dress-05', 'Sequin party dress', ['black', 'silver'], 'SM', 599000, ['urban-outlet']],
+    ['cap-05', 'Straw sun hat', ['beige'], 'O', 169000, ['saigon-basics', 'street-style']],
+    ['gloves-01', 'Knit gloves', ['black', 'grey'], 'O', 99000, ['saigon-basics']],
+    ['bag-06', 'Woven beach bag', ['beige'], 'O', 249000, ['saigon-basics', 'urban-outlet']],
   ]),
 ];
 // Sizes: S/M/L/X spell the clothing sizes in a short code ("MLX" is M, L and XL), F is shoe sizes 39-42 and O is one size.
@@ -131,7 +144,7 @@ export function marketplaceRetailerItems(assetOrigin = 'https://retailer.example
         revision, url: `https://retailer.example/products/${product.id}?size=${encodeURIComponent(size)}`,
         // A product with a real photograph names the .jpg; the rest keep the generated illustration.
         anh: `${assets}/assets/${product.id}-${slug(color)}.${productPhotos.has(`${product.id}-${slug(color)}`) ? 'jpg' : 'svg'}`,
-        ten_san_pham: product.title, danh_muc: categoryOf(product.id), thuoc_tinh: { kich_co: size, mau: color },
+        ten_san_pham: product.title, danh_muc: categoryOf(product.id), ...attributesOf(product.id), thuoc_tinh: { kich_co: size, mau: color },
         nguoi_ban: { ma: seller.ma, ten: seller.ten },
         giao_hang: { phi: String(seller.fee), ngay_toi_thieu: seller.days[0], ngay_toi_da: seller.days[1] },
       };

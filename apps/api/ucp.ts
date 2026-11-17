@@ -45,7 +45,7 @@ function variant(item: Item, inputs?: { id: string; match: string }[]) {
     ...(item.options ? { options: Object.entries(item.options).map(([name, label]) => ({ name, label })) } : {}),
     ...(item.seller ? { seller: { name: item.seller.name } } : {}),
     metadata: { showmeout: { snapshotFresh: item.snapshotFresh, observedAt: item.observedAt, commercialExpiresAt: item.commercialExpiresAt,
-      ...(item.category ? { category: item.category } : {}), ...(item.seller ? { sellerId: item.seller.id } : {}),
+      ...(item.category ? { category: item.category } : {}), ...(item.attributes ? { attributes: item.attributes } : {}), ...(item.seller ? { sellerId: item.seller.id } : {}),
       // The name of a real photograph both ends of the demo ship, so a client can show it from its own origin.
       ...(photoNameOf(String(item.imageUrl ?? '')) ? { photo: photoNameOf(String(item.imageUrl))! } : {}),
       ...(item.delivery ? { delivery: item.delivery } : {}) } },
@@ -55,11 +55,16 @@ function product(items: Item[], inputs?: Map<string, { id: string; match: string
   const prices = items.map(item => item.priceMinor as number);
   const first = items[0]!;
   return { id: first.productId, title: first.productTitle ?? first.title,
-    description: { plain: first.productTitle ?? first.title }, url: first.retailerUrl,
+    description: { plain: first.attributes?.description ?? first.productTitle ?? first.title }, url: first.retailerUrl,
     price_range: { min: { amount: Math.min(...prices), currency: first.currency }, max: { amount: Math.max(...prices), currency: first.currency } },
     media: [{ type: 'image', url: first.imageUrl, alt_text: first.title }],
     // The retailer's own category, so a client can offer it as a filter (UCP search_filters.categories matches this value).
-    ...(first.category ? { categories: [{ value: String(first.category), taxonomy: 'merchant' }] } : {}),
+    ...(first.category ? { categories: [{ value: String(first.category), taxonomy: 'merchant' },
+      // The specific kind of product under it ("sandals" under "shoes"), so a client can narrow further than the category.
+      ...(first.attributes ? [{ value: first.attributes.type, taxonomy: 'showmeout_type' }] : [])] } : {}),
+    // Occasions, season and audience as plain tags (UCP's own field for categorising and searching), and the full facts beside them.
+    ...(first.attributes ? { tags: [...first.attributes.occasions, `season:${first.attributes.season}`, `for:${first.attributes.audience}`],
+      metadata: { showmeout: { attributes: first.attributes } } } : {}),
     variants: items.map(item => variant(item, inputs?.get(item.id))) };
 }
 function groups(items: Item[]) {
@@ -151,7 +156,7 @@ export function registerUcp(app: FastifyInstance, pool: Pool, scope: Scope, orig
         const bounds = mergeBounds(parsed, { ...(price.min === undefined ? {} : { min: Number(price.min) }), ...(price.max === undefined ? {} : { max: Number(price.max) }) });
         const terms = searchTerms(parsed.text);
         const matching = all.map(group => group.filter(item => matchesSearch(searchableText({ ...item, variantId: item.retailerVariantId }), terms) &&
-          (!categories.size || categories.has(String(item.category ?? '').toLowerCase())) &&
+          (!categories.size || categories.has(String(item.category ?? '').toLowerCase()) || categories.has(String(item.attributes?.type ?? '').toLowerCase())) &&
           (bounds.min === undefined || (item.priceMinor as number) >= bounds.min) &&
           (bounds.max === undefined || (item.priceMinor as number) <= bounds.max))).filter(group => group.length);
         const generation = await currentGeneration(pool, scope) ?? 0;

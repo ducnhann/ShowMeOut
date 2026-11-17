@@ -7,6 +7,8 @@ import type { CommerceJournal } from './journal.ts';
 import { requireGuestClientSession } from './guest.ts';
 import { startFreshShoppingPanel } from './shopping-controller.ts';
 import { ModelUnavailableError } from './model-availability.ts';
+import { summarizeShop } from './shop-overview.ts';
+import { shopCategoryNames } from '../../packages/contracts/product-art.ts';
 import type { ClientSession } from './auth.ts';
 
 export type AgentTurnResult = { answer: string; calls: number; results: { query: string; response: unknown }[] };
@@ -128,6 +130,26 @@ export async function runShoppingTurn(prompt: string, history: Content[],
         catch { result = { unavailable: 'The shop\'s policies could not be read right now.' }; }
         calls++;
         responses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name: call.name, response: { result } } });
+        continue;
+      }
+      if (call.name === 'list_categories') {
+        // The categories the shop really has, with counts, so the model chooses among them before it searches. One read for the
+        // budget however many categories it covers; a shop with nothing in it comes back as an empty list, not as a failure.
+        z.object({}).strict().parse(call.args ?? {});
+        if (calls + 1 > 6) { responses.push(refusal(call, REFUSALS.read_limit_reached)); continue; }
+        const reads = [];
+        for (const name of pageCategories ?? shopCategoryNames) {
+          const response = await validatedRead('search', await catalog('search', { query: '', filters: { categories: [name] }, pagination: { limit: 50 } }));
+          reads.push({ category: name, response: response as never });
+        }
+        // Nothing under the known categories is not the same as an empty shop: ask once for the whole catalogue before saying so.
+        let uncategorised = 0;
+        if (!reads.some(read => (read.response as { products?: unknown[] }).products?.length)) {
+          const whole = await validatedRead('search', await catalog('search', { query: '', filters: { price: { min: 0 } }, context: { currency: 'VND' }, pagination: { limit: 1 } }));
+          uncategorised = Number((whole.pagination as { total_count?: number } | undefined)?.total_count ?? (whole.products as unknown[] | undefined)?.length ?? 0);
+        }
+        calls++;
+        responses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name: call.name, response: { result: summarizeShop(reads, uncategorised) } } });
         continue;
       }
       const path = call.name === 'search_catalog' ? 'search' : call.name === 'get_product' ? 'product' : undefined;
