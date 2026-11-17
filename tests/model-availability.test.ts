@@ -71,6 +71,18 @@ test('a genuine client error is still a bug and is not dressed up as unavailabil
   assert.equal(calls, 1);
 });
 
+// The free tier reports a one-minute burst against the very same metric as a spent day, so the metric name must
+// not be what decides it: only the stated period may, or a passing burst would be called a used-up day.
+const burstBody = JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED',
+  message: '* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 5, description: Generate content requests per minute limit exceeded on Free Tier.' } });
+
+test('a burst limit reported against the free-tier metric is not mistaken for a spent day', async () => {
+  assert.equal(dailyQuotaSpent(burstBody), false);
+  const { calls } = await withFetch([() => new Response(burstBody, { status: 429 }), ok],
+    () => gemini([{ role: 'user', parts: [{ text: 'tìm áo' }] }], false));
+  assert.equal(calls, 2);
+});
+
 test('the quota and retry readers only claim a daily limit when the report says so', () => {
   assert.equal(dailyQuotaSpent(quotaBody), true);
   assert.equal(dailyQuotaSpent('Quota exceeded for requests per minute'), false);

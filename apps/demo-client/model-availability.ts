@@ -14,10 +14,10 @@ export class ModelUnavailableError extends Error {
   }
 }
 
-// Google reports an exhausted daily allowance as 429 with a per-day metric; a plain 429 is a short per-minute burst,
-// which is worth retrying, while a spent day is not.
+// Google reports both an exhausted day and a one-minute burst against the same free-tier metric, so only the
+// stated period tells them apart: a burst clears on its own and is worth retrying, a spent day is not.
 export function dailyQuotaSpent(detail: string): boolean {
-  return /per day|PerDay|free_tier_requests/i.test(detail);
+  return /per day|PerDay/i.test(detail);
 }
 
 export function retryAfter(detail: string): string | undefined {
