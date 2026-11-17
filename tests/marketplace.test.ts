@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { localPostgres } from '../scripts/local-postgres.ts';
-import { database } from '../apps/api/db.ts';
+import { database, scoped } from '../apps/api/db.ts';
 import { apiServer } from '../apps/api/server.ts';
 import { searchCatalog } from '../apps/api/catalog.ts';
 import { defaultMapping, mapItem, type Scope } from '../packages/contracts/catalog.ts';
@@ -192,6 +192,15 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     assert(belts.length > 0 && belts.every(item => item.variants.every(each => each.metadata?.showmeout?.photo === 'belt-01-brown')));
     const unphotographed = await ucpSearch({ query: 'blue tee' }) as unknown as { variants: { metadata?: { showmeout?: { photo?: string } } }[] }[];
     assert(unphotographed.every(item => item.variants.every(each => each.metadata?.showmeout?.photo === undefined)), 'products without a photo say nothing');
+    // An expired price snapshot is not an empty shop: the response says so, instead of looking like a shop with no stock.
+    await scoped(pool, scope, db => db.query("UPDATE variants SET commercial_expires_at=now()-interval '1 minute'"));
+    const staleSearch = await api.inject({ method: 'POST', url: '/ucp/catalog/search',
+      headers: { host: 'business.example', 'ucp-agent': `profile="${platformUrl}"`, 'request-id': randomUUID() }, payload: { query: 'tee' } });
+    assert.equal(staleSearch.statusCode, 200);
+    assert.deepEqual(staleSearch.json().products, []);
+    assert.match(staleSearch.json().messages?.[0]?.content ?? '', /catalog_snapshot_stale/);
+    await scoped(pool, scope, db => db.query("UPDATE variants SET commercial_expires_at=now()+interval '15 minutes'"));
+    assert((await ucpSearch({ query: 'tee' })).length > 0, 'a refreshed snapshot sells again');
     const badCategories = await api.inject({ method: 'POST', url: '/ucp/catalog/search', headers: { host: 'business.example', 'ucp-agent': `profile="${platformUrl}"`, 'request-id': randomUUID() },
       payload: { query: '', filters: { categories: Array(11).fill('socks') } } });
     assert.equal(badCategories.statusCode, 400); assert.match(badCategories.body, /categories must be/);

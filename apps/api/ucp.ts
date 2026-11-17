@@ -129,6 +129,9 @@ export function registerUcp(app: FastifyInstance, pool: Pool, scope: Scope, orig
       try { items=await listCatalogItems(pool, scope, 'web_agent'); }
       catch(error){if(path!=='search'||!(error instanceof AppError)||error.code!=='channel_disabled')throw error;disabled=true;items=[];}
       const all = groups(items);
+      // Offers whose price snapshot has expired are not offered for sale, so they are left out. When that empties the whole
+      // catalogue the client would otherwise see a successful read with nothing in it; say what happened instead.
+      const staleOnly = items.length > 0 && all.length === 0;
       let result: Record<string, unknown>;
       if (path === 'search') {
         const query = typeof body.query === 'string' ? body.query : '';
@@ -165,7 +168,10 @@ export function registerUcp(app: FastifyInstance, pool: Pool, scope: Scope, orig
           }
         }
         const next = offset + limit;
-        result = { ucp: metadata(capability), ...(disabled?{messages:[{type:'info',content:'channel_disabled: Retailer disabled UCP discovery. Products are hidden until this channel is enabled.'}]}:{}), products: matching.slice(offset, next).map(group => product(group)),
+        result = { ucp: metadata(capability),
+          ...(disabled?{messages:[{type:'info',content:'channel_disabled: Retailer disabled UCP discovery. Products are hidden until this channel is enabled.'}]}
+            :staleOnly?{messages:[{type:'info',content:'catalog_snapshot_stale: The shop’s price snapshot has expired, so no offer can be sold right now. Tell the shopper to try again in a few minutes; this is not an empty shop.'}]}:{}),
+          products: matching.slice(offset, next).map(group => product(group)),
           pagination: { has_next_page: next < matching.length, total_count: matching.length,
             ...(next < matching.length ? { cursor: Buffer.from(JSON.stringify({ g: generation, f: fingerprint, o: next })).toString('base64url') } : {}) } };
       } else if (path === 'lookup') {
