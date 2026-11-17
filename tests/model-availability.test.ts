@@ -83,6 +83,31 @@ test('a burst limit reported against the free-tier metric is not mistaken for a 
   assert.equal(calls, 2);
 });
 
+// A model slow enough to time out must not cost the shopper the sum of every attempt: one budget covers them all.
+test('a slow model gives up inside its budget rather than retrying for the sum of the attempts', async () => {
+  const original = globalThis.fetch;
+  process.env.GEMINI_API_KEY = 'test-key';
+  process.env.GEMINI_MODEL = 'test-model';
+  process.env.GEMINI_BUDGET_MS = '1500';
+  let calls = 0;
+  globalThis.fetch = ((_url: string, init: { signal?: AbortSignal }) => {
+    calls += 1;
+    // Never answers, so only the caller's own timeout ends the attempt, exactly as a hanging model does.
+    return new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('timed out'), { name: 'TimeoutError' })));
+    });
+  }) as unknown as typeof fetch;
+  const started = Date.now();
+  try {
+    const error = await gemini([{ role: 'user', parts: [{ text: 'tìm áo' }] }], false).then(() => undefined, (thrown: unknown) => thrown);
+    const elapsed = Date.now() - started;
+    assert(error instanceof ModelUnavailableError);
+    assert.equal(error.reason, 'busy');
+    assert(elapsed < 4000, `gave up after ${elapsed}ms, which is past its budget`);
+    assert(calls >= 1);
+  } finally { globalThis.fetch = original; delete process.env.GEMINI_BUDGET_MS; }
+});
+
 test('the quota and retry readers only claim a daily limit when the report says so', () => {
   assert.equal(dailyQuotaSpent(quotaBody), true);
   assert.equal(dailyQuotaSpent('Quota exceeded for requests per minute'), false);

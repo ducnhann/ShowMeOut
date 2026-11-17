@@ -4,6 +4,9 @@ import { shoppingSystemInstruction } from './shopping-prompt.ts';
 import { ModelUnavailableError, dailyQuotaSpent, retryAfter } from './model-availability.ts';
 
 const overloaded = new Set([500, 502, 503, 504]);
+// How long one model call may take in total, retries and backoff included. Read per call, so a test can shorten
+// it without having to control the order modules are imported in.
+const modelBudgetMs = () => Number(process.env.GEMINI_BUDGET_MS) || 40_000;
 
 type Part = { text?: string; thought?: boolean; thoughtSignature?: string; functionCall?: { id?: string; name: string; args?: unknown }; functionResponse?: unknown; [key: string]: unknown };
 export type Content = { role: 'user' | 'model'; parts: Part[] };
@@ -31,13 +34,22 @@ export async function gemini(contents: Content[], forced: boolean): Promise<Mode
   if (!/^[a-zA-Z0-9._-]+$/.test(name)) throw new Error('invalid_gemini_model');
   // A demand spike or a one-minute burst limit is a passing condition, so the same turn tries again instead of
   // dying on it; a spent daily allowance is not, and says so rather than retrying into the same wall.
+  // Every attempt shares one budget, because a model slow enough to time out would otherwise keep the shopper
+  // watching the indicator for the sum of all of them; past the budget it says it is busy instead.
+  const deadline = Date.now() + modelBudgetMs();
   let busy: ModelUnavailableError | undefined;
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    if (attempt) await new Promise(resolve => setTimeout(resolve, attempt * 900));
+    if (attempt) {
+      // Checked before the wait as well as after it, so a spent budget is not paid for one more backoff.
+      if (Date.now() >= deadline) break;
+      await new Promise(resolve => setTimeout(resolve, attempt * 900));
+    }
+    const left = deadline - Date.now();
+    if (left <= 0) break;
     let response: Response;
     try {
       response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${name}:generateContent`, {
-        method: 'POST', signal: AbortSignal.timeout(25000),
+        method: 'POST', signal: AbortSignal.timeout(Math.min(25000, left)),
         headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
         body: JSON.stringify({ contents, systemInstruction: { parts: [{ text: shoppingSystemInstruction }] },
           tools, toolConfig: { functionCallingConfig: { mode: forced ? 'ANY' : 'AUTO' } } }),
