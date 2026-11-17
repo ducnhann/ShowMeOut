@@ -280,7 +280,15 @@ test('the composer has a Category button whose popup lists the shop categories; 
   // Apply posts the chosen categories to the client's own browse route; a chat message carries the saved filter along.
   assert.match(shoppingScript,/fetch\('\/catalog\/browse',\{method:'POST'/);
   assert.match(shoppingScript,/categories:chosenCategories\(\)/);
-  assert.match(shoppingScript,/sessionStorage\.setItem\(CATEGORIES/);assert.match(shoppingScript,/event\.key==='Escape'\)\{event\.stopPropagation\(\);toggleCategories\(false\)/);
+  assert.match(shoppingScript,/sessionStorage\.setItem\(CATEGORIES/);
+  // An empty result while a filter is on explains itself and offers the whole shop in one click.
+  assert.match(shoppingScript,/function showFilterMiss\(\)\{/);
+  assert.match(shoppingScript,/Nothing matched in /);assert.match(shoppingScript,/Search all categories/);
+  // The header carries the cart only: the developer links beside it are gone.
+  const nav=/<nav>[\s\S]*?<\/nav>/.exec(page)?.[0];
+  assert(nav,'the header has a nav');
+  assert(!nav.includes('/search?q=tee')&&!nav.includes('Shopping &amp; recovery')&&!nav.includes('Shopping & recovery'),nav);
+  assert.match(nav,/class="cart-badge"/);assert.match(shoppingScript,/event\.key==='Escape'\)\{event\.stopPropagation\(\);toggleCategories\(false\)/);
 });
 
 test('transcript and product rails live in one labelled scroll region; composer sits outside it',()=>{

@@ -128,7 +128,7 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
       '</p>' + quickAdd(product, disabled) + '<button class="detail-button" data-open="detail-' + escape(product.id) + '">Other sizes and sellers <span aria-hidden="true">↗</span></button></div></article>'; }).join('') || '<p class="empty">No products returned. Send a new message to search again.</p>') + '</div></section>').join('');
   const details = products.map(product => productDetail(product, disabled)).join('');
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ShowMeOut · shopping assistant</title><style>' + shoppingStyles +
-    '</style><script src="/assets/shopping.js" defer></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="/"><span>SMO</span>ShowMeOut</a><nav><a class="cart-badge" href="#shopping-state" aria-label="Cart' + (count ? ', ' + count + (count === 1 ? ' item' : ' items') : '') + '">Cart' + (count ? ' <span class="count">' + count + '</span>' : '') + '</a><a href="/search?q=tee">Browse</a><a href="/shopping">Shopping & recovery</a></nav></header><div class="app-shell">' + sidebar + '<main id="content" tabindex="-1"><div id="chat-scroll" role="region" aria-label="Conversation and shopping results" tabindex="0"><div class="welcome"><p class="eyebrow">YOUR UCP SHOPPING ASSISTANT</p><h1>A little help finding<br>your next favourite.</h1><p class="muted">Tell me what you’re looking for. Explore returned catalog offers.</p></div><section id="transcript" aria-label="Conversation">' + (messages.length ? '' : onboarding) +
+    '</style><script src="/assets/shopping.js" defer></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="/"><span>SMO</span>ShowMeOut</a><nav><a class="cart-badge" href="#shopping-state" aria-label="Cart' + (count ? ', ' + count + (count === 1 ? ' item' : ' items') : '') + '">Cart' + (count ? ' <span class="count">' + count + '</span>' : '') + '</a></nav></header><div class="app-shell">' + sidebar + '<main id="content" tabindex="-1"><div id="chat-scroll" role="region" aria-label="Conversation and shopping results" tabindex="0"><div class="welcome"><p class="eyebrow">YOUR UCP SHOPPING ASSISTANT</p><h1>A little help finding<br>your next favourite.</h1><p class="muted">Tell me what you’re looking for. Explore returned catalog offers.</p></div><section id="transcript" aria-label="Conversation">' + (messages.length ? '' : onboarding) +
     messages.map(message => '<article class="message ' + (message.role === 'user' ? 'user' : 'assistant') + '"><span class="speaker">' + (message.role === 'user' ? 'You' : 'SMO') +
       '</span><div class="message-body">' + (message.role === 'model' ? catalogActivity(message.results ?? []) : '') + '<p>' + escape(message.text) + '</p></div></article>').join('') + typingIndicator + '</section>' +
     '<section id="shop-block" aria-label="Shopping results"' + (groups.length ? '' : ' hidden') + '><div class="shop-heading"><h2>From the catalog</h2><span>Synthetic offers</span></div><div id="shop-list">' + cards + '</div>' + details + '</section>' + commerce +
@@ -563,6 +563,24 @@ async function applyCategories(){
  catch{hideTyping();note.textContent='Connection interrupted. Try again.';}finally{chatBusy=false;}
 }
 showCategories();
+// A filter left on from an earlier search is the usual reason a product seems missing. When the last search came back empty
+// while one is on, say so above the results and offer to look through the whole shop in one click.
+function showFilterMiss(){
+ const block=document.getElementById('shop-block'),list=document.getElementById('shop-list');
+ if(!block||!list)return;
+ const existing=document.getElementById('filter-miss');if(existing)existing.remove();
+ const values=chosenCategories();
+ if(!values.length||block.hidden)return;
+ if(list.querySelector('.product-card'))return;
+ const labels=values.map(value=>{const box=categoryBoxes().find(input=>input.value===value);return box?box.parentElement.textContent.trim():value;});
+ const note=document.createElement('p');note.id='filter-miss';note.className='cart-note';
+ note.append('Nothing matched in '+labels.join(' and ')+'. The shop may carry it under another kind.');
+ const clear=document.createElement('button');clear.type='button';clear.className='link';clear.textContent='Search all categories';
+ clear.addEventListener('click',()=>{saveCategories([]);showCategories();if(composer)composer.requestSubmit();});
+ note.append(' ');note.append(clear);
+ block.insertBefore(note,list);
+}
+showFilterMiss();
 categoryButton?.addEventListener('click',()=>toggleCategories(categoryPopup.hidden));
 categoryPopup?.addEventListener('click',event=>{const button=event.target.closest?.('button');if(!button)return;
  if(button.hasAttribute('data-category-apply'))applyCategories();

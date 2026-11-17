@@ -232,6 +232,27 @@ const grouped = { v: 1, kind: 'products', items: [products.items[0], { ...produc
   groups: [{ query: 'tee', itemIds: [ITEM] }, { query: 'jeans', itemIds: [PANTS, ITEM] }] };
 const revised = (lines: Record<string, unknown>[], revision: number) => ({ ...cartOf(lines), cart: { ...cartOf(lines).cart, revision } });
 
+test('MCP App view: chips take their colours from the host theme, so neither theme hides them', () => {
+  const styles = mcpAppHtml.slice(mcpAppHtml.indexOf('button.chip{'), mcpAppHtml.indexOf('button.chip.ghost:hover'));
+  // No fixed colour: light text on a fixed light chip was invisible in the dark theme.
+  assert(!/#[0-9a-f]{3,6}/i.test(styles), 'chips use theme variables only: ' + styles);
+  assert.match(styles, /button\.chip\{background:var\(--soft\);border-color:var\(--line\);color:var\(--ink\)/);
+  assert.match(styles, /button\.chip\.on\{background:var\(--ink\);border-color:var\(--ink\);color:var\(--paper\)/);
+  assert.match(styles, /button\.chip:hover/);
+});
+
+test('MCP App view: an empty result names the categories it was limited to and offers the whole shop', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-input', { arguments: { query: 'sweater', categories: ['dresses', 'socks'], shoppingSession: SESSION } });
+  view.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'products', items: [] } });
+  assert.match(view.text(), /No matching products for "sweater" in Dresses & skirts and Socks\./);
+  assert.match(view.text(), /The search was limited to those categories/);
+  button(view, 'Search every category').fire('click');
+  const again = await nextCall(view, 'search_products');
+  assert.equal(again.categories, undefined, 'the filter is dropped');
+  assert.equal(again.query, 'sweater', 'the words are kept');
+});
+
 test('MCP App view: category chips filter the shop, stay on for the next search and can be cleared', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-input', { arguments: { query: 'tee', shoppingSession: SESSION } });

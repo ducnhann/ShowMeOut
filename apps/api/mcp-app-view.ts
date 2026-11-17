@@ -78,10 +78,13 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .big-price{font-size:24px;letter-spacing:-.02em;margin:4px 0 12px}
 .sizes{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
 button.chip{min-width:46px;padding:7px 14px;border-radius:8px;background:transparent;color:var(--ink);border:1.5px solid var(--line);font-variant-numeric:tabular-nums}
-    /* Chips sit quietly on the page: a soft face when off, a muted sage when on, never white on white. */
-    button.chip{background:#f2f3ef;border-color:#d8dcd2;color:var(--ink)}
-    button.chip.on{background:#dfe6da;border-color:#9fae96;color:#20301f;font-weight:600}
+    /* Chips follow the host's light or dark theme: quiet when off, the page's own ink when on. Fixed colours would be
+       invisible in the theme they were not written for. */
+    button.chip{background:var(--soft);border-color:var(--line);color:var(--ink);font-weight:600;transition:border-color .12s,background .12s}
+    button.chip:hover:not(:disabled){border-color:var(--ink)}
+    button.chip.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
     button.chip.ghost{background:transparent;border-style:dashed;color:var(--muted)}
+    button.chip.ghost:hover{color:var(--ink);border-color:var(--ink)}
     button.policy-link{display:block;width:100%;margin-top:14px;text-align:left}
     .policy-block{padding:12px 0;border-bottom:1px solid var(--line)}.policy-block:last-of-type{border-bottom:0}
     .policy-q{margin:0 0 4px;font-weight:600}.policy-text{margin:0;white-space:pre-wrap}
@@ -770,8 +773,14 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     add(app, categoryRow());
     add(app, policyLink());
     if (!items.length) {
-      add(app, el('p', 'note', 'No matching products' + (S.query ? ' for "' + S.query + '"' : '') + '.'));
-      add(app, el('p', 'muted', 'The shop does not carry this. Try another kind below.'));
+      // A category filter left on from an earlier search is the usual reason a real product seems to be missing, so the empty
+      // page says which kinds it was limited to and offers to look through the whole shop.
+      var limited = S.categories.length ? ' in ' + S.categories.map(categoryLabel).join(' and ') : '';
+      add(app, el('p', 'note', 'No matching products' + (S.query ? ' for "' + S.query + '"' : '') + limited + '.'));
+      if (limited) {
+        add(app, el('p', 'muted', 'The search was limited to those categories. The shop may still carry it under another kind.'));
+        add(app, button('Search all categories', 'cta', function () { S.categories = []; runSearch(S.query); }, 'Search every category'));
+      } else add(app, el('p', 'muted', 'The shop does not carry this. Try another kind below.'));
       add(app, shortcuts());
       return;
     }
