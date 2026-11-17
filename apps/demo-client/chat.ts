@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import type { CommerceJournal } from './journal.ts';
 import { requireGuestClientSession } from './guest.ts';
 import { startFreshShoppingPanel } from './shopping-controller.ts';
+import { ModelUnavailableError } from './model-availability.ts';
 import type { ClientSession } from './auth.ts';
 
 export type AgentTurnResult = { answer: string; calls: number; results: { query: string; response: unknown }[] };
@@ -203,7 +204,11 @@ export function registerShoppingChat(app: FastifyInstance, journal: CommerceJour
       journal.appendChat(session.owner, { role: 'user', text: body.prompt }, conversationId);
       journal.appendChat(session.owner, { role: 'model', text: result.answer, results: result.results }, conversationId);
       return { answer: result.answer, results: result.results, conversationId };
-    } catch {
+    } catch (error) {
+      // The reason reaches the log, so a turn that failed is diagnosable later instead of vanishing into a bare catch.
+      // Only the error's own short message is logged, never the request or any credential.
+      console.error(`chat turn failed: ${error instanceof Error ? error.message : 'unknown'}`);
+      if (error instanceof ModelUnavailableError) return reply.code(503).send({ error: error.shopperMessage });
       return reply.code(502).send({ error: 'Chat could not finish. Your shopping state is unchanged. Use direct search or try a new message.' });
     } finally { active.delete(session.owner); }
   });

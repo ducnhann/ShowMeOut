@@ -1,6 +1,9 @@
 import { catalogCall } from './ucp.ts';
 import { runShoppingTurn } from './chat.ts';
 import { shoppingSystemInstruction } from './shopping-prompt.ts';
+import { ModelUnavailableError, dailyQuotaSpent, retryAfter } from './model-availability.ts';
+
+const overloaded = new Set([500, 502, 503, 504]);
 
 type Part = { text?: string; thought?: boolean; thoughtSignature?: string; functionCall?: { id?: string; name: string; args?: unknown }; functionResponse?: unknown; [key: string]: unknown };
 export type Content = { role: 'user' | 'model'; parts: Part[] };
@@ -26,16 +29,34 @@ export async function gemini(contents: Content[], forced: boolean): Promise<Mode
   const name = process.env.GEMINI_MODEL?.trim();
   if (!key || !name) throw new Error('GEMINI_API_KEY and an explicitly configured GEMINI_MODEL are required');
   if (!/^[a-zA-Z0-9._-]+$/.test(name)) throw new Error('invalid_gemini_model');
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${name}:generateContent`, {
-    method: 'POST', signal: AbortSignal.timeout(30000),
-    headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
-    body: JSON.stringify({ contents, systemInstruction: { parts: [{ text: shoppingSystemInstruction }] },
-      tools, toolConfig: { functionCallingConfig: { mode: forced ? 'ANY' : 'AUTO' } } }),
-  });
-  if (!response.ok) throw new Error(`gemini_http_${response.status}`);
-  const body = await response.text();
-  if (body.length > 1_000_000) throw new Error('gemini_response_too_large');
-  return JSON.parse(body) as ModelReply;
+  // A demand spike or a one-minute burst limit is a passing condition, so the same turn tries again instead of
+  // dying on it; a spent daily allowance is not, and says so rather than retrying into the same wall.
+  let busy: ModelUnavailableError | undefined;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, attempt * 900));
+    let response: Response;
+    try {
+      response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${name}:generateContent`, {
+        method: 'POST', signal: AbortSignal.timeout(25000),
+        headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
+        body: JSON.stringify({ contents, systemInstruction: { parts: [{ text: shoppingSystemInstruction }] },
+          tools, toolConfig: { functionCallingConfig: { mode: forced ? 'ANY' : 'AUTO' } } }),
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'TimeoutError') { busy = new ModelUnavailableError('busy'); continue; }
+      throw error;
+    }
+    if (response.ok) {
+      const body = await response.text();
+      if (body.length > 1_000_000) throw new Error('gemini_response_too_large');
+      return JSON.parse(body) as ModelReply;
+    }
+    const detail = await response.text().catch(() => '');
+    if (response.status === 429 && dailyQuotaSpent(detail)) throw new ModelUnavailableError('quota', retryAfter(detail));
+    if (response.status === 429 || overloaded.has(response.status)) { busy = new ModelUnavailableError('busy'); continue; }
+    throw new Error(`gemini_http_${response.status}`);
+  }
+  throw busy ?? new ModelUnavailableError('busy');
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file:///${process.argv[1].replaceAll('\\', '/')}`).href) {

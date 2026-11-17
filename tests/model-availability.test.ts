@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { gemini } from '../apps/demo-client/agent.ts';
+import { ModelUnavailableError, dailyQuotaSpent, retryAfter } from '../apps/demo-client/model-availability.ts';
+
+// A spent daily allowance and a passing demand spike both arrive as an HTTP error, and the turn has to tell them
+// apart: one is worth trying again inside the same turn, the other has to be said out loud to the shopper.
+const quotaBody = JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED',
+  message: 'You exceeded your current quota.\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, description: Generate content requests per day limit exceeded on Free Tier.\nPlease retry in 1h37m28.266752429s.' } });
+
+const reply = { candidates: [{ content: { role: 'model', parts: [{ text: 'ok' }] } }] };
+const ok = () => new Response(JSON.stringify(reply), { status: 200 });
+const withFetch = async (responses: (() => Response | Promise<Response>)[], run: () => Promise<unknown>) => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => { const next = responses[Math.min(calls, responses.length - 1)]!; calls += 1; return next(); }) as typeof fetch;
+  process.env.GEMINI_API_KEY = 'test-key';
+  process.env.GEMINI_MODEL = 'test-model';
+  try { return { result: await run(), calls }; } finally { globalThis.fetch = original; }
+};
+
+test('an overloaded model is retried inside the same turn instead of ending it', async () => {
+  const { result, calls } = await withFetch(
+    [() => new Response('overloaded', { status: 503 }), ok],
+    () => gemini([{ role: 'user', parts: [{ text: 'tìm áo' }] }], false));
+  assert.equal(calls, 2);
+  assert.deepEqual(result, reply);
+});
+
+test('a one-minute burst limit is retried, since it clears on its own', async () => {
+  const { calls } = await withFetch(
+    [() => new Response(JSON.stringify({ error: { message: 'Quota exceeded for requests per minute' } }), { status: 429 }), ok],
+    () => gemini([{ role: 'user', parts: [{ text: 'tìm áo' }] }], false));
+  assert.equal(calls, 2);
+});
+
+test('a spent daily quota says so and when it returns, rather than retrying into the same wall', async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => { calls += 1; return new Response(quotaBody, { status: 429 }); }) as typeof fetch;
+  process.env.GEMINI_API_KEY = 'test-key';
+  process.env.GEMINI_MODEL = 'test-model';
+  try {
+    const error = await gemini([{ role: 'user', parts: [{ text: 'tìm áo' }] }], false).then(() => undefined, (thrown: unknown) => thrown);
+    assert(error instanceof ModelUnavailableError);
+    assert.equal(error.reason, 'quota');
+    assert.equal(error.retryAfter, '1h37m');
+    assert.match(error.shopperMessage, /quota for today/);
+    assert.match(error.shopperMessage, /1h37m/);
+    // The shopper is pointed at what still works, and never at the provider or a key.
+    assert.match(error.shopperMessage, /Category button/);
+    assert.doesNotMatch(error.shopperMessage, /test-key|gemini|google/i);
+    assert.equal(calls, 1);
+  } finally { globalThis.fetch = original; }
+});
+
+test('an overload that never clears ends as a stated condition, not an anonymous failure', async () => {
+  const { result } = await withFetch([() => new Response('overloaded', { status: 503 })],
+    () => gemini([{ role: 'user', parts: [{ text: 'tìm áo' }] }], false).then(() => undefined, (thrown: unknown) => thrown));
+  assert(result instanceof ModelUnavailableError);
+  assert.equal(result.reason, 'busy');
+  assert.match(result.shopperMessage, /busy right now/);
+});
+
+test('a genuine client error is still a bug and is not dressed up as unavailability', async () => {
+  const { result, calls } = await withFetch([() => new Response('bad request', { status: 400 })],
+    () => gemini([{ role: 'user', parts: [{ text: 'tìm áo' }] }], false).then(() => undefined, (thrown: unknown) => thrown));
+  assert(result instanceof Error);
+  assert(!(result instanceof ModelUnavailableError));
+  assert.equal(result.message, 'gemini_http_400');
+  assert.equal(calls, 1);
+});
+
+test('the quota and retry readers only claim a daily limit when the report says so', () => {
+  assert.equal(dailyQuotaSpent(quotaBody), true);
+  assert.equal(dailyQuotaSpent('Quota exceeded for requests per minute'), false);
+  assert.equal(retryAfter(quotaBody), '1h37m');
+  assert.equal(retryAfter('no advice here'), undefined);
+});
