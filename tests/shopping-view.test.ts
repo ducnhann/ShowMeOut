@@ -246,7 +246,9 @@ test('the composer shows focus on its rounded box, and the send arrow is centred
   // The status line moves while a request runs, so a slow answer does not look like a frozen page.
   assert.match(shoppingScript,/function busyStatus\(text\)\{/);
   assert.match(shoppingScript,/busyStatus\('Working on your message'\)/);
-  assert.match(styles,/#chat-status\.working/);assert.match(styles,/@keyframes slide/);
+  // The words themselves pulse; there is no separate moving bar beside them.
+  assert.match(styles,/#chat-status\.working span\.pulse\{animation:fade/);
+  assert(!styles.includes('@keyframes slide'));assert.doesNotMatch(shoppingScript,/className='bar'/);
   // Keyboard users still see where focus is: the box itself, not a square outline inside it.
   assert.match(styles,/:focus-visible\{outline:3px solid #566e40/);
 });

@@ -78,7 +78,10 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .big-price{font-size:24px;letter-spacing:-.02em;margin:4px 0 12px}
 .sizes{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
 button.chip{min-width:46px;padding:7px 14px;border-radius:8px;background:transparent;color:var(--ink);border:1.5px solid var(--line);font-variant-numeric:tabular-nums}
-    button.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}button.chip.ghost{border-style:dashed}
+    /* Chips sit quietly on the page: a soft face when off, a muted sage when on, never white on white. */
+    button.chip{background:#f2f3ef;border-color:#d8dcd2;color:var(--ink)}
+    button.chip.on{background:#dfe6da;border-color:#9fae96;color:#20301f;font-weight:600}
+    button.chip.ghost{background:transparent;border-style:dashed;color:var(--muted)}
     button.policy-link{display:block;width:100%;margin-top:14px;text-align:left}
     .policy-block{padding:12px 0;border-bottom:1px solid var(--line)}.policy-block:last-of-type{border-bottom:0}
     .policy-q{margin:0 0 4px;font-weight:600}.policy-text{margin:0;white-space:pre-wrap}

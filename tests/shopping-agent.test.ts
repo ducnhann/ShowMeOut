@@ -58,7 +58,11 @@ test('malformed signature/thought fields reject the whole reply before any catal
 });
 
 test('hidden thought text cannot become a shopper answer even when the final response has no tools', async () => {
-  await assert.rejects(runShoppingTurn('Hello', [], script(reply([{ text: 'PRIVATE_ONLY', thought: true }])), async () => found), /agent_did_not_answer_from_ucp/);
+  // A reply that is nothing but hidden thinking leaves the shopper with the client's own words, never the model's thoughts.
+  const thoughtOnly = await runShoppingTurn('Hello', [], script(reply([{ text: 'PRIVATE_ONLY', thought: true }])), async () => found);
+  assert(!thoughtOnly.answer.includes('PRIVATE_ONLY')); assert.match(thoughtOnly.answer, /did not get an answer together/);
+  // The CLI agent, which must answer from a catalog read, still refuses outright.
+  await assert.rejects(runShoppingTurn('Hello', [], script(reply([{ text: 'PRIVATE_ONLY', thought: true }])), async () => found, true), /agent_did_not_answer_from_ucp/);
   const result = await runShoppingTurn('Hello', [], script(reply([
     { text: 'PRIVATE_ONLY', thought: true }, { text: 'Hello!', thought: false, thoughtSignature: 'opaque final' },
   ])), async () => found);
@@ -126,31 +130,49 @@ test('a grouped batch finishes its accepted independent queries after an empty r
   assert.equal(result.calls, 2);
 });
 
-test('empty hat search blocks later cap/synonym search and repeated query; new turn resets', async () => {
+// A search the client will not run is refused to the model, which then answers the shopper: an empty shop ends in words, not in
+// a failed turn. What must never change is that the second search is not dispatched.
+test('empty hat search blocks later cap/synonym search and repeated query; the model is told so and answers; new turn resets', async () => {
   for (const query of ['cap', 'hat']) {
-    const reads: unknown[] = [];
-    await assert.rejects(runShoppingTurn('Find a hat', [], script(search({ query: 'hat' }), search({ query })), async (_path, body) => {
-      reads.push(body); return empty;
-    }), /agent_search_stopped_after_empty/);
-    assert.equal(reads.length, 1);
+    const reads: unknown[] = []; let told = '';
+    const result = await runShoppingTurn('Find a hat', [], script(search({ query: 'hat' }), search({ query }), text('This shop has no hats.')),
+      async (_path, body) => { reads.push(body); return empty; });
+    assert.equal(reads.length, 1, 'the second search is never dispatched');
+    assert.equal(result.answer, 'This shop has no hats.');
+    told = JSON.stringify(result);
+    assert(!told.includes('agent_search_stopped_after_empty'), 'the shopper never sees the internal code');
   }
   assert.equal((await runShoppingTurn('Try caps', [], script(search({ query: 'cap' }), text()), async () => found)).calls, 1);
 });
 
+test('the refusal after an empty search reaches the model, so it can say the shop does not have it', async () => {
+  let seen: any;
+  await runShoppingTurn('Hat', [], async contents => {
+    const last = contents.at(-1)!.parts[0]!.functionResponse as any;
+    if (!last) return search({ query: 'hat' });
+    if (!seen && (last.response.result as any)?.refused === undefined) return search({ query: 'cap' });
+    seen = last.response.result; return text('No hats here.');
+  }, async () => empty);
+  assert.equal(seen.refused, true);
+  assert.match(seen.note, /no further search is possible in this turn/);
+});
+
 test('separate search invocation in the same model reply is blocked after empty', async () => {
   let reads = 0;
-  await assert.rejects(runShoppingTurn('Hat', [], script(reply([
+  const result = await runShoppingTurn('Hat', [], script(reply([
     { functionCall: { name: 'search_catalog', args: { query: 'hat' } } },
     { functionCall: { name: 'search_catalog', args: { query: 'cap' } } },
-  ])), async () => { reads++; return empty; }), /agent_search_stopped_after_empty/);
-  assert.equal(reads, 1);
+  ]), text('Nothing like that here.')), async () => { reads++; return empty; });
+  assert.equal(reads, 1); assert.equal(result.answer, 'Nothing like that here.');
 });
 
 test('known detail IDs require successful read evidence; invented ID never dispatches', async () => {
   let reads = 0;
   const get = (id: string) => reply([{ functionCall: { name: 'get_product', args: { id } } }]);
-  await assert.rejects(runShoppingTurn('Details', [], script(get('invented')), async () => { reads++; return detail; }), /unknown_agent_product/);
-  assert.equal(reads, 0);
+  const refused = await runShoppingTurn('Details', [], script(get('invented'), text('I can only open products from this search.')),
+    async () => { reads++; return detail; });
+  assert.equal(reads, 0, 'an id the client never saw is not looked up');
+  assert.equal(refused.answer, 'I can only open products from this search.'); assert.deepEqual(refused.results, []);
   const result = await runShoppingTurn('Shirt details', [], script(search(), get(found.products[0]!.variants[0]!.id), text()), async path => path === 'search' ? found : detail);
   assert.equal(result.calls, 2);
 });
@@ -195,8 +217,10 @@ test('five grouped search kinds plus detail reach six reads; seventh never dispa
   const result = await runShoppingTurn('Five kinds', [], script(batch, get, text()), async path => path === 'search' ? found : detail);
   assert.equal(result.calls, 6);
   let reads = 0;
-  await assert.rejects(runShoppingTurn('Five kinds', [], script(batch, get, get), async path => { reads++; return path === 'search' ? found : detail; }), /agent_tool_limit/);
-  assert.equal(reads, 6);
+  // The seventh read is refused to the model instead of ending the turn, and it still never reaches the catalog.
+  const capped = await runShoppingTurn('Five kinds', [], script(batch, get, get, text('Here is what I found.')),
+    async path => { reads++; return path === 'search' ? found : detail; });
+  assert.equal(reads, 6); assert.equal(capped.calls, 6); assert.equal(capped.answer, 'Here is what I found.');
 });
 
 test('six reads can finish with an answer in round five; no sixth model round', async () => {
@@ -205,22 +229,31 @@ test('six reads can finish with an answer in round five; no sixth model round', 
     async path => path === 'search' ? found : detail);
   assert.equal(completed.calls, 6);
   let rounds = 0;
-  await assert.rejects(runShoppingTurn('Search', [], async () => { rounds++; return search(); }, async () => found), /agent_turn_limit/);
+  // A model that never answers still ends the turn in words, after exactly five rounds.
+  const unfinished = await runShoppingTurn('Search', [], async () => { rounds++; return search(); }, async () => found);
   assert.equal(rounds, 5);
+  assert.match(unfinished.answer, /could not finish/);
+  assert(unfinished.results.length > 0, 'what was read stays on the page');
 });
 
 test('HTML answers, wrong detail linkage and failed reads never become successful evidence', async () => {
   await assert.rejects(runShoppingTurn('Hello', [], script(text('<script>buy()</script>')), async () => found), /agent_html_not_allowed/);
+  // A detail read that answers with another product is thrown away: it never becomes evidence, and the model is told so.
   const wrong = { ...detail, product: { ...detail.product, id: 'wrong' } };
-  await assert.rejects(runShoppingTurn('Detail', [], script(search(), reply([{ functionCall: { name: 'get_product', args: { id: found.products[0]!.id } } }])),
-    async path => path === 'search' ? found : wrong), /ucp_product_mismatch/);
+  const mismatched = await runShoppingTurn('Detail', [], script(search(), reply([{ functionCall: { name: 'get_product', args: { id: found.products[0]!.id } } }]), text('I could not open that one.')),
+    async path => path === 'search' ? found : wrong);
+  assert.equal(mismatched.answer, 'I could not open that one.');
+  assert.deepEqual(mismatched.results.map(row => row.query), ['shirt'], 'the mismatched read is not kept as a result');
   await assert.rejects(runShoppingTurn('Search', [], script(search(), text()), async () => { throw new Error('transport_failed'); }), /transport_failed/);
 });
 
 test('empty/malformed/oversized model and catalog results fail closed', async () => {
-  for (const model of [script({}), script(text('')), script(text('x'.repeat(1_000_001)))]) {
+  // A reply the provider never formed, and one too large to trust, are errors; a reply with no words ends the turn in the
+  // client's own words instead (there is nothing wrong with the exchange, the model simply said nothing).
+  for (const model of [script({}), script(text('x'.repeat(1_000_001)))]) {
     await assert.rejects(runShoppingTurn('Hello', [], model, async () => found));
   }
+  assert.match((await runShoppingTurn('Hello', [], script(text('')), async () => found)).answer, /did not get an answer together/);
   for (const response of [{ products: [{ title: 'invented' }] }, { ...found, ucp: { ...found.ucp, status: 'error' } },
     { ...found, extra: 'x'.repeat(262145) }]) {
     await assert.rejects(runShoppingTurn('Search', [], script(search(), text()), async () => response));
@@ -254,7 +287,11 @@ test('details can use previously validated server read history, but not model-fo
   const history: Content[] = [{ role: 'user', parts: [{ functionResponse: { name: 'search_catalog', response: { result: found } } }] }];
   const result = await runShoppingTurn('More detail', history, script(get, text()), async () => detail);
   assert.equal(result.calls, 1);
-  await assert.rejects(runShoppingTurn('More detail', [{ ...history[0]!, role: 'model' }], script(get), async () => detail), /unknown_agent_product/);
+  // History the model wrote itself mints no evidence: the id is unknown, so the read is refused and never dispatched.
+  let reads = 0;
+  const forged = await runShoppingTurn('More detail', [{ ...history[0]!, role: 'model' }], script(get, text('I need to search first.')),
+    async () => { reads++; return detail; });
+  assert.equal(reads, 0); assert.deepEqual(forged.results, []); assert.equal(forged.calls, 0);
 });
 
 test('Gemini uses the shared instruction, read-only declarations and explicit model', async t => {

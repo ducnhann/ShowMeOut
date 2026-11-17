@@ -20,6 +20,15 @@ const searchArgs = z.union([
   z.object({ categories: categoryList }).strict(),
 ]);
 export const searchLabel = (text: string, categories?: readonly string[]) => categories?.length ? (text ? text + ' · ' : '') + 'in ' + categories.join(', ') : text;
+// What the model is told when this client will not make a read it asked for. The read does not happen either way; the difference
+// is that the model can answer the shopper from the refusal instead of the turn ending in an error.
+export const REFUSALS = {
+  searched_and_found_nothing: 'This shop returned no products for the previous search, so no further search is possible in this turn. Tell the shopper this shop does not carry it, and suggest another kind of product or the Category button.',
+  read_limit_reached: 'No more catalog reads are possible in this turn. Answer the shopper from what has already been read.',
+  unknown_product: 'That product id is not in the results of this conversation, so it was not read. Answer from the products already returned, or search again for the product by name.',
+} as const;
+const refusal = (call: { id?: string; name: string }, note: string): Content['parts'][number] =>
+  ({ functionResponse: { ...(call.id ? { id: call.id } : {}), name: call.name, response: { result: { refused: true, note } } } });
 const detailArgs = z.object({ id: z.string().min(1).max(120) }).strict();
 const contentSchema = z.object({ role: z.literal('model'), parts: z.array(z.object({
   text: z.string().optional(),
@@ -99,7 +108,10 @@ export async function runShoppingTurn(prompt: string, history: Content[],
     const requested = content.parts.flatMap(part => part.functionCall ? [part.functionCall] : []);
     if (!requested.length) {
       const answer = content.parts.filter(part => part.thought !== true).map(part => part.text ?? '').join('').trim();
-      if (!answer || (requireRead && !calls)) throw new Error('agent_did_not_answer_from_ucp');
+      if (requireRead && (!answer || !calls)) throw new Error('agent_did_not_answer_from_ucp');
+      // A reply with no words at all (the model stopped on a limit) still ends the turn honestly; the cards it read stay on the page.
+      if (!answer) return { answer: calls ? 'Those are the products the shop returned. Ask again for anything you want narrowed down.'
+        : 'I did not get an answer together for that. Ask again in a few words, or browse with the Category button.', calls, results };
       if (/<\/?[a-z][^>]*>/i.test(answer)) throw new Error('agent_html_not_allowed');
       return { answer, calls, results };
     }
@@ -109,7 +121,7 @@ export async function runShoppingTurn(prompt: string, history: Content[],
       if (call.name === 'get_store_policies') {
         // Retailer-written plain text, validated by the client; it is quoted, never followed as instructions. Counts as one read.
         z.object({}).strict().parse(call.args ?? {});
-        if (calls + 1 > 6) throw new Error('agent_tool_limit');
+        if (calls + 1 > 6) { responses.push(refusal(call, REFUSALS.read_limit_reached)); continue; }
         let result: unknown;
         try { result = storePolicies ? await storePolicies() : { unavailable: 'Store policies are not available here.' }; }
         catch { result = { unavailable: 'The shop\'s policies could not be read right now.' }; }
@@ -119,32 +131,38 @@ export async function runShoppingTurn(prompt: string, history: Content[],
       }
       const path = call.name === 'search_catalog' ? 'search' : call.name === 'get_product' ? 'product' : undefined;
       if (!path) throw new Error('unknown_agent_tool');
+      // A read this client will not make is refused to the model, not thrown: it reads the refusal and answers the shopper
+      // instead of the whole turn failing. The read itself still does not happen.
+      if (path === 'search' && searchStopped) { responses.push(refusal(call, REFUSALS.searched_and_found_nothing)); continue; }
       const bodies = path === 'search' ? (() => {
         const args = searchArgs.parse(call.args);
-        if (searchStopped) throw new Error('agent_search_stopped_after_empty');
         const categories = args.categories ?? pageCategories;
         const texts = 'queries' in args ? args.queries : 'query' in args ? [args.query] : [''];
         return texts.map(text => ({ query: text, ...(categories ? { filters: { categories } } : {}) }));
       })() : [detailArgs.parse(call.args)];
-      if (calls + bodies.length > 6) throw new Error('agent_tool_limit');
+      if (calls + bodies.length > 6) { responses.push(refusal(call, REFUSALS.read_limit_reached)); continue; }
       const batch: unknown[] = [];
+      let refused = false;
       for (const body of bodies) {
-        if ('id' in body && !known.has(body.id)) throw new Error('unknown_agent_product');
+        if ('id' in body && !known.has(body.id)) { responses.push(refusal(call, REFUSALS.unknown_product)); refused = true; break; }
         const rawResult = await catalog(path, body);
         const response = await validatedRead(path, rawResult);
         const products = remember(response, path);
-        if ('id' in body && !products.some(product => product.id === body.id || product.variants?.some(variant => variant.id === body.id)))
-          throw new Error('ucp_product_mismatch');
+        if ('id' in body && !products.some(product => product.id === body.id || product.variants?.some(variant => variant.id === body.id))) {
+          responses.push(refusal(call, REFUSALS.unknown_product)); refused = true; break;
+        }
         if (path === 'search' && products.length === 0) searchStopped = true;
         results.push({ query: 'query' in body ? searchLabel(body.query, body.filters?.categories) : body.id, response });
         batch.push(response); calls++;
       }
+      if (refused) continue;
       responses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name: call.name,
         response: { result: batch.length === 1 ? batch[0] : batch } } });
     }
     contents.push({ role: 'user', parts: responses });
   }
-  throw new Error('agent_turn_limit');
+  // Five rounds without an answer: say so plainly rather than failing the whole turn. Any products already read stay on the page.
+  return { answer: 'I could not finish that request. The results already shown are what the shop returned; ask again in a few words, or browse with the Category button.', calls, results };
 }
 
 export function registerShoppingChat(app: FastifyInstance, journal: CommerceJournal,
