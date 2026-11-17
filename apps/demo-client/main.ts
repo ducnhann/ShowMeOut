@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { z, ZodError } from 'zod';
 import { guestClientSession, requireGuestClientSession, registerGuestClient } from './guest.ts';
-import { catalogCall, platformProfile, storePoliciesCall, type ClientTransport } from './ucp.ts';
+import { catalogCall, platformProfile, type ClientTransport } from './ucp.ts';
 import { defaultMapping } from '../../packages/contracts/catalog.ts';
 import { CommerceJournal } from './journal.ts';
 import { clientSession, registerClientLogin, requireClientSession, type LoginConfig } from './auth.ts';

@@ -177,25 +177,39 @@ test('known detail IDs require successful read evidence; invented ID never dispa
   assert.equal(result.calls, 2);
 });
 
-test('categories narrow a search as a UCP filter: with the model\'s words, alone, or applied by the page to every search', async () => {
+const realCategories = { total: 3, uncategorised: 0, categories: [
+  { name: 'shoes', label: 'Shoes', googleCategory: { id: 187, path: 'Apparel & Accessories > Shoes' }, products: 2, types: [{ name: 'sandals', products: 1 }, { name: 'sneakers', products: 1 }], occasions: [{ name: 'beach', products: 1 }] },
+  { name: 'socks', label: 'Socks', googleCategory: { id: 209, path: 'Apparel & Accessories > Clothing > Underwear & Socks > Socks' }, products: 1, types: [], occasions: [] }] };
+const listThen = (...steps: ModelReply[]) => script(reply([{ functionCall: { name: 'list_categories', args: {} } }]), ...steps);
+
+test('categories narrow a search only after list_categories named them, or when the page applied them', async () => {
   const bodies: unknown[] = [];
   const catalog = async (_path: string, body: unknown) => { bodies.push(body); return found; };
-  // The model names categories: each query of the batch carries them as filters.categories, and the label says so.
-  const named = await runShoppingTurn('Shoes and socks', [], script(search({ queries: ['sneaker', 'ankle'], categories: ['shoes', 'socks'] }), text()), catalog);
+  const categories = async () => realCategories;
+  // The model reads the real categories, then names them: each query of the batch carries them as filters.categories.
+  const named = await runShoppingTurn('Shoes and socks', [], listThen(search({ queries: ['sneaker', 'ankle'], categories: ['shoes', 'socks'] }), text()), catalog, false, categories);
   assert.deepEqual(bodies, [{ query: 'sneaker', filters: { categories: ['shoes', 'socks'] } }, { query: 'ankle', filters: { categories: ['shoes', 'socks'] } }]);
   assert.deepEqual(named.results.map(row => row.query), ['sneaker · in shoes, socks', 'ankle · in shoes, socks']);
-  // Categories alone browse the whole category: an empty query with the filter.
+  // A type list_categories printed works as a category too, and categories alone browse it.
   bodies.length = 0;
-  const alone = await runShoppingTurn('Show me the shoes', [], script(search({ categories: ['shoes'] }), text()), catalog);
-  assert.deepEqual(bodies, [{ query: '', filters: { categories: ['shoes'] } }]); assert.deepEqual(alone.results.map(row => row.query), ['in shoes']);
-  // The page's filter reaches every search the model makes and is told to the model; the model's own categories win when given.
-  bodies.length = 0; let told = '';
+  const alone = await runShoppingTurn('Show me sandals', [], listThen(search({ categories: ['sandals'] }), text()), catalog, false, categories);
+  assert.deepEqual(bodies, [{ query: '', filters: { categories: ['sandals'] } }]); assert.deepEqual(alone.results.map(row => row.query), ['in sandals']);
+  // A category taken from the shopper's words without reading the list is refused to the model, and nothing is read.
+  bodies.length = 0; let note = '';
+  await runShoppingTurn('Show me the shoes', [], async contents => {
+    const last = contents.at(-1)!.parts[0]!.functionResponse as { response: { result: { note: string } } } | undefined;
+    if (!last) return search({ categories: ['shoes'] });
+    note = last.response.result.note; return text('Let me check the categories.');
+  }, catalog, false, categories);
+  assert.deepEqual(bodies, []); assert.match(note, /list_categories first/);
+  // A name the list did not return is refused even after reading it.
+  await runShoppingTurn('beach wear', [], listThen(search({ categories: ['beachwear'] }), text()), catalog, false, categories);
+  assert.deepEqual(bodies, []);
+  // The page's filter reaches every search the model makes and is told to the model; the page's own categories need no listing.
+  let told = '';
   await runShoppingTurn('a tee', [], async contents => { told = String(contents.at(-1)?.parts[0]?.text ?? told); return bodies.length ? text() : search({ query: 'tee' }); }, catalog, false, undefined, { categories: ['tops'] });
   assert.deepEqual(bodies, [{ query: 'tee', filters: { categories: ['tops'] } }]);
   assert.match(told, /limited the page to these categories: tops/);
-  bodies.length = 0;
-  await runShoppingTurn('a tee', [], script(search({ query: 'tee', categories: ['dresses'] }), text()), catalog, false, undefined, { categories: ['tops'] });
-  assert.deepEqual(bodies, [{ query: 'tee', filters: { categories: ['dresses'] } }]);
   // Malformed category lists never reach the catalog.
   for (const args of [{ categories: [] }, { categories: Array(7).fill('tops') }, { categories: ['<b>'] }, { query: 'tee', categories: 'tops' }])
     await assert.rejects(runShoppingTurn('Find', [], script(search(args)), async () => { throw new Error('unexpected_read'); }));
@@ -306,7 +320,7 @@ test('Gemini uses the shared instruction, read-only declarations and explicit mo
   globalThis.fetch = async (_url, init) => { request = JSON.parse(String(init?.body)); return new Response(JSON.stringify(text('Hello!'))); };
   await gemini([], false);
   assert.equal(request.systemInstruction.parts[0].text, shoppingSystemInstruction);
-  assert.deepEqual(request.tools[0].functionDeclarations.map((tool: { name: string }) => tool.name), ['search_catalog', 'list_categories', 'get_product', 'get_store_policies']);
+  assert.deepEqual(request.tools[0].functionDeclarations.map((tool: { name: string }) => tool.name), ['search_catalog', 'list_categories', 'get_product', 'get_showmeout_policy']);
   assert.doesNotMatch(JSON.stringify(request.contents), /synthetic-key/);
   for (const section of ['Role', 'Evidence', 'Routing', 'Responses', 'Interaction', 'State', 'Recovery', 'Privacy']) assert.match(shoppingSystemInstruction, new RegExp(section));
 });
@@ -329,62 +343,56 @@ test('shopping instruction teaches category-first reasoning: read what the shop 
   assert.match(shoppingSystemInstruction, /call list_categories before searching/);
 });
 
-const shoesPage = (count: number) => ({ ...structuredClone(found), products: count ? [{ ...structuredClone(found.products[0]!),
-  categories: [{ value: 'shoes', taxonomy: 'merchant' }, { value: 'sandals', taxonomy: 'showmeout_type' }],
-  tags: ['beach', 'summer', 'season:hot', 'for:unisex'] }] : [], pagination: { has_next_page: false, total_count: count } });
-
-test('list_categories reads what the shop really has, counts it as one read and shows no product cards', async () => {
-  let seen: { result: unknown } | undefined; const asked: unknown[] = [];
+test('list_categories reads the catalog\'s real categories in one read and shows no product cards', async () => {
+  let seen: { result: unknown } | undefined; let reads = 0;
   const result = await runShoppingTurn('đồ đi biển', [], async contents => {
     const last = contents.at(-1)!.parts[0]!.functionResponse as { response: { result: unknown } } | undefined;
     if (!last) return reply([{ functionCall: { id: 'c', name: 'list_categories', args: {} } }]);
     seen = last.response; return text('Sandals fit the beach.');
-  }, async (_path, body) => { asked.push(body); return (body as { filters: { categories: string[] } }).filters.categories[0] === 'shoes' ? shoesPage(1) : shoesPage(0); }, false);
-  assert.equal(result.calls, 1); assert.deepEqual(result.results, []);
-  assert.equal(asked.length, 6, 'one read per category the shop sells, none of them shown as cards');
-  assert.deepEqual((seen!.result as { categories: unknown }).categories, [{ name: 'shoes', products: 1, types: [{ name: 'sandals', products: 1 }] }]);
-  assert.deepEqual((seen!.result as { occasions: unknown }).occasions, [{ name: 'beach', products: 1 }, { name: 'summer', products: 1 }]);
+  }, async () => { throw new Error('no catalog search expected'); }, false, async () => { reads++; return realCategories; });
+  assert.equal(result.calls, 1); assert.equal(reads, 1); assert.deepEqual(result.results, []);
+  assert.deepEqual((seen!.result as { categories: { name: string }[] }).categories.map(entry => entry.name), ['shoes', 'socks']);
+  assert.deepEqual((seen!.result as { occasions: unknown }).occasions, [{ name: 'beach', products: 1 }]);
 });
 
-test('list_categories does not call a shop empty when its products simply are not in the known categories', async () => {
+test('list_categories does not call a shop empty when its products are simply not mapped to a category', async () => {
   let seen: { result: { total: number; note: string } } | undefined;
   await runShoppingTurn('show me something', [], async contents => {
     const last = contents.at(-1)!.parts[0]!.functionResponse as { response: { result: { total: number; note: string } } } | undefined;
     if (!last) return reply([{ functionCall: { name: 'list_categories' } }]);
     seen = last.response; return text('Let me search by words.');
-  }, async (_path, body) => (body as { filters: { categories?: string[] } }).filters.categories ? shoesPage(0) : { ...shoesPage(0), pagination: { has_next_page: false, total_count: 12 } }, false);
+  }, async () => found, false, async () => ({ total: 12, uncategorised: 12, categories: [] }));
   assert.equal(seen!.result.total, 0);
   assert.match(seen!.result.note, /12 products/); assert.doesNotMatch(seen!.result.note, /no products/);
 });
 
-test('list_categories on an empty shop is an answer the agent can give, not a failed turn', async () => {
-  let seen: { result: { total: number; note: string } } | undefined;
-  const result = await runShoppingTurn('show me something', [], async contents => {
+test('list_categories on an empty shop, or one whose categories cannot be read, is an answer the agent can give', async () => {
+  let seen: { result: { total?: number; note?: string; unavailable?: string } } | undefined;
+  const run = (categories: () => Promise<unknown>) => runShoppingTurn('show me something', [], async contents => {
     const last = contents.at(-1)!.parts[0]!.functionResponse as { response: { result: { total: number; note: string } } } | undefined;
     if (!last) return reply([{ functionCall: { name: 'list_categories' } }]);
     seen = last.response; return text('The shop has no products yet.');
-  }, async () => shoesPage(0), false);
-  assert.equal(seen!.result.total, 0); assert.match(seen!.result.note, /no products/);
+  }, async () => found, false, categories);
+  const result = await run(async () => ({ total: 0, uncategorised: 0, categories: [] }));
+  assert.equal(seen!.result.total, 0); assert.match(String(seen!.result.note), /no products/);
   assert.equal(result.answer, 'The shop has no products yet.');
+  await run(async () => { throw new Error('categories_failed:503'); });
+  assert.match(String(seen!.result.unavailable), /could not be read/);
 });
 
-test('get_store_policies hands the shop text to the model as one read, without product rails, and an unavailable read is said, not guessed', async () => {
-  const policies = { revision: 2, shipping: 'Delivery in 2-4 days.', returns: 'Returns within 7 days.', contact: 'support@shop.example', faq: [] };
-  let seen: unknown;
+test('get_showmeout_policy hands ShowMeOut\'s own terms to the model without a read, and never a shop\'s text', async () => {
+  let seen: { name: string; response: { result: { title: string; sections: unknown[]; note: string } } } | undefined;
   const result = await runShoppingTurn('How long is delivery?', [], async contents => {
-    const last = contents.at(-1)!.parts[0]!.functionResponse as { name: string; response: { result: unknown } } | undefined;
-    if (!last) return reply([{ functionCall: { id: 'p', name: 'get_store_policies', args: {} } }]);
-    seen = last; return text('Delivery takes 2-4 days.');
-  }, async () => { throw new Error('no catalog read expected'); }, false, async () => policies);
-  assert.deepEqual(seen, { id: 'p', name: 'get_store_policies', response: { result: policies } });
-  assert.equal(result.calls, 1); assert.deepEqual(result.results, []); assert.equal(result.answer, 'Delivery takes 2-4 days.');
-  let failed: unknown;
-  await runShoppingTurn('Returns?', [], async contents => {
-    const last = contents.at(-1)!.parts[0]!.functionResponse as { response: { result: unknown } } | undefined;
-    if (!last) return reply([{ functionCall: { name: 'get_store_policies' } }]);
-    failed = last.response.result; return text('I could not read the shop policies right now.');
-  }, async () => found, false, async () => { throw new Error('store_policies_failed:503'); });
-  assert.deepEqual(failed, { unavailable: 'The shop\'s policies could not be read right now.' });
-  await assert.rejects(runShoppingTurn('x', [], script(reply([{ functionCall: { name: 'get_store_policies', args: { anything: 1 } } }])), async () => found, false, async () => policies));
-  assert.match(shoppingSystemInstruction, /get_store_policies/);
+    const last = contents.at(-1)!.parts[0]!.functionResponse as typeof seen;
+    if (!last) return reply([{ functionCall: { id: 'p', name: 'get_showmeout_policy', args: {} } }]);
+    seen = last; return text('Each shop sets its own delivery time; you see it on its checkout page.');
+  }, async () => { throw new Error('no catalog read expected'); }, false, async () => { throw new Error('no category read expected'); });
+  assert.equal(seen!.name, 'get_showmeout_policy');
+  assert.equal(seen!.response.result.title, 'ShowMeOut terms'); assert.ok(seen!.response.result.sections.length > 3);
+  assert.match(seen!.response.result.note, /checkout page/);
+  assert.equal(result.calls, 0); assert.deepEqual(result.results, []);
+  await assert.rejects(runShoppingTurn('x', [], script(reply([{ functionCall: { name: 'get_showmeout_policy', args: { anything: 1 } } }])), async () => found));
+  await assert.rejects(runShoppingTurn('x', [], script(reply([{ functionCall: { name: 'get_store_policies', args: {} } }])), async () => found), /unknown_agent_tool/);
+  assert.match(shoppingSystemInstruction, /get_showmeout_policy/); assert.doesNotMatch(shoppingSystemInstruction, /get_store_policies/);
+  assert.doesNotMatch(shoppingSystemInstruction, /\(tops, bottoms, dresses, socks, shoes, accessories\)/, 'no fixed category list for the model to copy from');
 });

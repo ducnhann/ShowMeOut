@@ -7,8 +7,10 @@ import { AppError } from '../../packages/contracts/errors.ts';
 import { requestUcpJson } from '../../packages/contracts/ucp/remote.ts';
 import { CommerceJournal } from '../demo-client/journal.ts';
 import { clientSession, registerClientLogin, requireClientSession, type LoginConfig } from '../demo-client/auth.ts';
-import { portalPage, type PortalState } from './view.ts';
-import {loadOperations} from './operations-view.ts';
+import { portalPage, type PlatformPageData, type PortalState } from './view.ts';
+import {loadOperations,type OperationsData} from './operations-view.ts';
+import {AuditSchema,PlatformProductsSchema,PlatformSellersSchema,QualitySchema} from '../api/platform-admin.ts';
+import {connectionView} from './platform-view.ts';
 import {CheckoutPolicySchema,CheckoutPolicyWriteSchema,recipientFields} from '../../packages/contracts/retailer-policy.ts';
 import {StorePoliciesSchema,StorePoliciesWriteSchema,storePolicyLimits} from '../../packages/contracts/store-policies.ts';
 import {AccessListSchema,AccessSchema} from '../api/operators.ts';
@@ -68,17 +70,55 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   const accessSchema=z.object({subject:z.string().min(1).max(200),access:AccessSchema.nullable()}).strict();
   app.get('/access',async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
-    if(!session)return reply.redirect('/login');
+    if(!session)return reply.redirect('/signed-out');
     const self=accessSchema.parse(await call(session.accessToken,'/admin/access'));
     const superAdmin=self.access?.role==='super_admin'&&self.access.state==='approved';
     const operators=superAdmin?AccessListSchema.parse(await call(session.accessToken,'/admin/operators')).operators:undefined;
     const history=superAdmin?historySchema.parse(await call(session.accessToken,'/admin/operators/history')).history:undefined;
     return reply.type('text/html').send(portalPage('/access',session,load(session.owner),{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,
-      {self:self.access,subject:self.subject,...(operators?{operators}:{}),...(history?{history}:{})}));
+      {self:self.access,subject:self.subject,...(operators?{operators}:{}),...(history?{history}:{})},{role:superAdmin?'super_admin':'operator'}));
   });
-  for(const route of ['/','/catalog','/imports','/orders','/checkout','/channels','/policies','/operations'])app.get(route,async(request,reply)=>{
+  // Signed out: no workspace page and no tab is shown, only the way back in.
+  app.get('/signed-out',async(request,reply)=>{
+    if(clientSession(journal,request,'operator'))return reply.redirect('/');
+    return reply.type('text/html').send(portalPage('/signed-out',undefined,{},{state:'unavailable',fields:[]}));
+  });
+  // The reader's role decides the workspace: an unreadable standing is treated as a retailer operator, whose pages the API guards anyway.
+  const roleOf=async(token:string)=>{try{const self=accessSchema.parse(await call(token,'/admin/access'));return self.access?.state==='approved'?self.access.role:undefined;}catch{return undefined;}};
+  // The ShowMeOut super admin's own pages. A retailer operator who opens one is sent to their own workspace.
+  for(const route of ['/platform','/platform/catalog','/platform/orders','/platform/health','/platform/audit'])app.get(route,async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
-    if(!session)return reply.redirect('/login');
+    if(!session)return reply.redirect('/signed-out');
+    if(await roleOf(session.accessToken)!=='super_admin')return reply.redirect('/');
+    const optional=async<T>(path:string,schema:z.ZodType<T>):Promise<T|undefined>=>{try{return schema.parse(await call(session.accessToken,path));}catch{return undefined;}};
+    const platform:PlatformPageData={role:'super_admin'};
+    let orders:Orders|undefined,operations:OperationsData|undefined;
+    if(route==='/platform')platform.sellers=await optional('/admin/platform/sellers',PlatformSellersSchema);
+    if(route==='/platform/catalog'){
+      const query=z.object({q:z.string().trim().max(100).optional(),state:z.enum(['','visible','hidden','removed']).optional()}).strict().parse(request.query);
+      const search=new URLSearchParams(Object.entries(query).filter((entry):entry is [string,string]=>Boolean(entry[1])));
+      platform.moderation={query,products:await optional('/admin/platform/products'+(search.size?'?'+search:''),PlatformProductsSchema),quality:await optional('/admin/platform/quality',QualitySchema),
+        feedErrors:(await optional('/admin/imports',statusSchema))?.quarantineReasons};
+    }
+    if(route==='/platform/orders'){
+      const query=z.object({days:z.enum(['7','30','90']).optional(),channel:z.enum(['','claude','web_agent','unknown']).optional(),status:z.enum(['','placed','canceled']).optional(),seller:z.string().regex(/^(|unknown|[a-z0-9][a-z0-9_-]{0,63})$/).optional()}).strict().parse(request.query);
+      orders=await optional('/admin/orders?'+new URLSearchParams(Object.entries({days:query.days??'7',channel:query.channel,status:query.status,seller:query.seller}).filter((entry):entry is [string,string]=>Boolean(entry[1]))),ordersSchema);
+    }
+    if(route==='/platform/health'){
+      operations=await loadOperations(path=>call(session.accessToken,path));
+      const source=await optional('/admin/source',sourceSchema),status=await optional('/admin/imports',statusSchema);
+      platform.connection=connectionView(source,status);
+    }
+    if(route==='/platform/audit')platform.audit=await optional('/admin/platform/audit',AuditSchema);
+    return reply.type('text/html').send(portalPage(route,session,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,orders,undefined,operations,undefined,platform));
+  });
+  // Retailer tabs that used to exist: Operations now belongs to the platform.
+  app.get('/operations',async(_request,reply)=>reply.redirect('/platform/health'));
+  for(const route of ['/','/catalog','/imports','/orders','/checkout','/channels','/policies'])app.get(route,async(request,reply)=>{
+    const session=clientSession(journal,request,'operator');
+    if(!session)return reply.redirect('/signed-out');
+    // The super admin runs the platform, not a shop: none of the retailer's pages or actions are theirs.
+    if(await roleOf(session.accessToken)==='super_admin')return reply.redirect('/platform');
     // Every page verifies backend operator authorization.
     const source=sourceSchema.parse(await call(session.accessToken,'/admin/source'));
     const status=statusSchema.parse(await call(session.accessToken,'/admin/imports'));
@@ -93,21 +133,38 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const query=z.object({days:z.enum(['7','30','90']).optional(),...(route==='/orders'?{channel:z.enum(['','claude','web_agent','unknown']).optional(),status:z.enum(['','placed','canceled']).optional(),seller:z.string().regex(/^(|unknown|[a-z0-9][a-z0-9_-]{0,63})$/).optional()}:{})}).strict().parse(request.query);
     const sales=route==='/'?SalesSchema.parse(await call(session.accessToken,'/admin/sales?days='+(query.days??'7'))):undefined;
     const orders=route==='/orders'?ordersSchema.parse(await call(session.accessToken,'/admin/orders?'+new URLSearchParams(Object.entries({days:query.days??'7',channel:query.channel,status:query.status,seller:query.seller}).filter((entry):entry is [string,string]=>Boolean(entry[1]))))):undefined;
-    const operations=route==='/operations'?await loadOperations(path=>call(session.accessToken,path)):undefined;
-    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy,channels,sales,undefined,orders,storePolicies,operations));
+    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy,channels,sales,undefined,orders,storePolicies,undefined,undefined,{role:'operator'}));
   });
   // Store policy text is longer than other form fields; URL-encoded Vietnamese text takes up to nine bytes per character.
   app.post('/actions/:action',{bodyLimit:131072},async(request,reply)=>{
-    const action=z.enum(['preview','approve','import','checkout-policy','channels','store-policies','access-request','access-decide']).parse((request.params as {action:string}).action);
+    const action=z.enum(['preview','approve','import','checkout-policy','channels','store-policies','access-request','access-decide','seller-state','product-state']).parse((request.params as {action:string}).action);
     const body=z.record(z.string(),z.string().max(action==='store-policies'?storePolicyLimits.shipping*2:200)).parse(request.body);
     const session=requireClientSession(journal,request,body.csrf,'operator');
     if(busy.has(session.owner))throw new AppError('action_in_progress',409);
     busy.add(session.owner);
     try{
+      const platformAction=action==='seller-state'||action==='product-state';
+      // Each role acts only on its own side: shop and product decisions are the super admin's, catalog, checkout, channels and
+      // policies the retailer's. Asking for or deciding portal access is open to both, as before.
+      if(action!=='access-request'&&action!=='access-decide'){
+        const role=await roleOf(session.accessToken);
+        if(platformAction&&role!=='super_admin')throw new AppError('super_admin_required',403);
+        if(!platformAction&&role==='super_admin')throw new AppError('retailer_action_only',403);
+      }
       if(action==='channels'){
         if(Object.keys(body).some(key=>!['csrf','expectedRevision','claude','web_agent'].includes(key))||['claude','web_agent'].some(key=>body[key]!==undefined&&body[key]!=='on'))throw new AppError('invalid_input');
         ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels','PUT',{expectedRevision:Number(body.expectedRevision),channels:{claude:body.claude==='on',web_agent:body.web_agent==='on'}}));
         return reply.redirect('/channels#channel-settings');
+      }
+      if(action==='seller-state'){
+        const form=z.object({csrf:z.string(),sellerId:z.string().regex(/^[a-z0-9-]{1,40}$/),state:z.enum(['active','suspended','locked']),reason:z.string().trim().min(1).max(300)}).strict().parse(body);
+        await call(session.accessToken,'/admin/platform/sellers','PUT',{sellerId:form.sellerId,state:form.state,reason:form.reason});
+        return reply.redirect('/platform#retailers');
+      }
+      if(action==='product-state'){
+        const form=z.object({csrf:z.string(),productId:z.string().trim().min(1).max(120),state:z.enum(['visible','hidden','removed']),reason:z.string().trim().min(1).max(300)}).strict().parse(body);
+        await call(session.accessToken,'/admin/platform/products','PUT',{productId:form.productId,state:form.state,reason:form.reason});
+        return reply.redirect('/platform/catalog#products');
       }
       if(action==='access-request'){
         const form=z.object({csrf:z.string(),email:z.string().max(254)}).strict().parse(body);
@@ -168,6 +225,8 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const status=error instanceof AppError?error.status:code==='csrf_denied'?403:code==='sign_in_required'?401:code==='invalid_input'?400:502;
     // Someone who signed in but has not been approved is not an error: send them to the page that explains it and lets them ask.
     if(code==='operator_not_bound'&&request.method==='GET'&&!request.url.startsWith('/access'))return reply.redirect('/access');
+    // Without a session (signed out, or a sign-out whose session already expired) nothing of the workspace is shown.
+    if(!clientSession(journal,request,'operator'))return reply.code(code==='sign_in_required'||request.url==='/logout'?200:status).type('text/html').send(portalPage('/signed-out',undefined,{},{state:'unavailable',fields:[]}));
     const failedAction=/^\/actions\/(preview|approve|import)$/.exec(request.url)?.[1] as 'preview'|'approve'|'import'|undefined;
     const session=failedAction?clientSession(journal,request,'operator'):undefined;
     if(failedAction&&session){

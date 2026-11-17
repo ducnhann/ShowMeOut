@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ucpValidator } from '../../packages/contracts/ucp/validate.ts';
 import { fetchUcpProfile, requestUcpJson } from '../../packages/contracts/ucp/remote.ts';
 import { commerceCapabilities } from '../../packages/contracts/ucp/commerce.ts';
-import { StorePoliciesSchema } from '../../packages/contracts/store-policies.ts';
+import { CatalogCategoriesSchema } from '../../packages/contracts/catalog-categories.ts';
 
 export type ClientTransport = { transport?: typeof requestUcpJson; loadProfile?: typeof fetchUcpProfile };
 const version = '2026-08-25';
@@ -60,12 +60,12 @@ export async function catalogCall(config: { businessProfileUrl: string; platform
     trace: { requestId, method: 'POST', path: `/catalog/${path}`, headers: { 'UCP-Agent': `profile="${config.platformProfileUrl}"`, 'Request-Id': requestId },
       request: body, status: response.status, response: payload, capability } };
 }
-// The business's store policies (shipping, returns, contact, FAQ): a ShowMeOut extension next to the negotiated UCP endpoint.
-export async function storePoliciesCall(config: { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport) {
+// The categories the business's catalog really has (ShowMeOut taxonomy): a ShowMeOut extension next to the negotiated UCP endpoint.
+export async function categoriesCall(config: { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport) {
   const profile = await (config.loadProfile ?? fetchUcpProfile)(config.businessProfileUrl, 'business') as Business;
   const endpoint = negotiate(profile, config.businessProfileUrl);
-  const response = await (config.transport ?? requestUcpJson)(`${endpoint}/store-policies`, 'GET',
+  const response = await (config.transport ?? requestUcpJson)(`${endpoint}/categories`, 'GET',
     { 'ucp-agent': `profile="${config.platformProfileUrl}"`, 'request-id': randomUUID() }, undefined, 65536);
-  if (response.status !== 200) throw new Error(`store_policies_failed:${response.status}`);
-  return StorePoliciesSchema.parse(response.body);
+  if (response.status !== 200) throw new Error(`categories_failed:${response.status}`);
+  return CatalogCategoriesSchema.parse(response.body);
 }

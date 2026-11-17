@@ -37,8 +37,8 @@ const unavailable=(fact:{ok:false;error:string})=>`<p role="status">Unavailable 
 const badge=(ok:boolean,text:string)=>`<span class="badge ${ok?'ok':''}">${escape(text)}</span>`;
 const count=(value:number)=>new Intl.NumberFormat('en-US').format(value);
 
-export function operationsView(data?:OperationsData){
-  const heading='<div class="heading"><div><p class="eyebrow">Deployment</p><h1>Operations</h1><p class="muted">Read-only health and control state of the middleware serving this retailer.</p></div><a class="refresh" href="/operations">Refresh</a></div>';
+export function operationsView(data?:OperationsData,page:{eyebrow:string;title:string;refresh:string}={eyebrow:'Deployment',title:'Operations',refresh:'/operations'}){
+  const heading=`<div class="heading"><div><p class="eyebrow">${page.eyebrow}</p><h1>${page.title}</h1><p class="muted">Read-only health and control state of the middleware, its adapters and the agent channels.</p></div><a class="refresh" href="${page.refresh}">Refresh</a></div>`;
   if(!data)return heading+'<section class="card"><p role="status">Operations data is unavailable.</p></section>';
   const {health,ready,controls,shopping,capabilities,summary}=data;
   const api=`<section class="card" id="api-health"><div class="split"><h2>Middleware API</h2>${badge(health.ok&&ready.ok,health.ok&&ready.ok?'Healthy and ready':!health.ok?'Unreachable':'Not ready')}</div><div class="metric-grid">`

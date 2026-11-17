@@ -38,16 +38,16 @@ test('a need finds the products made for it, and an unrelated word does not', ()
   assert(found('men').has('polo-01') && !found('men').has('dress-05'));
 });
 
-test('the shop overview counts what exists, drops empty categories and says plainly when there is nothing', () => {
-  const page = (type: string, tags: string[], count = 1) => ({ products: [{ categories: [{ value: 'x', taxonomy: 'merchant' }, { value: type, taxonomy: 'showmeout_type' }], tags }], pagination: { total_count: count } });
-  const overview = summarizeShop([
-    { category: 'shoes', response: page('sandals', ['beach', 'season:hot', 'for:unisex'], 3) },
-    { category: 'tops', response: { products: [], pagination: { total_count: 0 } } },
-  ]);
-  assert.deepEqual(overview.categories, [{ name: 'shoes', products: 3, types: [{ name: 'sandals', products: 1 }] }]);
-  assert.deepEqual(overview.occasions, [{ name: 'beach', products: 1 }]);
-  assert.equal(overview.total, 3);
-  const empty = summarizeShop([{ category: 'tops', response: { products: [] } }]);
+test('the shop overview passes on the real categories, narrows to the page filter and says plainly when there is nothing', () => {
+  const read = { total: 4, uncategorised: 0, categories: [
+    { name: 'shoes', label: 'Shoes', googleCategory: { id: 187, path: 'Apparel & Accessories > Shoes' }, products: 3, types: [{ name: 'sandals', products: 1 }], occasions: [{ name: 'beach', products: 1 }] },
+    { name: 'tops', label: 'Tops', googleCategory: { id: 212, path: 'Apparel & Accessories > Clothing > Shirts & Tops' }, products: 1, types: [], occasions: [{ name: 'beach', products: 1 }] }] };
+  const overview = summarizeShop(read);
+  assert.deepEqual(overview.categories.map(entry => entry.name), ['shoes', 'tops']);
+  assert.deepEqual(overview.occasions, [{ name: 'beach', products: 2 }]);
+  assert.equal(overview.total, 4);
+  assert.deepEqual(summarizeShop(read, ['tops']).categories.map(entry => entry.name), ['tops']);
+  const empty = summarizeShop({ total: 0, uncategorised: 0, categories: [] });
   assert.deepEqual(empty.categories, []);
   assert.match(empty.note, /no products/);
 });

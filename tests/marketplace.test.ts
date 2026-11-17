@@ -38,7 +38,7 @@ test('marketplace fixture: explicit options, 2-3 synthetic sellers per product a
   assert.equal(mapItem(retailerItems[0]).seller, undefined);
   const base = items[0]!;
   for (const invalid of [{ giao_hang: { phi: '1000', ngay_toi_thieu: 5, ngay_toi_da: 2 } }, { giao_hang: { phi: '1.5', ngay_toi_thieu: 1, ngay_toi_da: 2 } },
-    { nguoi_ban: { ma: 'Bad Seller', ten: 'x' } }, { danh_muc: 'Tops' }, { thuoc_tinh: { kich_co: '' } }, { thuoc_tinh: { mau: 'x', extra: 1 } }])
+    { nguoi_ban: { ma: 'Bad Seller', ten: 'x' } }, { danh_muc: '<b>' }, { danh_muc: '' }, { thuoc_tinh: { kich_co: '' } }, { thuoc_tinh: { mau: 'x', extra: 1 } }])
     assert.throws(() => mapItem({ ...base, ...invalid }), JSON.stringify(invalid));
   const art = productArt({ category: 'tops', color: 'red', label: '<script>"x"</script>' });
   assert(art.startsWith('<svg') && !art.includes('<script') && art.includes('#d23a3a'));
@@ -187,21 +187,21 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     assert(beach.length >= 5 && beach.every(item => item.tags.includes('beach')), 'every product found for "beach" is tagged for the beach');
     assert(beach.some(item => item.title === 'Quick-dry board shorts') && beach.some(item => item.title === 'Slide sandals'));
     const sandals = await ucpSearch({ query: '', filters: { categories: ['sandals'] } }) as unknown as Facts[];
-    assert(sandals.length > 0 && sandals.every(item => item.categories.some(entry => entry.taxonomy === 'showmeout_type' && entry.value === 'sandals') && item.categories[0]!.value === 'shoes'));
+    assert(sandals.length > 0 && sandals.every(item => item.categories.some(entry => entry.taxonomy === 'showmeout_type' && entry.value === 'sandals') && item.categories[0]!.value === 'shoes' && item.categories[0]!.taxonomy === 'showmeout'));
     assert.notEqual(sandals[0]!.description.plain, sandals[0]!.title);
-    // The exact request list_categories sends for one category, read back through the shop overview the agent is given.
-    const shoesRead = (await api!.inject({ method: 'POST', url: '/ucp/catalog/search',
-      headers: { host: 'business.example', 'ucp-agent': `profile="${platformUrl}"`, 'request-id': randomUUID() },
-      payload: { query: '', filters: { categories: ['shoes'] }, pagination: { limit: 50 } } })).json();
-    const shoes = summarizeShop([{ category: 'shoes', response: shoesRead }]).categories[0]!;
+    // The categories list_categories reads: the system taxonomy, with real counts and types, read back through the shop overview.
+    const categoriesRead = (await api!.inject({ method: 'GET', url: '/ucp/categories',
+      headers: { host: 'business.example', 'ucp-agent': `profile="${platformUrl}"`, 'request-id': randomUUID() } })).json();
+    const shoes = summarizeShop(categoriesRead).categories.find(entry => entry.name === 'shoes')!;
     assert(shoes.products >= 6 && shoes.types.some(type => type.name === 'sandals') && shoes.types.some(type => type.name === 'boots'), JSON.stringify(shoes));
+    assert.deepEqual(summarizeShop(categoriesRead).categories.map(entry => entry.name), ['tops', 'bottoms', 'dresses', 'socks', 'shoes', 'accessories']);
     assert((await ucpSearch({ query: 'party', pagination: { limit: 50 } }) as unknown as Facts[]).some(item => item.title === 'Sequin party dress'));
     assert((await ucpSearch({ query: 'winter', pagination: { limit: 50 } }) as unknown as Facts[]).some(item => item.title === 'Long wool-blend coat'));
     // filters.categories narrows a search to the retailer's own categories (any listed one), with or without words; each product
     // answers with its category so a client can offer the filter. A category cannot narrow a lookup (400, as before).
     const categoryOf = (item: unknown) => (item as { categories?: { value: string; taxonomy: string }[] }).categories?.[0];
     const sockItems = await ucpSearch({ query: '', filters: { categories: ['Socks'] } });
-    assert(sockItems.length > 0 && sockItems.every(item => categoryOf(item)?.value === 'socks' && categoryOf(item)?.taxonomy === 'merchant'), JSON.stringify(sockItems.map(categoryOf)));
+    assert(sockItems.length > 0 && sockItems.every(item => categoryOf(item)?.value === 'socks' && categoryOf(item)?.taxonomy === 'showmeout'), JSON.stringify(sockItems.map(categoryOf)));
     assert.deepEqual(await ucpSearch({ query: 'tee', filters: { categories: ['socks'] } }), []);
     const twoKinds = await ucpSearch({ query: '', filters: { categories: ['socks', 'bottoms'] }, pagination: { limit: 50 } });
     assert(twoKinds.some(item => categoryOf(item)?.value === 'socks') && twoKinds.some(item => categoryOf(item)?.value === 'bottoms') && twoKinds.every(item => ['socks', 'bottoms'].includes(categoryOf(item)!.value)));

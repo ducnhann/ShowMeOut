@@ -392,7 +392,7 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
       const client = new Client({ name: 'showmeout-integration-check', version: '0.1.0' });
       try {
         await client.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`)));
-        assert.deepEqual((await client.listTools()).tools.map(tool => tool.name).sort(), ['get_product','search_products']);
+        assert.deepEqual((await client.listTools()).tools.map(tool => tool.name).sort(), ['get_product','get_showmeout_policy','list_categories','search_products']);
         const found = await client.callTool({ name: 'search_products', arguments: { query: 'tee' } });
         const content = found.content as { type: string; text: string }[];
         assert.equal(JSON.parse(content[0]!.text).length, 2);

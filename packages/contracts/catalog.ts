@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { occasions, seasons, audiences } from './taxonomy.ts';
+import { mapCategory } from './system-taxonomy.ts';
 
 export const ScopeSchema = z.object({ tenant: z.string().uuid(), environment: z.enum(['test', 'demo', 'production']) }).strict();
 export type Scope = z.infer<typeof ScopeSchema>;
@@ -12,7 +13,9 @@ export const SourceItemSchema = z.object({
   // Optional offer facts (retailer-rest-v1). A product (ma_san_pham) can have several offers: one per size/colour and seller,
   // each with its own variant id, price and delivery. Options are explicit fields, never parsed from titles.
   ten_san_pham: z.string().trim().min(1).max(200).optional(),
-  danh_muc: z.string().regex(/^[a-z_]{1,30}$/).optional(),
+  // The retailer's own category word, in any spelling or language ("tops", "Áo thun", "giay_dep"). It is mapped to the system
+  // taxonomy (system-taxonomy.ts); a word the taxonomy does not know is kept but leaves the product uncategorised.
+  danh_muc: z.string().trim().min(1).max(60).regex(/^[^<>\u0000-\u001f]+$/u).optional(),
   // What the product is beyond its name (taxonomy.ts): a specific type, occasions, season, audience, material, fit and a short description.
   dac_diem: z.object({ loai: z.string().regex(/^[a-z][a-z-]{0,39}$/), dip: z.array(z.enum(occasions)).max(9), mua: z.enum(seasons), doi_tuong: z.enum(audiences),
     chat_lieu: z.string().trim().min(1).max(60), dang: z.string().trim().min(1).max(40), mo_ta: z.string().trim().min(1).max(300) }).strict().optional(),
@@ -48,7 +51,9 @@ export const defaultMapping = V1MappingSchema.parse({ version: 1, fields: {
 export type CatalogItem = {
   productId: string; variantId: string; title: string; priceMinor: number; currency: 'VND';
   availability: 'in_stock' | 'out_of_stock'; url: string; imageUrl: string; sourceRevision: number;
-  productTitle?: string; category?: string; attributes?: { type: string; occasions: string[]; season: string; audience: string; material: string; fit: string; description: string };
+  // category is the system category (system-taxonomy.ts); sourceCategory is the retailer's word when it differs; googleCategory
+  // is the Google Product Taxonomy node it is anchored to.
+  productTitle?: string; category?: string; sourceCategory?: string; googleCategory?: { id: number; path: string }; attributes?: { type: string; occasions: string[]; season: string; audience: string; material: string; fit: string; description: string };
   options?: { size?: string; color?: string };
   seller?: { id: string; name: string }; delivery?: { feeMinor: number; minDays: number; maxDays: number };
 };
@@ -64,7 +69,7 @@ export function sourceIdentity(input: unknown, mapping: Mapping = defaultMapping
   const id = input && typeof input === 'object' && Object.hasOwn(input,key) ? (input as Record<string,unknown>)[key] : undefined;
   return SourceItemSchema.shape.ma_bien_the.parse(id);
 }
-export function mapItem(input: unknown, mapping: Mapping = defaultMapping): CatalogItem {
+export function mapItem(input: unknown, mapping: Mapping = defaultMapping, categoryOverrides: Record<string, string> = {}): CatalogItem {
   mapping = MappingSchema.parse(mapping);
   let normalized = input;
   if (mapping.version === 2) {
@@ -87,7 +92,11 @@ export function mapItem(input: unknown, mapping: Mapping = defaultMapping): Cata
     priceMinor: price, currency: row.tien_te, availability: row.ton_kho === 'con_hang' ? 'in_stock' : 'out_of_stock',
     url: row.url, imageUrl: row.anh, sourceRevision: row.revision,
     ...(row.ten_san_pham ? { productTitle: row.ten_san_pham } : {}),
-    ...(row.danh_muc ? { category: row.danh_muc } : {}),
+    ...(() => {
+      const mapped = mapCategory(row.danh_muc, row.dac_diem?.loai, categoryOverrides);
+      return { ...(mapped.category ? { category: mapped.category } : {}), ...(mapped.sourceCategory ? { sourceCategory: mapped.sourceCategory } : {}),
+        ...(mapped.google ? { googleCategory: mapped.google } : {}) };
+    })(),
     ...(row.dac_diem ? { attributes: { type: row.dac_diem.loai, occasions: row.dac_diem.dip, season: row.dac_diem.mua, audience: row.dac_diem.doi_tuong,
       material: row.dac_diem.chat_lieu, fit: row.dac_diem.dang, description: row.dac_diem.mo_ta } } : {}),
     ...(row.thuoc_tinh && (row.thuoc_tinh.kich_co || row.thuoc_tinh.mau) ? { options: {

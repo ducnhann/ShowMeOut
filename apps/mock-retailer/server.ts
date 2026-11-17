@@ -12,6 +12,7 @@ import { productArt } from '../../packages/contracts/product-art.ts';
 import { productPhotos, readProductPhoto } from '../../packages/contracts/product-photo-file.ts';
 import {registerCheckoutPolicy} from './checkout-policy.ts';
 import {registerStorePolicies} from './store-policies.ts';
+import { mapCategory } from '../../packages/contracts/system-taxonomy.ts';
 
 export async function seedRetailer(pool: Pool, items = retailerItems, revision = 1) {
   await pool.query('INSERT INTO snapshots(revision,items) VALUES ($1,$2) ON CONFLICT(revision) DO NOTHING', [revision, JSON.stringify(items)]);
@@ -74,7 +75,7 @@ export function retailerServer(pool: Pool, token: string, options: { allowTestFa
     }
     return reply.type('image/svg+xml').header('cache-control', 'public, max-age=3600').header('x-content-type-options', 'nosniff')
       .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'")
-      .send(productArt({ category: item.danh_muc, color: item.thuoc_tinh?.mau, label: item.ten_san_pham ?? item.ten }));
+      .send(productArt({ category: mapCategory(item.danh_muc).category, color: item.thuoc_tinh?.mau, label: item.ten_san_pham ?? item.ten }));
   });
   const hostedOrigin = options.hostedOrigin ?? 'https://retailer.example';
   const hostedUrl = new URL(hostedOrigin);
