@@ -12,6 +12,7 @@ import { defaultMapping, MappingSchema, ScopeSchema } from '../packages/contract
 import { marketplaceRetailerItems } from '../packages/contracts/retailer-fixture.ts';
 import { retailerPortal } from '../apps/retailer-portal/server.ts';
 import { fetchUcpProfile } from '../packages/contracts/ucp/remote.ts';
+import { startShopDatabases } from './shop-databases.ts';
 
 const { PUBLIC_ORIGIN, AUTH_ISSUER, AUTH_AUDIENCE, AUTH_CLIENT_IDS } = process.env;
 if (!PUBLIC_ORIGIN || !AUTH_ISSUER || !AUTH_AUDIENCE || !AUTH_CLIENT_IDS) throw new Error('PUBLIC_ORIGIN and managed Auth0 settings are required');
@@ -69,7 +70,10 @@ console.log(fresh ? 'Database: disposable (--fresh); it is not kept.'
 if (Boolean(process.env.DEMO_BUYER_SUBJECT) !== Boolean(process.env.DEMO_BUYER_SECRET)) throw new Error('Set both optional retailer buyer credentials or neither');
 const pool = database(pg.databaseUrl); const retailerDb = database(pg.retailerUrl);
 const retailerToken = 'retailerToken' in pg && typeof pg.retailerToken === 'string' ? pg.retailerToken : randomUUID();
-const retailer = retailerServer(retailerDb, retailerToken, { hostedOrigin: anyCommerce ? hostedOrigin : undefined });
+// The registered demo shops' own databases (LIVE_SHOPS=0 turns them off): each shop that signs up with one of these codes imports
+// its catalog from its own database, and checkout prices its lines from there.
+const shops = process.env.LIVE_SHOPS === '0' ? undefined : await startShopDatabases(pg.adminUrl);
+const retailer = retailerServer(retailerDb, retailerToken, { hostedOrigin: anyCommerce ? hostedOrigin : undefined, shops: shops?.catalogs });
 let api: ReturnType<typeof apiServer> | undefined; let portal: Awaited<ReturnType<typeof retailerPortal>> | undefined; let refresh: NodeJS.Timeout | undefined; let importPoll: NodeJS.Timeout | undefined; let refreshing = false;
 try {
   // The first start seeds the fixture. A saved database keeps its retailer data; only a changed fixture (for example a new
@@ -89,20 +93,20 @@ try {
   const source=catalogSource({CATALOG_SOURCE_ORIGIN:process.env.CATALOG_SOURCE_ORIGIN,CATALOG_SOURCE_TOKEN:process.env.CATALOG_SOURCE_TOKEN,RETAILER_ORIGIN:retailerOrigin,RETAILER_TOKEN:retailerToken})!;
   // A saved database keeps the mapping the operator approved in the portal; the bootstrap mapping is only for an empty scope.
   const kept = fresh || ('created' in pg && pg.created) ? undefined
-    : await scoped(pool, scope, async db => (await db.query('SELECT id FROM mappings ORDER BY approved_at DESC LIMIT 1')).rows[0]?.id as string | undefined);
+    : await scoped(pool, scope, async db => (await db.query('SELECT id FROM mappings WHERE seller_id IS NULL ORDER BY approved_at DESC LIMIT 1')).rows[0]?.id as string | undefined);
   const mapping = kept ?? (emptyCatalog ? undefined : await approveMapping(pool, scope, mappingDefinition, 'local-live-bootstrap'));
   if (mapping) {
     await enqueueImport(pool, scope, mapping);
-    await runImportJob(pool, scope, source.origin, source.token, true);
+    await runImportJob(pool, scope, source.origin, source.token, true, shops?.sources);
   }
   // An empty-catalog stack follows the operator: the refresh uses the newest approved mapping (none yet: nothing to refresh).
   const latestMapping = async () => emptyCatalog
-    ? await scoped(pool, scope, async db => (await db.query('SELECT id FROM mappings ORDER BY approved_at DESC LIMIT 1')).rows[0]?.id as string | undefined)
+    ? await scoped(pool, scope, async db => (await db.query('SELECT id FROM mappings WHERE seller_id IS NULL ORDER BY approved_at DESC LIMIT 1')).rows[0]?.id as string | undefined)
     : mapping;
   const authenticate = authenticator({ issuer: AUTH_ISSUER, audience: AUTH_AUDIENCE,
     clients: AUTH_CLIENT_IDS.split(',').map(value => value.trim()).filter(Boolean) });
   const commerceRetailer = anyCommerce ? retailerOperations(retailerOrigin, retailerToken, true, hostedOrigin!) : undefined;
-  api = apiServer(pool, { origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, scope, operatorSubjects, superAdminSubjects, authenticate, ucp, catalogSource:source, guestShopping: anyCommerce,
+  api = apiServer(pool, { origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, scope, operatorSubjects, superAdminSubjects, authenticate, ucp, catalogSource:source, shopSources: shops?.sources, guestShopping: anyCommerce,
     checkoutPolicy:retailerCheckoutPolicy(retailerOrigin,retailerToken,true),storePolicies:retailerStorePolicies(retailerOrigin,retailerToken,true),
     commerce: commerceEnabled ? { retailer: commerceRetailer! } : undefined,
     ucpCommerce: ucpCommerceEnabled ? { retailer: commerceRetailer!, clients: [] } : undefined,
@@ -126,17 +130,17 @@ try {
     refreshing = true;
     try {
       const current = await latestMapping();
-      if (current) { await enqueueImport(pool, scope, current); await runImportJob(pool, scope, source.origin, source.token, true); }
+      if (current) { await enqueueImport(pool, scope, current); await runImportJob(pool, scope, source.origin, source.token, true, shops?.sources); }
     }
     catch (error) { console.error(error instanceof Error ? error.message : 'catalog_refresh_failed'); }
     finally { refreshing = false; }
   }, 5 * 60 * 1000);
-  // The portal's Import button only queues a job. An empty-catalog stack runs queued jobs within seconds so the demo does not
-  // wait for the five-minute refresh; it shares the refresh's guard, so the two never run at once.
-  if (emptyCatalog) importPoll = setInterval(async () => {
+  // The portal's Import button only queues a job. An empty-catalog stack, or one with registered shops, runs queued jobs within
+  // seconds so the demo does not wait for the five-minute refresh; it shares the refresh's guard, so the two never run at once.
+  if (emptyCatalog || shops) importPoll = setInterval(async () => {
     if (refreshing) return;
     refreshing = true;
-    try { const result = await runImportJob(pool, scope, source.origin, source.token, true); if (result) console.log(JSON.stringify(result)); }
+    try { const result = await runImportJob(pool, scope, source.origin, source.token, true, shops?.sources); if (result) console.log(JSON.stringify(result)); }
     catch (error) { console.error(error instanceof Error ? error.message : 'import_failed'); }
     finally { refreshing = false; }
   }, 3000);
@@ -146,5 +150,5 @@ try {
   });
 } finally {
   if (refresh) clearInterval(refresh); if (importPoll) clearInterval(importPoll);
-  await portal?.close(); await api?.close(); await retailer.close(); await pool.end(); await retailerDb.end(); await pg.postgres.stop();
+  await portal?.close(); await api?.close(); await retailer.close(); await shops?.close(); await pool.end(); await retailerDb.end(); await pg.postgres.stop();
 }
