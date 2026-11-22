@@ -41,6 +41,9 @@ test('a shop imports its own catalog: only its offers change, they carry its nam
     const mappingA = await importAs(tokens.a);
     assert.equal((await api(tokens.b, '/admin/imports', 'POST', { mappingId: mappingA })).body.error, 'mapping_not_found');
     assert.deepEqual((await api(tokens.b, '/admin/mappings')).body.mappings, []);
+    assert.equal((await api(tokens.b, '/admin/mappings/' + mappingA)).status, 404);
+    const jobA = (await api(tokens.a, '/admin/imports')).body.jobs[0].id as string;
+    assert.equal((await api(tokens.b, '/admin/imports/' + jobA)).status, 404); assert.equal((await api(tokens.a, '/admin/imports/' + jobA)).status, 200);
     const afterA = await offers();
     const ofA = afterA.filter(row => row.source_id.startsWith('shop:shop-a:'));
     assert.equal(ofA.length, shared.length, 'shop A has its own copy of every offer');
@@ -65,4 +68,12 @@ test('a shop imports its own catalog: only its offers change, they carry its nam
     await importAs(tokens.a);
     assert.deepEqual((await offers()).filter(row => !row.source_id.startsWith('shop:')), shared);
   } finally { await f.close(); }
+});
+
+test('Catalog moderation lists a shop product waiting for review with Approve and Reject', async () => {
+  const { moderationView } = await import('../apps/retailer-portal/platform-view.ts');
+  const html = moderationView({ query: { state: 'pending_review' }, products: { truncated: false, products: [{ productId: 'p1@shop-a', title: 'Cargo pants', category: 'bottoms',
+    sourceCategory: null, sellers: ['Shop A'], offers: 2, state: 'pending_review', reason: 'New product from Shop A: waiting for review', changedAt: '2026-11-22T00:00:00.000Z' }] } }, '<input type="hidden" name="csrf" value="x">');
+  assert.match(html, /Waiting for review/); assert.match(html, /<option value="pending_review" selected>/);
+  assert.match(html, /value="visible" class="primary">Approve<\/button><button name="state" value="removed" class="danger">Reject/);
 });

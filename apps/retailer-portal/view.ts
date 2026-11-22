@@ -18,7 +18,7 @@ import type {StorePolicies} from '../../packages/contracts/store-policies.ts';
 // A registered shop's workspace: only what is that shop's own.
 // Until a shop's own catalog source is set up (the next step), its Catalog connection says so instead of showing the shared feed.
 const shopCatalogPending=(shop:string)=>`<section class="card" id="shop-catalog"><h2>Your catalog</h2><p role="status">Shop <span class="mono">${escape(shop)}</span> has no catalog source connected yet. ShowMeOut connects each shop to its own product data, then you preview, approve and import it here, and the ShowMeOut super admin reviews your products before shoppers see them.</p></section>`;
-export const shopNav=[['/','Overview'],['/catalog','Catalog connection'],['/orders','Orders'],['/policies','Store policies'],['/access','Staff']] as const;
+export const shopNav=[['/','Overview'],['/catalog','Catalog connection'],['/imports','Import history'],['/orders','Orders'],['/policies','Store policies'],['/access','Staff']] as const;
 export const retailerNav=[['/','Overview'],['/catalog','Catalog connection'],['/imports','Import history'],['/orders','Orders'],['/checkout','Checkout'],['/channels','AI channels'],['/policies','Store policies'],['/access','Portal access']] as const;
 export const platformNav=[['/platform','Retailers'],['/platform/catalog','Catalog moderation'],['/platform/orders','All orders'],['/platform/health','Connection health'],['/access','Portal access'],['/platform/audit','Audit log']] as const;
 export type PlatformPageData={role?:'operator'|'super_admin';shop?:string;next?:string;sellers?:PlatformSellers;shops?:ShopList;error?:string;moderation?:ModerationData;audit?:Audit;connection?:string};

@@ -119,12 +119,21 @@ test('the portal gives a shop operator its own reduced workspace: no shared sett
       if (endpoint.pathname === '/admin/sales') return { status: 200, body: { currency: 'VND', synthetic: true, days: 7, from: '2026-11-16T00:00:00.000Z', to: '2026-11-22T00:00:00.000Z', orderCount: 1,
         orderAmountMinor: 100000, pendingCount: 0, failedCheckoutCount: 0, byDay: [],
         byChannel: ['claude', 'web_agent', 'unknown'].map(channel => ({ channel, orderCount: 0, orderAmountMinor: 0 })), bySeller: [] } };
+      if (endpoint.pathname === '/admin/store-policies') return { status: 200, body: { state: 'connected', own: false,
+        policies: { revision: 3, shipping: 'Marketplace shipping', returns: 'Marketplace returns', contact: 'help@showmeout.example', faq: [] } } };
       return { status: 403, body: { error: 'shop_scope_forbidden' } };
     } });
   try {
     const cookie = String((await app.inject({ url: '/login', headers: { host: 'operator.example' } })).headers['set-cookie']).split(';')[0]!;
     const get = (url: string) => app.inject({ url, headers: { host: 'operator.example', cookie } });
-    for (const route of ['/channels', '/checkout', '/imports']) assert.equal((await get(route)).headers.location, '/', route);
+    for (const route of ['/channels', '/checkout']) assert.equal((await get(route)).headers.location, '/', route);
+    assert.equal((await get('/imports')).statusCode, 200, 'a shop reads its own import history');
+    // Store policies: the shop sees the marketplace text, labelled as such, until it saves its own.
+    const policies = await get('/policies');
+    assert.equal(policies.statusCode, 200, policies.body); assert.match(policies.body, /no policies of its own yet/);
+    const saved = await app.inject({ method: 'POST', url: '/actions/store-policies', headers: { host: 'operator.example', cookie, origin: 'https://operator.example', 'content-type': 'application/x-www-form-urlencoded' },
+      payload: new URLSearchParams({ csrf: 'csrf-fixture', expectedRevision: '3', shipping: 'Ships in 2 days', returns: '7 days', contact: 'a@shop.example' }).toString() });
+    assert.equal(saved.headers.location, '/policies#store-policies', saved.body);
     const catalog = await get('/catalog');
     assert.equal(catalog.statusCode, 200, catalog.body);
     assert.match(catalog.body, /SHOP ADMIN · shop-a/); assert.match(catalog.body, /has no catalog source connected yet/);

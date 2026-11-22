@@ -19,6 +19,14 @@ export async function enqueueImport(pool: Pool, scope: Scope, mappingId: string,
     return job.rows[0].id as string;
   });
 }
+// Shop prices expire like the shared feed's (15 minutes), so each active shop's latest mapping is re-imported on the same refresh
+// as the shared feed. Only shops whose source is configured are queued; a queued job is reused while it is pending.
+export async function enqueueShopRefreshes(pool: Pool, scope: Scope, shops: ShopSources) {
+  const mappings = await scoped(pool, scope, async db => (await db.query(`SELECT DISTINCT ON (m.seller_id) m.id,m.seller_id FROM mappings m
+    JOIN shops s ON s.seller_id=m.seller_id AND s.state='active' WHERE m.seller_id=ANY($1::text[]) ORDER BY m.seller_id,m.approved_at DESC`, [Object.keys(shops)])).rows as { id: string; seller_id: string }[]);
+  for (const mapping of mappings) await enqueueImport(pool, scope, mapping.id, mapping.seller_id);
+  return mappings.length;
+}
 export async function runImportJob(pool: Pool, scope: Scope, origin: string, token: string, allowLocal = false, shops: ShopSources = {}) {
   const lease = randomUUID();
   const job = await scoped(pool, scope, async db => {

@@ -13,7 +13,7 @@ import { defaultMapping, type Scope } from '../packages/contracts/catalog.ts';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
 import { retailerOperations } from '../apps/api/retailer.ts';
 import { expandedRetailerItems } from '../packages/contracts/retailer-fixture.ts';
-import { enqueueImport, runImportJob } from '../apps/worker/jobs.ts';
+import { enqueueImport, enqueueShopRefreshes, runImportJob } from '../apps/worker/jobs.ts';
 import { demoShops } from '../packages/contracts/demo-shops.ts';
 import { AppError } from '../packages/contracts/errors.ts';
 
@@ -81,6 +81,13 @@ test('a shop with its own database: imported from it, hidden until reviewed, the
 
     // The other shop's import, and another shared import, leave this shop's offers alone.
     const offersOf = (code: string) => scoped(pool, scope, async db => (await db.query(`SELECT source_id FROM variants WHERE tombstone_revision IS NULL AND starts_with(source_id,$1) ORDER BY 1`, ['shop:' + code + ':'])).rows);
+    // Shop prices expire like the feed's, so the regular refresh re-imports each active shop's catalog.
+    const expiry = () => scoped(pool, scope, async db => (await db.query("SELECT max(commercial_expires_at) AS at FROM variants WHERE starts_with(source_id,'shop:saigon-street:')")).rows[0].at as Date);
+    const expiredAt = await expiry();
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    assert.equal(await enqueueShopRefreshes(pool, scope, shops.sources), 1);
+    await runImportJob(pool, scope, retailerOrigin, retailerToken, true, shops.sources);
+    assert((await expiry()).getTime() > expiredAt.getTime(), 'the refresh renewed the prices of the shop');
     const before = await offersOf(street.code);
     await run(await approveMapping(pool, scope, defaultMapping, 'owner-hanoi-denim', denim.code), denim.code);
     await run(shared);

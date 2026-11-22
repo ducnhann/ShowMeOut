@@ -30,7 +30,7 @@ const ordersSchema=z.object({synthetic:z.literal(true),days:z.union([z.literal(7
   failedCheckouts:z.array(z.object({error:z.string().regex(/^[a-z][a-z0-9_]{0,119}$/),channel:channelSchema,count:z.number().int().positive(),last_at:isoSchema}).strict()).max(50).default([])}).strict();
 export type Orders=z.infer<typeof ordersSchema>;
 const historySchema=z.object({history:z.array(z.object({subject:z.string().max(200),state:z.string().max(20),role:z.string().max(20),actor:z.string().max(64),changedAt:z.string(),reason:z.string().max(300).optional()}).strict()).max(50)}).strict();
-const storePoliciesSchema=z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policies:StorePoliciesSchema}).strict(),z.object({state:z.literal('not_configured')}).strict()]);
+const storePoliciesSchema=z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policies:StorePoliciesSchema,own:z.boolean().optional()}).strict(),z.object({state:z.literal('not_configured')}).strict()]);
 export async function retailerPortal(options:{origin:string;middlewareOrigin:string;login:Omit<LoginConfig,'origin'|'scopes'|'returnPath'|'namespace'>;journalPath?:string;
   registerLogin?:typeof registerClientLogin;remote?:(endpoint:URL,token:string,method:'GET'|'POST'|'PUT',body?:unknown)=>Promise<{status:number;body:unknown}>}) {
   let origin:URL,middleware:URL;
@@ -144,7 +144,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     if(standing?.role==='super_admin')return reply.redirect('/platform');
     const shop=standing?.role==='operator'?standing.sellerId??undefined:undefined;
     // A shop's workspace: overview, its catalog, its orders and its store policies. Settings shared by every shop are not theirs.
-    if(shop&&!['/','/catalog','/orders','/policies'].includes(route))return reply.redirect('/');
+    if(shop&&!['/','/catalog','/imports','/orders','/policies'].includes(route))return reply.redirect('/');
     // Every page verifies backend operator authorization.
     const source=sourceSchema.parse(await call(session.accessToken,'/admin/source'));
     const status=statusSchema.parse(await call(session.accessToken,'/admin/imports'));

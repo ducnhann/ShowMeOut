@@ -7,7 +7,7 @@ import { approveMapping } from '../apps/api/catalog.ts';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
 import { seedBuyer } from '../apps/mock-retailer/hosted.ts';
 import { retailerOperations, catalogSource,retailerCheckoutPolicy,retailerStorePolicies } from '../apps/api/retailer.ts';
-import { enqueueImport, runImportJob } from '../apps/worker/jobs.ts';
+import { enqueueImport, enqueueShopRefreshes, runImportJob } from '../apps/worker/jobs.ts';
 import { defaultMapping, MappingSchema, ScopeSchema } from '../packages/contracts/catalog.ts';
 import { marketplaceRetailerItems } from '../packages/contracts/retailer-fixture.ts';
 import { retailerPortal } from '../apps/retailer-portal/server.ts';
@@ -131,6 +131,8 @@ try {
     try {
       const current = await latestMapping();
       if (current) { await enqueueImport(pool, scope, current); await runImportJob(pool, scope, source.origin, source.token, true, shops?.sources); }
+      // Registered shops' catalogs refresh on the same schedule; the import poll runs their jobs.
+      if (shops) await enqueueShopRefreshes(pool, scope, shops.sources);
     }
     catch (error) { console.error(error instanceof Error ? error.message : 'catalog_refresh_failed'); }
     finally { refreshing = false; }
