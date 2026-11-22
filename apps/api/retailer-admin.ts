@@ -12,12 +12,15 @@ import {channelPolicy,channelHistory,setChannelPolicy,sales} from './retailer-se
 import type {Principal} from './auth.ts';
 import {orders} from './retailer-orders.ts';
 
-export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: Scope,operator:(request:FastifyRequest)=>Principal, source?: CatalogSource,policy?:ReturnType<typeof retailerCheckoutPolicy>,storePolicies?:ReturnType<typeof retailerStorePolicies>) {
+// shopOf: the registered shop a signed-in operator works for, or undefined for the retailer's own staff and the super admin. A shop
+// operator's reads and writes are about that shop only; which routes they reach at all is decided in admin-gate.ts.
+export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: Scope,operator:(request:FastifyRequest)=>Principal, source?: CatalogSource,policy?:ReturnType<typeof retailerCheckoutPolicy>,storePolicies?:ReturnType<typeof retailerStorePolicies>,
+  shopOf:(request:FastifyRequest)=>string|undefined=()=>undefined) {
   app.get('/admin/channels',async request=>{operator(request);z.object({}).strict().parse(request.query);return channelPolicy(pool,scope);});
   app.get('/admin/channels/history',async request=>{operator(request);z.object({}).strict().parse(request.query);return channelHistory(pool,scope);});
   app.put('/admin/channels',async request=>{const principal=operator(request);return setChannelPolicy(pool,scope,request.body,`${principal.client}:${principal.subject}`);});
-  app.get('/admin/sales',async request=>{operator(request);const query=z.object({days:z.enum(['7','30','90']).default('7')}).strict().parse(request.query);return sales(pool,scope,Number(query.days) as 7|30|90);});
-  app.get('/admin/orders',async request=>{operator(request);return orders(pool,scope,request.query);});
+  app.get('/admin/sales',async request=>{operator(request);const query=z.object({days:z.enum(['7','30','90']).default('7')}).strict().parse(request.query);return sales(pool,scope,Number(query.days) as 7|30|90,new Date(),shopOf(request));});
+  app.get('/admin/orders',async request=>{operator(request);return orders(pool,scope,request.query,new Date(),shopOf(request));});
   app.get('/admin/checkout-policy',async request=>{
     operator(request);
     z.object({}).strict().parse(request.query);
@@ -29,13 +32,19 @@ export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: S
     if(!policy)throw new AppError('checkout_policy_not_configured',409);
     return {state:'connected',policy:await policy.write(body)};
   });
+  // A shop reads and writes its own text; the retailer's staff the marketplace text every shop without its own falls back to.
   app.get('/admin/store-policies',async request=>{
     operator(request);z.object({}).strict().parse(request.query);
-    return storePolicies?{state:'connected',policies:await storePolicies.read()}:{state:'not_configured'};
+    if(!storePolicies)return {state:'not_configured'};
+    const shop=shopOf(request);
+    if(shop){const own=await storePolicies.readSeller(shop);return {state:'connected',policies:own.policies,own:own.own};}
+    return {state:'connected',policies:await storePolicies.read()};
   });
   app.put('/admin/store-policies',async request=>{
     operator(request);const body=StorePoliciesWriteSchema.parse(request.body);
     if(!storePolicies)throw new AppError('store_policies_not_configured',409);
+    const shop=shopOf(request);
+    if(shop){const own=await storePolicies.writeSeller(shop,body);return {state:'connected',policies:own.policies,own:own.own};}
     return {state:'connected',policies:await storePolicies.write(body)};
   });
   let cached: { snapshot: CompleteSnapshot; checkedAt: number } | undefined;
@@ -51,7 +60,8 @@ export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: S
   app.get('/admin/source',async request=>{
     operator(request);
     z.object({}).strict().parse(request.query);
-    if(!source)return {state:'not_configured',fields:[]};
+    // A registered shop has no catalog source of its own yet: the shared feed belongs to the retailer's staff.
+    if(!source||shopOf(request))return {state:'not_configured',fields:[]};
     try {
       const data=await snapshot();
       const fields=[...new Set(data.items.slice(0,100).flatMap(row=>row&&typeof row==='object'&&!Array.isArray(row)?Object.keys(row):[]))]
@@ -76,6 +86,7 @@ export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: S
   app.get('/admin/mappings',async request=>{
     operator(request);
     z.object({}).strict().parse(request.query);
+    if(shopOf(request))return {mappings:[]};
     return scoped(pool,scope,async db=>({mappings:(await db.query('SELECT id,definition,approved_at FROM mappings ORDER BY approved_at DESC LIMIT 20')).rows}));
   });
   app.get('/admin/mappings/:id',async request=>{

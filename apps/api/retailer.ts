@@ -2,7 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import { request as httpsRequest } from 'node:https';
 import { request as httpRequest } from 'node:http';
-import type { ZodType } from 'zod';
+import { z, type ZodType } from 'zod';
 import { SourcePageSchema } from '../../packages/contracts/catalog.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import type { CompleteSnapshot } from './catalog.ts';
@@ -86,7 +86,15 @@ export function retailerStorePolicies(origin:string,token:string,allowLocal=fals
     if(response.status!==200)throw new AppError(response.status===409?'store_policies_conflict':'store_policies_unavailable',response.status===409?409:502);
     return parseRetailer(StorePoliciesSchema,response.body);
   };
-  return {read:()=>call('GET'),write:(body:unknown)=>call('PUT',StorePoliciesWriteSchema.parse(body))};
+  // One shop's own text: {policies, own}; own is false while the shop still reads the marketplace text.
+  const seller=async(sellerId:string,method:'GET'|'PUT',body?:unknown)=>{
+    if(!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(sellerId))throw new AppError('invalid_seller',400);
+    const response=await requestJson(new URL('/commerce/store-policies/sellers/'+sellerId,base.origin),base.token,allowLocal,method,body) as {status:number;body:unknown};
+    if(response.status!==200)throw new AppError(response.status===409?'store_policies_conflict':'store_policies_unavailable',response.status===409?409:502);
+    return parseRetailer(z.object({policies:StorePoliciesSchema,own:z.boolean()}).strict(),response.body);
+  };
+  return {read:()=>call('GET'),write:(body:unknown)=>call('PUT',StorePoliciesWriteSchema.parse(body)),
+    readSeller:(sellerId:string)=>seller(sellerId,'GET'),writeSeller:(sellerId:string,body:unknown)=>seller(sellerId,'PUT',StorePoliciesWriteSchema.parse(body))};
 }
 
 export function retailerOperations(origin: string, token: string, allowLocal = false, hostedOrigin = 'https://retailer.example'): RetailerCommerce {

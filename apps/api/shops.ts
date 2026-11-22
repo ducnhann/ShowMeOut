@@ -78,6 +78,25 @@ export async function decideShop(pool: Pool, scope: Scope, input: unknown, actor
     return shop(updated);
   });
 }
+// Staff join an active shop by its code and wait for the shop's owner. Shop codes are public (shoppers see them), so anyone may ask;
+// nobody gets in without the owner's approval.
+export const JoinSchema = z.object({ joinShop: ShopCodeSchema, email: z.string().trim().email().max(254), contactName: z.string().trim().min(2).max(100) }).strict();
+export async function joinShop(pool: Pool, scope: Scope, subject: string, input: unknown) {
+  const form = JoinSchema.parse(input);
+  const standing = await operatorAccess(pool, scope, subject);
+  if (standing && standing.state !== 'rejected') throw new AppError('already_registered', 409);
+  return scoped(pool, scope, async db => {
+    if (!(await db.query("SELECT 1 FROM shops WHERE seller_id=$1 AND state='active'", [form.joinShop])).rowCount) throw new AppError('shop_not_active', 409);
+    await db.query(`INSERT INTO operators(tenant_id,environment,subject,email,contact_name,seller_id) VALUES($1,$2,$3,$4,$5,$6)
+      ON CONFLICT(tenant_id,environment,subject) DO UPDATE SET email=excluded.email,contact_name=excluded.contact_name,seller_id=excluded.seller_id,
+        shop_name=NULL,phone=NULL,state='pending',requested_at=now(),decided_at=NULL,decided_by=NULL,decision_reason=NULL`,
+    [scope.tenant, scope.environment, subject, form.email, form.contactName, form.joinShop]);
+  });
+}
+// Only the person who registered the shop decides its staff.
+export async function shopOwner(pool: Pool, scope: Scope, sellerId: string, subject: string) {
+  return scoped(pool, scope, async db => Boolean((await db.query("SELECT 1 FROM shops WHERE seller_id=$1 AND owner_subject=$2 AND state='active'", [sellerId, subject])).rowCount));
+}
 export function registerShops(app: FastifyInstance, pool: Pool, scope: Scope, superAdmin: (request: FastifyRequest) => Principal) {
   app.get('/admin/platform/shops', async request => { superAdmin(request); z.object({}).strict().parse(request.query); return listShops(pool, scope); });
   app.put('/admin/platform/shops', async request => {

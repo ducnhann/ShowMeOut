@@ -74,7 +74,9 @@ export async function portalFixture(portalOrigin='https://operator.example',chec
       remote:boundedRemote});
     // A brand-new Auth0 account carries no role, so its token has no scope and no permissions claim: identity only.
     const newcomerToken=await new SignJWT({sub:'newcomer',azp:'portal-fixture'}).setProtectedHeader({alg:'RS256',kid:'fixture'}).setIssuer('https://identity.example/').setAudience(audience).setIssuedAt().setExpirationTime('30m').sign(keys.privateKey);
-    return {portal,api,pool,scope,admin,apiCall,token,foreignToken,readToken,newcomerToken,sourceToken,csrf,sourceOrigin,journalPath,close,wireReads,checkoutRetailer,checkoutDb,checkoutOrigin,checkoutProof,apiOrigin,pg,
+    // Any further signed-in person (identity only, like a new Auth0 account), for tests that need several shops and their staff.
+    const issueFor=(sub:string)=>new SignJWT({sub,azp:'portal-fixture'}).setProtectedHeader({alg:'RS256',kid:'fixture'}).setIssuer('https://identity.example/').setAudience(audience).setIssuedAt().setExpirationTime('30m').sign(keys.privateKey);
+    return {portal,api,pool,scope,admin,apiCall,token,foreignToken,readToken,newcomerToken,issueFor,sourceToken,csrf,sourceOrigin,journalPath,close,wireReads,checkoutRetailer,checkoutDb,checkoutOrigin,checkoutProof,apiOrigin,pg,
       worker:async()=>{now+=300001;return runImportJob(pool,scope,sourceOrigin,sourceToken,true);}};
   }catch(error){await close();throw error;}
 }

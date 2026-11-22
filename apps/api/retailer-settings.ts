@@ -44,20 +44,22 @@ export async function recordConfirmedOrder(db:PoolClient,scope:Scope,input:unkno
     [scope.tenant,scope.environment,order.id,order.status,order.currency,order.total,order.created_at,provenance.success?provenance.data:null,shop.success?shop.data.id:null,shop.success?shop.data.name:null]);
 }
 const safeNumber=(value:unknown)=>{const number=Number(value);if(!Number.isSafeInteger(number)||number<0)throw new AppError('sales_amount_out_of_range',503);return number;};
-export async function sales(pool:Pool,scope:Scope,days:7|30|90,now=new Date()){
+// seller: a shop operator's own shop. Every figure is then that shop's alone; checkout failures and pending checkouts carry no shop,
+// so a shop is shown none rather than everyone's.
+export async function sales(pool:Pool,scope:Scope,days:7|30|90,now=new Date(),seller?:string){
   if(![7,30,90].includes(days)||!Number.isFinite(now.getTime()))throw new AppError('invalid_sales_window');
   const start=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()-days+1));
   return scoped(pool,scope,async db=>{
-    const rows=(await db.query("SELECT (placed_at AT TIME ZONE 'UTC')::date::text AS day,COALESCE(channel,'unknown') AS channel,count(*)::int AS count,sum(amount)::text AS amount FROM retailer_order_summaries WHERE status='placed' AND placed_at>=$1 AND placed_at<=$2 GROUP BY 1,2",[start,now])).rows;
+    const rows=(await db.query("SELECT (placed_at AT TIME ZONE 'UTC')::date::text AS day,COALESCE(channel,'unknown') AS channel,count(*)::int AS count,sum(amount)::text AS amount FROM retailer_order_summaries WHERE status='placed' AND placed_at>=$1 AND placed_at<=$2 AND ($3::text IS NULL OR seller_id=$3) GROUP BY 1,2",[start,now,seller??null])).rows;
     const byDay=Array.from({length:days},(_,index)=>({day:new Date(start.getTime()+index*86400000).toISOString().slice(0,10),orderCount:0,orderAmountMinor:0}));
     const byChannel=(['claude','web_agent','unknown'] as const).map(channel=>({channel,orderCount:0,orderAmountMinor:0}));
     let orderAmountMinor=0,orderCount=0;
     for(const row of rows){const amount=safeNumber(row.amount),day=byDay.find(day=>day.day===row.day)!,channel=byChannel.find(channel=>channel.channel===row.channel)!;
       day.orderCount+=row.count;day.orderAmountMinor=safeNumber(day.orderAmountMinor+amount);channel.orderCount+=row.count;channel.orderAmountMinor=safeNumber(channel.orderAmountMinor+amount);orderCount+=row.count;orderAmountMinor=safeNumber(orderAmountMinor+amount);}
-    const bySeller=(await db.query("SELECT seller_id,max(seller_name) AS seller_name,count(*)::int AS count,sum(amount)::text AS amount FROM retailer_order_summaries WHERE status='placed' AND placed_at>=$1 AND placed_at<=$2 GROUP BY seller_id ORDER BY sum(amount) DESC,seller_id NULLS LAST LIMIT 50",[start,now])).rows
+    const bySeller=(await db.query("SELECT seller_id,max(seller_name) AS seller_name,count(*)::int AS count,sum(amount)::text AS amount FROM retailer_order_summaries WHERE status='placed' AND placed_at>=$1 AND placed_at<=$2 AND ($3::text IS NULL OR seller_id=$3) GROUP BY seller_id ORDER BY sum(amount) DESC,seller_id NULLS LAST LIMIT 50",[start,now,seller??null])).rows
       .map(row=>({sellerId:row.seller_id??null,sellerName:row.seller_name??null,orderCount:row.count,orderAmountMinor:safeNumber(row.amount)}));
-    const pendingCount=Number((await db.query("SELECT count(*)::int AS n FROM operation_intents WHERE kind='create_checkout' AND state IN ('executing','unknown_outcome') AND dispatched_at>=$1 AND dispatched_at<=$2",[start,now])).rows[0].n);
-    const failedCheckoutCount=Number((await db.query("SELECT count(*)::int AS n FROM checkout_failures WHERE failed_at>=$1 AND failed_at<=$2",[start,now])).rows[0].n);
+    const pendingCount=seller?0:Number((await db.query("SELECT count(*)::int AS n FROM operation_intents WHERE kind='create_checkout' AND state IN ('executing','unknown_outcome') AND dispatched_at>=$1 AND dispatched_at<=$2",[start,now])).rows[0].n);
+    const failedCheckoutCount=seller?0:Number((await db.query("SELECT count(*)::int AS n FROM checkout_failures WHERE failed_at>=$1 AND failed_at<=$2",[start,now])).rows[0].n);
     return {currency:'VND' as const,synthetic:true as const,days,from:start.toISOString(),to:now.toISOString(),orderCount,orderAmountMinor,pendingCount,failedCheckoutCount,byDay,byChannel,bySeller};
   });
 }

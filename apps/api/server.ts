@@ -13,7 +13,8 @@ import { approveMapping, catalogCategories, catalogImageOrigins, getCatalogItem,
 import { scoped } from './db.ts';
 import { enqueueImport } from '../worker/jobs.ts';
 import type { Principal } from './auth.ts';
-import { registerShop, registerShops } from './shops.ts';
+import { joinShop, registerShop, registerShops, shopOwner } from './shops.ts';
+import { admitted, kindOf } from './admin-gate.ts';
 import { decideOperator, listOperators, operatorAccess, operatorHistory, requestAccess, RegistrationSchema, seedOperators, type Access } from './operators.ts';
 import { registerUcp, type UcpConfig } from './ucp.ts';
 import { registerMcpCommerce } from './mcp-commerce.ts';
@@ -85,6 +86,8 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   const verifiedAdmins=new WeakMap<FastifyRequest,Principal>();
   const access=new WeakMap<FastifyRequest,Access>();
   const adminPrincipal=(request:FastifyRequest)=>{const principal=verifiedAdmins.get(request);if(!principal)throw new AppError('operator_not_bound',403);return principal;};
+  // The registered shop an approved operator works for; undefined for the retailer's own staff and the super admin.
+  const shopOf=(request:FastifyRequest)=>{const standing=access.get(request);return standing?.role==='operator'&&standing.state==='approved'?standing.sellerId??undefined:undefined;};
   // A super admin decides who else may use the portal. Everyone else, approved or not, is refused those routes.
   const superAdminPrincipal=(request:FastifyRequest)=>{
     const principal=adminPrincipal(request);
@@ -156,6 +159,9 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       const standing=await operatorAccess(pool,config.scope,principal.subject);
       if(!selfRoute&&standing?.state!=='approved')throw new AppError('operator_not_bound',403);
       if(standing)access.set(request,standing);
+      // Each kind of person reaches only their own routes (apps/api/admin-gate.ts); an unknown path is left to answer 404.
+      if(request.routeOptions.url&&!admitted(request.method,request.routeOptions.url,standing))
+        throw new AppError(kindOf(standing)==='shop'?'shop_scope_forbidden':'admin_route_forbidden',403);
       verifiedAdmins.set(request,principal);
     }
     const client = createHash('sha256').update(request.ip).digest('hex');
@@ -219,6 +225,8 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   app.get('/admin/imports', async request => {
     adminPrincipal(request);
     z.object({}).strict().parse(request.query);
+    // A registered shop's own catalog imports come with its own source; the shared feed's imports are not theirs to read.
+    if (shopOf(request)) return { catalog: null, imports: [], jobs: [], quarantine: [], quarantineReasons: [] };
     return scoped(pool, config.scope, async db => ({ catalog: (await db.query('SELECT generation,source_revision,activated_at FROM catalogs')).rows[0] ?? null,
       imports: (await db.query('SELECT id,mapping_id,generation,source_revision,received,accepted,quarantined,created_at FROM imports ORDER BY created_at DESC LIMIT 20')).rows,
       jobs: (await db.query('SELECT id,mapping_id,state,attempts,error_code,available_at FROM jobs ORDER BY available_at DESC LIMIT 20')).rows,
@@ -241,25 +249,38 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     // A registration that names a shop code registers a new shop ("Become a seller"); the older form only asks for access.
     const body = request.body && typeof request.body === 'object' && 'shopCode' in request.body ? request.body : undefined;
     if (body) { await registerShop(pool, config.scope, principal.subject, body); return { access: await operatorAccess(pool, config.scope, principal.subject) }; }
+    // Joining an active shop as staff: the shop's owner approves it under Portal access.
+    if (request.body && typeof request.body === 'object' && 'joinShop' in request.body) {
+      await joinShop(pool, config.scope, principal.subject, request.body); return { access: await operatorAccess(pool, config.scope, principal.subject) };
+    }
     return { access: await requestAccess(pool, config.scope, principal.subject, RegistrationSchema.parse(request.body ?? {})) };
   });
+  // Staff: the super admin sees and decides everyone; a shop's owner only the staff of that shop (shopStaffAdmin refuses anyone else).
+  const staffScope = async (request: FastifyRequest) => {
+    const shop = shopOf(request);
+    if (!shop) { superAdminPrincipal(request); return undefined; }
+    const principal = adminPrincipal(request);
+    if (!(await shopOwner(pool, config.scope, shop, principal.subject))) throw new AppError('shop_owner_required', 403);
+    return shop;
+  };
   app.get('/admin/operators', async request => {
-    superAdminPrincipal(request);
+    const shop = await staffScope(request);
     z.object({}).strict().parse(request.query);
-    return listOperators(pool, config.scope);
+    return listOperators(pool, config.scope, shop);
   });
   app.get('/admin/operators/history', async request => {
-    superAdminPrincipal(request);
+    const shop = await staffScope(request);
     z.object({}).strict().parse(request.query);
-    return operatorHistory(pool, config.scope);
+    return operatorHistory(pool, config.scope, 20, shop);
   });
   app.put('/admin/operators', async request => {
-    const principal = superAdminPrincipal(request);
-    return { access: await decideOperator(pool, config.scope, request.body, { subject: principal.subject, label: `${principal.client}:${principal.subject}` }) };
+    const shop = await staffScope(request);
+    const principal = adminPrincipal(request);
+    return { access: await decideOperator(pool, config.scope, request.body, { subject: principal.subject, label: `${principal.client}:${principal.subject}` }, shop) };
   });
   registerPlatformAdmin(app,pool,config.scope,superAdminPrincipal);
   registerShops(app,pool,config.scope,superAdminPrincipal);
-  registerRetailerAdmin(app,pool,config.scope,adminPrincipal,config.catalogSource,config.checkoutPolicy,config.storePolicies);
+  registerRetailerAdmin(app,pool,config.scope,adminPrincipal,config.catalogSource,config.checkoutPolicy,config.storePolicies,shopOf);
   app.route({ method: ['GET','POST','DELETE'], url: '/mcp', handler: async (request, reply) => {
     // The server version names the view too, for hosts that key their cached views by server version rather than by URI.
     const server = new McpServer({ name: 'showmeout', version: `0.1.0-view.${MCP_APP_VERSION}` }, { instructions: mcpInstructions(Boolean(config.commerce)) });

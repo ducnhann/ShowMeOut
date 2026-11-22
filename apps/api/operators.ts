@@ -87,22 +87,27 @@ export async function requestAccess(pool: Pool, scope: Scope, subject: string, i
     return row(result.rows[0]);
   });
 }
-export async function listOperators(pool: Pool, scope: Scope) {
+// shop: only that shop's people (a shop owner's view of their staff); undefined: everyone (the super admin's view).
+export async function listOperators(pool: Pool, scope: Scope, shop?: string) {
   return scoped(pool, scope, async db => AccessListSchema.parse({ operators: (await db.query(
-    `SELECT ${COLUMNS} FROM operators
-     ORDER BY CASE state WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,requested_at,subject LIMIT 200`)).rows.map(row) }));
+    `SELECT ${COLUMNS} FROM operators WHERE ($1::text IS NULL OR seller_id=$1)
+     ORDER BY CASE state WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,requested_at,subject LIMIT 200`, [shop ?? null])).rows.map(row) }));
 }
 // Only a super admin may decide, and never about their own access: that keeps one approved super admin from locking themselves
 // out or quietly promoting themselves, and makes every change traceable to another person.
-export async function decideOperator(pool: Pool, scope: Scope, input: unknown, actor: { subject: string; label: string }) {
+// shop: the deciding shop owner's shop. They decide only that shop's staff, never a role, and never the shop's own registration.
+export async function decideOperator(pool: Pool, scope: Scope, input: unknown, actor: { subject: string; label: string }, shop?: string) {
   const decision = DecisionSchema.parse(input);
   if (decision.subject === actor.subject) throw new AppError('cannot_decide_own_access', 409);
+  if (shop && decision.role) throw new AppError('shop_cannot_set_role', 403);
   return scoped(pool, scope, async db => {
     const current = (await db.query('SELECT role,state,seller_id FROM operators WHERE subject=$1 FOR UPDATE', [decision.subject])).rows[0];
     if (!current) throw new AppError('operator_not_found', 404);
     // A new shop's owner is decided with the shop itself, under Retailers, so the shop and its owner never disagree.
     if (current.seller_id && current.state === 'pending' && (await db.query("SELECT 1 FROM shops WHERE seller_id=$1 AND state='pending'", [current.seller_id])).rowCount)
       throw new AppError('decide_shop_in_retailers', 409);
+    // A shop owner reaches only the operators of their own shop; anyone else is "not found", so other shops' people stay unknown.
+    if (shop && (current.seller_id !== shop || current.role !== 'operator')) throw new AppError('operator_not_found', 404);
     // Rejecting answers an application; access already given is revoked instead.
     if (decision.state === 'rejected' && current.state !== 'pending') throw new AppError('only_pending_can_be_rejected', 409);
     const role = decision.role ?? String(current.role);
@@ -113,10 +118,12 @@ export async function decideOperator(pool: Pool, scope: Scope, input: unknown, a
     return row(updated.rows[0]);
   });
 }
-export async function operatorHistory(pool: Pool, scope: Scope, limit = 20) {
+export async function operatorHistory(pool: Pool, scope: Scope, limit = 20, shop?: string) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new AppError('invalid_history_limit');
+  // Events carry no shop: a shop owner sees the events of the people who belong to their shop now.
   return scoped(pool, scope, async db => ({ history: (await db.query(
-    `SELECT subject,state,role,actor_hash,changed_at,reason FROM operator_events ORDER BY changed_at DESC LIMIT $1`, [limit])).rows
+    `SELECT e.subject,e.state,e.role,e.actor_hash,e.changed_at,e.reason FROM operator_events e
+     WHERE $2::text IS NULL OR EXISTS(SELECT 1 FROM operators o WHERE o.subject=e.subject AND o.seller_id=$2) ORDER BY e.changed_at DESC LIMIT $1`, [limit, shop ?? null])).rows
     .map(value => ({ subject: String(value.subject), state: String(value.state), role: String(value.role),
       actor: String(value.actor_hash).slice(0, 8), changedAt: new Date(String(value.changed_at)).toISOString(),
       ...(value.reason != null ? { reason: String(value.reason) } : {}) })) }));
