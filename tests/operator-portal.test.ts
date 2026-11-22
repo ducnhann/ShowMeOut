@@ -10,9 +10,9 @@ const page = (access: Parameters<typeof portalPage>[14]) =>
 
 test('an operator who is not approved sees their own standing and one way to register a shop, never the workspace', () => {
   const fresh = page({ subject: 'auth0|new', self: null });
-  assert.match(fresh, /<h1>Register your shop<\/h1>/); assert.match(fresh, /action="\/actions\/access-request"/);
+  assert.match(fresh, /<h1>Become a seller<\/h1>/); assert.match(fresh, /action="\/actions\/access-request"/);
   assert.match(fresh, /auth0\|new/); assert.match(fresh, /You have not registered a shop yet\./);
-  for (const name of ['shopName', 'contactName', 'email', 'phone']) assert.match(fresh, new RegExp('<input name="' + name + '" required'));
+  for (const name of ['shopName', 'shopCode', 'contactName', 'email', 'phone']) assert.match(fresh, new RegExp('<input name="' + name + '" required'));
   assert.match(fresh, /<li aria-current="step" class="on">2 Register your shop<\/li>/);
   const pending = page({ subject: 'auth0|new', self: row('auth0|new', 'operator', 'pending', 'new@retailer.example') });
   assert.match(pending, /<h1>Waiting for approval<\/h1>/); assert.match(pending, /new@retailer\.example/);

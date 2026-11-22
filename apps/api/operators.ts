@@ -13,7 +13,9 @@ export const AccessSchema = z.object({ subject: z.string().min(1).max(200), emai
   requestedAt: z.string().datetime(), decidedAt: z.string().datetime().nullable(),
   // The shop registration: what the applicant wrote, and the super admin's reason when they rejected or revoked it.
   shopName: z.string().max(120).nullable().optional(), contactName: z.string().max(100).nullable().optional(),
-  phone: z.string().max(20).nullable().optional(), reason: z.string().max(300).nullable().optional() }).strict();
+  phone: z.string().max(20).nullable().optional(), reason: z.string().max(300).nullable().optional(),
+  // The shop this operator works for (a registered shop's code); absent for the deployment's own retailer staff.
+  sellerId: z.string().max(64).nullable().optional() }).strict();
 export type Access = z.infer<typeof AccessSchema>;
 export const AccessListSchema = z.object({ operators: z.array(AccessSchema).max(200) }).strict();
 export const DecisionSchema = z.object({ subject: z.string().min(1).max(200), state: z.enum(['approved', 'revoked', 'rejected']),
@@ -23,7 +25,7 @@ export const DecisionSchema = z.object({ subject: z.string().min(1).max(200), st
 export const RegistrationSchema = z.object({ email: z.string().trim().min(3).max(254).optional(), shopName: z.string().trim().min(2).max(120).optional(),
   contactName: z.string().trim().min(2).max(100).optional(), phone: z.string().trim().regex(/^\+?[0-9 .()-]{7,20}$/).optional() }).strict();
 export type Registration = z.infer<typeof RegistrationSchema>;
-const COLUMNS = 'subject,email,role,state,requested_at,decided_at,shop_name,contact_name,phone,decision_reason';
+const COLUMNS = 'subject,email,role,state,requested_at,decided_at,shop_name,contact_name,phone,decision_reason,seller_id';
 const subjectSchema = z.string().trim().min(1).max(200);
 const actorHash = (actor: string) => createHash('sha256').update(actor).digest('hex');
 const row = (value: Record<string, unknown>): Access => AccessSchema.parse({ subject: String(value.subject),
@@ -31,7 +33,7 @@ const row = (value: Record<string, unknown>): Access => AccessSchema.parse({ sub
   requestedAt: new Date(String(value.requested_at)).toISOString(),
   decidedAt: value.decided_at ? new Date(String(value.decided_at)).toISOString() : null,
   ...(value.shop_name != null ? { shopName: String(value.shop_name) } : {}), ...(value.contact_name != null ? { contactName: String(value.contact_name) } : {}),
-  ...(value.phone != null ? { phone: String(value.phone) } : {}), ...(value.decision_reason != null ? { reason: String(value.decision_reason) } : {}) });
+  ...(value.phone != null ? { phone: String(value.phone) } : {}), ...(value.decision_reason != null ? { reason: String(value.decision_reason) } : {}), ...(value.seller_id != null ? { sellerId: String(value.seller_id) } : {}) });
 
 // Subjects configured for this deployment start out approved, so an existing .env keeps working and the first super admin exists
 // before anyone can sign in. Seeding never lowers an existing row: a subject already in the table keeps the state the portal gave it.
@@ -96,8 +98,11 @@ export async function decideOperator(pool: Pool, scope: Scope, input: unknown, a
   const decision = DecisionSchema.parse(input);
   if (decision.subject === actor.subject) throw new AppError('cannot_decide_own_access', 409);
   return scoped(pool, scope, async db => {
-    const current = (await db.query('SELECT role,state FROM operators WHERE subject=$1 FOR UPDATE', [decision.subject])).rows[0];
+    const current = (await db.query('SELECT role,state,seller_id FROM operators WHERE subject=$1 FOR UPDATE', [decision.subject])).rows[0];
     if (!current) throw new AppError('operator_not_found', 404);
+    // A new shop's owner is decided with the shop itself, under Retailers, so the shop and its owner never disagree.
+    if (current.seller_id && current.state === 'pending' && (await db.query("SELECT 1 FROM shops WHERE seller_id=$1 AND state='pending'", [current.seller_id])).rowCount)
+      throw new AppError('decide_shop_in_retailers', 409);
     // Rejecting answers an application; access already given is revoked instead.
     if (decision.state === 'rejected' && current.state !== 'pending') throw new AppError('only_pending_can_be_rejected', 409);
     const role = decision.role ?? String(current.role);

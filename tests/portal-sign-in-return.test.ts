@@ -112,16 +112,18 @@ test('the registration form sends every shop detail, and a form that is not vali
     ? (sent.push(body), { status: 200, body: { access: null } }) : undefined);
   try {
     const cookie = await signIn();
-    const shop = { shopName: 'Saigon Street Style', contactName: 'Lan Nguyen', email: 'owner@shop.example', phone: '0901 234 567' };
-    const ok = await post('access-request', cookie, shop);
-    assert.equal(ok.headers.location, '/access'); assert.deepEqual(sent, [shop]);
-    const bad = await post('access-request', cookie, { ...shop, email: 'not-an-email' });
+    const shop = { shopCode: 'saigon-street', shopName: 'Saigon Street Style', contactName: 'Lan Nguyen', email: 'owner@shop.example', phone: '0901 234 567' };
+    const ok = await post('access-request', cookie, { ...shop, acceptTerms: 'on' });
+    assert.equal(ok.headers.location, '/access'); assert.deepEqual(sent, [{ ...shop, acceptTerms: true }]);
+    // Without accepting the terms nothing is sent.
+    assert.equal((await post('access-request', cookie, shop)).headers.location, '/access?error=invalid_input#register'); assert.equal(sent.length, 1);
+    const bad = await post('access-request', cookie, { ...shop, acceptTerms: 'on', email: 'not-an-email' });
     assert.equal(bad.statusCode, 303); assert.equal(bad.headers.location, '/access?error=invalid_input#register'); assert.equal(sent.length, 1);
     const missing = await post('access-request', cookie, { shopName: 'X' });
     assert.equal(missing.headers.location, '/access?error=invalid_input#register');
     // A wrong CSRF token stays a plain refusal, never a friendly redirect.
     const forged = await app.inject({ method: 'POST', url: '/actions/access-request', headers: { host: 'operator.example', origin: 'https://operator.example',
-      'content-type': 'application/x-www-form-urlencoded', cookie }, payload: new URLSearchParams({ csrf: 'wrong', ...shop }).toString() });
+      'content-type': 'application/x-www-form-urlencoded', cookie }, payload: new URLSearchParams({ csrf: 'wrong', ...shop, acceptTerms: 'on' }).toString() });
     assert.equal(forged.statusCode, 403);
   } finally { await app.close(); }
 });

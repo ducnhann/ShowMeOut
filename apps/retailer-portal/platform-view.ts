@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type { AuditSchema, PlatformProductsSchema, PlatformSellersSchema, QualitySchema } from '../../apps/api/platform-admin.ts';
+import type { ShopListSchema } from '../../apps/api/shops.ts';
 import { systemCategories, systemTaxonomy } from '../../packages/contracts/system-taxonomy.ts';
 
 // Pages of the ShowMeOut super admin: the platform's administrator. They decide which shops and products shoppers may see and
@@ -21,9 +22,30 @@ const productLabel = { visible: 'Visible', hidden: 'Hidden', removed: 'Removed' 
 const issueLabel: Record<string, string> = { missing_category: 'No category', unmapped_category: 'Category not in taxonomy', missing_attributes: 'Missing attributes',
   price_unusually_low: 'Price unusually low', price_unusually_high: 'Price unusually high', stale_price: 'Price snapshot expired' };
 
-export function sellersView(data: PlatformSellers | undefined, csrf: string) {
+export type ShopList = z.infer<typeof ShopListSchema>;
+// New shops that registered ("Become a seller") and wait for a decision: approve, or reject with a reason the shop will see.
+function registrationsView(data: ShopList | undefined, csrf: string, error?: string) {
+  if (!data) return '<section class="card" id="registrations"><h2>New shops</h2><p role="status">Registrations could not be loaded.</p></section>';
+  const waiting = data.shops.filter(shop => shop.state === 'pending');
+  const decided = data.shops.filter(shop => shop.state === 'rejected');
+  const decide = (id: string, name: string) =>
+    `<form method="post" action="/actions/shop-decide">${csrf}<input type="hidden" name="sellerId" value="${escape(id)}"><button name="state" value="active" class="primary">Approve</button></form>` +
+    `<form method="post" action="/actions/shop-decide">${csrf}<input type="hidden" name="sellerId" value="${escape(id)}"><input type="hidden" name="state" value="rejected">` +
+    `<input name="reason" required maxlength="300" aria-label="Reason for rejecting ${escape(name)}" placeholder="Reason (the shop sees it)"><button class="danger">Reject</button></form>`;
+  const row = (shop: ShopList['shops'][number], actions: boolean) => `<tr><td><strong>${escape(shop.name)}</strong><br><span class="mono">${escape(shop.sellerId)}</span></td>` +
+    `<td>${escape(shop.contactName)}<br><span class="muted">${escape(shop.email)} · ${escape(shop.phone)}</span></td><td>${utc(shop.requestedAt)}<br><span class="muted">terms ${escape(shop.termsVersion)}</span></td>` +
+    `<td class="row-actions stack">${actions ? decide(shop.sellerId, shop.name) : `<span class="badge">Rejected</span>${shop.reason ? `<p class="muted">${escape(shop.reason)}</p>` : ''}`}</td></tr>`;
+  const table = (rows: string, caption: string) => `<div class="table-scroll"><table class="wide"><caption>${caption}</caption><thead><tr><th>Shop</th><th>Contact</th><th>Sent</th><th>Decision</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `<section class="card" id="registrations"><div class="split"><h2>New shops</h2><span class="badge ${waiting.length ? '' : 'ok'}">${waiting.length ? waiting.length + (waiting.length === 1 ? ' waiting' : ' waiting') : 'None waiting'}</span></div>` +
+    (error ? `<p class="alert" role="alert" tabindex="-1" autofocus>${escape(error === 'reason_required' ? 'Write a reason so the shop knows what to fix.' : error === 'only_pending_can_be_decided' ? 'This registration was already decided.' : 'The decision could not be saved (' + error + ').')}</p>` : '') +
+    '<p class="muted">Shops that registered through Become a seller. Approving makes the shop active and its owner an operator of that shop only; rejecting needs a reason the shop sees, and it can fix the registration and send it again.</p>' +
+    (waiting.length ? table(waiting.map(shop => row(shop, true)).join(''), 'Waiting for a decision') : '<p role="status">No registration is waiting.</p>') +
+    (decided.length ? `<details><summary>Rejected (${decided.length})</summary>${table(decided.map(shop => row(shop, false)).join(''), 'Rejected registrations')}</details>` : '') + '</section>';
+}
+
+export function sellersView(data: PlatformSellers | undefined, csrf: string, shops?: ShopList, error?: string) {
   const top = heading('ShowMeOut platform', 'Retailers', 'Suspend, lock or reactivate a shop. A suspended or locked shop disappears from search on every channel; its catalog is kept and comes back when you reactivate it.', '/platform');
-  if (!data) return top + unavailable('Retailers');
+  if (!data) return top + registrationsView(shops, csrf, error) + unavailable('Retailers');
   // One reason, then the decision: each button submits its own state.
   const decide = (id: string, buttons: [string, string, string][]) =>
     `<form method="post" action="/actions/seller-state">${csrf}<input type="hidden" name="sellerId" value="${escape(id)}">` +
@@ -34,7 +56,7 @@ export function sellersView(data: PlatformSellers | undefined, csrf: string) {
     `${seller.reason ? `<p class="muted">${escape(seller.reason)} · ${utc(seller.changedAt)}</p>` : ''}</td><td class="row-actions stack">` +
     (seller.state === 'active' ? decide(seller.id, [['suspended', 'Suspend', 'danger'], ['locked', 'Lock', 'danger']]) : decide(seller.id, [['active', 'Reactivate', 'primary']])) +
     '</td></tr>').join('');
-  return top + `<section class="card" id="retailers"><div class="split"><h2>Shops on the platform</h2><span class="badge">${data.sellers.filter(seller => seller.state !== 'active').length} not active</span></div>` +
+  return top + registrationsView(shops, csrf, error) + `<section class="card" id="retailers"><div class="split"><h2>Shops on the platform</h2><span class="badge">${data.sellers.filter(seller => seller.state !== 'active').length} not active</span></div>` +
     (data.sellers.length ? `<div class="table-scroll"><table class="wide"><caption>Every shop in the accepted catalog</caption><thead><tr><th>Shop</th><th>Catalog</th><th>State</th><th>Action</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p role="status">No shop has products yet.</p>') +
     '<p class="muted">Suspend: temporary (overdue, complaint under review). Lock: serious violation. Accounts of retailer staff are approved or revoked under Portal access.</p></section>';
 }
@@ -81,7 +103,8 @@ export function auditView(data: Audit | undefined) {
 // next: the page to come back to after signing in (already checked to be a path on this portal).
 export function signedOutView(next?: string) {
   return '<section class="card signed-out"><p class="eyebrow">ShowMeOut portal</p><h1>You are signed out</h1><p class="muted">Sign in to open your workspace. Nothing here is shown until you do.</p><a class="button" href="/login' +
-    (next ? '?next=' + encodeURIComponent(next).replace(/'/g, '%27') : '') + '">Sign in</a></section>';
+    (next ? '?next=' + encodeURIComponent(next).replace(/'/g, '%27') : '') + '">Sign in</a>' +
+    '<p class="muted">New to ShowMeOut? <a href="/login?next=%2Faccess%23register">Become a seller</a>: sign in, register your shop, and ShowMeOut reviews it.</p></section>';
 }
 
 // Retailer adapter health, from the middleware's own reads: is the catalog source reachable, when did a feed last import, and did

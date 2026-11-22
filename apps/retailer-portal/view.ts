@@ -10,13 +10,14 @@ import {operationsView,type OperationsData} from './operations-view.ts';
 import type {Orders} from './server.ts';
 import {policiesView} from './policies-view.ts';
 import {accessView,pendingAccessView,type AccessPageData} from './access-view.ts';
+import type {ShopList} from './platform-view.ts';
 import {auditView,moderationView,sellersView,signedOutView,type Audit,type ModerationData,type PlatformSellers} from './platform-view.ts';
 import type {StorePolicies} from '../../packages/contracts/store-policies.ts';
 
 // Who reads the page decides its tabs: a retailer operator works on their own shop, the ShowMeOut super admin on the platform.
 export const retailerNav=[['/','Overview'],['/catalog','Catalog connection'],['/imports','Import history'],['/orders','Orders'],['/checkout','Checkout'],['/channels','AI channels'],['/policies','Store policies'],['/access','Portal access']] as const;
 export const platformNav=[['/platform','Retailers'],['/platform/catalog','Catalog moderation'],['/platform/orders','All orders'],['/platform/health','Connection health'],['/access','Portal access'],['/platform/audit','Audit log']] as const;
-export type PlatformPageData={role?:'operator'|'super_admin';next?:string;sellers?:PlatformSellers;moderation?:ModerationData;audit?:Audit;connection?:string};
+export type PlatformPageData={role?:'operator'|'super_admin';next?:string;sellers?:PlatformSellers;shops?:ShopList;error?:string;moderation?:ModerationData;audit?:Audit;connection?:string};
 export type PortalState={mapping?:Mapping;preview?:{rows:{item:{title:string;variantId:string;priceMinor:number;currency:'VND';availability:string}|null;issue:string|null}[];total:number;revision:number;sampled:number};approvedId?:string;jobId?:string};
 type Source={state:string;fields:string[];origin?:string;total?:number;revision?:number;checkedAt?:string};
 export type Status={catalog:{generation:number;source_revision:string|number;activated_at:string|null}|null;imports:{id:string;received:number;accepted:number;quarantined:number;created_at:string;generation:number}[];jobs:{id:string;mapping_id:string;state:string;attempts:number;error_code:string|null;available_at?:string}[];quarantine:{import_id:string;source_id:string;reason:string}[];quarantineReasons?:{reason:string;count:number}[]};
@@ -34,7 +35,7 @@ export function portalPage(route:string,session:ClientSession|undefined,state:Po
   // Portal access is the one page an unapproved operator may open, so it is rendered before any error about not being bound.
   const superAdmin=platform.role==='super_admin';
   if(route==='/signed-out')content=signedOutView(platform.next);
-  else if(route==='/platform')content=sellersView(platform.sellers,csrf);
+  else if(route==='/platform')content=sellersView(platform.sellers,csrf,platform.shops,platform.error);
   else if(route==='/platform/catalog')content=moderationView(platform.moderation??{query:{}},csrf);
   else if(route==='/platform/orders')content=ordersView(orders,{path:'/platform/orders',eyebrow:'ShowMeOut platform',title:'All orders',lead:'Orders of every shop on the platform, read-only. Filter by status, shop or channel; uncertain checkouts are listed below.'});
   else if(route==='/platform/health')content=operationsView(operations,{eyebrow:'ShowMeOut platform',title:'Connection health',refresh:'/platform/health'})+(platform.connection??'');

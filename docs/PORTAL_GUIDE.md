@@ -120,7 +120,9 @@ Văn bản này hiện ở **trang checkout của shop**, trước khi khách x�
 
 Trang duy nhất mà người **chưa được duyệt** cũng mở được.
 
-- **Đăng ký shop mới** đi theo 4 bước, hiện ngay trên trang: 1 Sign in → 2 Register your shop → 3 Approval by ShowMeOut → 4 Connect your catalog.
+- **Become a seller**: trang đăng xuất có link "Become a seller". Shop mới đăng nhập, điền tên shop, **mã shop** (3 đến 40 ký tự a-z, 0-9, dấu gạch), người liên hệ, email, SĐT và tick đồng ý điều khoản ShowMeOut. Mã shop không được trùng shop đã có trong feed hay shop đã đăng ký.
+- Super admin duyệt shop mới ở tab **Retailers**, mục **New shops**: Approve hoặc Reject kèm lý do. Approve làm shop thành *active* và chủ shop thành operator của riêng shop đó (phần chỉ thấy dữ liệu shop mình làm ở bước sau). Ở Portal access, hàng của chủ shop đang chờ chỉ có link "Decide under Retailers".
+- - **Đăng ký shop mới** đi theo 4 bước, hiện ngay trên trang: 1 Sign in → 2 Register your shop → 3 Approval by ShowMeOut → 4 Connect your catalog.
 - Người mới đăng nhập → điền form **Register your shop** (tên shop, người liên hệ, email, số điện thoại, đều bắt buộc) → trạng thái *Waiting for approval*. Form thiếu hoặc sai sẽ quay lại đúng form kèm lý do.
 - **Super admin** thấy bảng tất cả mọi người: subject Auth0, thông tin shop, email, vai trò, trạng thái, thời điểm gửi, kèm nút **Approve** / **Reject** (bắt buộc ghi lý do) cho hồ sơ đang chờ và **Revoke** cho người đã được duyệt.
 - Shop bị **Reject** thấy lý do, sửa form rồi **Send again**: hồ sơ quay lại hàng chờ. Người bị **Revoke** thì gửi lại không có tác dụng.
