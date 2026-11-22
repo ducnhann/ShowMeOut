@@ -117,7 +117,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     let orders:Orders|undefined,operations:OperationsData|undefined;
     if(route==='/platform'){platform.sellers=await optional('/admin/platform/sellers',PlatformSellersSchema);platform.shops=await optional('/admin/platform/shops',ShopListSchema);platform.error=z.object({error:z.string().regex(/^[a-z_]{1,80}$/).optional()}).catch({}).parse(request.query).error;}
     if(route==='/platform/catalog'){
-      const query=z.object({q:z.string().trim().max(100).optional(),state:z.enum(['','visible','hidden','removed']).optional()}).strict().parse(request.query);
+      const query=z.object({q:z.string().trim().max(100).optional(),state:z.enum(['','visible','hidden','removed','pending_review']).optional()}).strict().parse(request.query);
       const search=new URLSearchParams(Object.entries(query).filter((entry):entry is [string,string]=>Boolean(entry[1])));
       platform.moderation={query,products:await optional('/admin/platform/products'+(search.size?'?'+search:''),PlatformProductsSchema),quality:await optional('/admin/platform/quality',QualitySchema),
         feedErrors:(await optional('/admin/imports',statusSchema))?.quarantineReasons};
@@ -175,7 +175,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       if(action!=='access-request'&&action!=='access-decide'){
         const role=await roleOf(session.accessToken);
         if(platformAction&&role!=='super_admin')throw new AppError('super_admin_required',403);
-        if(!platformAction&&action!=='store-policies'&&await shopOf(session.accessToken))throw new AppError('shop_scope_forbidden',403);
+        if(!platformAction&&!['store-policies','preview','approve','import'].includes(action)&&await shopOf(session.accessToken))throw new AppError('shop_scope_forbidden',403);
         if(!platformAction&&role==='super_admin')throw new AppError('retailer_action_only',403);
       }
       if(action==='channels'){

@@ -76,11 +76,13 @@ test('two shops on one platform: each operator sees and changes only their own s
     assert.equal((await api(tokens.b, '/admin/store-policies')).body.policies.shipping, marketplace.shipping);
     assert.deepEqual((await api(f.readToken, '/admin/store-policies')).body.policies, marketplace);
 
-    // The shared catalog and every setting shared by the shops are closed to a shop; its catalog reads are empty until it has a source.
+    // Every setting shared by the shops is closed to a shop; its catalog reads are empty until it has a source.
     assert.deepEqual((await api(tokens.a, '/admin/source')).body, { state: 'not_configured', fields: [] });
     assert.deepEqual((await api(tokens.a, '/admin/mappings')).body, { mappings: [] });
     assert.deepEqual((await api(tokens.a, '/admin/imports')).body.imports, []);
-    for (const [method, route, body] of [['POST', '/admin/source/preview', { mapping: {} }], ['POST', '/admin/imports', { mappingId: randomUUID() }], ['PUT', '/admin/channels', {}],
+    // A shop imports only its own mappings (shop catalog import is covered in shop-catalog.test.ts).
+    assert.equal((await api(tokens.a, '/admin/imports', 'POST', { mappingId: randomUUID() })).body.error, 'mapping_not_found');
+    for (const [method, route, body] of [['PUT', '/admin/channels', {}],
       ['GET', '/admin/channels', undefined], ['PUT', '/admin/checkout-policy', {}], ['GET', '/admin/commerce-controls', undefined], ['GET', '/admin/operations-summary', undefined],
       ['GET', '/admin/platform/sellers', undefined], ['PUT', '/admin/platform/shops', { sellerId: 'shop-b', state: 'active' }]] as const) {
       const refused = await api(tokens.a, route, method, body);

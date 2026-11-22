@@ -23,7 +23,7 @@ const iso = z.string().datetime();
 export const PlatformSellersSchema = z.object({ sellers: z.array(z.object({ id: z.string(), name: z.string(), products: z.number().int(), offers: z.number().int(),
   state: z.enum(['active', 'suspended', 'locked']), reason: z.string().nullable(), changedAt: iso.nullable() }).strict()).max(200) }).strict();
 export const PlatformProductsSchema = z.object({ products: z.array(z.object({ productId: z.string(), title: z.string(), category: z.string().nullable(),
-  sourceCategory: z.string().nullable(), sellers: z.array(z.string()).max(50), offers: z.number().int(), state: z.enum(['visible', 'hidden', 'removed']),
+  sourceCategory: z.string().nullable(), sellers: z.array(z.string()).max(50), offers: z.number().int(), state: z.enum(['visible', 'hidden', 'removed', 'pending_review']),
   reason: z.string().nullable(), changedAt: iso.nullable() }).strict()).max(200), truncated: z.boolean() }).strict();
 export const QualitySchema = z.object({ checkedProducts: z.number().int(), issues: z.array(z.object({ productId: z.string(), title: z.string(),
   issue: z.enum(['missing_category', 'unmapped_category', 'missing_attributes', 'price_unusually_low', 'price_unusually_high', 'stale_price']),
@@ -59,7 +59,7 @@ export async function decideSeller(pool: Pool, scope: Scope, input: unknown, act
   });
 }
 
-export const ProductQuerySchema = z.object({ q: z.string().trim().max(100).optional(), state: z.enum(['', 'visible', 'hidden', 'removed']).optional() }).strict();
+export const ProductQuerySchema = z.object({ q: z.string().trim().max(100).optional(), state: z.enum(['', 'visible', 'hidden', 'removed', 'pending_review']).optional() }).strict();
 export async function platformProducts(pool: Pool, scope: Scope, input: unknown) {
   const query = ProductQuerySchema.parse(input);
   const pattern = query.q ? '%' + query.q.toLowerCase().replace(/[\\%_]/g, char => '\\' + char) + '%' : null;

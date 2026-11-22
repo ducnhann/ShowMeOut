@@ -43,8 +43,10 @@ export async function portalFixture(portalOrigin='https://operator.example',chec
     const apiOrigin='http://127.0.0.1:'+await availablePort();
     const checkoutProof=randomUUID();
     if(checkoutHostedOrigin){checkoutDb=database(pg.retailerUrl);await seedRetailer(checkoutDb);checkoutRetailer=retailerServer(checkoutDb,checkoutProof,{hostedOrigin:checkoutHostedOrigin});checkoutOrigin=await checkoutRetailer.listen({host:'127.0.0.1',port:0});}
+    // A shop source given as {origin:'fixture'} reads the fixture's own adapter, so a test can import one feed as a registered shop.
+    const shopSources=apiOptions.shopSources?Object.fromEntries(Object.entries(apiOptions.shopSources).map(([shop,value])=>[shop,value.origin==='fixture'?{origin:sourceOrigin,token:sourceToken}:value])):undefined;
     api=apiServer(pool,{origin:apiOrigin,issuer:'https://identity.example/',scope,operatorSubjects:['operator'],authenticate,catalogSource:{origin:sourceOrigin,token:sourceToken},checkoutPolicy:checkoutOrigin?retailerCheckoutPolicy(checkoutOrigin,checkoutProof,true):undefined,storePolicies:checkoutOrigin?retailerStorePolicies(checkoutOrigin,checkoutProof,true):undefined,
-      ...(checkoutOrigin?{guestShopping:true,commerce:{retailer:retailerOperations(checkoutOrigin,checkoutProof,true,checkoutHostedOrigin)},ucp:{platformProfileUrl:'https://platform.example/.well-known/ucp',platformProfile:platformProfile(true)},ucpCommerce:{retailer:retailerOperations(checkoutOrigin,checkoutProof,true,checkoutHostedOrigin)}}:{}),...apiOptions});
+      ...(checkoutOrigin?{guestShopping:true,commerce:{retailer:retailerOperations(checkoutOrigin,checkoutProof,true,checkoutHostedOrigin)},ucp:{platformProfileUrl:'https://platform.example/.well-known/ucp',platformProfile:platformProfile(true)},ucpCommerce:{retailer:retailerOperations(checkoutOrigin,checkoutProof,true,checkoutHostedOrigin)}}:{}),...apiOptions,...(shopSources?{shopSources}:{})});
     await api.listen({host:'127.0.0.1',port:Number(new URL(apiOrigin).port)});
     const apiCall=async(route:string,body?:unknown,proof=token)=>{
       const response=await fetch(new URL(route,apiOrigin),{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+proof,...(body===undefined?{}:{'content-type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -77,6 +79,6 @@ export async function portalFixture(portalOrigin='https://operator.example',chec
     // Any further signed-in person (identity only, like a new Auth0 account), for tests that need several shops and their staff.
     const issueFor=(sub:string)=>new SignJWT({sub,azp:'portal-fixture'}).setProtectedHeader({alg:'RS256',kid:'fixture'}).setIssuer('https://identity.example/').setAudience(audience).setIssuedAt().setExpirationTime('30m').sign(keys.privateKey);
     return {portal,api,pool,scope,admin,apiCall,token,foreignToken,readToken,newcomerToken,issueFor,sourceToken,csrf,sourceOrigin,journalPath,close,wireReads,checkoutRetailer,checkoutDb,checkoutOrigin,checkoutProof,apiOrigin,pg,
-      worker:async()=>{now+=300001;return runImportJob(pool,scope,sourceOrigin,sourceToken,true);}};
+      worker:async()=>{now+=300001;return runImportJob(pool,scope,sourceOrigin,sourceToken,true,shopSources);}};
   }catch(error){await close();throw error;}
 }
