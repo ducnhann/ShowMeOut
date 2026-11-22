@@ -9,19 +9,29 @@ import type { Scope } from '../../packages/contracts/catalog.ts';
 // rather than in the Auth0 dashboard. Access is read on every admin request (one small indexed read), so a revocation takes
 // effect at once and there is no cache to invalidate.
 export const AccessSchema = z.object({ subject: z.string().min(1).max(200), email: z.string().max(254).nullable(),
-  role: z.enum(['operator', 'super_admin']), state: z.enum(['pending', 'approved', 'revoked']),
-  requestedAt: z.string().datetime(), decidedAt: z.string().datetime().nullable() }).strict();
+  role: z.enum(['operator', 'super_admin']), state: z.enum(['pending', 'approved', 'revoked', 'rejected']),
+  requestedAt: z.string().datetime(), decidedAt: z.string().datetime().nullable(),
+  // The shop registration: what the applicant wrote, and the super admin's reason when they rejected or revoked it.
+  shopName: z.string().max(120).nullable().optional(), contactName: z.string().max(100).nullable().optional(),
+  phone: z.string().max(20).nullable().optional(), reason: z.string().max(300).nullable().optional() }).strict();
 export type Access = z.infer<typeof AccessSchema>;
 export const AccessListSchema = z.object({ operators: z.array(AccessSchema).max(200) }).strict();
-export const DecisionSchema = z.object({ subject: z.string().min(1).max(200), state: z.enum(['approved', 'revoked']),
-  role: z.enum(['operator', 'super_admin']).optional() }).strict();
+export const DecisionSchema = z.object({ subject: z.string().min(1).max(200), state: z.enum(['approved', 'revoked', 'rejected']),
+  role: z.enum(['operator', 'super_admin']).optional(), reason: z.string().trim().min(1).max(300).optional() }).strict()
+  .refine(value => value.state !== 'rejected' || value.reason, { message: 'reason_required', path: ['reason'] });
+// A new shop's application. Every field is required by the portal form; the API also accepts the older email-only request.
+export const RegistrationSchema = z.object({ email: z.string().trim().min(3).max(254).optional(), shopName: z.string().trim().min(2).max(120).optional(),
+  contactName: z.string().trim().min(2).max(100).optional(), phone: z.string().trim().regex(/^\+?[0-9 .()-]{7,20}$/).optional() }).strict();
+export type Registration = z.infer<typeof RegistrationSchema>;
+const COLUMNS = 'subject,email,role,state,requested_at,decided_at,shop_name,contact_name,phone,decision_reason';
 const subjectSchema = z.string().trim().min(1).max(200);
-const emailSchema = z.string().trim().min(3).max(254).optional();
 const actorHash = (actor: string) => createHash('sha256').update(actor).digest('hex');
 const row = (value: Record<string, unknown>): Access => AccessSchema.parse({ subject: String(value.subject),
   email: value.email === null ? null : String(value.email), role: String(value.role), state: String(value.state),
   requestedAt: new Date(String(value.requested_at)).toISOString(),
-  decidedAt: value.decided_at ? new Date(String(value.decided_at)).toISOString() : null });
+  decidedAt: value.decided_at ? new Date(String(value.decided_at)).toISOString() : null,
+  ...(value.shop_name != null ? { shopName: String(value.shop_name) } : {}), ...(value.contact_name != null ? { contactName: String(value.contact_name) } : {}),
+  ...(value.phone != null ? { phone: String(value.phone) } : {}), ...(value.decision_reason != null ? { reason: String(value.decision_reason) } : {}) });
 
 // Subjects configured for this deployment start out approved, so an existing .env keeps working and the first super admin exists
 // before anyone can sign in. Seeding never lowers an existing row: a subject already in the table keeps the state the portal gave it.
@@ -57,24 +67,27 @@ export async function seedOperators(pool: Pool, scope: Scope, seeds: { operators
 export async function operatorAccess(pool: Pool, scope: Scope, subject: string) {
   const value = subjectSchema.parse(subject);
   return scoped(pool, scope, async db => {
-    const result = await db.query('SELECT subject,email,role,state,requested_at,decided_at FROM operators WHERE subject=$1', [value]);
+    const result = await db.query(`SELECT ${COLUMNS} FROM operators WHERE subject=$1`, [value]);
     return result.rows[0] ? row(result.rows[0]) : undefined;
   });
 }
-// Anyone who signs in with a valid token may ask for access once; asking again changes nothing, so a refusal cannot be undone by
-// re-requesting, and a request can never grant anything by itself.
-export async function requestAccess(pool: Pool, scope: Scope, subject: string, email?: string) {
-  const value = subjectSchema.parse(subject); const address = emailSchema.parse(email);
+// Anyone who signs in with a valid token may register a shop once; asking again changes nothing, so a revocation cannot be undone
+// by re-requesting, and a request can never grant anything by itself. The one exception is a rejected application: the applicant
+// may correct it and send it again, which puts it back in the super admin's queue.
+export async function requestAccess(pool: Pool, scope: Scope, subject: string, input: Registration = {}) {
+  const value = subjectSchema.parse(subject); const form = RegistrationSchema.parse(input);
   return scoped(pool, scope, async db => {
-    await db.query(`INSERT INTO operators(tenant_id,environment,subject,email) VALUES($1,$2,$3,$4)
-      ON CONFLICT(tenant_id,environment,subject) DO NOTHING`, [scope.tenant, scope.environment, value, address ?? null]);
-    const result = await db.query('SELECT subject,email,role,state,requested_at,decided_at FROM operators WHERE subject=$1', [value]);
+    await db.query(`INSERT INTO operators(tenant_id,environment,subject,email,shop_name,contact_name,phone) VALUES($1,$2,$3,$4,$5,$6,$7)
+      ON CONFLICT(tenant_id,environment,subject) DO UPDATE SET email=excluded.email,shop_name=excluded.shop_name,contact_name=excluded.contact_name,
+        phone=excluded.phone,state='pending',requested_at=now(),decided_at=NULL,decided_by=NULL,decision_reason=NULL WHERE operators.state='rejected'`,
+    [scope.tenant, scope.environment, value, form.email ?? null, form.shopName ?? null, form.contactName ?? null, form.phone ?? null]);
+    const result = await db.query(`SELECT ${COLUMNS} FROM operators WHERE subject=$1`, [value]);
     return row(result.rows[0]);
   });
 }
 export async function listOperators(pool: Pool, scope: Scope) {
   return scoped(pool, scope, async db => AccessListSchema.parse({ operators: (await db.query(
-    `SELECT subject,email,role,state,requested_at,decided_at FROM operators
+    `SELECT ${COLUMNS} FROM operators
      ORDER BY CASE state WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,requested_at,subject LIMIT 200`)).rows.map(row) }));
 }
 // Only a super admin may decide, and never about their own access: that keeps one approved super admin from locking themselves
@@ -83,20 +96,23 @@ export async function decideOperator(pool: Pool, scope: Scope, input: unknown, a
   const decision = DecisionSchema.parse(input);
   if (decision.subject === actor.subject) throw new AppError('cannot_decide_own_access', 409);
   return scoped(pool, scope, async db => {
-    const current = (await db.query('SELECT role FROM operators WHERE subject=$1 FOR UPDATE', [decision.subject])).rows[0];
+    const current = (await db.query('SELECT role,state FROM operators WHERE subject=$1 FOR UPDATE', [decision.subject])).rows[0];
     if (!current) throw new AppError('operator_not_found', 404);
+    // Rejecting answers an application; access already given is revoked instead.
+    if (decision.state === 'rejected' && current.state !== 'pending') throw new AppError('only_pending_can_be_rejected', 409);
     const role = decision.role ?? String(current.role);
-    const updated = await db.query(`UPDATE operators SET state=$2,role=$3,decided_at=now(),decided_by=$4 WHERE subject=$1
-      RETURNING subject,email,role,state,requested_at,decided_at`, [decision.subject, decision.state, role, actor.subject]);
-    await db.query('INSERT INTO operator_events(tenant_id,environment,subject,state,role,actor_hash) VALUES($1,$2,$3,$4,$5,$6)',
-      [scope.tenant, scope.environment, decision.subject, decision.state, role, actorHash(actor.label)]);
+    const updated = await db.query(`UPDATE operators SET state=$2,role=$3,decided_at=now(),decided_by=$4,decision_reason=$5 WHERE subject=$1
+      RETURNING ${COLUMNS}`, [decision.subject, decision.state, role, actor.subject, decision.state === 'approved' ? null : decision.reason ?? null]);
+    await db.query('INSERT INTO operator_events(tenant_id,environment,subject,state,role,actor_hash,reason) VALUES($1,$2,$3,$4,$5,$6,$7)',
+      [scope.tenant, scope.environment, decision.subject, decision.state, role, actorHash(actor.label), decision.reason ?? null]);
     return row(updated.rows[0]);
   });
 }
 export async function operatorHistory(pool: Pool, scope: Scope, limit = 20) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new AppError('invalid_history_limit');
   return scoped(pool, scope, async db => ({ history: (await db.query(
-    `SELECT subject,state,role,actor_hash,changed_at FROM operator_events ORDER BY changed_at DESC LIMIT $1`, [limit])).rows
+    `SELECT subject,state,role,actor_hash,changed_at,reason FROM operator_events ORDER BY changed_at DESC LIMIT $1`, [limit])).rows
     .map(value => ({ subject: String(value.subject), state: String(value.state), role: String(value.role),
-      actor: String(value.actor_hash).slice(0, 8), changedAt: new Date(String(value.changed_at)).toISOString() })) }));
+      actor: String(value.actor_hash).slice(0, 8), changedAt: new Date(String(value.changed_at)).toISOString(),
+      ...(value.reason != null ? { reason: String(value.reason) } : {}) })) }));
 }

@@ -1,26 +1,51 @@
 import type { Access } from '../../apps/api/operators.ts';
 
-export type AccessPageData = { self: Access | null; subject: string; operators?: Access[]; history?: { subject: string; state: string; role: string; actor: string; changedAt: string }[] };
+export type AccessPageData = { self: Access | null; subject: string; operators?: Access[]; error?: string;
+  history?: { subject: string; state: string; role: string; actor: string; changedAt: string; reason?: string }[] };
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const utc = (value: string) => { const date = new Date(value); return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : value; };
-const stateLabel = { pending: 'Waiting for approval', approved: 'Approved', revoked: 'Revoked' } as const;
+const stateLabel = { pending: 'Waiting for approval', approved: 'Approved', revoked: 'Revoked', rejected: 'Rejected' } as const;
+const errorText: Record<string, string> = { invalid_input: 'Check the fields: every one is needed, the email must be valid and the phone number 7 to 20 digits.',
+  reason_required: 'Write a reason so the shop knows what to fix.', only_pending_can_be_rejected: 'Only an application that is still waiting can be rejected; revoke access instead.',
+  cannot_decide_own_access: 'You cannot decide your own access.' };
+const alert = (error?: string) => error ? '<p class="alert" role="alert" tabindex="-1" autofocus>' + escape(errorText[error] ?? 'The request could not finish (' + error + '). Try again.') + '</p>' : '';
 
-// What someone signed in with Auth0 sees before anyone has approved them: their own standing, and the one button that asks.
+// Registering a new shop, step by step: 1 sign in (done), 2 fill in the shop, 3 the ShowMeOut super admin approves or rejects it
+// with a reason, 4 once approved, connect the catalog. This page is the one an operator who is not approved yet may open.
 export function pendingAccessView(data: AccessPageData, csrf: string) {
-  const state = data.self?.state;
-  const heading = '<div class="heading"><div><p class="eyebrow">Portal access</p><h1>' +
-    (state === 'pending' ? 'Waiting for approval' : state === 'revoked' ? 'Access revoked' : 'Ask for access') +
-    '</h1><p class="muted">Your sign-in worked. A super admin of this retailer decides who may use the workspace.</p></div><a class="refresh" href="/access">Refresh</a></div>';
-  const you = '<section class="card"><h2>You</h2><p class="mono">' + escape(data.subject) + '</p>' +
-    (data.self ? '<p>' + escape(stateLabel[data.self.state]) + (data.self.email ? ' · ' + escape(data.self.email) : '') +
-      ' · asked ' + escape(utc(data.self.requestedAt)) + '</p>' : '<p role="status">You have not asked for access yet.</p>') + '</section>';
-  const ask = state === undefined
-    ? '<section class="card" id="ask"><h2>Ask for access</h2><p class="muted">The super admin sees your sign-in name and, if you give it, an address to reach you.</p>' +
-      '<form method="post" action="/actions/access-request">' + csrf + '<label>Email (optional)<input name="email" type="email" maxlength="254" placeholder="you@retailer.example"></label><button>Ask for access</button></form></section>'
-    : state === 'pending'
-      ? '<section class="card" id="ask"><p role="status">Your request is with the super admin. This page shows the answer once it is decided; nothing else is open to you until then.</p></section>'
-      : '<section class="card" id="ask"><p role="status">A super admin revoked this access. Asking again changes nothing: ask them directly.</p></section>';
-  return heading + you + ask;
+  const self = data.self; const state = self?.state;
+  const step = state === 'approved' ? 4 : state === 'pending' ? 3 : 2;
+  const steps = '<ol class="steps" aria-label="Shop registration">' + ['Sign in', 'Register your shop', 'Approval by ShowMeOut', 'Connect your catalog']
+    .map((label, index) => '<li' + (index + 1 === step ? ' aria-current="step" class="on"' : index + 1 < step ? ' class="done"' : '') + '>' + (index + 1) + ' ' + label + '</li>').join('') + '</ol>';
+  const heading = '<div class="heading"><div><p class="eyebrow">New shop</p><h1>' +
+    (state === 'pending' ? 'Waiting for approval' : state === 'revoked' ? 'Access revoked' : state === 'rejected' ? 'Registration rejected' : state === 'approved' ? 'Your shop is approved' : 'Register your shop') +
+    '</h1><p class="muted">Your sign-in worked. ShowMeOut reviews every new shop before it can sell through the AI channels.</p></div><a class="refresh" href="/access">Refresh</a></div>';
+  const application = self && (self.shopName || self.contactName || self.phone) ? '<dl class="facts">' +
+    [['Shop', self.shopName], ['Contact', self.contactName], ['Email', self.email], ['Phone', self.phone]].filter(entry => entry[1])
+      .map(([label, value]) => '<div><dt>' + label + '</dt><dd>' + escape(value) + '</dd></div>').join('') + '</dl>' : '';
+  const you = '<section class="card"><h2>Your registration</h2><p class="mono">' + escape(data.subject) + '</p>' +
+    (self ? '<p>' + escape(stateLabel[self.state]) + (!self.shopName && self.email ? ' · ' + escape(self.email) : '') + ' · sent ' + escape(utc(self.requestedAt)) + '</p>' + application +
+      (self.reason && (state === 'rejected' || state === 'revoked') ? '<p role="status"><strong>Reason:</strong> ' + escape(self.reason) + '</p>' : '')
+      : '<p role="status">You have not registered a shop yet.</p>') + '</section>';
+  const field = (name: string, label: string, attrs: string, value?: string | null) =>
+    '<label>' + label + '<input name="' + name + '" required ' + attrs + ' value="' + escape(value ?? '') + '"></label>';
+  const form = (title: string, lead: string, button: string) => '<section class="card" id="register"><h2>' + title + '</h2><p class="muted">' + lead + '</p>' + alert(data.error) +
+    '<form method="post" action="/actions/access-request">' + csrf + '<div class="fields">' +
+    field('shopName', 'Shop name', 'minlength="2" maxlength="120" placeholder="Saigon Street Style"', self?.shopName) +
+    field('contactName', 'Contact person', 'minlength="2" maxlength="100" autocomplete="name"', self?.contactName) +
+    field('email', 'Email', 'type="email" maxlength="254" autocomplete="email" placeholder="you@shop.example"', self?.email) +
+    field('phone', 'Phone', 'type="tel" maxlength="20" minlength="7" autocomplete="tel" placeholder="0901 234 567"', self?.phone) +
+    '</div><button>' + button + '</button></form></section>';
+  const next = state === undefined
+    ? form('Register your shop', 'The ShowMeOut super admin sees these details and your sign-in name, and uses them to reach you about the decision.', 'Send registration')
+    : state === 'rejected'
+      ? form('Fix and send again', 'Correct what the reason above asks for, then send the registration again. It goes back to the super admin.', 'Send again')
+      : state === 'pending'
+        ? '<section class="card" id="register"><p role="status">Your registration is with the ShowMeOut super admin. This page shows the answer once it is decided; nothing else is open to you until then.</p></section>'
+        : state === 'approved'
+          ? '<section class="card" id="register"><h2>Next: connect your catalog</h2><p>Point ShowMeOut at your product data, preview the mapping, approve it and import. Your shop is shown to shoppers once a catalog is accepted.</p><a class="button" href="/catalog">Connect your catalog</a></section>'
+          : '<section class="card" id="register"><p role="status">A super admin revoked this access. Sending again changes nothing: ask them directly.</p></section>';
+  return heading + steps + you + next;
 }
 
 // The super admin's page: who is waiting, who is in, and the decisions already made.
@@ -32,21 +57,30 @@ export function accessView(data: AccessPageData, csrf: string) {
   const decide = (row: Access, state: 'approved' | 'revoked', label: string, kind: string) => row.subject === data.subject ? '' :
     '<form method="post" action="/actions/access-decide">' + csrf + '<input type="hidden" name="subject" value="' + escape(row.subject) + '">' +
     '<input type="hidden" name="state" value="' + state + '"><button class="' + kind + '">' + label + '</button></form>';
+  // Rejecting a new shop needs a reason: the applicant sees it and can fix the registration and send it again.
+  const reject = (row: Access) => row.subject === data.subject ? '' :
+    '<form method="post" action="/actions/access-decide" class="reject">' + csrf + '<input type="hidden" name="subject" value="' + escape(row.subject) + '">' +
+    '<input type="hidden" name="state" value="rejected"><input name="reason" required maxlength="300" aria-label="Reason for rejecting ' + escape(row.shopName ?? row.subject) + '" placeholder="Reason">' +
+    '<button class="danger">Reject</button></form>';
+  const shop = (value: Access) => value.shopName || value.contactName || value.phone ? '<strong>' + escape(value.shopName ?? '—') + '</strong>' +
+    (value.contactName ? '<br><span class="muted">' + escape(value.contactName) + '</span>' : '') + (value.phone ? '<br><span class="muted">' + escape(value.phone) + '</span>' : '') : '—';
   const row = (value: Access) => '<tr><td class="mono">' + escape(value.subject) + (value.subject === data.subject ? ' <span class="badge">you</span>' : '') +
-    '</td><td>' + escape(value.email ?? '—') + '</td><td>' + (value.role === 'super_admin' ? 'Super admin' : 'Operator') +
+    '</td><td>' + shop(value) + '</td><td>' + escape(value.email ?? '—') + '</td><td>' + (value.role === 'super_admin' ? 'Super admin' : 'Operator') +
     '</td><td><span class="badge ' + (value.state === 'approved' ? 'ok' : '') + '">' + escape(stateLabel[value.state]) + '</span></td>' +
     '<td>' + escape(utc(value.requestedAt)) + '</td><td class="row-actions">' +
-    (value.state === 'approved' ? decide(value, 'revoked', 'Revoke', 'danger') : decide(value, 'approved', 'Approve', 'primary')) + '</td></tr>';
-  const table = rows.length ? '<div class="table-scroll"><table><caption>Everyone who has signed in or been configured</caption><thead><tr><th>Auth0 subject</th><th>Email</th><th>Role</th><th>State</th><th>Asked</th><th></th></tr></thead><tbody>' +
+    (value.state === 'approved' ? decide(value, 'revoked', 'Revoke', 'danger') : decide(value, 'approved', 'Approve', 'primary') + (value.state === 'pending' ? reject(value) : '')) +
+    (value.reason && value.state !== 'approved' ? '<p class="muted">Reason: ' + escape(value.reason) + '</p>' : '') + '</td></tr>';
+  const table = rows.length ? '<div class="table-scroll"><table><caption>Everyone who has signed in or been configured</caption><thead><tr><th>Auth0 subject</th><th>Shop</th><th>Email</th><th>Role</th><th>State</th><th>Asked</th><th></th></tr></thead><tbody>' +
     rows.map(row).join('') + '</tbody></table></div>' : '<p role="status">Nobody has asked for access yet.</p>';
   const history = data.history === undefined ? '<p role="status">Decision history could not be loaded.</p>' : !data.history.length ? '<p>No decision has been made yet.</p>' :
-    '<div class="table-scroll"><table><caption>Recent decisions (newest first)</caption><thead><tr><th>Subject</th><th>Decision</th><th>Role</th><th>When</th><th>By</th></tr></thead><tbody>' +
+    '<div class="table-scroll"><table><caption>Recent decisions (newest first)</caption><thead><tr><th>Subject</th><th>Decision</th><th>Role</th><th>When</th><th>By</th><th>Reason</th></tr></thead><tbody>' +
     data.history.map(entry => '<tr><td class="mono">' + escape(entry.subject) + '</td><td>' + escape(stateLabel[entry.state as keyof typeof stateLabel] ?? entry.state) +
-      '</td><td>' + (entry.role === 'super_admin' ? 'Super admin' : 'Operator') + '</td><td>' + escape(utc(entry.changedAt)) + '</td><td class="mono">' + escape(entry.actor) + '</td></tr>').join('') +
+      '</td><td>' + (entry.role === 'super_admin' ? 'Super admin' : 'Operator') + '</td><td>' + escape(utc(entry.changedAt)) + '</td><td class="mono">' + escape(entry.actor) + '</td><td>' + escape(entry.reason ?? '') + '</td></tr>').join('') +
     '</tbody></table></div><p class="muted">By shows the first 8 characters of a one-way hash, not an identity.</p>';
   return heading +
     '<section class="card" id="waiting"><div class="split"><h2>Waiting</h2><span class="badge ' + (waiting.length ? '' : 'ok') + '">' +
     (waiting.length ? waiting.length + (waiting.length === 1 ? ' request' : ' requests') : 'None waiting') + '</span></div>' +
-    '<p class="muted">Approving lets someone change the catalog, channels and checkout of this retailer. You cannot decide your own access.</p>' + table + '</section>' +
+    '<p class="muted">New shops register here after signing in. Approving lets them connect their catalog and change its channels and checkout; rejecting needs a reason they will see. You cannot decide your own access.</p>' +
+    alert(data.error) + table + '</section>' +
     '<section class="card" id="access-history"><details><summary>Decision history</summary>' + history + '</details></section>';
 }

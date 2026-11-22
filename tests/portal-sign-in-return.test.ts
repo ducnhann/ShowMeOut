@@ -12,7 +12,7 @@ test('a sign-in comes back only to a path on this portal', () => {
     assert.equal(safeNext(bad), undefined, String(bad));
 });
 
-type Remote = (pathname: string, token: string, method: string) => { status: number; body: unknown } | undefined;
+type Remote = (pathname: string, token: string, method: string, body?: unknown) => { status: number; body: unknown } | undefined;
 const portal = async (remote: Remote, created?: number) => {
   const journalPath = path.resolve('.cache/r2', randomUUID() + '.sqlite');
   const app = await retailerPortal({ origin: 'https://operator.example', middlewareOrigin: 'https://api.example', journalPath,
@@ -23,7 +23,7 @@ const portal = async (remote: Remote, created?: number) => {
         .run(createHash('sha256').update(raw).digest('hex'), 'operator', 'tok', 'csrf-fixture', Date.now() + 60000, 'op', created ?? 0);
       return reply.header('set-cookie', `__Host-smo_operator=${raw}; Path=/; Secure; HttpOnly; SameSite=Lax`).redirect('/catalog');
     }); },
-    remote: async (endpoint, token, method) => remote(endpoint.pathname, token, method) ?? (
+    remote: async (endpoint, token, method, body) => remote(endpoint.pathname, token, method, body) ?? (
       endpoint.pathname === '/admin/source' ? { status: 200, body: { state: 'connected', fields: ['secret_catalog_column'] } } :
       endpoint.pathname === '/admin/imports' ? { status: 200, body: { catalog: null, imports: [], jobs: [], quarantine: [] } } :
       endpoint.pathname === '/admin/mappings' ? { status: 200, body: { mappings: [] } } : { status: 403, body: { error: 'insufficient_scope' } }) });
@@ -103,5 +103,25 @@ test('the real sign-in keeps a safe place to come back to, and drops any other',
     const journal = new CommerceJournal(journalPath);
     try { assert.deepEqual(journal.db.prepare('SELECT next FROM logins ORDER BY rowid').all().map(row => row.next), ['/catalog#approval', null, null]); }
     finally { journal.close(); }
+  } finally { await app.close(); }
+});
+
+test('the registration form sends every shop detail, and a form that is not valid comes back to it with the reason', async () => {
+  const sent: unknown[] = [];
+  const { app, signIn, post } = await portal((pathname, _token, method, body) => pathname === '/admin/access/request' && method === 'POST'
+    ? (sent.push(body), { status: 200, body: { access: null } }) : undefined);
+  try {
+    const cookie = await signIn();
+    const shop = { shopName: 'Saigon Street Style', contactName: 'Lan Nguyen', email: 'owner@shop.example', phone: '0901 234 567' };
+    const ok = await post('access-request', cookie, shop);
+    assert.equal(ok.headers.location, '/access'); assert.deepEqual(sent, [shop]);
+    const bad = await post('access-request', cookie, { ...shop, email: 'not-an-email' });
+    assert.equal(bad.statusCode, 303); assert.equal(bad.headers.location, '/access?error=invalid_input#register'); assert.equal(sent.length, 1);
+    const missing = await post('access-request', cookie, { shopName: 'X' });
+    assert.equal(missing.headers.location, '/access?error=invalid_input#register');
+    // A wrong CSRF token stays a plain refusal, never a friendly redirect.
+    const forged = await app.inject({ method: 'POST', url: '/actions/access-request', headers: { host: 'operator.example', origin: 'https://operator.example',
+      'content-type': 'application/x-www-form-urlencoded', cookie }, payload: new URLSearchParams({ csrf: 'wrong', ...shop }).toString() });
+    assert.equal(forged.statusCode, 403);
   } finally { await app.close(); }
 });

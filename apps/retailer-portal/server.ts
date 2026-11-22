@@ -28,7 +28,7 @@ const ordersSchema=z.object({synthetic:z.literal(true),days:z.union([z.literal(7
   uncertain:z.array(z.object({id:z.string().uuid(),state:z.enum(['executing','unknown_outcome']),channel:channelSchema,dispatched_at:isoSchema}).strict()).max(100),uncertainTruncated:z.boolean(),
   failedCheckouts:z.array(z.object({error:z.string().regex(/^[a-z][a-z0-9_]{0,119}$/),channel:channelSchema,count:z.number().int().positive(),last_at:isoSchema}).strict()).max(50).default([])}).strict();
 export type Orders=z.infer<typeof ordersSchema>;
-const historySchema=z.object({history:z.array(z.object({subject:z.string().max(200),state:z.string().max(20),role:z.string().max(20),actor:z.string().max(64),changedAt:z.string()}).strict()).max(50)}).strict();
+const historySchema=z.object({history:z.array(z.object({subject:z.string().max(200),state:z.string().max(20),role:z.string().max(20),actor:z.string().max(64),changedAt:z.string(),reason:z.string().max(300).optional()}).strict()).max(50)}).strict();
 const storePoliciesSchema=z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policies:StorePoliciesSchema}).strict(),z.object({state:z.literal('not_configured')}).strict()]);
 export async function retailerPortal(options:{origin:string;middlewareOrigin:string;login:Omit<LoginConfig,'origin'|'scopes'|'returnPath'|'namespace'>;journalPath?:string;
   registerLogin?:typeof registerClientLogin;remote?:(endpoint:URL,token:string,method:'GET'|'POST'|'PUT',body?:unknown)=>Promise<{status:number;body:unknown}>}) {
@@ -83,8 +83,9 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const superAdmin=self.access?.role==='super_admin'&&self.access.state==='approved';
     const operators=superAdmin?AccessListSchema.parse(await call(session.accessToken,'/admin/operators')).operators:undefined;
     const history=superAdmin?historySchema.parse(await call(session.accessToken,'/admin/operators/history')).history:undefined;
+    const error=z.object({error:z.string().regex(/^[a-z_]{1,80}$/).optional()}).catch({}).parse(request.query).error;
     return reply.type('text/html').send(portalPage('/access',session,load(session.owner),{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,
-      {self:self.access,subject:self.subject,...(operators?{operators}:{}),...(history?{history}:{})},{role:superAdmin?'super_admin':'operator'}));
+      {self:self.access,subject:self.subject,...(operators?{operators}:{}),...(history?{history}:{}),...(error?{error}:{})},{role:superAdmin?'super_admin':'operator'}));
   });
   // Signed out: no workspace page and no tab is shown, only the way back in.
   app.get('/signed-out',async(request,reply)=>{
@@ -152,7 +153,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   // Store policy text is longer than other form fields; URL-encoded Vietnamese text takes up to nine bytes per character.
   app.post('/actions/:action',{bodyLimit:131072},async(request,reply)=>{
     const action=z.enum(['preview','approve','import','checkout-policy','channels','store-policies','access-request','access-decide','seller-state','product-state']).parse((request.params as {action:string}).action);
-    const body=z.record(z.string(),z.string().max(action==='store-policies'?storePolicyLimits.shipping*2:200)).parse(request.body);
+    const body=z.record(z.string(),z.string().max(action==='store-policies'?storePolicyLimits.shipping*2:action==='access-decide'?300:200)).parse(request.body);
     const session=requireClientSession(journal,request,body.csrf,'operator');
     if(busy.has(session.owner))throw new AppError('action_in_progress',409);
     busy.add(session.owner);
@@ -181,13 +182,16 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
         return reply.redirect('/platform/catalog#products');
       }
       if(action==='access-request'){
-        const form=z.object({csrf:z.string(),email:z.string().max(254)}).strict().parse(body);
-        await call(session.accessToken,'/admin/access/request','POST',form.email.trim()?{email:form.email.trim()}:{});
+        // Registering a new shop: every field is needed so the super admin can tell who is asking and reach them.
+        const form=z.object({csrf:z.string(),shopName:z.string().trim().min(2).max(120),contactName:z.string().trim().min(2).max(100),
+          email:z.string().trim().email().max(254),phone:z.string().trim().regex(/^\+?[0-9 .()-]{7,20}$/)}).strict().parse(body);
+        await call(session.accessToken,'/admin/access/request','POST',{shopName:form.shopName,contactName:form.contactName,email:form.email,phone:form.phone});
         return reply.redirect('/access');
       }
       if(action==='access-decide'){
-        const form=z.object({csrf:z.string(),subject:z.string().min(1).max(200),state:z.enum(['approved','revoked'])}).strict().parse(body);
-        await call(session.accessToken,'/admin/operators','PUT',{subject:form.subject,state:form.state});
+        const form=z.object({csrf:z.string(),subject:z.string().min(1).max(200),state:z.enum(['approved','revoked','rejected']),reason:z.string().trim().max(300).optional()}).strict().parse(body);
+        if(form.state==='rejected'&&!form.reason)throw new AppError('reason_required',400);
+        await call(session.accessToken,'/admin/operators','PUT',{subject:form.subject,state:form.state,...(form.reason?{reason:form.reason}:{})});
         return reply.redirect('/access#waiting');
       }
       if(action==='store-policies'){
@@ -248,6 +252,9 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       journal.db.prepare('DELETE FROM sessions WHERE id=?').run(current.id);
       return reply.header('set-cookie','__Host-smo_operator=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0').redirect(signInAgain(returnFor(request.url)),303);
     }
+    // A registration or a decision that could not be saved goes back to its own form on the access page, with the reason.
+    const accessForm=/^\/actions\/access-(request|decide)$/.exec(request.url.split('?')[0]!)?.[1];
+    if(current&&accessForm&&code!=='csrf_denied')return reply.redirect('/access?error='+encodeURIComponent(code)+(accessForm==='request'?'#register':'#waiting'),303);
     // A super admin who sends a retailer form is sent to the platform, never shown the shop's catalog connection page.
     if(current&&code==='retailer_action_only')return reply.redirect('/platform',303);
     // Without a session (signed out, or a sign-out whose session already expired) nothing of the workspace is shown.

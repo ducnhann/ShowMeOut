@@ -3,20 +3,23 @@ import assert from 'node:assert/strict';
 import { portalFixture } from './fixtures/retailer-portal.ts';
 import { portalPage } from '../apps/retailer-portal/view.ts';
 
-const row = (subject: string, role: 'operator' | 'super_admin', state: 'pending' | 'approved' | 'revoked', email: string | null = null) =>
+const row = (subject: string, role: 'operator' | 'super_admin', state: 'pending' | 'approved' | 'revoked' | 'rejected', email: string | null = null) =>
   ({ subject, email, role, state, requestedAt: '2026-11-15T09:00:00.000Z', decidedAt: null });
 const page = (access: Parameters<typeof portalPage>[14]) =>
   portalPage('/access', undefined, {}, { state: 'connected', fields: [] }, undefined, [], undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, access);
 
-test('an operator who is not approved sees their own standing and one way to ask, never the workspace', () => {
+test('an operator who is not approved sees their own standing and one way to register a shop, never the workspace', () => {
   const fresh = page({ subject: 'auth0|new', self: null });
-  assert.match(fresh, /<h1>Ask for access<\/h1>/); assert.match(fresh, /action="\/actions\/access-request"/);
-  assert.match(fresh, /auth0\|new/); assert.match(fresh, /You have not asked for access yet\./);
+  assert.match(fresh, /<h1>Register your shop<\/h1>/); assert.match(fresh, /action="\/actions\/access-request"/);
+  assert.match(fresh, /auth0\|new/); assert.match(fresh, /You have not registered a shop yet\./);
+  for (const name of ['shopName', 'contactName', 'email', 'phone']) assert.match(fresh, new RegExp('<input name="' + name + '" required'));
+  assert.match(fresh, /<li aria-current="step" class="on">2 Register your shop<\/li>/);
   const pending = page({ subject: 'auth0|new', self: row('auth0|new', 'operator', 'pending', 'new@retailer.example') });
   assert.match(pending, /<h1>Waiting for approval<\/h1>/); assert.match(pending, /new@retailer\.example/);
   assert(!pending.includes('action="/actions/access-request"'), 'asking twice is not offered');
   const revoked = page({ subject: 'auth0|new', self: row('auth0|new', 'operator', 'revoked') });
   assert.match(revoked, /<h1>Access revoked<\/h1>/); assert.match(revoked, /ask them directly/);
+  assert(!revoked.includes('action="/actions/access-request"'), 'a revocation cannot be undone by registering again');
   // An approved operator who is not a super admin sees the same page about themselves, not the list.
   const approved = page({ subject: 'auth0|new', self: row('auth0|new', 'operator', 'approved') });
   assert(!approved.includes('Who may use this workspace'));
@@ -61,5 +64,64 @@ test('the portal shows the access page from the middleware and decides through i
     // That decision is what the middleware now reports for them.
     const theirs = await fetch(new URL('/admin/access', f.apiOrigin), { headers: { authorization: 'Bearer ' + f.foreignToken } });
     assert.equal(((await theirs.json()) as any).access.state, 'approved');
+  } finally { await f.close(); }
+});
+
+const shopRow = (state: 'pending' | 'approved' | 'rejected', reason?: string) => ({ ...row('auth0|shop', 'operator', state, 'owner@shop.example'),
+  shopName: 'Saigon Street Style', contactName: 'Lan Nguyen', phone: '0901 234 567', ...(reason ? { reason } : {}) });
+
+test('a new shop registers with its details, sees a rejection reason and can fix it, and once approved is sent to connect its catalog', () => {
+  const pending = page({ subject: 'auth0|shop', self: shopRow('pending') });
+  assert.match(pending, /Saigon Street Style/); assert.match(pending, /Lan Nguyen/); assert.match(pending, /0901 234 567/);
+  assert.match(pending, /<li aria-current="step" class="on">3 Approval by ShowMeOut<\/li>/);
+  assert(!pending.includes('action="/actions/access-request"'));
+  const rejected = page({ subject: 'auth0|shop', self: shopRow('rejected', 'Phone number does not answer') });
+  assert.match(rejected, /<h1>Registration rejected<\/h1>/); assert.match(rejected, /<strong>Reason:<\/strong> Phone number does not answer/);
+  assert.match(rejected, /Fix and send again/); assert.match(rejected, /name="shopName" required[^>]*value="Saigon Street Style"/);
+  const approved = page({ subject: 'auth0|shop', self: shopRow('approved') });
+  assert.match(approved, /<h1>Your shop is approved<\/h1>/); assert.match(approved, /<a class="button" href="\/catalog">Connect your catalog<\/a>/);
+  const failed = page({ subject: 'auth0|new', self: null, error: 'invalid_input' });
+  assert.match(failed, /role="alert"[^>]*>Check the fields/);
+});
+
+test('the super admin sees each new shop\'s details and rejects only with a reason', () => {
+  const html = page({ subject: 'auth0|boss', self: row('auth0|boss', 'super_admin', 'approved'), operators: [row('auth0|boss', 'super_admin', 'approved'), shopRow('pending')],
+    history: [{ subject: 'auth0|old', state: 'rejected', role: 'operator', actor: 'abc12345', changedAt: '2026-11-15T08:00:00.000Z', reason: 'Not a real shop' }] });
+  assert.match(html, /<strong>Saigon Street Style<\/strong><br><span class="muted">Lan Nguyen<\/span><br><span class="muted">0901 234 567<\/span>/);
+  assert.match(html, /value="rejected"><input name="reason" required maxlength="300" aria-label="Reason for rejecting Saigon Street Style"/);
+  assert.match(html, /Rejected[\s\S]*?Not a real shop/);
+});
+
+test('registration through the portal: the super admin rejects with a reason, the shop sends it again, then it is approved', { timeout: 180000 }, async () => {
+  const f = await portalFixture('https://operator.example', undefined, { superAdminSubjects: ['operator'] });
+  try {
+    const cookie = String((await f.portal!.inject({ url: '/login', headers: { host: 'operator.example' } })).headers['set-cookie']).split(';')[0]!;
+    const headers = { host: 'operator.example', cookie };
+    const register = (body: Record<string, string>) => fetch(new URL('/admin/access/request', f.apiOrigin), { method: 'POST',
+      headers: { authorization: 'Bearer ' + f.foreignToken, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const mine = async () => ((await (await fetch(new URL('/admin/access', f.apiOrigin), { headers: { authorization: 'Bearer ' + f.foreignToken } })).json()) as any).access;
+    const shop = { shopName: 'Saigon Street Style', contactName: 'Lan Nguyen', email: 'owner@shop.example', phone: '0901 234 567' };
+    assert.equal((await register({ ...shop, phone: 'call me' })).status, 400);
+    assert.equal((await register(shop)).status, 200);
+    const waiting = await f.portal!.inject({ url: '/access', headers });
+    assert.match(waiting.body, /Saigon Street Style/); assert.match(waiting.body, /1 request/);
+    const decide = (fields: Record<string, string>) => f.portal!.inject({ method: 'POST', url: '/actions/access-decide',
+      headers: { ...headers, origin: 'https://operator.example', 'content-type': 'application/x-www-form-urlencoded' }, payload: new URLSearchParams({ csrf: f.csrf, ...fields }).toString() });
+    // A rejection without a reason goes back to the list and says why.
+    const bare = await decide({ subject: 'foreign', state: 'rejected' });
+    assert.equal(bare.headers.location, '/access?error=reason_required#waiting');
+    assert.match((await f.portal!.inject({ url: '/access?error=reason_required', headers })).body, /Write a reason/);
+    assert.equal((await decide({ subject: 'foreign', state: 'rejected', reason: 'Phone number does not answer' })).headers.location, '/access#waiting');
+    assert.deepEqual({ state: (await mine()).state, reason: (await mine()).reason }, { state: 'rejected', reason: 'Phone number does not answer' });
+    // Fixed and sent again: back in the queue, the old reason gone.
+    assert.equal((await register({ ...shop, phone: '0909 999 888' })).status, 200);
+    const again = await mine(); assert.equal(again.state, 'pending'); assert.equal(again.phone, '0909 999 888'); assert.equal(again.reason, undefined);
+    assert.equal((await decide({ subject: 'foreign', state: 'approved' })).headers.location, '/access#waiting');
+    assert.equal((await mine()).state, 'approved');
+    // An approved shop cannot be "rejected" (that answers applications only), and registering again changes nothing.
+    assert.equal((await decide({ subject: 'foreign', state: 'rejected', reason: 'late' })).headers.location, '/access?error=only_pending_can_be_rejected#waiting');
+    await register({ ...shop, shopName: 'Another name' }); assert.equal((await mine()).shopName, 'Saigon Street Style');
+    const history = await f.portal!.inject({ url: '/access', headers });
+    assert.match(history.body, /Phone number does not answer/);
   } finally { await f.close(); }
 });

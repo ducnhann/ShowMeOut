@@ -120,11 +120,15 @@ Văn bản này hiện ở **trang checkout của shop**, trước khi khách x�
 
 Trang duy nhất mà người **chưa được duyệt** cũng mở được.
 
-- Người mới đăng nhập → thấy nút **Ask for access** (có thể để lại email) → trạng thái *Waiting for approval*.
-- **Super admin** thấy bảng tất cả mọi người: subject Auth0, email, vai trò, trạng thái, thời điểm xin quyền, kèm nút **Approve** / **Revoke**.
+- **Đăng ký shop mới** đi theo 4 bước, hiện ngay trên trang: 1 Sign in → 2 Register your shop → 3 Approval by ShowMeOut → 4 Connect your catalog.
+- Người mới đăng nhập → điền form **Register your shop** (tên shop, người liên hệ, email, số điện thoại, đều bắt buộc) → trạng thái *Waiting for approval*. Form thiếu hoặc sai sẽ quay lại đúng form kèm lý do.
+- **Super admin** thấy bảng tất cả mọi người: subject Auth0, thông tin shop, email, vai trò, trạng thái, thời điểm gửi, kèm nút **Approve** / **Reject** (bắt buộc ghi lý do) cho hồ sơ đang chờ và **Revoke** cho người đã được duyệt.
+- Shop bị **Reject** thấy lý do, sửa form rồi **Send again**: hồ sơ quay lại hàng chờ. Người bị **Revoke** thì gửi lại không có tác dụng.
+- Được duyệt → trang hiện **Connect your catalog**, dẫn thẳng vào Catalog connection (Preview, Approve, Import, Status).
 - Không ai tự duyệt chính mình (hàng của bạn không có nút).
 - **Revoke** có hiệu lực ngay ở request kế tiếp, không cần khởi động lại.
 - Mọi quyết định được ghi vào **Decision history**, người quyết định lưu dưới dạng mã băm 8 ký tự.
+- Phiên đăng nhập hết hạn (hoặc middleware không còn nhận token): portal tự chuyển sang **Sign in** rồi quay lại đúng trang, hoặc đúng bước của Catalog connection nếu đang gửi form. Bản nháp Preview/Approve được giữ theo tài khoản; riêng các ô vừa gõ trong lần Preview bị hết phiên thì phải nhập lại.
 
 Super admin được chỉ định bằng biến `AUTH_SUPER_ADMIN_SUBJECTS` trong `.env`; các subject trong `AUTH_OPERATOR_SUBJECTS` được tạo sẵn ở trạng thái đã duyệt (vai trò operator thường).
 
