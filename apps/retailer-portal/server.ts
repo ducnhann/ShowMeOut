@@ -6,7 +6,7 @@ import { MappingSchema } from '../../packages/contracts/catalog.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { requestUcpJson } from '../../packages/contracts/ucp/remote.ts';
 import { CommerceJournal } from '../demo-client/journal.ts';
-import { clientSession, registerClientLogin, requireClientSession, type LoginConfig } from '../demo-client/auth.ts';
+import { clientSession, registerClientLogin, requireClientSession, safeNext, type LoginConfig } from '../demo-client/auth.ts';
 import { portalPage, type PlatformPageData, type PortalState } from './view.ts';
 import {loadOperations,type OperationsData} from './operations-view.ts';
 import {AuditSchema,PlatformProductsSchema,PlatformSellersSchema,QualitySchema} from '../api/platform-admin.ts';
@@ -66,11 +66,19 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   };
   const save=(owner:string,state:PortalState)=>journal.db.prepare('INSERT INTO portal_drafts VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET state=excluded.state').run(owner,JSON.stringify(state));
   const busy=new Set<string>();
+  // A session ended (its time ran out, or the middleware no longer accepts its token): sign in again and come back to the same
+  // page, or to the step of the form that was sent. Drafts are kept per operator, so Preview, Approve and Import resume where they were.
+  const hadSession=(request:{headers:{cookie?:string}})=>/(?:^|;\s*)__Host-smo_operator=/.test(request.headers.cookie??'');
+  const signInAgain=(next:string)=>'/login?next='+encodeURIComponent(next);
+  const actionReturn:Record<string,string>={preview:'/catalog',approve:'/catalog#preview',import:'/catalog#approval','checkout-policy':'/checkout#checkout-settings',
+    channels:'/channels#channel-settings','store-policies':'/policies#store-policies','access-request':'/access','access-decide':'/access#waiting',
+    'seller-state':'/platform#retailers','product-state':'/platform/catalog#products'};
+  const returnFor=(url:string)=>{const path=url.split('?')[0]!;const action=/^\/actions\/([a-z-]+)$/.exec(path)?.[1];return action?actionReturn[action]??'/':safeNext(path)??'/';};
   // The one page an operator who is not approved yet may open: their own standing, and, for a super admin, everyone else's.
   const accessSchema=z.object({subject:z.string().min(1).max(200),access:AccessSchema.nullable()}).strict();
   app.get('/access',async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
-    if(!session)return reply.redirect('/signed-out');
+    if(!session)return reply.redirect(hadSession(request)?signInAgain(returnFor(request.url)):'/signed-out');
     const self=accessSchema.parse(await call(session.accessToken,'/admin/access'));
     const superAdmin=self.access?.role==='super_admin'&&self.access.state==='approved';
     const operators=superAdmin?AccessListSchema.parse(await call(session.accessToken,'/admin/operators')).operators:undefined;
@@ -81,14 +89,20 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   // Signed out: no workspace page and no tab is shown, only the way back in.
   app.get('/signed-out',async(request,reply)=>{
     if(clientSession(journal,request,'operator'))return reply.redirect('/');
-    return reply.type('text/html').send(portalPage('/signed-out',undefined,{},{state:'unavailable',fields:[]}));
+    const next=safeNext((request.query as {next?:unknown}|undefined)?.next);
+    return reply.type('text/html').send(portalPage('/signed-out',undefined,{},{state:'unavailable',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,next?{next}:{}));
   });
-  // The reader's role decides the workspace: an unreadable standing is treated as a retailer operator, whose pages the API guards anyway.
-  const roleOf=async(token:string)=>{try{const self=accessSchema.parse(await call(token,'/admin/access'));return self.access?.state==='approved'?self.access.role:undefined;}catch{return undefined;}};
+  // The reader's role decides the workspace.
+  // A refusal (4xx) means no approved role; an unreachable or broken answer is an error, not "retailer": otherwise a super admin
+  // whose read failed would be shown the shop's catalog.
+  const roleOf=async(token:string)=>{
+    try{const self=accessSchema.parse(await call(token,'/admin/access'));return self.access?.state==='approved'?self.access.role:undefined;}
+    catch(error){if(error instanceof AppError&&error.status>=400&&error.status<500)return undefined;throw error;}
+  };
   // The ShowMeOut super admin's own pages. A retailer operator who opens one is sent to their own workspace.
   for(const route of ['/platform','/platform/catalog','/platform/orders','/platform/health','/platform/audit'])app.get(route,async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
-    if(!session)return reply.redirect('/signed-out');
+    if(!session)return reply.redirect(hadSession(request)?signInAgain(returnFor(request.url)):'/signed-out');
     if(await roleOf(session.accessToken)!=='super_admin')return reply.redirect('/');
     const optional=async<T>(path:string,schema:z.ZodType<T>):Promise<T|undefined>=>{try{return schema.parse(await call(session.accessToken,path));}catch{return undefined;}};
     const platform:PlatformPageData={role:'super_admin'};
@@ -116,7 +130,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   app.get('/operations',async(_request,reply)=>reply.redirect('/platform/health'));
   for(const route of ['/','/catalog','/imports','/orders','/checkout','/channels','/policies'])app.get(route,async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
-    if(!session)return reply.redirect('/signed-out');
+    if(!session)return reply.redirect(hadSession(request)?signInAgain(returnFor(request.url)):'/signed-out');
     // The super admin runs the platform, not a shop: none of the retailer's pages or actions are theirs.
     if(await roleOf(session.accessToken)==='super_admin')return reply.redirect('/platform');
     // Every page verifies backend operator authorization.
@@ -225,8 +239,19 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const status=error instanceof AppError?error.status:code==='csrf_denied'?403:code==='sign_in_required'?401:code==='invalid_input'?400:502;
     // Someone who signed in but has not been approved is not an error: send them to the page that explains it and lets them ask.
     if(code==='operator_not_bound'&&request.method==='GET'&&!request.url.startsWith('/access'))return reply.redirect('/access');
+    const current=clientSession(journal,request,'operator');
+    // The session ended before this request: sign in again and come back to this page or step (not for /logout, already done).
+    if(!current&&code==='sign_in_required'&&request.url!=='/logout')return reply.redirect(signInAgain(returnFor(request.url)),303);
+    // The middleware no longer accepts this session's token: drop it and sign in again. A session that only just began goes to the
+    // error page instead, so a token the middleware never accepts cannot send the operator round the sign-in page for ever.
+    if(current&&status===401&&Date.now()-(current.created??0)>60000){
+      journal.db.prepare('DELETE FROM sessions WHERE id=?').run(current.id);
+      return reply.header('set-cookie','__Host-smo_operator=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0').redirect(signInAgain(returnFor(request.url)),303);
+    }
+    // A super admin who sends a retailer form is sent to the platform, never shown the shop's catalog connection page.
+    if(current&&code==='retailer_action_only')return reply.redirect('/platform',303);
     // Without a session (signed out, or a sign-out whose session already expired) nothing of the workspace is shown.
-    if(!clientSession(journal,request,'operator'))return reply.code(code==='sign_in_required'||request.url==='/logout'?200:status).type('text/html').send(portalPage('/signed-out',undefined,{},{state:'unavailable',fields:[]}));
+    if(!current)return reply.code(code==='sign_in_required'||request.url==='/logout'?200:status).type('text/html').send(portalPage('/signed-out',undefined,{},{state:'unavailable',fields:[]}));
     const failedAction=/^\/actions\/(preview|approve|import)$/.exec(request.url)?.[1] as 'preview'|'approve'|'import'|undefined;
     const session=failedAction?clientSession(journal,request,'operator'):undefined;
     if(failedAction&&session){
