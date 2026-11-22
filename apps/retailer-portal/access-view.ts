@@ -43,7 +43,7 @@ export function pendingAccessView(data: AccessPageData, csrf: string) {
       : state === 'pending'
         ? '<section class="card" id="register"><p role="status">Your registration is with the ShowMeOut super admin. This page shows the answer once it is decided; nothing else is open to you until then.</p></section>'
         : state === 'approved'
-          ? '<section class="card" id="register"><h2>Next: connect your catalog</h2><p>Point ShowMeOut at your product data, preview the mapping, approve it and import. Your shop is shown to shoppers once a catalog is accepted.</p><a class="button" href="/catalog">Connect your catalog</a></section>'
+          ? '<section class="card" id="register"><h2>Next: connect your catalog</h2><p>Map and import the catalog this workspace is connected to: preview the mapping, approve it and import. Products are shown to shoppers once a catalog is accepted.</p><a class="button" href="/catalog">Connect your catalog</a></section>'
           : '<section class="card" id="register"><p role="status">A super admin revoked this access. Sending again changes nothing: ask them directly.</p></section>';
   return heading + steps + you + next;
 }
@@ -80,7 +80,7 @@ export function accessView(data: AccessPageData, csrf: string) {
   return heading +
     '<section class="card" id="waiting"><div class="split"><h2>Waiting</h2><span class="badge ' + (waiting.length ? '' : 'ok') + '">' +
     (waiting.length ? waiting.length + (waiting.length === 1 ? ' request' : ' requests') : 'None waiting') + '</span></div>' +
-    '<p class="muted">New shops register here after signing in. Approving lets them connect their catalog and change its channels and checkout; rejecting needs a reason they will see. You cannot decide your own access.</p>' +
+    '<p class="muted">New shops register here after signing in. Approving gives that person full control of this retailer workspace: its catalog import, AI channels, checkout and store policies. Rejecting needs a reason they will see. You cannot decide your own access.</p>' +
     alert(data.error) + table + '</section>' +
     '<section class="card" id="access-history"><details><summary>Decision history</summary>' + history + '</details></section>';
 }
