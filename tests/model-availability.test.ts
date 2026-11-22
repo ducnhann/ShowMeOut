@@ -98,6 +98,9 @@ test('a slow model gives up inside its budget rather than retrying for the sum o
     });
   }) as unknown as typeof fetch;
   const started = Date.now();
+  // AbortSignal.timeout's timer does not keep Node alive, and the fake fetch holds nothing else open: without this the test
+  // process can run out of work and end before the timeout fires (seen on the Linux CI runner).
+  const keepAlive = setInterval(() => {}, 1000);
   try {
     const error = await gemini([{ role: 'user', parts: [{ text: 'tìm áo' }] }], false).then(() => undefined, (thrown: unknown) => thrown);
     const elapsed = Date.now() - started;
@@ -105,7 +108,7 @@ test('a slow model gives up inside its budget rather than retrying for the sum o
     assert.equal(error.reason, 'busy');
     assert(elapsed < 4000, `gave up after ${elapsed}ms, which is past its budget`);
     assert(calls >= 1);
-  } finally { globalThis.fetch = original; delete process.env.GEMINI_BUDGET_MS; }
+  } finally { clearInterval(keepAlive); globalThis.fetch = original; delete process.env.GEMINI_BUDGET_MS; }
 });
 
 test('the quota and retry readers only claim a daily limit when the report says so', () => {
