@@ -36,9 +36,11 @@ const when = (value: unknown) => value ? new Date(String(value)).toISOString() :
 
 export async function platformSellers(pool: Pool, scope: Scope) {
   return scoped(pool, scope, async db => {
-    // Shops known from the accepted catalog, plus any shop a decision names that has no offer right now.
-    const rows = (await db.query(`WITH offers AS (SELECT item->'seller'->>'id' AS id,max(item->'seller'->>'name') AS name,count(DISTINCT product_id)::int AS products,count(*)::int AS offers
-        FROM variants WHERE tombstone_revision IS NULL AND item->'seller'->>'id' IS NOT NULL GROUP BY 1)
+    // Shops known from the accepted catalog, approved registered shops (which may have no offer yet), plus any shop a decision names.
+    const rows = (await db.query(`WITH feed AS (SELECT item->'seller'->>'id' AS id,max(item->'seller'->>'name') AS name,count(DISTINCT product_id)::int AS products,count(*)::int AS offers
+        FROM variants WHERE tombstone_revision IS NULL AND item->'seller'->>'id' IS NOT NULL GROUP BY 1),
+      offers AS (SELECT coalesce(f.id,r.seller_id) AS id,coalesce(f.name,r.name) AS name,coalesce(f.products,0) AS products,coalesce(f.offers,0) AS offers
+        FROM feed f FULL JOIN (SELECT seller_id,name FROM shops WHERE state='active') r ON r.seller_id=f.id)
       SELECT coalesce(o.id,s.seller_id) AS id,coalesce(o.name,s.seller_id) AS name,coalesce(o.products,0) AS products,coalesce(o.offers,0) AS offers,
         coalesce(s.state,'active') AS state,s.reason,s.changed_at FROM offers o FULL JOIN seller_states s ON s.seller_id=o.id ORDER BY 2,1 LIMIT 200`)).rows;
     return PlatformSellersSchema.parse({ sellers: rows.map(row => ({ id: String(row.id), name: String(row.name), products: row.products, offers: row.offers,
@@ -134,7 +136,7 @@ export async function auditLog(pool: Pool, scope: Scope) {
   });
 }
 
-export const PLATFORM_READ_ROUTES = ['/admin/platform/sellers', '/admin/platform/products', '/admin/platform/quality', '/admin/platform/audit'];
+export const PLATFORM_READ_ROUTES = ['/admin/platform/sellers', '/admin/platform/products', '/admin/platform/quality', '/admin/platform/audit', '/admin/platform/shops'];
 export function registerPlatformAdmin(app: FastifyInstance, pool: Pool, scope: Scope, superAdmin: (request: FastifyRequest) => Principal) {
   const label = (principal: Principal) => `${principal.client}:${principal.subject}`;
   app.get('/admin/platform/sellers', async request => { superAdmin(request); z.object({}).strict().parse(request.query); return platformSellers(pool, scope); });

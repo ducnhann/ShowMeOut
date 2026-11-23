@@ -13,6 +13,7 @@ import { approveMapping, catalogCategories, catalogImageOrigins, getCatalogItem,
 import { scoped } from './db.ts';
 import { enqueueImport } from '../worker/jobs.ts';
 import type { Principal } from './auth.ts';
+import { registerShop, registerShops } from './shops.ts';
 import { decideOperator, listOperators, operatorAccess, operatorHistory, requestAccess, RegistrationSchema, seedOperators, type Access } from './operators.ts';
 import { registerUcp, type UcpConfig } from './ucp.ts';
 import { registerMcpCommerce } from './mcp-commerce.ts';
@@ -237,6 +238,9 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   });
   app.post('/admin/access/request', async request => {
     const principal = adminPrincipal(request);
+    // A registration that names a shop code registers a new shop ("Become a seller"); the older form only asks for access.
+    const body = request.body && typeof request.body === 'object' && 'shopCode' in request.body ? request.body : undefined;
+    if (body) { await registerShop(pool, config.scope, principal.subject, body); return { access: await operatorAccess(pool, config.scope, principal.subject) }; }
     return { access: await requestAccess(pool, config.scope, principal.subject, RegistrationSchema.parse(request.body ?? {})) };
   });
   app.get('/admin/operators', async request => {
@@ -254,6 +258,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     return { access: await decideOperator(pool, config.scope, request.body, { subject: principal.subject, label: `${principal.client}:${principal.subject}` }) };
   });
   registerPlatformAdmin(app,pool,config.scope,superAdminPrincipal);
+  registerShops(app,pool,config.scope,superAdminPrincipal);
   registerRetailerAdmin(app,pool,config.scope,adminPrincipal,config.catalogSource,config.checkoutPolicy,config.storePolicies);
   app.route({ method: ['GET','POST','DELETE'], url: '/mcp', handler: async (request, reply) => {
     // The server version names the view too, for hosts that key their cached views by server version rather than by URI.
