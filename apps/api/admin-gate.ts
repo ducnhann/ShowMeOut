@@ -18,9 +18,9 @@ export const ADMIN_ROUTES: Record<string, Kind[]> = {
   // Scoped to the shop for a shop operator (orders, sales and store policies of that shop only; an empty catalog until P3).
   'GET /admin/orders': ALL, 'GET /admin/sales': ALL, 'GET /admin/store-policies': ALL, 'PUT /admin/store-policies': ['shop', 'staff'],
   'GET /admin/source': ALL, 'GET /admin/imports': ALL, 'GET /admin/mappings': ALL,
-  // The shared catalog feed and its imports.
-  'POST /admin/source/preview': RETAILER, 'POST /admin/mappings/preview': RETAILER, 'POST /admin/mappings': RETAILER, 'POST /admin/imports': RETAILER,
-  'GET /admin/mappings/:id': RETAILER_READ, 'GET /admin/imports/:id': RETAILER_READ,
+  // Catalog connection: each source's own (a shop its own source, mappings and imports; the retailer's staff the shared feed).
+  'POST /admin/source/preview': ['shop', 'staff'], 'POST /admin/mappings/preview': ['shop', 'staff'], 'POST /admin/mappings': ['shop', 'staff'], 'POST /admin/imports': ['shop', 'staff'],
+  'GET /admin/mappings/:id': ALL, 'GET /admin/imports/:id': ALL,
   // Settings shared by every shop of this retailer.
   'GET /admin/channels': RETAILER_READ, 'GET /admin/channels/history': RETAILER_READ, 'PUT /admin/channels': RETAILER,
   'GET /admin/checkout-policy': RETAILER_READ, 'PUT /admin/checkout-policy': RETAILER,

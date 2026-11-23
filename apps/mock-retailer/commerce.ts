@@ -48,27 +48,50 @@ const discounts = (codes: string[], lines: FactLine[]) => {
 };
 const sourceItems = async (db: PoolClient) => (await db.query('SELECT items FROM snapshots ORDER BY revision DESC LIMIT 1')).rows[0]?.items as SourceItem[] | undefined;
 const sellerOf = (item: SourceItem | undefined): Seller => item?.nguoi_ban ? { id: item.nguoi_ban.ma, name: item.nguoi_ban.ten } : defaultSeller;
+// Registered shops keep their products in their own databases. ShowMeOut names a shop's offer "<variant>@<shop>" (apps/api/catalog.ts),
+// so a line of that shop is priced from that shop's own database, at that shop's price and stock, and sold under that shop's name.
+export type ShopCatalog = { name: string; items: () => Promise<SourceItem[] | undefined> };
+let shopCatalogs: Record<string, ShopCatalog> = {};
+export function useShopCatalogs(value: Record<string, ShopCatalog>) { shopCatalogs = value; }
+const SHOP_OFFER = /^(.+)@([a-z0-9][a-z0-9-]{2,39})$/;
+// The source row and seller of one variant id: the shared feed's own, or a registered shop's.
+async function resolve(variantId: string, shared: () => Promise<SourceItem[] | undefined>): Promise<{ item?: SourceItem; seller: Seller } | { error: string }> {
+  const match = SHOP_OFFER.exec(variantId);
+  const shop = match ? shopCatalogs[match[2]!] : undefined;
+  if (match && shop) {
+    const items = await shop.items();
+    if (!items) return { error: 'catalog_unavailable' };
+    return { item: items.find(row => row.ma_bien_the === match[1]), seller: { id: match[2]!, name: shop.name } };
+  }
+  const items = await shared();
+  if (!items) return { error: 'catalog_unavailable' };
+  const item = items.find(row => row.ma_bien_the === variantId);
+  return { item, seller: sellerOf(item) };
+}
 // The facts of lines already in a cart, at the prices the cart holds. Unlike priceLines this does not revalidate price or stock, so
 // the lines of one seller can be looked at without another seller's stale line failing them.
 async function storedFacts(db: PoolClient, lines: { variantId: string; quantity: number; unitPrice: number }[]): Promise<{ error: string } | FactLine[]> {
-  const source = await sourceItems(db);
-  if (!source) return { error: 'catalog_unavailable' };
-  return lines.map(line => {
-    const item = source.find(row => row.ma_bien_the === line.variantId);
-    return { quantity: line.quantity, unitPrice: Number(line.unitPrice), category: mapCategory(item?.danh_muc).category, sellerId: sellerOf(item).id };
-  });
+  let shared: Promise<SourceItem[] | undefined> | undefined;
+  const facts: FactLine[] = [];
+  for (const line of lines) {
+    const found = await resolve(line.variantId, () => shared ??= sourceItems(db));
+    if ('error' in found) return found;
+    facts.push({ quantity: line.quantity, unitPrice: Number(line.unitPrice), category: mapCategory(found.item?.danh_muc).category, sellerId: found.seller.id });
+  }
+  return facts;
 }
 export async function priceLines(db: PoolClient, requested: { variantId: string; quantity: number }[]): Promise<
   { error: string } | { lines: { variantId: string; title: string; quantity: number; unitPrice: number }[]; subtotal: number; facts: FactLine[];
     sellers: Seller[] }
 > {
   if (new Set(requested.map(line => line.variantId)).size !== requested.length) return { error: 'duplicate_variant' } as const;
-  const source = await sourceItems(db);
-  if (!source) return { error: 'catalog_unavailable' } as const;
+  let shared: Promise<SourceItem[] | undefined> | undefined;
   const lines = []; const categories: (string | undefined)[] = []; const sellers: Seller[] = [];
   let subtotal = 0;
   for (const input of requested) {
-    const item = source.find(row => row.ma_bien_the === input.variantId);
+    const found = await resolve(input.variantId, () => shared ??= sourceItems(db));
+    if ('error' in found) return { error: found.error } as const;
+    const item = found.item;
     if (!item) return { error: 'variant_not_found' } as const;
     if (item.ton_kho !== 'con_hang') return { error: 'out_of_stock' } as const;
     const unitPrice = Number(item.gia_ban);
@@ -76,9 +99,10 @@ export async function priceLines(db: PoolClient, requested: { variantId: string;
     subtotal += unitPrice * input.quantity;
     if (!Number.isSafeInteger(subtotal)) return { error: 'invalid_total' } as const;
     // Offers of one product differ by seller, so the line names the seller.
-    lines.push({ variantId: item.ma_bien_the, title: item.nguoi_ban ? `${item.ten} · ${item.nguoi_ban.ten}` : item.ten, quantity: input.quantity, unitPrice });
+    const seller = found.seller;
+    lines.push({ variantId: input.variantId, title: seller.id !== defaultSeller.id ? `${item.ten} · ${seller.name}` : item.ten, quantity: input.quantity, unitPrice });
     categories.push(mapCategory(item.danh_muc).category);
-    sellers.push(sellerOf(item));
+    sellers.push(seller);
   }
   return { lines, subtotal, facts: lines.map((line, index) => ({ quantity: line.quantity, unitPrice: line.unitPrice, category: categories[index],
     sellerId: sellers[index]!.id })), sellers } as const;

@@ -18,7 +18,7 @@ const heading = (eyebrow: string, title: string, lead: string, refresh: string) 
   `<div class="heading"><div><p class="eyebrow">${eyebrow}</p><h1>${title}</h1><p class="muted">${lead}</p></div><a class="refresh" href="${refresh}">Refresh</a></div>`;
 const unavailable = (what: string) => `<section class="card"><p role="status">${what} could not be loaded.</p></section>`;
 const sellerLabel = { active: 'Active', suspended: 'Suspended', locked: 'Locked' } as const;
-const productLabel = { visible: 'Visible', hidden: 'Hidden', removed: 'Removed' } as const;
+const productLabel = { visible: 'Visible', hidden: 'Hidden', removed: 'Removed', pending_review: 'Waiting for review' } as const;
 const issueLabel: Record<string, string> = { missing_category: 'No category', unmapped_category: 'Category not in taxonomy', missing_attributes: 'Missing attributes',
   price_unusually_low: 'Price unusually low', price_unusually_high: 'Price unusually high', stale_price: 'Price snapshot expired' };
 
@@ -69,14 +69,14 @@ export function moderationView(data: ModerationData, csrf: string) {
     `<input name="reason" required maxlength="300" aria-label="Reason for ${escape(id)}" placeholder="Reason">` +
     buttons.map(([state, label, kind]) => `<button name="state" value="${state}" class="${kind}">${label}</button>`).join('') + '</form>';
   const filter = `<form method="get" action="/platform/catalog" class="window-form"><label>Search products<input name="q" maxlength="100" value="${escape(query.q)}" placeholder="Name or product id"></label>` +
-    `<label>State<select name="state">${[['', 'All'], ['visible', 'Visible'], ['hidden', 'Hidden'], ['removed', 'Removed']].map(([value, text]) => `<option value="${value}" ${value === (query.state ?? '') ? 'selected' : ''}>${text}</option>`).join('')}</select></label><button>Apply</button></form>`;
+    `<label>State<select name="state">${[['', 'All'], ['pending_review', 'Waiting for review'], ['visible', 'Visible'], ['hidden', 'Hidden'], ['removed', 'Removed']].map(([value, text]) => `<option value="${value}" ${value === (query.state ?? '') ? 'selected' : ''}>${text}</option>`).join('')}</select></label><button>Apply</button></form>`;
   const list = !products ? '<p role="status">Products could not be loaded.</p>' : !products.products.length ? '<p role="status">No product matches.</p>' :
     `<div class="table-scroll"><table class="wide"><caption>Products${products.truncated ? ' (first 200)' : ''}</caption><thead><tr><th>Product</th><th>Category</th><th>Shops</th><th>State</th><th>Action</th></tr></thead><tbody>` +
     products.products.map(product => `<tr><td><strong>${escape(product.title)}</strong><br><span class="mono">${escape(product.productId)}</span></td>` +
       `<td>${product.category ? escape(systemTaxonomy[product.category as keyof typeof systemTaxonomy]?.label ?? product.category) : '<span class="badge">none</span>'}${product.sourceCategory ? `<br><span class="muted">shop: ${escape(product.sourceCategory)}</span>` : ''}</td>` +
       `<td>${escape(product.sellers.join(', '))}<br><span class="muted">${product.offers} offers</span></td>` +
       `<td><span class="badge ${product.state === 'visible' ? 'ok' : ''}">${productLabel[product.state]}</span>${product.reason ? `<p class="muted">${escape(product.reason)} · ${utc(product.changedAt)}</p>` : ''}</td>` +
-      `<td class="row-actions stack">${product.state === 'visible' ? decide(product.productId, [['hidden', 'Hide', 'danger'], ['removed', 'Remove', 'danger']]) : decide(product.productId, [['visible', 'Restore', 'primary']])}</td></tr>`).join('') +
+      `<td class="row-actions stack">${product.state === 'visible' ? decide(product.productId, [['hidden', 'Hide', 'danger'], ['removed', 'Remove', 'danger']]) : product.state === 'pending_review' ? decide(product.productId, [['visible', 'Approve', 'primary'], ['removed', 'Reject', 'danger']]) : decide(product.productId, [['visible', 'Restore', 'primary']])}</td></tr>`).join('') +
     '</tbody></table></div>';
   const counts = quality ? Object.entries(quality.counts) : [];
   const report = !quality ? '<p role="status">The data quality report could not be loaded.</p>' :

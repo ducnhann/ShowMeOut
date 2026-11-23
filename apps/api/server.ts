@@ -11,7 +11,7 @@ import { ScopeSchema, MappingSchema, normalizeSearch, type Scope } from '../../p
 import { mergeBounds, parsePriceQuery } from '../../packages/contracts/search.ts';
 import { approveMapping, catalogCategories, catalogImageOrigins, getCatalogItem, preview, searchCatalog } from './catalog.ts';
 import { scoped } from './db.ts';
-import { enqueueImport } from '../worker/jobs.ts';
+import { enqueueImport, type ShopSources } from '../worker/jobs.ts';
 import type { Principal } from './auth.ts';
 import { joinShop, registerShop, registerShops, shopOwner } from './shops.ts';
 import { admitted, kindOf } from './admin-gate.ts';
@@ -70,6 +70,8 @@ export type ApiConfig = {
   superAdminSubjects?: string[];
   ucp?: UcpConfig;
   catalogSource?: CatalogSource;
+  // Each registered shop's own catalog source (deployment configuration, so tokens stay out of the database).
+  shopSources?: ShopSources;
   checkoutPolicy?:ReturnType<typeof retailerCheckoutPolicy>;
   storePolicies?:ReturnType<typeof retailerStorePolicies>;
   commerce?: { retailer: RetailerCommerce; buyerSubject?: string };
@@ -215,27 +217,27 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   });
   app.post('/admin/mappings', async request => {
     const principal = adminPrincipal(request);
-    return { id: await approveMapping(pool, config.scope, request.body, `${principal.client}:${principal.subject}`) };
+    return { id: await approveMapping(pool, config.scope, request.body, `${principal.client}:${principal.subject}`, shopOf(request)) };
   });
   app.post('/admin/imports', async request => {
     adminPrincipal(request);
     const body = z.object({ mappingId: z.string().uuid() }).strict().parse(request.body);
-    return { id: await enqueueImport(pool, config.scope, body.mappingId) };
+    return { id: await enqueueImport(pool, config.scope, body.mappingId, shopOf(request)) };
   });
   app.get('/admin/imports', async request => {
     adminPrincipal(request);
     z.object({}).strict().parse(request.query);
-    // A registered shop's own catalog imports come with its own source; the shared feed's imports are not theirs to read.
-    if (shopOf(request)) return { catalog: null, imports: [], jobs: [], quarantine: [], quarantineReasons: [] };
-    return scoped(pool, config.scope, async db => ({ catalog: (await db.query('SELECT generation,source_revision,activated_at FROM catalogs')).rows[0] ?? null,
-      imports: (await db.query('SELECT id,mapping_id,generation,source_revision,received,accepted,quarantined,created_at FROM imports ORDER BY created_at DESC LIMIT 20')).rows,
-      jobs: (await db.query('SELECT id,mapping_id,state,attempts,error_code,available_at FROM jobs ORDER BY available_at DESC LIMIT 20')).rows,
+    // Each source's own imports: a registered shop's, or the shared feed's for everyone else.
+    const shop = shopOf(request) ?? null;
+    return scoped(pool, config.scope, async db => ({ catalog: (shop ? await db.query('SELECT generation,source_revision,activated_at FROM shop_catalogs WHERE seller_id=$1', [shop]) : await db.query('SELECT generation,source_revision,activated_at FROM catalogs')).rows[0] ?? null,
+      imports: (await db.query('SELECT id,mapping_id,generation,source_revision,received,accepted,quarantined,created_at FROM imports WHERE seller_id IS NOT DISTINCT FROM $1 ORDER BY created_at DESC LIMIT 20', [shop])).rows,
+      jobs: (await db.query('SELECT id,mapping_id,state,attempts,error_code,available_at FROM jobs WHERE seller_id IS NOT DISTINCT FROM $1 ORDER BY available_at DESC LIMIT 20', [shop])).rows,
       quarantine: (await db.query(`SELECT q.import_id,q.source_id,q.reason FROM quarantine q
-        JOIN imports i ON (i.tenant_id,i.environment,i.id)=(q.tenant_id,q.environment,q.import_id)
-        ORDER BY i.created_at DESC,q.source_id LIMIT 100`)).rows,
+        JOIN imports i ON (i.tenant_id,i.environment,i.id)=(q.tenant_id,q.environment,q.import_id) WHERE i.seller_id IS NOT DISTINCT FROM $1
+        ORDER BY i.created_at DESC,q.source_id LIMIT 100`, [shop])).rows,
       // Complete reason counts for the latest import, independent of the record list's limit.
       quarantineReasons: (await db.query(`SELECT q.reason,count(*)::int AS count FROM quarantine q
-        WHERE q.import_id=(SELECT id FROM imports ORDER BY created_at DESC LIMIT 1) GROUP BY q.reason ORDER BY count DESC,q.reason LIMIT 50`)).rows }));
+        WHERE q.import_id=(SELECT id FROM imports WHERE seller_id IS NOT DISTINCT FROM $1 ORDER BY created_at DESC LIMIT 1) GROUP BY q.reason ORDER BY count DESC,q.reason LIMIT 50`, [shop])).rows }));
   });
   // Portal access: anyone signed in can read their own standing and ask once; only a super admin sees or decides the others.
   app.get('/admin/access', async request => {
@@ -280,7 +282,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   });
   registerPlatformAdmin(app,pool,config.scope,superAdminPrincipal);
   registerShops(app,pool,config.scope,superAdminPrincipal);
-  registerRetailerAdmin(app,pool,config.scope,adminPrincipal,config.catalogSource,config.checkoutPolicy,config.storePolicies,shopOf);
+  registerRetailerAdmin(app,pool,config.scope,adminPrincipal,config.catalogSource,config.checkoutPolicy,config.storePolicies,shopOf,config.shopSources);
   app.route({ method: ['GET','POST','DELETE'], url: '/mcp', handler: async (request, reply) => {
     // The server version names the view too, for hosts that key their cached views by server version rather than by URI.
     const server = new McpServer({ name: 'showmeout', version: `0.1.0-view.${MCP_APP_VERSION}` }, { instructions: mcpInstructions(Boolean(config.commerce)) });

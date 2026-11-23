@@ -30,7 +30,7 @@ const ordersSchema=z.object({synthetic:z.literal(true),days:z.union([z.literal(7
   failedCheckouts:z.array(z.object({error:z.string().regex(/^[a-z][a-z0-9_]{0,119}$/),channel:channelSchema,count:z.number().int().positive(),last_at:isoSchema}).strict()).max(50).default([])}).strict();
 export type Orders=z.infer<typeof ordersSchema>;
 const historySchema=z.object({history:z.array(z.object({subject:z.string().max(200),state:z.string().max(20),role:z.string().max(20),actor:z.string().max(64),changedAt:z.string(),reason:z.string().max(300).optional()}).strict()).max(50)}).strict();
-const storePoliciesSchema=z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policies:StorePoliciesSchema}).strict(),z.object({state:z.literal('not_configured')}).strict()]);
+const storePoliciesSchema=z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policies:StorePoliciesSchema,own:z.boolean().optional()}).strict(),z.object({state:z.literal('not_configured')}).strict()]);
 export async function retailerPortal(options:{origin:string;middlewareOrigin:string;login:Omit<LoginConfig,'origin'|'scopes'|'returnPath'|'namespace'>;journalPath?:string;
   registerLogin?:typeof registerClientLogin;remote?:(endpoint:URL,token:string,method:'GET'|'POST'|'PUT',body?:unknown)=>Promise<{status:number;body:unknown}>}) {
   let origin:URL,middleware:URL;
@@ -117,7 +117,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     let orders:Orders|undefined,operations:OperationsData|undefined;
     if(route==='/platform'){platform.sellers=await optional('/admin/platform/sellers',PlatformSellersSchema);platform.shops=await optional('/admin/platform/shops',ShopListSchema);platform.error=z.object({error:z.string().regex(/^[a-z_]{1,80}$/).optional()}).catch({}).parse(request.query).error;}
     if(route==='/platform/catalog'){
-      const query=z.object({q:z.string().trim().max(100).optional(),state:z.enum(['','visible','hidden','removed']).optional()}).strict().parse(request.query);
+      const query=z.object({q:z.string().trim().max(100).optional(),state:z.enum(['','visible','hidden','removed','pending_review']).optional()}).strict().parse(request.query);
       const search=new URLSearchParams(Object.entries(query).filter((entry):entry is [string,string]=>Boolean(entry[1])));
       platform.moderation={query,products:await optional('/admin/platform/products'+(search.size?'?'+search:''),PlatformProductsSchema),quality:await optional('/admin/platform/quality',QualitySchema),
         feedErrors:(await optional('/admin/imports',statusSchema))?.quarantineReasons};
@@ -144,7 +144,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     if(standing?.role==='super_admin')return reply.redirect('/platform');
     const shop=standing?.role==='operator'?standing.sellerId??undefined:undefined;
     // A shop's workspace: overview, its catalog, its orders and its store policies. Settings shared by every shop are not theirs.
-    if(shop&&!['/','/catalog','/orders','/policies'].includes(route))return reply.redirect('/');
+    if(shop&&!['/','/catalog','/imports','/orders','/policies'].includes(route))return reply.redirect('/');
     // Every page verifies backend operator authorization.
     const source=sourceSchema.parse(await call(session.accessToken,'/admin/source'));
     const status=statusSchema.parse(await call(session.accessToken,'/admin/imports'));
@@ -175,7 +175,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       if(action!=='access-request'&&action!=='access-decide'){
         const role=await roleOf(session.accessToken);
         if(platformAction&&role!=='super_admin')throw new AppError('super_admin_required',403);
-        if(!platformAction&&action!=='store-policies'&&await shopOf(session.accessToken))throw new AppError('shop_scope_forbidden',403);
+        if(!platformAction&&!['store-policies','preview','approve','import'].includes(action)&&await shopOf(session.accessToken))throw new AppError('shop_scope_forbidden',403);
         if(!platformAction&&role==='super_admin')throw new AppError('retailer_action_only',403);
       }
       if(action==='channels'){

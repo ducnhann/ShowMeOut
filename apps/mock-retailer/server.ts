@@ -1,11 +1,11 @@
 import { boundHttpWork } from '../../packages/contracts/admission.ts';
 import { timingSafeEqual } from 'node:crypto';
-import Fastify from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { retailerItems } from '../../packages/contracts/retailer-fixture.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
-import { registerRetailerCommerce } from './commerce.ts';
+import { registerRetailerCommerce, useShopCatalogs, type ShopCatalog } from './commerce.ts';
 import { registerHostedCheckout,hostedFailure,secure } from './hosted.ts';
 import { admitHosted } from './admission.ts';
 import { productArt } from '../../packages/contracts/product-art.ts';
@@ -17,8 +17,27 @@ import { mapCategory } from '../../packages/contracts/system-taxonomy.ts';
 export async function seedRetailer(pool: Pool, items = retailerItems, revision = 1) {
   await pool.query('INSERT INTO snapshots(revision,items) VALUES ($1,$2) ON CONFLICT(revision) DO NOTHING', [revision, JSON.stringify(items)]);
 }
-export function retailerServer(pool: Pool, token: string, options: { allowTestFaults?: boolean; hostedOrigin?: string } = {}) {
+// The paged snapshot feed ShowMeOut imports from: the retailer's own, and each registered shop's own database (apps/shop-feed).
+export function registerCatalogFeed(app: FastifyInstance, pool: Pool) {
+  app.get('/catalog/snapshot', async (request, reply) => {
+    const parsed = z.object({ cursor: z.string().regex(/^[0-9a-f-]{36}:\d{1,5}$/).optional() }).strict().safeParse(request.query);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_cursor' });
+    const [id, offsetText] = parsed.data.cursor?.split(':') ?? [];
+    const result = id ? await pool.query('SELECT * FROM snapshots WHERE id=$1', [id]) : await pool.query('SELECT * FROM snapshots ORDER BY revision DESC LIMIT 1');
+    const row = result.rows[0];
+    if (!row) return reply.code(404).send({ error: 'snapshot_not_found' });
+    const offset = Number(offsetText ?? 0); const items = row.items as unknown[];
+    if (offset > items.length) return reply.code(400).send({ error: 'invalid_cursor' });
+    // One item per page exercises cursor handling; larger snapshots use bigger pages so they stay within the importer's 100 pages.
+    const size = Math.max(1, Math.ceil(items.length / 100));
+    const page = items.slice(offset, offset + size); const next = offset + page.length;
+    return { snapshot_id: row.id, revision: Number(row.revision), items: page, total: items.length, complete: next >= items.length, next_cursor: next < items.length ? `${row.id}:${next}` : null };
+  });
+}
+// shops: registered shops whose products live in their own databases; their cart lines are priced from there.
+export function retailerServer(pool: Pool, token: string, options: { allowTestFaults?: boolean; hostedOrigin?: string; shops?: Record<string, ShopCatalog> } = {}) {
   if (token.length < 32) throw new Error('RETAILER_TOKEN must have at least 32 characters');
+  useShopCatalogs(options.shops ?? {});
   const app = Fastify({ logger: false, bodyLimit: 65536, requestTimeout: 10000, trustProxy: false });
   app.setErrorHandler((error, request, reply) => {
     const code = error instanceof AppError ? error.code : 'invalid_request';
@@ -39,20 +58,7 @@ export function retailerServer(pool: Pool, token: string, options: { allowTestFa
     const value = Buffer.from(request.headers.authorization ?? ''); const expected = Buffer.from(`Bearer ${token}`);
     if (value.length !== expected.length || !timingSafeEqual(value, expected)) return reply.code(401).send({ error: 'unauthorized' });
   });
-  app.get('/catalog/snapshot', async (request, reply) => {
-    const parsed = z.object({ cursor: z.string().regex(/^[0-9a-f-]{36}:\d{1,5}$/).optional() }).strict().safeParse(request.query);
-    if (!parsed.success) return reply.code(400).send({ error: 'invalid_cursor' });
-    const [id, offsetText] = parsed.data.cursor?.split(':') ?? [];
-    const result = id ? await pool.query('SELECT * FROM snapshots WHERE id=$1', [id]) : await pool.query('SELECT * FROM snapshots ORDER BY revision DESC LIMIT 1');
-    const row = result.rows[0];
-    if (!row) return reply.code(404).send({ error: 'snapshot_not_found' });
-    const offset = Number(offsetText ?? 0); const items = row.items as unknown[];
-    if (offset > items.length) return reply.code(400).send({ error: 'invalid_cursor' });
-    // One item per page exercises cursor handling; larger snapshots use bigger pages so they stay within the importer's 100 pages.
-    const size = Math.max(1, Math.ceil(items.length / 100));
-    const page = items.slice(offset, offset + size); const next = offset + page.length;
-    return { snapshot_id: row.id, revision: Number(row.revision), items: page, total: items.length, complete: next >= items.length, next_cursor: next < items.length ? `${row.id}:${next}` : null };
-  });
+  registerCatalogFeed(app, pool);
   app.get('/catalog/items/:id', async (request, reply) => {
     const id = z.object({ id: z.string().min(1).max(120) }).parse(request.params).id;
     const items = (await pool.query('SELECT items FROM snapshots ORDER BY revision DESC LIMIT 1')).rows[0]?.items as typeof retailerItems | undefined;

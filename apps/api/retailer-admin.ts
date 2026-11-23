@@ -11,11 +11,12 @@ import {CheckoutPolicyWriteSchema} from '../../packages/contracts/retailer-polic
 import {channelPolicy,channelHistory,setChannelPolicy,sales} from './retailer-settings.ts';
 import type {Principal} from './auth.ts';
 import {orders} from './retailer-orders.ts';
+import type {ShopSources} from '../worker/jobs.ts';
 
 // shopOf: the registered shop a signed-in operator works for, or undefined for the retailer's own staff and the super admin. A shop
 // operator's reads and writes are about that shop only; which routes they reach at all is decided in admin-gate.ts.
 export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: Scope,operator:(request:FastifyRequest)=>Principal, source?: CatalogSource,policy?:ReturnType<typeof retailerCheckoutPolicy>,storePolicies?:ReturnType<typeof retailerStorePolicies>,
-  shopOf:(request:FastifyRequest)=>string|undefined=()=>undefined) {
+  shopOf:(request:FastifyRequest)=>string|undefined=()=>undefined,shopSources:ShopSources={}) {
   app.get('/admin/channels',async request=>{operator(request);z.object({}).strict().parse(request.query);return channelPolicy(pool,scope);});
   app.get('/admin/channels/history',async request=>{operator(request);z.object({}).strict().parse(request.query);return channelHistory(pool,scope);});
   app.put('/admin/channels',async request=>{const principal=operator(request);return setChannelPolicy(pool,scope,request.body,`${principal.client}:${principal.subject}`);});
@@ -47,32 +48,37 @@ export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: S
     if(shop){const own=await storePolicies.writeSeller(shop,body);return {state:'connected',policies:own.policies,own:own.own};}
     return {state:'connected',policies:await storePolicies.write(body)};
   });
-  let cached: { snapshot: CompleteSnapshot; checkedAt: number } | undefined;
-  let pending: Promise<CompleteSnapshot> | undefined;
-  const snapshot = async () => {
-    if (!source) throw new AppError('source_not_configured',409);
-    if (cached && Date.now()-cached.checkedAt<60000) return cached.snapshot;
-    pending ??= fetchSnapshot(source.origin,source.token,scope.environment!=='production').then(value=>{
-      cached={snapshot:value,checkedAt:Date.now()}; return value;
-    }).finally(()=>{pending=undefined;});
-    return pending;
+  // One cached snapshot per source: the shared feed (key ''), and each registered shop's own source (key: the shop's code).
+  const cached=new Map<string,{ snapshot: CompleteSnapshot; checkedAt: number }>();
+  const pending=new Map<string,Promise<CompleteSnapshot>>();
+  const sourceFor=(shop?:string)=>shop?shopSources[shop]:source;
+  const snapshot = async (shop?:string) => {
+    const from=sourceFor(shop),key=shop??'';
+    if (!from) throw new AppError('source_not_configured',409);
+    const hit=cached.get(key);
+    if (hit && Date.now()-hit.checkedAt<60000) return hit.snapshot;
+    if(!pending.has(key))pending.set(key,fetchSnapshot(from.origin,from.token,scope.environment!=='production').then(value=>{
+      cached.set(key,{snapshot:value,checkedAt:Date.now()}); return value;
+    }).finally(()=>{pending.delete(key);}));
+    return pending.get(key)!;
   };
   app.get('/admin/source',async request=>{
     operator(request);
     z.object({}).strict().parse(request.query);
-    // A registered shop has no catalog source of its own yet: the shared feed belongs to the retailer's staff.
-    if(!source||shopOf(request))return {state:'not_configured',fields:[]};
+    // A registered shop reads its own source (or none yet); the shared feed belongs to the retailer's staff.
+    const shop=shopOf(request),from=sourceFor(shop);
+    if(!from)return {state:'not_configured',fields:[]};
     try {
-      const data=await snapshot();
+      const data=await snapshot(shop);
       const fields=[...new Set(data.items.slice(0,100).flatMap(row=>row&&typeof row==='object'&&!Array.isArray(row)?Object.keys(row):[]))]
         .filter(key=>/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(key)).sort().slice(0,100);
-      return {state:'connected',origin:source.origin,fields,total:data.total,revision:data.revision,checkedAt:new Date(cached!.checkedAt).toISOString()};
-    }catch {return {state:'unavailable',origin:source.origin,fields:[],error:'source_snapshot_unavailable'};}
+      return {state:'connected',origin:from.origin,fields,total:data.total,revision:data.revision,checkedAt:new Date(cached.get(shop??'')!.checkedAt).toISOString()};
+    }catch {return {state:'unavailable',origin:from.origin,fields:[],error:'source_snapshot_unavailable'};}
   });
   app.post('/admin/source/preview',async request=>{
     operator(request);
     const body=z.object({mapping:MappingSchema}).strict().parse(request.body);
-    const data=await snapshot();
+    const data=await snapshot(shopOf(request));
     const fields=new Set(data.items.slice(0,100).flatMap(row=>row&&typeof row==='object'?Object.keys(row):[]));
     if(Object.values(body.mapping.fields).some(key=>!fields.has(key)))throw new AppError('source_field_not_found',400);
     // Keep the validated sample within the portal's HTTP read budget.
@@ -86,14 +92,15 @@ export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: S
   app.get('/admin/mappings',async request=>{
     operator(request);
     z.object({}).strict().parse(request.query);
-    if(shopOf(request))return {mappings:[]};
-    return scoped(pool,scope,async db=>({mappings:(await db.query('SELECT id,definition,approved_at FROM mappings ORDER BY approved_at DESC LIMIT 20')).rows}));
+    // Each source's own mappings: a shop's, or the shared feed's for the retailer's staff.
+    const shop=shopOf(request)??null;
+    return scoped(pool,scope,async db=>({mappings:(await db.query('SELECT id,definition,approved_at FROM mappings WHERE seller_id IS NOT DISTINCT FROM $1 ORDER BY approved_at DESC LIMIT 20',[shop])).rows}));
   });
   app.get('/admin/mappings/:id',async request=>{
     operator(request);
     const {id}=z.object({id:z.string().uuid()}).parse(request.params);
     return scoped(pool,scope,async db=>{
-      const mapping=(await db.query('SELECT id,definition,approved_at FROM mappings WHERE id=$1',[id])).rows[0];
+      const mapping=(await db.query('SELECT id,definition,approved_at FROM mappings WHERE id=$1 AND seller_id IS NOT DISTINCT FROM $2',[id,shopOf(request)??null])).rows[0];
       if(!mapping)throw new AppError('mapping_not_found',404);
       return mapping;
     });
@@ -102,7 +109,7 @@ export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: S
     operator(request);
     const {id}=z.object({id:z.string().uuid()}).parse(request.params);
     return scoped(pool,scope,async db=>{
-      const job=(await db.query('SELECT id,mapping_id,state,attempts,error_code FROM jobs WHERE id=$1',[id])).rows[0];
+      const job=(await db.query('SELECT id,mapping_id,state,attempts,error_code FROM jobs WHERE id=$1 AND seller_id IS NOT DISTINCT FROM $2',[id,shopOf(request)??null])).rows[0];
       if(!job)throw new AppError('import_not_found',404);
       return job;
     });
