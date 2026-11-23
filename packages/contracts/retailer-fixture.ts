@@ -55,6 +55,13 @@ const colorOf: Record<string, string> = {
 const categoryOf = (id: string) => /^(shirt|polo|hoodie|jacket|tank|crop|sweater|cardigan|blazer|coat)/.test(id) ? 'tops' :
   /^(jeans|pants|shorts|jogger|leggings|swim)/.test(id) ? 'bottoms' : /^(skirt|dress)/.test(id) ? 'dresses' : /^socks/.test(id) ? 'socks' :
   /^shoes/.test(id) ? 'shoes' : 'accessories';
+// Some shops name their categories in their own words, as real retailers do; ShowMeOut maps them to its system taxonomy on import
+// (system-taxonomy.ts). Saigon Basics writes Vietnamese, Sneaker Hub writes its own English labels.
+const shopWords: Record<string, Record<string, string>> = {
+  'saigon-basics': { tops: 'Áo', bottoms: 'Quần', dresses: 'Váy đầm', socks: 'Tất vớ', shoes: 'Giày dép', accessories: 'Phụ kiện' },
+  'sneaker-hub': { tops: 'Shirts & Tops', bottoms: 'Pants', dresses: 'Dresses', socks: 'Hosiery', shoes: 'Footwear', accessories: 'Accessories' },
+};
+export const sellerCategoryWord = (sellerId: string, category: string) => shopWords[sellerId]?.[category] ?? category;
 // The product's own facts (taxonomy.ts) in the feed's field names; a product without them is still sold, only less findable by need.
 const attributesOf = (id: string) => {
   const facts = productAttributes[id];
@@ -144,7 +151,7 @@ export function marketplaceRetailerItems(assetOrigin = 'https://retailer.example
         revision, url: `https://retailer.example/products/${product.id}?size=${encodeURIComponent(size)}`,
         // A product with a real photograph names the .jpg; the rest keep the generated illustration.
         anh: `${assets}/assets/${product.id}-${slug(color)}.${productPhotos.has(`${product.id}-${slug(color)}`) ? 'jpg' : 'svg'}`,
-        ten_san_pham: product.title, danh_muc: categoryOf(product.id), ...attributesOf(product.id), thuoc_tinh: { kich_co: size, mau: color },
+        ten_san_pham: product.title, danh_muc: sellerCategoryWord(seller.ma, categoryOf(product.id)), ...attributesOf(product.id), thuoc_tinh: { kich_co: size, mau: color },
         nguoi_ban: { ma: seller.ma, ten: seller.ten },
         giao_hang: { phi: String(seller.fee), ngay_toi_thieu: seller.days[0], ngay_toi_da: seller.days[1] },
       };

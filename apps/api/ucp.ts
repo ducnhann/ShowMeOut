@@ -58,10 +58,13 @@ function product(items: Item[], inputs?: Map<string, { id: string; match: string
     description: { plain: first.attributes?.description ?? first.productTitle ?? first.title }, url: first.retailerUrl,
     price_range: { min: { amount: Math.min(...prices), currency: first.currency }, max: { amount: Math.max(...prices), currency: first.currency } },
     media: [{ type: 'image', url: first.imageUrl, alt_text: first.title }],
-    // The retailer's own category, so a client can offer it as a filter (UCP search_filters.categories matches this value).
-    ...(first.category ? { categories: [{ value: String(first.category), taxonomy: 'merchant' },
-      // The specific kind of product under it ("sandals" under "shoes"), so a client can narrow further than the category.
-      ...(first.attributes ? [{ value: first.attributes.type, taxonomy: 'showmeout_type' }] : [])] } : {}),
+    // The system category every shop is mapped to (UCP search_filters.categories matches this value), the Google Product Taxonomy
+    // node it is anchored to, the specific kind under it ("sandals" under "shoes"), and the shop's own word when it differs.
+    ...(first.category || first.sourceCategory ? { categories: [
+      ...(first.category ? [{ value: String(first.category), taxonomy: 'showmeout' }] : []),
+      ...(first.googleCategory ? [{ value: String(first.googleCategory.id), taxonomy: 'google_product_category' }] : []),
+      ...(first.attributes ? [{ value: first.attributes.type, taxonomy: 'showmeout_type' }] : []),
+      ...new Set(items.map(item => item.sourceCategory).filter((word): word is string => Boolean(word)))].map(word => typeof word === 'string' ? { value: word, taxonomy: 'merchant' } : word) } : {}),
     // Occasions, season and audience as plain tags (UCP's own field for categorising and searching), and the full facts beside them.
     ...(first.attributes ? { tags: [...first.attributes.occasions, `season:${first.attributes.season}`, `for:${first.attributes.audience}`],
       metadata: { showmeout: { attributes: first.attributes } } } : {}),

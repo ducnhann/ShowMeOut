@@ -5,6 +5,7 @@ import { defaultSeller, RetailerOperationSchema, RetailerCheckoutSchema, type Re
 import type { SourceItem } from '../../packages/contracts/catalog.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { bundlePromotions, bundleRules, type Promotion } from './promotions.ts';
+import { mapCategory } from '../../packages/contracts/system-taxonomy.ts';
 
 type Outcome = Record<string, unknown> & { status: 'succeeded' | 'failed_confirmed' };
 const failed = (error: string): Outcome => ({ status: 'failed_confirmed', error });
@@ -54,7 +55,7 @@ async function storedFacts(db: PoolClient, lines: { variantId: string; quantity:
   if (!source) return { error: 'catalog_unavailable' };
   return lines.map(line => {
     const item = source.find(row => row.ma_bien_the === line.variantId);
-    return { quantity: line.quantity, unitPrice: Number(line.unitPrice), category: item?.danh_muc, sellerId: sellerOf(item).id };
+    return { quantity: line.quantity, unitPrice: Number(line.unitPrice), category: mapCategory(item?.danh_muc).category, sellerId: sellerOf(item).id };
   });
 }
 export async function priceLines(db: PoolClient, requested: { variantId: string; quantity: number }[]): Promise<
@@ -76,7 +77,7 @@ export async function priceLines(db: PoolClient, requested: { variantId: string;
     if (!Number.isSafeInteger(subtotal)) return { error: 'invalid_total' } as const;
     // Offers of one product differ by seller, so the line names the seller.
     lines.push({ variantId: item.ma_bien_the, title: item.nguoi_ban ? `${item.ten} · ${item.nguoi_ban.ten}` : item.ten, quantity: input.quantity, unitPrice });
-    categories.push(item.danh_muc);
+    categories.push(mapCategory(item.danh_muc).category);
     sellers.push(sellerOf(item));
   }
   return { lines, subtotal, facts: lines.map((line, index) => ({ quantity: line.quantity, unitPrice: line.unitPrice, category: categories[index],

@@ -89,7 +89,7 @@ test('admin store policies need a bound operator with read or write scope and re
   }finally{await f.close();}
 });
 
-test('operator edits store policies in the portal with CSRF, revision and escaping; Claude reads them through get_store_policies',{timeout:120000},async()=>{
+test('operator edits store policies in the portal with CSRF, revision and escaping; Claude reads ShowMeOut terms, not the shop text',{timeout:120000},async()=>{
   const f=await portalFixture('https://operator.example','https://retailer.example');const client=new Client({name:'store-policies',version:'1'});
   try{
     const put=(proof:string,body:unknown)=>fetch(f.apiOrigin+'/admin/store-policies',{method:'PUT',headers:{authorization:'Bearer '+proof,'content-type':'application/json'},body:JSON.stringify(body)});
@@ -120,41 +120,36 @@ test('operator edits store policies in the portal with CSRF, revision and escapi
     const stored=await(await fetch(f.checkoutOrigin+'/commerce/store-policies',{headers:{authorization:'Bearer '+f.checkoutProof}})).json() as any;
     assert.deepEqual(stored,{revision:3,shipping:'Delivery in 2–4 days.\nFee set by each seller.',returns:longText,contact:'support@demo-shop.example',faq:[{question:'Do you deliver to my door?',answer:'Yes, nationwide.'},{question:'Can I change the size?',answer:'Within 7 days.'}]});
 
+    // The retailer's text stays with the retailer (portal and checkout page). Claude reads ShowMeOut's own terms instead.
     await client.connect(new StreamableHTTPClientTransport(new URL(f.apiOrigin+'/mcp')));
-    assert.match(client.getInstructions()??'',/get_store_policies/);
-    const listed=(await client.listTools()).tools.find(tool=>tool.name==='get_store_policies');
-    assert(listed);assert.equal(listed.annotations?.readOnlyHint,true);assert(listed.inputSchema.properties?.shoppingSession);assert.equal(listed._meta,undefined);
-    const call=async(args:Record<string,unknown>={})=>client.callTool({name:'get_store_policies',arguments:args});
-    // A new scope starts with the Claude channel closed: nothing is exposed until the retailer opens it.
-    const closed=await call();assert.equal(closed.isError,true);assert.equal((closed.content as {text:string}[])[0]!.text,'channel_disabled');
-    await setChannelPolicy(f.pool,f.scope,{expectedRevision:(await channelPolicy(f.pool,f.scope)).revision,channels:{claude:true,web_agent:false}},'store-policies-test');
-    const open=await call();assert(!open.isError,JSON.stringify(open));
-    assert.deepEqual(open.structuredContent,stored);
-    const texts=(open.content as {text:string}[]).map(entry=>entry.text);assert.deepEqual(JSON.parse(texts[0]!),stored);assert.match(texts[1]!,/revision 3/);
-    assert.equal((await call({shoppingSession:'P'.repeat(43)})).isError,true);
-    const session=JSON.parse(((await client.callTool({name:'start_shopping_session',arguments:{}})).content as {text:string}[])[0]!.text).shoppingSession;
-    assert.deepEqual((await call({shoppingSession:session})).structuredContent,stored);
+    assert.match(client.getInstructions()??'',/get_showmeout_policy/);assert.doesNotMatch(client.getInstructions()??'',/get_store_policies/);
+    const tools=(await client.listTools()).tools;
+    assert.equal(tools.find(tool=>tool.name==='get_store_policies'),undefined);
+    const listed=tools.find(tool=>tool.name==='get_showmeout_policy');
+    assert(listed);assert.equal(listed.annotations?.readOnlyHint,true);assert.equal(listed._meta,undefined);
+    const terms=await client.callTool({name:'get_showmeout_policy',arguments:{}});assert(!terms.isError,JSON.stringify(terms));
+    assert.equal((terms.structuredContent as {title:string}).title,'ShowMeOut terms');
+    assert.doesNotMatch(JSON.stringify(terms.structuredContent),/support@demo-shop\.example/);
   }finally{await client.close();await f.close();}
 });
 
-test('the web agent reads the same store policies over the UCP endpoint, behind the platform and web agent channel gates',{timeout:120000},async()=>{
+test('the web agent reads the catalog\'s real categories over the UCP extension, behind the platform and web agent channel gates',{timeout:120000},async()=>{
   const f=await portalFixture('https://operator.example','https://retailer.example');
   try{
-    const {storePoliciesCall}=await import('../apps/demo-client/ucp.ts');
+    const {categoriesCall}=await import('../apps/demo-client/ucp.ts');
     const platformProfileUrl='https://platform.example/.well-known/ucp',agent={'ucp-agent':`profile="${platformProfileUrl}"`,'request-id':randomUUID()};
-    const get=(headers:Record<string,string>,query='')=>fetch(f.apiOrigin+'/ucp/store-policies'+query,{headers});
-    const stored=await(await fetch(f.checkoutOrigin+'/commerce/store-policies',{headers:{authorization:'Bearer '+f.checkoutProof}})).json() as any;
-    // A new scope starts with the web agent channel closed.
+    const get=(headers:Record<string,string>,query='')=>fetch(f.apiOrigin+'/ucp/categories'+query,{headers});
+    assert.equal((await fetch(f.apiOrigin+'/ucp/store-policies',{headers:agent})).status,404,'the shop text is no longer handed to the agent');
     const closed=await get(agent);assert.equal(closed.status,403);assert.match(await closed.text(),/channel_disabled/);
-    await setChannelPolicy(f.pool,f.scope,{expectedRevision:(await channelPolicy(f.pool,f.scope)).revision,channels:{claude:false,web_agent:true}},'store-policies-ucp');
-    const open=await get(agent);assert.equal(open.status,200);assert.equal(open.headers.get('cache-control'),'no-store');assert.deepEqual(await open.json(),stored);
+    await setChannelPolicy(f.pool,f.scope,{expectedRevision:(await channelPolicy(f.pool,f.scope)).revision,channels:{claude:false,web_agent:true}},'categories-ucp');
+    const open=await get(agent);assert.equal(open.status,200);assert.equal(open.headers.get('cache-control'),'no-store');
+    const body=await open.json() as {total:number;categories:{name:string}[]};
     assert.equal((await get({...agent,'ucp-agent':'profile="https://evil.example/.well-known/ucp"'})).status,400);
     assert.equal((await get({'ucp-agent':agent['ucp-agent']})).status,400);
-    assert.equal((await get(agent,'?revision=1')).status,400);
-    // The client negotiates the endpoint from the business profile, then validates the policy text it gets back.
+    assert.equal((await get(agent,'?category=tops')).status,400);
     const transport=async(url:string,method:string,headers:Record<string,string>)=>{const response=await fetch(url,{method,headers});return {status:response.status,body:await response.json()};};
     const loadProfile=async()=>(await fetch(f.apiOrigin+'/.well-known/ucp')).json();
-    const read=await storePoliciesCall({businessProfileUrl:f.apiOrigin+'/.well-known/ucp',platformProfileUrl,transport:transport as any,loadProfile:loadProfile as any});
-    assert.deepEqual(read,stored);
+    const read=await categoriesCall({businessProfileUrl:f.apiOrigin+'/.well-known/ucp',platformProfileUrl,transport:transport as any,loadProfile:loadProfile as any});
+    assert.deepEqual(read,body);
   }finally{await f.close();}
 });

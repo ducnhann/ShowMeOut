@@ -9,8 +9,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { AppError } from '../../packages/contracts/errors.ts';
 import { ScopeSchema, MappingSchema, normalizeSearch, type Scope } from '../../packages/contracts/catalog.ts';
 import { mergeBounds, parsePriceQuery } from '../../packages/contracts/search.ts';
-import { shopCategoryNames } from '../../packages/contracts/product-art.ts';
-import { approveMapping, catalogImageOrigins, getCatalogItem, preview, searchCatalog } from './catalog.ts';
+import { approveMapping, catalogCategories, catalogImageOrigins, getCatalogItem, preview, searchCatalog } from './catalog.ts';
 import { scoped } from './db.ts';
 import { enqueueImport } from '../worker/jobs.ts';
 import type { Principal } from './auth.ts';
@@ -27,6 +26,8 @@ import { requireChannel } from './retailer-settings.ts';
 import { registerRetailerAdmin } from './retailer-admin.ts';
 import { operationsSummary } from './operations-summary.ts';
 import { REQUEST_LIMIT_PER_MINUTE } from '../../packages/contracts/operations.ts';
+import { PLATFORM_READ_ROUTES, registerPlatformAdmin } from './platform-admin.ts';
+import { platformPolicy, platformPolicyTitle, platformPolicyVersion } from '../../packages/contracts/platform-policy.ts';
 
 // One line per HTTP request, safe to keep: the route pattern (never the query or IDs), status, timing, error code and, for /mcp,
 // the JSON-RPC method and tool name. Arguments, shoppingSession, continuation URLs, Authorization, cookies and buyer data are
@@ -43,7 +44,7 @@ const rpcCalls = (body: unknown) => (Array.isArray(body) ? body : [body]).slice(
 
 // Server instructions: hosts give them to the model with the tool list. The commerce part keeps one session and one cart per
 // conversation, checked out one seller at a time, which the tool descriptions repeat for hosts that ignore instructions.
-const mcpInstructions = (commerce: boolean, policies = false) => 'ShowMeOut searches the catalog of one synthetic retailer; prices and stock are snapshots the retailer rechecks.' +
+const mcpInstructions = (commerce: boolean) => 'ShowMeOut searches the catalog of one synthetic retailer; prices and stock are snapshots the retailer rechecks.' +
   ' When the shopper asks for several kinds of products in one message, call search_products once with queries instead of one call per kind.' +
   ' If a search finds nothing, tell the shopper this shop does not have it and stop: do not search again with other words or synonyms and do not' +
   ' offer unrelated products unless the shopper asks. The shopping card has its own search box, cart and back-to-shop button, so do not call' +
@@ -54,8 +55,9 @@ const mcpInstructions = (commerce: boolean, policies = false) => 'ShowMeOut sear
     ' lines plus the new ones, otherwise create_cart. Never create a second cart. On revision_conflict read get_active_cart again and retry.' +
     ' The bill is split per seller: when the cart holds lines from several sellers, create one checkout per seller (create_checkout with its' +
     ' sellerId); each has its own retailer page. The buyer confirms each order on that retailer page; you never place it.' : '') +
-  (policies ? ' For questions about shipping, delivery, returns, exchanges, contacting the shop or other store FAQ, call get_store_policies and answer' +
-    ' only from the retailer\'s text it returns; if it does not cover the question, say so instead of guessing.' : '');
+  ' Before filtering by category, call list_categories and choose only category names it returns; a kind of product it does not list is' +
+  ' not in this catalog. Never turn the shopper\'s own words into a category. For delivery, returns, payment, data or complaints call' +
+  ' get_showmeout_policy and answer from ShowMeOut\'s terms; each shop\'s own delivery fee and return window are on its checkout page.';
 
 export type ApiConfig = {
   guestShopping?: boolean;
@@ -132,7 +134,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     // gets 405 rather than a parse error and a GET does not hold a stream open that tunnels without SSE support would break.
     if (request.url.split('?')[0] === '/mcp' && request.method !== 'POST') return reply.code(405).header('allow', 'POST').send({ error: 'method_not_allowed' });
     if (request.url.startsWith('/.well-known/') || request.url === '/health' || request.url === '/ready') return;
-    const publicCatalog = Boolean(config.ucp && (request.url.startsWith('/ucp/catalog/') || request.url.split('?')[0] === '/ucp/store-policies'));
+    const publicCatalog = Boolean(config.ucp && (request.url.startsWith('/ucp/catalog/') || request.url.split('?')[0] === '/ucp/categories'));
     if (guestRoute(request.url)) { await admitShopping(pool, config.scope, request.ip, request.url.split('?')[0] === '/mcp' ? 'mcp' : ucpGuestClient(config.ucp!.platformProfileUrl), 'request'); return; }
     if (!publicCatalog && !request.headers.authorization) throw new AppError('unauthorized', 401);
     const path=request.url.split('?')[0]!;
@@ -141,7 +143,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       // Asking for access, and reading one's own standing, are the only routes an unapproved signed-in person may use. Asking is
       // a POST but needs no write scope: it changes nothing but the request itself.
       const selfRoute=(request.method==='GET'&&path==='/admin/access')||(request.method==='POST'&&path==='/admin/access/request');
-      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/store-policies','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/operations-summary','/admin/access','/admin/operators','/admin/operators/history'].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
+      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/store-policies','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/operations-summary','/admin/access','/admin/operators','/admin/operators/history',...PLATFORM_READ_ROUTES].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
       // Auth0 proves who this is; the operators table says what they may do. A brand-new Auth0 account carries no role, so
       // demanding an Auth0 permission here would keep an approved operator out of their own workspace.
       const principal=await config.authenticate(request.headers.authorization,'');
@@ -252,10 +254,11 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     const principal = superAdminPrincipal(request);
     return { access: await decideOperator(pool, config.scope, request.body, { subject: principal.subject, label: `${principal.client}:${principal.subject}` }) };
   });
+  registerPlatformAdmin(app,pool,config.scope,superAdminPrincipal);
   registerRetailerAdmin(app,pool,config.scope,adminPrincipal,config.catalogSource,config.checkoutPolicy,config.storePolicies);
   app.route({ method: ['GET','POST','DELETE'], url: '/mcp', handler: async (request, reply) => {
     // The server version names the view too, for hosts that key their cached views by server version rather than by URI.
-    const server = new McpServer({ name: 'showmeout', version: `0.1.0-view.${MCP_APP_VERSION}` }, { instructions: mcpInstructions(Boolean(config.commerce), Boolean(config.storePolicies)) });
+    const server = new McpServer({ name: 'showmeout', version: `0.1.0-view.${MCP_APP_VERSION}` }, { instructions: mcpInstructions(Boolean(config.commerce)) });
     const toolErrors: string[] = []; const onError = (code: string) => { toolErrors.push(code); };
     const result = toolResult('catalog_unavailable', onError);
     registerMcpApp(server, () => catalogImageOrigins(pool, config.scope));
@@ -270,8 +273,8 @@ export function apiServer(pool: Pool, config: ApiConfig) {
         limit: z.number().int().min(1).max(50).default(10).describe('Maximum products per query; every size, colour and seller offer of each product is returned'),
         minPrice: z.number().int().min(0).optional().describe('Only offers priced at least this many VND'),
         maxPrice: z.number().int().min(0).optional().describe('Only offers priced at most this many VND'),
-        categories: z.array(z.enum(shopCategoryNames)).min(1).max(6).optional()
-          .describe('Keep only products of these categories, as the shop names them. Use it when the shopper asks for a kind of product (shoes, a dress) or to browse one category; it may be passed on its own, with no query'),
+        categories: z.array(z.string().trim().min(1).max(40)).min(1).max(6).optional()
+          .describe('Keep only products of these categories or types, exactly as list_categories names them. Call list_categories first; never pass a word the shopper said unless list_categories returned it. It may be passed on its own, with no query'),
         ...sessionArg }).strict(),
       annotations: { readOnlyHint: true, openWorldHint: false }, ...viewTool,
     }, args => result(async () => {
@@ -279,6 +282,15 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       const { query, queries, limit, minPrice, maxPrice, categories } = args;
       // A query or a batch of queries, as before; categories alone browse a whole category with no word to match.
       if ((query === undefined) === (queries === undefined) && !(query === undefined && queries === undefined && categories?.length)) throw new AppError('invalid_search');
+      // A category is only ever one the catalog really has: a word the model made up from the shopper's request is sent back with
+      // the real list, instead of quietly returning nothing.
+      if (categories?.length) {
+        const real = await catalogCategories(pool, config.scope);
+        const known = new Set(real.categories.flatMap(entry => [entry.name, ...entry.types.map(type => type.name)]));
+        const unknown = categories.filter(name => !known.has(name.trim().toLowerCase()));
+        if (unknown.length) return { groups: (queries ?? [query ?? '']).map(text => ({ query: text, items: [] })),
+          notice: `unknown_category: ${unknown.join(', ')} is not a category of this catalog. Call list_categories and choose among: ${real.categories.map(entry => entry.name).join(', ') || 'none'}.` };
+      }
       const price = { ...(minPrice === undefined ? {} : { min: minPrice }), ...(maxPrice === undefined ? {} : { max: maxPrice }) };
       const bounded = (text: string) => Object.keys(price).length > 0 || Object.keys(mergeBounds(parsePriceQuery(normalizeSearch(text)))).length > 0;
       try {
@@ -303,20 +315,19 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       await checkSession((args as { shoppingSession?: string }).shoppingSession);
       return getCatalogItem(pool, config.scope, args.id, 'claude');
     }, productView));
-    if (config.storePolicies) {
-      const storePolicies = config.storePolicies;
-      server.registerTool('get_store_policies', {
-        title: 'Store policies', description: 'Read the retailer\'s current shipping, returns and contact information and its FAQ, as plain text the retailer wrote. Call it when the shopper asks about delivery, shipping fees or times, returns, exchanges, how to contact the shop or other store questions, and answer only from this text. No shopping session is needed.' +
-          (config.commerce ? ' Pass the shoppingSession from start_shopping_session when you have one.' : ''),
-        inputSchema: z.object({ ...sessionArg }).strict(), annotations: { readOnlyHint: true, openWorldHint: false },
-      }, args => result(async () => {
-        await checkSession((args as { shoppingSession?: string }).shoppingSession);
-        // Same channel gate as catalog discovery: a retailer that closed the Claude channel exposes nothing here.
-        await scoped(pool, config.scope, db => requireChannel(db, 'claude'));
-        const { revision, shipping, returns, contact, faq } = await storePolicies.read();
-        return { revision, shipping, returns, contact, faq };
-      }, value => value, value => `Store policies from the retailer (revision ${value.revision}): shipping, returns, contact and ${value.faq.length} FAQ entries. Quote them; do not promise anything they do not state.`));
-    }
+    server.registerTool('list_categories', {
+      title: 'Shop categories', description: 'List the categories this catalog really has right now (ShowMeOut taxonomy, anchored to the Google Product Taxonomy), each with its number of products, the specific types inside it and the occasions those products suit. Call it before using categories in search_products, and choose only names it returns: never turn the shopper\'s own words into a category. No shopping session is needed.' +
+        (config.commerce ? ' Pass the shoppingSession from start_shopping_session when you have one.' : ''),
+      inputSchema: z.object({ ...sessionArg }).strict(), annotations: { readOnlyHint: true, openWorldHint: false },
+    }, args => result(async () => {
+      await checkSession((args as { shoppingSession?: string }).shoppingSession);
+      return catalogCategories(pool, config.scope, 'claude');
+    }, value => value, value => value.total ? `${value.categories.length} categories with ${value.total} products. Choose among these names only.` : 'This catalog has no products right now.'));
+    server.registerTool('get_showmeout_policy', {
+      title: 'ShowMeOut terms', description: 'Read ShowMeOut\'s own terms: what the platform does, orders and payment, prices, delivery and returns (who is responsible), data, the assistant and complaints. Call it when the shopper asks about delivery, returns, payment, privacy or who to contact, and answer only from this text. Each shop\'s own delivery fee, return window and contact are shown on that shop\'s checkout page, not here.',
+      inputSchema: z.object({ ...sessionArg }).strict(), annotations: { readOnlyHint: true, openWorldHint: false },
+    }, () => result(async () => ({ title: platformPolicyTitle, version: platformPolicyVersion, sections: platformPolicy }), value => value,
+      value => `${value.title} (${value.version}). Quote them; each shop's own terms are on its checkout page.`));
     if (config.commerce) registerMcpCommerce(server, pool, config.scope, config.commerce.retailer, request.ip, onError);
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
     await server.connect(transport);
@@ -336,16 +347,14 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     if (!config.ucp || (!config.guestShopping && !config.ucpCommerce.clients?.length)) throw new Error('UCP commerce requires a platform profile and separate authorized clients');
     registerUcpCommerce(app, pool, config.scope, origin.origin, config.ucp, config.ucpCommerce, config.authenticate, config.guestShopping);
   }
-  // ShowMeOut extension, not a UCP capability (UCP 2026-08-25 has no store-policy capability, so the pinned profile is unchanged):
-  // the same retailer text Claude reads through get_store_policies, for the web agent. Same platform and channel gates as catalog reads.
-  if (config.ucp && config.storePolicies) app.get('/ucp/store-policies', async (request, reply) => {
+  // ShowMeOut extension, not a UCP capability (UCP 2026-08-25 has no category listing, so the pinned profile is unchanged): the
+  // categories the catalog really has, for the web agent to choose among before it searches. Same platform and channel gates as search.
+  if (config.ucp) app.get('/ucp/categories', async (request, reply) => {
     if (request.headers['ucp-agent'] !== `profile="${config.ucp!.platformProfileUrl}"`) throw new AppError('unsupported_platform');
     const requestId = request.headers['request-id'];
     if (typeof requestId !== 'string' || !requestId || requestId.length > 128) throw new AppError('invalid_request');
     z.object({}).strict().parse(request.query ?? {});
-    await scoped(pool, config.scope, db => requireChannel(db, 'web_agent'));
-    const { revision, shipping, returns, contact, faq } = await config.storePolicies!.read();
-    return reply.header('cache-control', 'no-store').send({ revision, shipping, returns, contact, faq });
+    return reply.header('cache-control', 'no-store').send(await catalogCategories(pool, config.scope, 'web_agent'));
   });
   if (config.guestShopping && config.ucpCommerce && config.ucp) app.post('/ucp/shopping-sessions', async request => {
     if (request.headers['ucp-agent'] !== `profile="${config.ucp!.platformProfileUrl}"`) throw new AppError('unsupported_platform');

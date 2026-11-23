@@ -18,8 +18,8 @@ const fakePortal=(remote:Parameters<typeof retailerPortal>[0]['remote'])=>retail
   });},remote});
 const signIn=async(app:Awaited<ReturnType<typeof retailerPortal>>)=>String((await app.inject({url:'/login',headers:{host:'operator.example'}})).headers['set-cookie']).split(';')[0]!;
 
-test('operations summary is an operator read with hashed actors and exact rate-limit rejections; portal page is read-only',{timeout:120000},async()=>{
-  const f=await portalFixture();
+test('operations summary is an operator read with hashed actors and exact rate-limit rejections; the super admin\'s health page is read-only',{timeout:120000},async()=>{
+  const f=await portalFixture('https://operator.example',undefined,{superAdminSubjects:['operator']});
   try{
     await setCommerceControl(f.pool,f.scope,{capability:'cart',writesEnabled:false},'portal-fixture:operator');
     await scoped(f.pool,f.scope,db=>db.query("INSERT INTO request_limits VALUES($1,$2,'limited-client',date_trunc('minute',now()),125)",[f.scope.tenant,f.scope.environment]));
@@ -31,9 +31,11 @@ test('operations summary is an operator read with hashed actors and exact rate-l
     assert.equal((await f.apiCall('/admin/operations-summary',undefined,f.foreignToken)).status,403);
     assert.equal((await f.apiCall('/admin/operations-summary?x=1',undefined,f.readToken)).status,400);
     const cookie=await signIn(f.portal!);
-    const page=await f.portal!.inject({url:'/operations',headers:{host:'operator.example',cookie}});
+    // The old retailer tab leads to the platform page; a super admin reads connection health there.
+    const moved=await f.portal!.inject({url:'/operations',headers:{host:'operator.example',cookie}});assert.equal(moved.headers.location,'/platform/health');
+    const page=await f.portal!.inject({url:'/platform/health',headers:{host:'operator.example',cookie}});
     assert.equal(page.statusCode,200);
-    assert.match(page.body,/<h1>Operations<\/h1>/);assert.match(page.body,/Healthy and ready/);assert.match(page.body,/Release <span class="mono">catalog-slice<\/span>/);
+    assert.match(page.body,/<h1>Connection health<\/h1>/);assert.match(page.body,/id="adapter-health"/);assert.match(page.body,/Healthy and ready/);assert.match(page.body,/Release <span class="mono">catalog-slice<\/span>/);
     assert.match(page.body,/<td>cart<\/td><td><span class="badge ">Disabled<\/span><\/td><td>[0-9-]+ [0-9:]+ UTC<\/td><td class="mono">([0-9a-f]{8})<\/td>/);
     assert(page.body.includes(`<td class="mono">${hash('portal-fixture:operator')}</td>`));assert.match(page.body,/<td>checkout<\/td><td><span class="badge ok">Enabled<\/span><\/td><td>Never changed \(default\)<\/td>/);
     assert.match(page.body,/id="rate-limits"><h2>Request limits<\/h2><div class="metric-grid"><div><p class="muted">Rejected requests<\/p><p class="metric">5<\/p>/);
@@ -41,13 +43,17 @@ test('operations summary is an operator read with hashed actors and exact rate-l
     assert.match(page.body,/deployment administrator action/);
     for(const secret of ['portal-fixture:operator','limited-client',f.token])assert(!page.body.includes(secret));
     assert.doesNotMatch(page.body,/action="\/actions\//);
-    assert.match(page.body,/<a href="\/channels" >AI channels<\/a><a href="\/policies" >Store policies<\/a><a href="\/operations" aria-current="page">Operations<\/a><a href="\/access" >Portal access<\/a><\/nav>/);
+    assert.match(page.body,/<a href="\/platform\/orders" >All orders<\/a><a href="\/platform\/health" aria-current="page">Connection health<\/a><a href="\/access" >Portal access<\/a><a href="\/platform\/audit" >Audit log<\/a><\/nav>/);
+    for(const retailerTab of ['/catalog','/checkout','/channels','/policies'])assert(!page.body.includes(`href="${retailerTab}"`),retailerTab);
+    // A super admin opening a retailer page is sent to the platform, and cannot use a retailer action.
+    assert.equal((await f.portal!.inject({url:'/catalog',headers:{host:'operator.example',cookie}})).headers.location,'/platform');
   }finally{await f.close();}
 });
 
 test('operations page renders each unreadable fact as unavailable without hiding the rest',async()=>{
   const calls:string[]=[];
   const app=await fakePortal(async(endpoint)=>{const p=endpoint.pathname;calls.push(endpoint.href);
+    if(p==='/admin/access')return {status:200,body:{subject:'operator',access:{subject:'operator',email:null,role:'super_admin',state:'approved',requestedAt:'2026-10-01T10:00:00.000Z',decidedAt:null}}};
     if(p==='/admin/source')return {status:200,body:{state:'not_configured',fields:[]}};
     if(p==='/admin/imports')return {status:200,body:{catalog:null,imports:[],jobs:[],quarantine:[]}};
     if(p==='/admin/mappings')return {status:200,body:{mappings:[]}};
@@ -58,7 +64,7 @@ test('operations page renders each unreadable fact as unavailable without hiding
     return {status:403,body:{error:'insufficient_scope'}};
   });
   try{
-    const page=await app.inject({url:'/operations',headers:{host:'operator.example',cookie:await signIn(app)}});
+    const page=await app.inject({url:'/platform/health',headers:{host:'operator.example',cookie:await signIn(app)}});
     assert.equal(page.statusCode,200);
     assert(calls.includes('https://api.example/health')&&calls.includes('https://api.example/ready'));
     assert.match(page.body,/>Not ready<\/span>/);assert.match(page.body,/Readiness \(database reachable\)<\/p><p role="status">Unavailable · <span class="mono">internal_error<\/span>/);

@@ -6,19 +6,44 @@ Portal là nơi nhân viên cửa hàng (gọi là **operator**) quản lý vi�
 
 ---
 
-## Tổng quan 9 trang
+## Hai vai trò, hai giao diện
 
-| Trang | Dùng để | Ai vào được |
-| --- | --- | --- |
-| **Overview** | Tình trạng chung, Getting started, việc cần xử lý, doanh số | Operator đã duyệt |
-| **Catalog connection** | Kết nối nguồn, map trường, preview, duyệt mapping, chạy import | Operator đã duyệt |
-| **Import history** | Lịch sử import, job, bản ghi bị cách ly | Operator đã duyệt |
-| **Orders** | Danh sách đơn đã xác nhận, lọc theo kênh/shop/trạng thái | Operator đã duyệt |
-| **Checkout** | Quy định thông tin người mua khi checkout | Operator đã duyệt |
-| **AI channels** | Bật/tắt kênh Claude và web agent | Operator đã duyệt |
-| **Store policies** | Vận chuyển, đổi trả, liên hệ, FAQ | Operator đã duyệt |
-| **Operations** | Theo dõi vận hành, yêu cầu chưa chắc kết quả | Operator đã duyệt |
-| **Portal access** | Xin quyền / duyệt quyền cho người khác | Ai đăng nhập cũng vào được |
+Portal có hai loại người dùng, mỗi bên chỉ thấy tab của mình:
+
+- **Retailer operator** (nhân viên shop): làm việc trên shop của mình.
+- **Super admin** (quản trị viên hệ thống ShowMeOut): quản trị cả nền tảng, **không** có action nào ở Overview, Catalog connection, Import history, Orders, Checkout, AI channels, Store policies. Mở một trang của retailer sẽ bị chuyển về `/platform`; gửi action của retailer bị từ chối (`retailer_action_only`). Ngược lại operator mở trang platform bị chuyển về `/`, API trả `super_admin_required`.
+
+Chưa đăng nhập (kể cả sau khi bấm Sign out, hay mở `/logout`): không hiện tab nào, chỉ có trang **You are signed out** với nút **Sign in** (`/signed-out`).
+
+### Tab của retailer operator
+
+| Trang | Dùng để |
+| --- | --- |
+| **Overview** | Tình trạng chung, Getting started, việc cần xử lý, doanh số |
+| **Catalog connection** | Kết nối nguồn, map trường, preview, duyệt mapping, chạy import |
+| **Import history** | Lịch sử import, job, bản ghi bị cách ly |
+| **Orders** | Danh sách đơn đã xác nhận, lọc theo kênh/shop/trạng thái |
+| **Checkout** | Quy định thông tin người mua khi checkout |
+| **AI channels** | Bật/tắt kênh Claude và web agent |
+| **Store policies** | Vận chuyển, đổi trả, liên hệ, FAQ của shop (hiện ở trang checkout của shop, không hiện trong chat) |
+| **Portal access** | Xem trạng thái quyền của mình, xin quyền |
+
+### Tab của super admin
+
+| Trang | Dùng để |
+| --- | --- |
+| **Retailers** (`/platform`) | Tạm ngưng (Suspend), khóa (Lock), kích hoạt lại (Reactivate) từng shop, bắt buộc ghi lý do. Shop không active biến mất khỏi search trên mọi kênh; dữ liệu giữ nguyên |
+| **Catalog moderation** (`/platform/catalog`) | Ẩn (Hide) / gỡ (Remove) / khôi phục sản phẩm vi phạm; báo cáo chất lượng dữ liệu (thiếu category, category lạ không map được, thiếu thuộc tính, giá bất thường so với trung vị category, giá hết hạn); lỗi feed của lần import gần nhất; bảng taxonomy hệ thống |
+| **All orders** (`/platform/orders`) | Đơn của mọi shop, lọc theo trạng thái / shop / kênh, kèm checkout chưa rõ kết quả |
+| **Connection health** (`/platform/health`) | Sức khỏe adapter (nguồn catalog, lần đồng bộ cuối, job import lỗi) + API, giới hạn tải, khóa ghi (trang Operations cũ) |
+| **Portal access** | Duyệt / thu hồi tài khoản nhân viên retailer |
+| **Audit log** (`/platform/audit`) | Mọi quyết định: shop, sản phẩm, quyền truy cập; ai (mã băm), lúc nào, lý do |
+
+Chưa làm (ngoài MVP): nhắc/hủy đơn treo quá SLA, xử lý tranh chấp, log lời gọi agent và tỷ lệ chuyển đổi, cấp/thu quyền agent client và giới hạn tần suất theo client, chặn checkout của shop bị khóa khi sản phẩm đã nằm sẵn trong giỏ.
+
+## Category: taxonomy chung
+
+Mỗi retailer gọi category theo cách riêng ("Áo", "Shirts & Tops", "giay_dep"). Khi import, từ của shop được so khớp **chính xác** (bỏ dấu, không phân biệt hoa thường) với danh sách đồng nghĩa trong `packages/contracts/system-taxonomy.ts`, quy về 6 category hệ thống, mỗi category neo vào một node của **Google Product Taxonomy** (vd. Shoes = 187, Shirts & Tops = 212). Từ không có trong danh sách **không bị đoán**: sản phẩm thành "chưa phân loại" và hiện trong báo cáo chất lượng để super admin xử lý. Dữ liệu demo: Saigon Basics dùng từ tiếng Việt, Sneaker Hub dùng nhãn tiếng Anh riêng.
 
 ---
 
@@ -77,17 +102,17 @@ Lưu ý: đổi quy định làm **mất hiệu lực các phiên checkout đang
 
 Bốn mục: vận chuyển, đổi trả, liên hệ, và tối đa 10 câu hỏi thường gặp. Đây là **văn bản thuần**, không phải HTML — chính vì vậy nó an toàn khi hiển thị trong Claude và trên web agent.
 
-Agent đọc đúng văn bản này qua `get_store_policies` và **chỉ được trích dẫn**, không được tự suy diễn thêm.
+Văn bản này hiện ở **trang checkout của shop**, trước khi khách xác nhận đơn. Trong chat, agent (web agent và Claude) chỉ trả lời bằng **điều khoản của ShowMeOut** qua tool `get_showmeout_policy`, không đọc văn bản của shop nữa.
 
 Đây là văn bản **chung của sàn**: nó được dùng khi một shop chưa viết điều khoản riêng. Mỗi shop trong chợ có bộ điều khoản của mình (bảng `seller_store_policies`), hiện trên trang thanh toán của shop đó. Còn nút khách thấy trong giỏ hàng là **điều khoản của ShowMeOut**, nằm trong mã nguồn (`packages/contracts/platform-policy.ts`), không sửa từ portal.
 
 ---
 
-## 6. Orders và Operations
+## 6. Orders và Connection health
 
 **Orders**: lọc theo cửa sổ 7/30/90 ngày, theo kênh (Claude / web agent / không rõ), theo trạng thái (đã đặt / đã huỷ), theo shop. Có cả mục **yêu cầu chưa chắc kết quả** (gửi đi nhưng chưa nhận được phản hồi) và thống kê **checkout thất bại** theo mã lỗi.
 
-**Operations**: nhìn sâu hơn vào hàng đợi — phiên khách, thao tác đang chạy, giới hạn tải. Dùng khi cần giải thích "tại sao chậm" hoặc "tại sao bị từ chối".
+**Connection health** (super admin, trước đây là Operations): nhìn sâu hơn vào hàng đợi — phiên khách, thao tác đang chạy, giới hạn tải. Dùng khi cần giải thích "tại sao chậm" hoặc "tại sao bị từ chối".
 
 ---
 

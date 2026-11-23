@@ -5,6 +5,8 @@ import { mergeBounds, parsePriceQuery, searchTerms, wordStartRegex } from '../..
 import { AppError } from '../../packages/contracts/errors.ts';
 import { requireChannel, type Channel } from './retailer-settings.ts';
 import { scoped } from './db.ts';
+import { VISIBLE_OFFER } from './platform-admin.ts';
+import { systemCategories, systemTaxonomy, type SystemCategory } from '../../packages/contracts/system-taxonomy.ts';
 
 export async function approveMapping(pool: Pool, scope: Scope, input: unknown, approver: string) {
   const mapping = MappingSchema.parse(input);
@@ -117,7 +119,7 @@ export async function activate(pool: Pool, scope: Scope, mappingId: string, expe
 // product card can offer all of its variants and sellers. Rows of one product stay together, in source order.
 // A price condition in the query ("tee over 200k") or in `price` (VND) bounds the offers; only offers with a fresh price can satisfy it.
 export async function searchCatalog(pool: Pool, scope: Scope, query: string, limit = 10, channel?: Channel, price: { min?: number; max?: number } = {},
-  // The retailer's own category words ("tops", "shoes"); any listed one matches, and an empty list means every category.
+  // System categories ("tops", "shoes") or specific types ("sandals"); any listed one matches, and an empty list means every category.
   categories: readonly string[] = []) {
   if (query.length > 200 || !Number.isInteger(limit) || limit < 1 || limit > 50) throw new AppError('invalid_search');
   if (categories.length > 10 || categories.some(value => typeof value !== 'string' || !value.trim() || value.length > 40)) throw new AppError('invalid_search');
@@ -129,10 +131,10 @@ export async function searchCatalog(pool: Pool, scope: Scope, query: string, lim
     if (channel) await requireChannel(db, channel);
     const result = await db.query(`WITH matched AS (SELECT canonical_id AS id, product_id, source_id, item, mapping_id, generation, observed_at,
         commercial_expires_at, commercial_expires_at>now() AS fresh
-        FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND (' ' || search_text || ' ') ~ ALL($1::text[])
+        FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND ${VISIBLE_OFFER} AND (' ' || search_text || ' ') ~ ALL($1::text[])
           AND ($3::bigint IS NULL OR (commercial_expires_at>now() AND (item->>'priceMinor')::bigint >= $3))
           AND ($4::bigint IS NULL OR (commercial_expires_at>now() AND (item->>'priceMinor')::bigint <= $4))
-          AND ($5::text[] IS NULL OR lower(item->>'category')=ANY($5))),
+          AND ($5::text[] IS NULL OR lower(item->>'category')=ANY($5) OR lower(item->'attributes'->>'type')=ANY($5))),
       products AS (SELECT product_id, min(source_id) AS first FROM matched GROUP BY product_id ORDER BY first LIMIT $2)
       SELECT matched.* FROM matched JOIN products USING (product_id) ORDER BY products.first, matched.source_id LIMIT 600`,
     [terms, limit, bounds.min ?? null, bounds.max ?? null, wanted.length ? wanted : null]);
@@ -147,6 +149,7 @@ function publicItem(row: { item: CatalogItem; id: string; product_id: string; fr
     mappingId: row.mapping_id, generation: row.generation, retailerUrl: item.url, imageUrl: item.imageUrl,
     // Offer facts when the retailer supplies them. The delivery fee is commercial, so it is suppressed with the price when stale.
     ...(item.productTitle ? { productTitle: item.productTitle } : {}), ...(item.category ? { category: item.category } : {}), ...(item.attributes ? { attributes: item.attributes } : {}),
+    ...(item.sourceCategory ? { sourceCategory: item.sourceCategory } : {}), ...(item.googleCategory ? { googleCategory: item.googleCategory } : {}),
     ...(item.options ? { options: item.options } : {}), ...(item.seller ? { seller: item.seller } : {}),
     ...(item.delivery ? { delivery: { ...item.delivery, feeMinor: row.fresh ? item.delivery.feeMinor : null } } : {}) };
 }
@@ -154,7 +157,7 @@ export async function getCatalogItem(pool: Pool, scope: Scope, id: string, chann
   return scoped(pool, scope, async db => {
     if (channel) await requireChannel(db, channel);
     const result = await db.query(`SELECT canonical_id AS id,product_id,item,mapping_id,generation,observed_at,commercial_expires_at,
-      commercial_expires_at>now() AS fresh FROM variants WHERE canonical_id=$1 AND tombstone_revision IS NULL AND descriptive_expires_at>now()`, [id]);
+      commercial_expires_at>now() AS fresh FROM variants WHERE canonical_id=$1 AND tombstone_revision IS NULL AND descriptive_expires_at>now() AND ${VISIBLE_OFFER}`, [id]);
     if (!result.rowCount) throw new AppError('not_found', 404);
     return publicItem(result.rows[0]);
   });
@@ -199,9 +202,40 @@ export async function listCatalogItems(pool: Pool, scope: Scope, channel?: Chann
     // ponytail: bounded full scan serves the 60-variant demo; use product-key pagination when the catalog grows.
     const result = await db.query(`SELECT canonical_id AS id, product_id, item, mapping_id, generation, observed_at,
       commercial_expires_at, commercial_expires_at>now() AS fresh
-      FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now()
+      FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND ${VISIBLE_OFFER}
       ORDER BY product_id, source_id LIMIT 10001`);
     if (result.rows.length > 10000) throw new AppError('catalog_too_large', 503);
     return result.rows.map(publicItem);
+  });
+}
+
+// The categories this catalog really has right now, in the system taxonomy: each with its product count, the specific types inside
+// it and the occasions its products suit. An agent reads this before it chooses a category, so it chooses among what exists instead
+// of turning the shopper's own words into a category. Only offers shoppers may see are counted.
+export type CatalogCategories = { total: number; uncategorised: number;
+  categories: { name: string; label: string; googleCategory: { id: number; path: string } | null; products: number;
+    types: { name: string; products: number }[]; occasions: { name: string; products: number }[] }[] };
+export async function catalogCategories(pool: Pool, scope: Scope, channel?: Channel): Promise<CatalogCategories> {
+  return scoped(pool, scope, async db => {
+    if (channel) await requireChannel(db, channel);
+    const rows = (await db.query(`SELECT max(item->>'category') AS category,max(item->'attributes'->>'type') AS type,
+        (array_agg(item->'attributes'->'occasions'))[1] AS occasions
+      FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND commercial_expires_at>now() AND ${VISIBLE_OFFER}
+      GROUP BY product_id LIMIT 10000`)).rows;
+    const byCategory = new Map<string, { products: number; types: Map<string, number>; occasions: Map<string, number> }>();
+    let uncategorised = 0;
+    for (const row of rows) {
+      if (!row.category) { uncategorised++; continue; }
+      const entry = byCategory.get(row.category) ?? { products: 0, types: new Map(), occasions: new Map() };
+      entry.products++;
+      if (row.type) entry.types.set(row.type, (entry.types.get(row.type) ?? 0) + 1);
+      for (const occasion of Array.isArray(row.occasions) ? row.occasions : []) entry.occasions.set(String(occasion), (entry.occasions.get(String(occasion)) ?? 0) + 1);
+      byCategory.set(row.category, entry);
+    }
+    const ranked = (counts: Map<string, number>) => [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name, products]) => ({ name, products }));
+    const order = systemCategories as readonly string[];
+    return { total: rows.length, uncategorised, categories: [...byCategory].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([name, entry]) => ({
+      name, label: systemTaxonomy[name as SystemCategory]?.label ?? name,
+      googleCategory: systemTaxonomy[name as SystemCategory]?.google ?? null, products: entry.products, types: ranked(entry.types), occasions: ranked(entry.occasions) })) };
   });
 }

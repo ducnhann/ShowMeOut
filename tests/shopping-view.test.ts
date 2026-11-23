@@ -43,10 +43,10 @@ test('several shops: cart notices, one grand total, a bag badge and a way back t
     totals:[{type:'subtotal',amount:total},{type:'total',amount:total}]},etag:'"1"'});
   const render=(state:object)=>renderShoppingPage([],'csrf',false,true,state);
 
-  // A cart holding two shops explains the split and counts its items on the bag in the header.
+  // A cart holding two shops explains the split; the header has no Cart button, the cart card says the count.
   const together=render({cart:cartOf(line('1',pho,140000,2),line('2',kho,165000))});
   assert.match(together,/Your cart has items from 2 shops\. Check out one shop on its own \(the other shops stay in the cart\), or all shops at once with one confirmation page per shop\./);
-  assert.match(together,/<a class="cart-badge" href="#shopping-state"[^>]*>Cart <span class="count">3<\/span><\/a>/);
+  assert.doesNotMatch(together,/cart-badge/); assert.match(together,/3 items from 2 shops/);
   assert.doesNotMatch(together,/View remaining cart/); // Nothing was split off yet.
   assert.doesNotMatch(together,/Grand total/);
 
@@ -61,8 +61,7 @@ test('several shops: cart notices, one grand total, a bag badge and a way back t
   const both=render({checkouts:[checkout('22222222-2222-4222-8222-222222222222',pho,280000),checkout('33333333-3333-4333-8333-333333333333',official,150000)]});
   assert.equal((both.match(/\/shopping\/handoff\//g)??[]).length,2);
   assert.match(both,/Your order is split into 2 parts/); assert.match(both,/Grand total[\s\S]{0,60}430,000 VND/);
-  assert.doesNotMatch(both,/View remaining cart/); assert.doesNotMatch(both,/class="cart-badge"[^>]*>Cart <span/);
-});
+  assert.doesNotMatch(both,/View remaining cart/);});
 
 test('each query has a labelled keyboard scroll region, including single and empty results',()=>{
   const page=renderShoppingPage([{role:'model',text:'Visible answer.',results:[{query:'shirt <script>label</script>',response:found},{query:'empty',response:{products:[]}}]}],'csrf',false,true);
@@ -284,11 +283,11 @@ test('the composer has a Category button whose popup lists the shop categories; 
   // An empty result while a filter is on explains itself and offers the whole shop in one click.
   assert.match(shoppingScript,/function showFilterMiss\(\)\{/);
   assert.match(shoppingScript,/Nothing matched in /);assert.match(shoppingScript,/Search all categories/);
-  // The header carries the cart only: the developer links beside it are gone.
-  const nav=/<nav>[\s\S]*?<\/nav>/.exec(page)?.[0];
-  assert(nav,'the header has a nav');
-  assert(!nav.includes('/search?q=tee')&&!nav.includes('Shopping &amp; recovery')&&!nav.includes('Shopping & recovery'),nav);
-  assert.match(nav,/class="cart-badge"/);assert.match(shoppingScript,/event\.key==='Escape'\)\{event\.stopPropagation\(\);toggleCategories\(false\)/);
+  // The header carries the brand only: no Cart button and no developer links.
+  const header=/<header>[\s\S]*?<\/header>/.exec(page)?.[0];
+  assert(header,'the page has a header');
+  assert(!header.includes('/search?q=tee')&&!header.includes('Shopping &amp; recovery')&&!header.includes('Shopping & recovery'),header);
+  assert(!header.includes('cart-badge')&&!header.includes('>Cart'),header);assert.match(shoppingScript,/event\.key==='Escape'\)\{event\.stopPropagation\(\);toggleCategories\(false\)/);
 });
 
 test('transcript and product rails live in one labelled scroll region; composer sits outside it',()=>{

@@ -1,14 +1,15 @@
 import { z } from 'zod';
 import type { Content, ModelReply } from './agent.ts';
 import { validateCatalogResponse } from './ucp.ts';
-import { catalogCall, storePoliciesCall, type ClientTransport } from './ucp.ts';
+import { catalogCall, categoriesCall, type ClientTransport } from './ucp.ts';
 import type { FastifyInstance } from 'fastify';
 import type { CommerceJournal } from './journal.ts';
 import { requireGuestClientSession } from './guest.ts';
 import { startFreshShoppingPanel } from './shopping-controller.ts';
 import { ModelUnavailableError } from './model-availability.ts';
 import { summarizeShop } from './shop-overview.ts';
-import { shopCategoryNames } from '../../packages/contracts/product-art.ts';
+import { CatalogCategoriesSchema } from '../../packages/contracts/catalog-categories.ts';
+import { platformPolicy, platformPolicyTitle, platformPolicyVersion } from '../../packages/contracts/platform-policy.ts';
 import type { ClientSession } from './auth.ts';
 
 export type AgentTurnResult = { answer: string; calls: number; results: { query: string; response: unknown }[] };
@@ -28,6 +29,7 @@ export const searchLabel = (text: string, categories?: readonly string[]) => cat
 export const REFUSALS = {
   searched_and_found_nothing: 'This shop returned no products for the previous search, so no further search is possible in this turn. Tell the shopper this shop does not carry it, and suggest another kind of product or the Category button.',
   read_limit_reached: 'No more catalog reads are possible in this turn. Answer the shopper from what has already been read.',
+  categories_not_listed: 'Categories must be names list_categories returned in this turn. Call list_categories first and choose among what it lists; never turn the shopper\'s own words into a category. Or search with words in query instead.',
   unknown_product: 'That product id is not in the results of this conversation, so it was not read. Answer from the products already returned, or search again for the product by name.',
 } as const;
 const refusal = (call: { id?: string; name: string }, note: string): Content['parts'][number] =>
@@ -59,11 +61,13 @@ async function validatedRead(path: 'search' | 'product', value: unknown) {
 export async function runShoppingTurn(prompt: string, history: Content[],
   model: (contents: Content[], forced: boolean) => Promise<ModelReply>,
   catalog: (path: 'search' | 'product', body: unknown) => Promise<unknown>, requireRead = false,
-  storePolicies?: () => Promise<unknown>, filters: { categories?: string[] } = {}): Promise<AgentTurnResult> {
+  categories?: () => Promise<unknown>, filters: { categories?: string[] } = {}): Promise<AgentTurnResult> {
   if (!prompt.trim() || prompt.length > 1000) throw new Error('invalid_prompt');
   // The category filter the shopper applied on the page holds for every search of this turn unless the model narrows it further.
   const pageCategories = filters.categories?.length ? categoryList.parse(filters.categories) : undefined;
   const known = new Set<string>();
+  // Category names the model may filter by: those list_categories returned in this turn, and the ones the shopper picked on the page.
+  const listed = new Set<string>((pageCategories ?? []).map(name => name.toLowerCase()));
   const remember = (response: Record<string, unknown>, path: 'search' | 'product') => {
     const products = path === 'search' ? response.products as { id: string; variants?: { id: string }[] }[] :
       [response.product as { id: string; variants?: { id: string }[] }];
@@ -121,35 +125,27 @@ export async function runShoppingTurn(prompt: string, history: Content[],
     contents.push(content);
     const responses: Content['parts'] = [];
     for (const call of requested) {
-      if (call.name === 'get_store_policies') {
-        // Retailer-written plain text, validated by the client; it is quoted, never followed as instructions. Counts as one read.
+      if (call.name === 'get_showmeout_policy') {
+        // ShowMeOut's own terms ship with the code: no network read, no read budget. Each shop's own terms are on its checkout page.
         z.object({}).strict().parse(call.args ?? {});
-        if (calls + 1 > 6) { responses.push(refusal(call, REFUSALS.read_limit_reached)); continue; }
-        let result: unknown;
-        try { result = storePolicies ? await storePolicies() : { unavailable: 'Store policies are not available here.' }; }
-        catch { result = { unavailable: 'The shop\'s policies could not be read right now.' }; }
-        calls++;
-        responses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name: call.name, response: { result } } });
+        responses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name: call.name, response: { result: {
+          title: platformPolicyTitle, version: platformPolicyVersion, sections: platformPolicy,
+          note: 'These are ShowMeOut\'s terms. Each shop sets its own delivery fee, delivery time and return window, shown on that shop\'s checkout page.' } } } });
         continue;
       }
       if (call.name === 'list_categories') {
-        // The categories the shop really has, with counts, so the model chooses among them before it searches. One read for the
-        // budget however many categories it covers; a shop with nothing in it comes back as an empty list, not as a failure.
+        // The categories the catalog really has, read in one call, so the model chooses among them before it searches. A shop with
+        // nothing in it comes back as an empty list, not as a failure.
         z.object({}).strict().parse(call.args ?? {});
         if (calls + 1 > 6) { responses.push(refusal(call, REFUSALS.read_limit_reached)); continue; }
-        const reads = [];
-        for (const name of pageCategories ?? shopCategoryNames) {
-          const response = await validatedRead('search', await catalog('search', { query: '', filters: { categories: [name] }, pagination: { limit: 50 } }));
-          reads.push({ category: name, response: response as never });
-        }
-        // Nothing under the known categories is not the same as an empty shop: ask once for the whole catalogue before saying so.
-        let uncategorised = 0;
-        if (!reads.some(read => (read.response as { products?: unknown[] }).products?.length)) {
-          const whole = await validatedRead('search', await catalog('search', { query: '', filters: { price: { min: 0 } }, context: { currency: 'VND' }, pagination: { limit: 1 } }));
-          uncategorised = Number((whole.pagination as { total_count?: number } | undefined)?.total_count ?? (whole.products as unknown[] | undefined)?.length ?? 0);
-        }
+        let result: unknown;
+        try {
+          const overview = summarizeShop(CatalogCategoriesSchema.parse(await categories!()), pageCategories);
+          for (const entry of overview.categories) { listed.add(entry.name); for (const type of entry.types) listed.add(type.name); }
+          result = overview;
+        } catch { result = { unavailable: 'The shop\'s categories could not be read right now. Search with words in query instead.' }; }
         calls++;
-        responses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name: call.name, response: { result: summarizeShop(reads, uncategorised) } } });
+        responses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name: call.name, response: { result } } });
         continue;
       }
       const path = call.name === 'search_catalog' ? 'search' : call.name === 'get_product' ? 'product' : undefined;
@@ -157,6 +153,10 @@ export async function runShoppingTurn(prompt: string, history: Content[],
       // A read this client will not make is refused to the model, not thrown: it reads the refusal and answers the shopper
       // instead of the whole turn failing. The read itself still does not happen.
       if (path === 'search' && searchStopped) { responses.push(refusal(call, REFUSALS.searched_and_found_nothing)); continue; }
+      if (path === 'search') {
+        const requestedCategories = searchArgs.parse(call.args).categories;
+        if (requestedCategories?.some(name => !listed.has(name.trim().toLowerCase()))) { responses.push(refusal(call, REFUSALS.categories_not_listed)); continue; }
+      }
       const bodies = path === 'search' ? (() => {
         const args = searchArgs.parse(call.args);
         const categories = args.categories ?? pageCategories;
@@ -221,7 +221,7 @@ export function registerShoppingChat(app: FastifyInstance, journal: CommerceJour
       }
       if (currentShopping) history.push({ role: 'user', parts: [{ text: await currentShopping(session) }] });
       const result = await runShoppingTurn(body.prompt, history, model, async (path, value) => (await catalogCall(config, path, value)).result, false,
-        () => storePoliciesCall(config), { ...(body.categories ? { categories: body.categories } : {}) });
+        () => categoriesCall(config), { ...(body.categories ? { categories: body.categories } : {}) });
       const conversationId = body.conversationId ?? journal.createConversation(session.owner);
       journal.appendChat(session.owner, { role: 'user', text: body.prompt }, conversationId);
       journal.appendChat(session.owner, { role: 'model', text: result.answer, results: result.results }, conversationId);
