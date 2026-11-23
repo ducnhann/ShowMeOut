@@ -42,8 +42,12 @@ export function pendingAccessView(data: AccessPageData, csrf: string) {
     '</div><p class="muted" id="code-help">The shop code names your shop everywhere on ShowMeOut (search, orders, policies): 3 to 40 lowercase letters, digits or dashes.</p>' +
     '<label class="toggle"><input type="checkbox" name="acceptTerms" required> I accept the ' + escape(platformPolicyTitle) + ' (version ' + escape(platformPolicyVersion) + ') for my shop</label>' +
     '<button>' + button + '</button></form></section>';
+  const join = '<section class="card" id="join"><h2>Join a shop that is already on ShowMeOut</h2><p class="muted">Ask with the shop\'s code. The shop\'s owner approves you; you then work on that shop only.</p>' +
+    '<form method="post" action="/actions/access-request">' + csrf + '<div class="fields">' +
+    field('joinShop', 'Shop code', 'minlength="3" maxlength="40" placeholder="saigon-street"') + field('contactName', 'Your name', 'minlength="2" maxlength="100" autocomplete="name"') +
+    field('email', 'Email', 'type="email" maxlength="254" autocomplete="email"') + '</div><button class="secondary">Ask to join</button></form></section>';
   const next = state === undefined
-    ? form('Register your shop', 'Your shop gets its own workspace on ShowMeOut. The ShowMeOut super admin sees these details and your sign-in name, and uses them to reach you about the decision.', 'Send registration')
+    ? join + form('Register your shop', 'Your shop gets its own workspace on ShowMeOut. The ShowMeOut super admin sees these details and your sign-in name, and uses them to reach you about the decision.', 'Send registration')
     : state === 'rejected'
       ? form('Fix and send again', 'Correct what the reason above asks for, then send the registration again. It goes back to the super admin.', 'Send again')
       : state === 'pending'
@@ -55,11 +59,15 @@ export function pendingAccessView(data: AccessPageData, csrf: string) {
 }
 
 // The super admin's page: who is waiting, who is in, and the decisions already made.
-export function accessView(data: AccessPageData, csrf: string) {
+// shop: a shop owner's view of their own staff; undefined: the super admin's view of everyone.
+export function accessView(data: AccessPageData, csrf: string, ownShop?: string) {
   const rows = data.operators ?? [];
   const waiting = rows.filter(row => row.state === 'pending');
-  const heading = '<div class="heading"><div><p class="eyebrow">Portal access</p><h1>Who may use this workspace</h1>' +
-    '<p class="muted">Auth0 proves who someone is. You decide what they may do here, so nobody needs the Auth0 dashboard.</p></div><a class="refresh" href="/access">Refresh</a></div>';
+  const heading = ownShop
+    ? '<div class="heading"><div><p class="eyebrow">Shop <span class="mono">' + escape(ownShop) + '</span></p><h1>Staff of your shop</h1>' +
+      '<p class="muted">People join your shop by signing in and asking with your shop code. You approve them here; they work on this shop only.</p></div><a class="refresh" href="/access">Refresh</a></div>'
+    : '<div class="heading"><div><p class="eyebrow">Portal access</p><h1>Who may use this workspace</h1>' +
+      '<p class="muted">Auth0 proves who someone is. You decide what they may do here, so nobody needs the Auth0 dashboard.</p></div><a class="refresh" href="/access">Refresh</a></div>';
   const decide = (row: Access, state: 'approved' | 'revoked', label: string, kind: string) => row.subject === data.subject ? '' :
     '<form method="post" action="/actions/access-decide">' + csrf + '<input type="hidden" name="subject" value="' + escape(row.subject) + '">' +
     '<input type="hidden" name="state" value="' + state + '"><button class="' + kind + '">' + label + '</button></form>';
@@ -74,7 +82,7 @@ export function accessView(data: AccessPageData, csrf: string) {
     '</td><td>' + shop(value) + '</td><td>' + escape(value.email ?? '—') + '</td><td>' + (value.role === 'super_admin' ? 'Super admin' : 'Operator') +
     '</td><td><span class="badge ' + (value.state === 'approved' ? 'ok' : '') + '">' + escape(stateLabel[value.state]) + '</span></td>' +
     '<td>' + escape(utc(value.requestedAt)) + '</td><td class="row-actions">' +
-    (value.state === 'approved' ? decide(value, 'revoked', 'Revoke', 'danger') : value.state === 'pending' && value.sellerId ? '<a href="/platform#registrations">Decide under Retailers</a>' : decide(value, 'approved', 'Approve', 'primary') + (value.state === 'pending' ? reject(value) : '')) +
+    (value.state === 'approved' ? decide(value, 'revoked', 'Revoke', 'danger') : value.state === 'pending' && value.sellerId && value.shopName && !ownShop ? '<a href="/platform#registrations">Decide under Retailers</a>' : decide(value, 'approved', 'Approve', 'primary') + (value.state === 'pending' ? reject(value) : '')) +
     (value.reason && value.state !== 'approved' ? '<p class="muted">Reason: ' + escape(value.reason) + '</p>' : '') + '</td></tr>';
   const table = rows.length ? '<div class="table-scroll"><table><caption>Everyone who has signed in or been configured</caption><thead><tr><th>Auth0 subject</th><th>Shop</th><th>Email</th><th>Role</th><th>State</th><th>Asked</th><th></th></tr></thead><tbody>' +
     rows.map(row).join('') + '</tbody></table></div>' : '<p role="status">Nobody has asked for access yet.</p>';

@@ -82,11 +82,14 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     if(!session)return reply.redirect(hadSession(request)?signInAgain(returnFor(request.url)):'/signed-out');
     const self=accessSchema.parse(await call(session.accessToken,'/admin/access'));
     const superAdmin=self.access?.role==='super_admin'&&self.access.state==='approved';
-    const operators=superAdmin?AccessListSchema.parse(await call(session.accessToken,'/admin/operators')).operators:undefined;
-    const history=superAdmin?historySchema.parse(await call(session.accessToken,'/admin/operators/history')).history:undefined;
+    // A shop's owner manages that shop's staff here; other staff of the shop only see their own standing (the API refuses them the list).
+    const shop=self.access?.state==='approved'&&self.access.role==='operator'?self.access.sellerId??undefined:undefined;
+    const optional=async<T>(path:string,schema:z.ZodType<T>):Promise<T|undefined>=>{try{return schema.parse(await call(session.accessToken,path));}catch{return undefined;}};
+    const operators=superAdmin?AccessListSchema.parse(await call(session.accessToken,'/admin/operators')).operators:shop?(await optional('/admin/operators',AccessListSchema))?.operators:undefined;
+    const history=superAdmin?historySchema.parse(await call(session.accessToken,'/admin/operators/history')).history:shop&&operators?(await optional('/admin/operators/history',historySchema))?.history:undefined;
     const error=z.object({error:z.string().regex(/^[a-z_]{1,80}$/).optional()}).catch({}).parse(request.query).error;
     return reply.type('text/html').send(portalPage('/access',session,load(session.owner),{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,
-      {self:self.access,subject:self.subject,...(operators?{operators}:{}),...(history?{history}:{}),...(error?{error}:{})},{role:superAdmin?'super_admin':'operator'}));
+      {self:self.access,subject:self.subject,...(operators?{operators}:{}),...(history?{history}:{}),...(error?{error}:{})},{role:superAdmin?'super_admin':'operator',...(shop?{shop}:{})}));
   });
   // Signed out: no workspace page and no tab is shown, only the way back in.
   app.get('/signed-out',async(request,reply)=>{
@@ -97,10 +100,13 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   // The reader's role decides the workspace.
   // A refusal (4xx) means no approved role; an unreachable or broken answer is an error, not "retailer": otherwise a super admin
   // whose read failed would be shown the shop's catalog.
-  const roleOf=async(token:string)=>{
-    try{const self=accessSchema.parse(await call(token,'/admin/access'));return self.access?.state==='approved'?self.access.role:undefined;}
+  const standingOf=async(token:string)=>{
+    try{const self=accessSchema.parse(await call(token,'/admin/access'));return self.access?.state==='approved'?self.access:undefined;}
     catch(error){if(error instanceof AppError&&error.status>=400&&error.status<500)return undefined;throw error;}
   };
+  const roleOf=async(token:string)=>(await standingOf(token))?.role;
+  // The registered shop an approved operator works for: their workspace is that shop's alone (admin-gate.ts in the API).
+  const shopOf=async(token:string)=>{const standing=await standingOf(token);return standing?.role==='operator'?standing.sellerId??undefined:undefined;};
   // The ShowMeOut super admin's own pages. A retailer operator who opens one is sent to their own workspace.
   for(const route of ['/platform','/platform/catalog','/platform/orders','/platform/health','/platform/audit'])app.get(route,async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
@@ -134,7 +140,11 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const session=clientSession(journal,request,'operator');
     if(!session)return reply.redirect(hadSession(request)?signInAgain(returnFor(request.url)):'/signed-out');
     // The super admin runs the platform, not a shop: none of the retailer's pages or actions are theirs.
-    if(await roleOf(session.accessToken)==='super_admin')return reply.redirect('/platform');
+    const standing=await standingOf(session.accessToken);
+    if(standing?.role==='super_admin')return reply.redirect('/platform');
+    const shop=standing?.role==='operator'?standing.sellerId??undefined:undefined;
+    // A shop's workspace: overview, its catalog, its orders and its store policies. Settings shared by every shop are not theirs.
+    if(shop&&!['/','/catalog','/orders','/policies'].includes(route))return reply.redirect('/');
     // Every page verifies backend operator authorization.
     const source=sourceSchema.parse(await call(session.accessToken,'/admin/source'));
     const status=statusSchema.parse(await call(session.accessToken,'/admin/imports'));
@@ -143,13 +153,13 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const storePolicies=route==='/policies'?storePoliciesSchema.parse(await call(session.accessToken,'/admin/store-policies')):undefined;
     const optional=async<T>(path:string,schema:z.ZodType<T>):Promise<T|undefined>=>{try{return schema.parse(await call(session.accessToken,path));}catch{return undefined;}};
     // Readiness facts other than the saved policy are optional: an unreadable fact renders as a failed check, not a page error.
-    const channels=route==='/channels'||route==='/'?{policy:ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels')),history:(await optional('/admin/channels/history',ChannelHistorySchema))?.history,
+    const channels=!shop&&(route==='/channels'||route==='/')?{policy:ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels')),history:(await optional('/admin/channels/history',ChannelHistorySchema))?.history,
       readiness:{catalogActivated:!!status.catalog?.activated_at,sourceState:source.state,checkoutState:(await optional('/admin/checkout-policy',z.object({state:z.enum(['connected','not_configured'])})))?.state,
         commerceControls:(await optional('/admin/commerce-controls',z.object({controls:z.array(z.object({capability:z.enum(['cart','checkout']),writesEnabled:z.boolean()})).max(10)})))?.controls}}:undefined;
     const query=z.object({days:z.enum(['7','30','90']).optional(),...(route==='/orders'?{channel:z.enum(['','claude','web_agent','unknown']).optional(),status:z.enum(['','placed','canceled']).optional(),seller:z.string().regex(/^(|unknown|[a-z0-9][a-z0-9_-]{0,63})$/).optional()}:{})}).strict().parse(request.query);
     const sales=route==='/'?SalesSchema.parse(await call(session.accessToken,'/admin/sales?days='+(query.days??'7'))):undefined;
     const orders=route==='/orders'?ordersSchema.parse(await call(session.accessToken,'/admin/orders?'+new URLSearchParams(Object.entries({days:query.days??'7',channel:query.channel,status:query.status,seller:query.seller}).filter((entry):entry is [string,string]=>Boolean(entry[1]))))):undefined;
-    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy,channels,sales,undefined,orders,storePolicies,undefined,undefined,{role:'operator'}));
+    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy,channels,sales,undefined,orders,storePolicies,undefined,undefined,{role:'operator',...(shop?{shop}:{})}));
   });
   // Store policy text is longer than other form fields; URL-encoded Vietnamese text takes up to nine bytes per character.
   app.post('/actions/:action',{bodyLimit:131072},async(request,reply)=>{
@@ -165,6 +175,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       if(action!=='access-request'&&action!=='access-decide'){
         const role=await roleOf(session.accessToken);
         if(platformAction&&role!=='super_admin')throw new AppError('super_admin_required',403);
+        if(!platformAction&&action!=='store-policies'&&await shopOf(session.accessToken))throw new AppError('shop_scope_forbidden',403);
         if(!platformAction&&role==='super_admin')throw new AppError('retailer_action_only',403);
       }
       if(action==='channels'){
@@ -187,6 +198,11 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
         const form=z.object({csrf:z.string(),productId:z.string().trim().min(1).max(120),state:z.enum(['visible','hidden','removed']),reason:z.string().trim().min(1).max(300)}).strict().parse(body);
         await call(session.accessToken,'/admin/platform/products','PUT',{productId:form.productId,state:form.state,reason:form.reason});
         return reply.redirect('/platform/catalog#products');
+      }
+      if(action==='access-request'&&body.joinShop!==undefined){
+        const form=z.object({csrf:z.string(),joinShop:z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{2,39}$/),contactName:z.string().trim().min(2).max(100),email:z.string().trim().email().max(254)}).strict().parse(body);
+        await call(session.accessToken,'/admin/access/request','POST',{joinShop:form.joinShop,contactName:form.contactName,email:form.email});
+        return reply.redirect('/access');
       }
       if(action==='access-request'){
         // Become a seller: every field is needed so the super admin can tell who is asking and reach them, and the terms must be accepted.
