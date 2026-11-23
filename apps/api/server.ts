@@ -13,7 +13,7 @@ import { approveMapping, catalogCategories, catalogImageOrigins, getCatalogItem,
 import { scoped } from './db.ts';
 import { enqueueImport } from '../worker/jobs.ts';
 import type { Principal } from './auth.ts';
-import { decideOperator, listOperators, operatorAccess, operatorHistory, requestAccess, seedOperators, type Access } from './operators.ts';
+import { decideOperator, listOperators, operatorAccess, operatorHistory, requestAccess, RegistrationSchema, seedOperators, type Access } from './operators.ts';
 import { registerUcp, type UcpConfig } from './ucp.ts';
 import { registerMcpCommerce } from './mcp-commerce.ts';
 import { MCP_APP_VERSION, NO_MATCH_NOTICE, NO_PRICE_MATCH_NOTICE, productsView, productView, registerMcpApp, toolResult, viewTool } from './mcp-app.ts';
@@ -237,8 +237,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   });
   app.post('/admin/access/request', async request => {
     const principal = adminPrincipal(request);
-    const body = z.object({ email: z.string().trim().min(3).max(254).optional() }).strict().parse(request.body ?? {});
-    return { access: await requestAccess(pool, config.scope, principal.subject, body.email) };
+    return { access: await requestAccess(pool, config.scope, principal.subject, RegistrationSchema.parse(request.body ?? {})) };
   });
   app.get('/admin/operators', async request => {
     superAdminPrincipal(request);

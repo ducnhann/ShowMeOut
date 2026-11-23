@@ -43,6 +43,11 @@ export class CommerceJournal {
       this.db.exec('ALTER TABLE shopping_state ADD COLUMN checkouts TEXT');
     if (!this.db.prepare('PRAGMA table_info(requests)').all().some(column => column.name === 'action_input'))
       this.db.exec('ALTER TABLE requests ADD COLUMN action_input TEXT');
+    // Where a sign-in goes back to (a same-origin path), and when a session began, so an expired one can return to the right step.
+    if (!this.db.prepare('PRAGMA table_info(logins)').all().some(column => column.name === 'next'))
+      this.db.exec('ALTER TABLE logins ADD COLUMN next TEXT');
+    if (!this.db.prepare('PRAGMA table_info(sessions)').all().some(column => column.name === 'created'))
+      this.db.exec('ALTER TABLE sessions ADD COLUMN created INTEGER NOT NULL DEFAULT 0');
   }
   // Upgrade path: an older journal has one flat per-owner transcript; it becomes that owner's single conversation.
   private adoptLegacyMessages() {

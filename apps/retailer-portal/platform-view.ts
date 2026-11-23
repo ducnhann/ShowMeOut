@@ -78,8 +78,10 @@ export function auditView(data: Audit | undefined) {
     '</tbody></table></div><p class="muted">By shows the first 8 characters of a one-way hash, not an identity.</p>' : '<p role="status">No decision has been made yet.</p>'}</section>`;
 }
 
-export function signedOutView() {
-  return '<section class="card signed-out"><p class="eyebrow">ShowMeOut portal</p><h1>You are signed out</h1><p class="muted">Sign in to open your workspace. Nothing here is shown until you do.</p><a class="button" href="/login">Sign in</a></section>';
+// next: the page to come back to after signing in (already checked to be a path on this portal).
+export function signedOutView(next?: string) {
+  return '<section class="card signed-out"><p class="eyebrow">ShowMeOut portal</p><h1>You are signed out</h1><p class="muted">Sign in to open your workspace. Nothing here is shown until you do.</p><a class="button" href="/login' +
+    (next ? '?next=' + encodeURIComponent(next).replace(/'/g, '%27') : '') + '">Sign in</a></section>';
 }
 
 // Retailer adapter health, from the middleware's own reads: is the catalog source reachable, when did a feed last import, and did
