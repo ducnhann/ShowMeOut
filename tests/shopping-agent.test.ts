@@ -25,7 +25,10 @@ test('signed search/detail steps replay opaque parts in place and keep thoughts 
   }, async path => path === 'search' ? found : detail);
   assert.equal(rounds, 3); assert.equal(result.calls, 2); assert.equal(result.answer, 'Returned products.');
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE_|opaque|thoughtSignature|thought|DROP_EXTRA/);
-  await runShoppingTurn('Hello', replay, async contents => {
+  // The web agent replays stored UCP answers (chat.ts builds history from the journal), not the compact view the model read.
+  const stored = (rows: Content[], results: { response: unknown }[]): Content[] => [...rows.map(row => ({ ...row, parts: row.parts.filter(part => !part.functionResponse) }))
+    .filter(row => row.parts.length), { role: 'user', parts: results.map(row => ({ functionResponse: { name: row.response && typeof row.response === 'object' && 'product' in row.response ? 'get_product' : 'search_catalog', response: { result: row.response } } })) }];
+  await runShoppingTurn('Hello', stored(replay, result.results), async contents => {
     assert.doesNotMatch(JSON.stringify(contents), /PRIVATE_|opaque|thoughtSignature|DROP_EXTRA/);
     return text('Hello!');
   }, async () => found);
@@ -85,11 +88,10 @@ test('continuation URLs are excluded recursively from current evidence and serve
 test('two accepted large responses round-trip grouped server history into a known detail read', async () => {
   const large = structuredClone(found);
   large.products[0]!.description.plain = 'x'.repeat(145000);
-  let captured: Content[] = [];
   const models = script(search({ queries: ['shirt', 'coat'] }), text());
-  const first = await runShoppingTurn('Shirt and coat', [], async contents => { captured = contents; return models(); }, async () => large);
+  const first = await runShoppingTurn('Shirt and coat', [], async () => models(), async () => large);
   assert.equal(first.calls, 2);
-  const second = await runShoppingTurn('Detail', captured,
+  const second = await runShoppingTurn('Detail', [{ role: 'user', parts: [{ functionResponse: { name: 'search_catalog', response: { result: first.results.map(row => row.response) } } }] }],
     script(reply([{ functionCall: { name: 'get_product', args: { id: found.products[0]!.id } } }]), text()), async () => detail);
   assert.equal(second.calls, 1);
 });
@@ -395,4 +397,16 @@ test('get_showmeout_policy hands ShowMeOut\'s own terms to the model without a r
   await assert.rejects(runShoppingTurn('x', [], script(reply([{ functionCall: { name: 'get_store_policies', args: {} } }])), async () => found), /unknown_agent_tool/);
   assert.match(shoppingSystemInstruction, /get_showmeout_policy/); assert.doesNotMatch(shoppingSystemInstruction, /get_store_policies/);
   assert.doesNotMatch(shoppingSystemInstruction, /\(tops, bottoms, dresses, socks, shoes, accessories\)/, 'no fixed category list for the model to copy from');
+});
+
+test('the model reads a compact view of catalog answers while the page keeps the full UCP answer', async () => {
+  const many = structuredClone(found);
+  many.products = Array.from({ length: 30 }, (_, index) => ({ ...structuredClone(found.products[0]!), id: found.products[0]!.id + '-' + index }));
+  let sent = '';
+  const models = script(search({ queries: ['shirt', 'coat', 'dress'] }), text());
+  const result = await runShoppingTurn('Summer clothes', [], async contents => { sent = JSON.stringify(contents); return models(); }, async () => many);
+  assert.equal(result.results.length, 3); assert.equal((result.results[0]!.response as typeof found).products.length, 30);
+  const full = JSON.stringify(result.results.map(row => row.response)).length;
+  assert(sent.length < full / 3, `model payload ${sent.length} vs full ${full}`);
+  assert.match(sent, /"moreProducts":18/); assert.doesNotMatch(sent, /"url"|observedAt|commercialExpiresAt/);
 });

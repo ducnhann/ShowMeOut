@@ -58,6 +58,45 @@ async function validatedRead(path: 'search' | 'product', value: unknown) {
   return response;
 }
 
+// What the model reads of a catalog answer. The full UCP answer (every variant with its URLs, snapshot times and repeated
+// attributes) stays in `results` for the page's product cards; the model gets one line of facts per product. A grouped
+// "summer" search sent whole was over half a million characters, and two of them in a minute spent Gemini's free-tier
+// input tokens per minute, so the shopper read "busy" on every try.
+const MODEL_PRODUCTS_PER_READ = 12;
+type UcpVariant = { id?: string; price?: { amount?: number }; availability?: { available?: boolean };
+  options?: { name?: string; label?: string }[]; seller?: { name?: string } };
+type UcpProduct = { id?: string; title?: string; description?: { plain?: string }; price_range?: { min?: { amount?: number; currency?: string }; max?: { amount?: number } };
+  categories?: { value?: string; taxonomy?: string }[]; tags?: string[]; variants?: UcpVariant[] };
+const distinct = (values: (string | undefined)[]) => [...new Set(values.filter((value): value is string => Boolean(value)))];
+function modelProduct(product: UcpProduct) {
+  const variants = product.variants ?? [];
+  const option = (name: string) => distinct(variants.flatMap(variant => (variant.options ?? []).filter(entry => entry.name === name).map(entry => entry.label)));
+  const taxonomy = (name: string) => product.categories?.find(entry => entry.taxonomy === name)?.value;
+  return { id: product.id, title: product.title,
+    ...(product.description?.plain && product.description.plain !== product.title ? { description: product.description.plain.slice(0, 200) } : {}),
+    ...(taxonomy('showmeout') ? { category: taxonomy('showmeout') } : {}), ...(taxonomy('showmeout_type') ? { type: taxonomy('showmeout_type') } : {}),
+    ...(product.tags?.length ? { tags: product.tags } : {}),
+    priceVnd: { min: product.price_range?.min?.amount, max: product.price_range?.max?.amount },
+    colors: option('color'), sizes: option('size'), sellers: distinct(variants.map(variant => variant.seller?.name)),
+    inStock: variants.some(variant => variant.availability?.available !== false) };
+}
+export function modelView(response: Record<string, unknown>): Record<string, unknown> {
+  const { ucp: _ucp, products, product, ...rest } = response;
+  const view: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(rest)) if (key === 'messages') view[key] = value;
+  if (Array.isArray(products)) {
+    view.products = (products as UcpProduct[]).slice(0, MODEL_PRODUCTS_PER_READ).map(modelProduct);
+    if (products.length > MODEL_PRODUCTS_PER_READ) view.moreProducts = products.length - MODEL_PRODUCTS_PER_READ;
+  }
+  if (product && typeof product === 'object') {
+    const detail = product as UcpProduct;
+    view.product = { ...modelProduct(detail), variants: (detail.variants ?? []).slice(0, 40).map(variant => ({ id: variant.id, price: variant.price?.amount,
+      available: variant.availability?.available !== false, seller: variant.seller?.name,
+      ...Object.fromEntries((variant.options ?? []).filter(entry => entry.name && entry.label).map(entry => [entry.name!, entry.label])) })) };
+  }
+  return view;
+}
+
 export async function runShoppingTurn(prompt: string, history: Content[],
   model: (contents: Content[], forced: boolean) => Promise<ModelReply>,
   catalog: (path: 'search' | 'product', body: unknown) => Promise<unknown>, requireRead = false,
@@ -99,7 +138,7 @@ export async function runShoppingTurn(prompt: string, history: Content[],
         const response = await validatedRead(path, value);
         remember(response, path); responses.push(response);
       }
-      parts.push({ functionResponse: { name, response: { result: Array.isArray(result) ? responses : responses[0] } } });
+      parts.push({ functionResponse: { name, response: { result: Array.isArray(result) ? responses.map(modelView) : modelView(responses[0]!) } } });
     }
     if (parts.length) contents.push({ role: content.role, parts });
   }
@@ -180,7 +219,7 @@ export async function runShoppingTurn(prompt: string, history: Content[],
       }
       if (refused) continue;
       responses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name: call.name,
-        response: { result: batch.length === 1 ? batch[0] : batch } } });
+        response: { result: batch.length === 1 ? modelView(batch[0] as Record<string, unknown>) : batch.map(entry => modelView(entry as Record<string, unknown>)) } } });
     }
     contents.push({ role: 'user', parts: responses });
   }

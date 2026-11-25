@@ -4,7 +4,8 @@ import type { Access } from './operators.ts';
 // - shop: an operator of one registered shop (Become a seller). They work on their own shop only: its orders and sales, its store
 //   policies, its staff, and (later) its own catalog. Every shared setting of the platform is closed to them.
 // - staff: the deployment's own retailer staff (configured subjects, or operators approved before shops existed).
-// - super: the ShowMeOut super admin. They run the platform and read the retailer's state, but never change a retailer's settings.
+// - super: the ShowMeOut super admin. They run the platform and read the retailer's state, but never change a retailer's settings,
+//   except the AI channels: whether Claude (MCP) and the web agent (UCP) may reach the catalog is switched from Platform › AI channels.
 // Deny by default: a route missing from this table is closed to everyone, and a test fails when a registered route is missing.
 type Kind = 'shop' | 'staff' | 'super';
 const ALL: Kind[] = ['shop', 'staff', 'super'];
@@ -22,7 +23,7 @@ export const ADMIN_ROUTES: Record<string, Kind[]> = {
   'POST /admin/source/preview': ['shop', 'staff'], 'POST /admin/mappings/preview': ['shop', 'staff'], 'POST /admin/mappings': ['shop', 'staff'], 'POST /admin/imports': ['shop', 'staff'],
   'GET /admin/mappings/:id': ALL, 'GET /admin/imports/:id': ALL,
   // Settings shared by every shop of this retailer.
-  'GET /admin/channels': RETAILER_READ, 'GET /admin/channels/history': RETAILER_READ, 'PUT /admin/channels': RETAILER,
+  'GET /admin/channels': RETAILER_READ, 'GET /admin/channels/history': RETAILER_READ, 'PUT /admin/channels': ['staff', 'super'],
   'GET /admin/checkout-policy': RETAILER_READ, 'PUT /admin/checkout-policy': RETAILER,
   'GET /admin/commerce-controls': RETAILER_READ, 'PUT /admin/commerce-controls': RETAILER,
   'GET /admin/capabilities': RETAILER_READ, 'GET /admin/shopping-status': RETAILER_READ, 'GET /admin/operations-summary': RETAILER_READ,

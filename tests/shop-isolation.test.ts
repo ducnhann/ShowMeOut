@@ -88,8 +88,9 @@ test('two shops on one platform: each operator sees and changes only their own s
       const refused = await api(tokens.a, route, method, body);
       assert.equal(refused.status, 403, method + ' ' + route); assert.equal(refused.body.error, 'shop_scope_forbidden', method + ' ' + route);
     }
-    // The super admin reads the platform and the retailer, but changes no retailer setting.
-    for (const [method, route, body] of [['PUT', '/admin/channels', {}], ['PUT', '/admin/store-policies', {}], ['POST', '/admin/imports', { mappingId: randomUUID() }], ['PUT', '/admin/checkout-policy', {}]] as const)
+    // The super admin reads the platform and the retailer, and changes no retailer setting except the AI channels.
+    assert.equal((await api(tokens.boss, '/admin/channels', 'PUT', {})).body.error, 'invalid_input');
+    for (const [method, route, body] of [['PUT', '/admin/store-policies', {}], ['POST', '/admin/imports', { mappingId: randomUUID() }], ['PUT', '/admin/checkout-policy', {}]] as const)
       assert.equal((await api(tokens.boss, route, method, body)).body.error, 'admin_route_forbidden', method + ' ' + route);
     assert.equal((await api(tokens.boss, '/admin/platform/shops')).status, 200);
 

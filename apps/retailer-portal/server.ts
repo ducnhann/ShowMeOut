@@ -1,4 +1,5 @@
 import {ChannelHistorySchema,ChannelPolicySchema,SalesSchema} from '../../packages/contracts/retailer-settings.ts';
+import type {ChannelsPageData} from './channels-view.ts';
 import Fastify from 'fastify';
 import path from 'node:path';
 import { z, ZodError } from 'zod';
@@ -108,7 +109,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   // The registered shop an approved operator works for: their workspace is that shop's alone (admin-gate.ts in the API).
   const shopOf=async(token:string)=>{const standing=await standingOf(token);return standing?.role==='operator'?standing.sellerId??undefined:undefined;};
   // The ShowMeOut super admin's own pages. A retailer operator who opens one is sent to their own workspace.
-  for(const route of ['/platform','/platform/catalog','/platform/orders','/platform/health','/platform/audit'])app.get(route,async(request,reply)=>{
+  for(const route of ['/platform','/platform/catalog','/platform/orders','/platform/health','/platform/channels','/platform/audit'])app.get(route,async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
     if(!session)return reply.redirect(hadSession(request)?signInAgain(returnFor(request.url)):'/signed-out');
     if(await roleOf(session.accessToken)!=='super_admin')return reply.redirect('/');
@@ -132,7 +133,15 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       platform.connection=connectionView(source,status);
     }
     if(route==='/platform/audit')platform.audit=await optional('/admin/platform/audit',AuditSchema);
-    return reply.type('text/html').send(portalPage(route,session,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,orders,undefined,operations,undefined,platform));
+    // Whether Claude (MCP) and the web agent (UCP) may reach the catalog is a platform switch, so the super admin sees and saves it here.
+    let channels:ChannelsPageData|undefined;
+    if(route==='/platform/channels'){
+      const source=await optional('/admin/source',sourceSchema),status=await optional('/admin/imports',statusSchema);
+      channels={policy:ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels')),history:(await optional('/admin/channels/history',ChannelHistorySchema))?.history,
+        readiness:{catalogActivated:!!status?.catalog?.activated_at,sourceState:source?.state??'unavailable',checkoutState:(await optional('/admin/checkout-policy',z.object({state:z.enum(['connected','not_configured'])})))?.state,
+          commerceControls:(await optional('/admin/commerce-controls',z.object({controls:z.array(z.object({capability:z.enum(['cart','checkout']),writesEnabled:z.boolean()})).max(10)})))?.controls}};
+    }
+    return reply.type('text/html').send(portalPage(route,session,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,channels,undefined,undefined,orders,undefined,operations,undefined,platform));
   });
   // Retailer tabs that used to exist: Operations now belongs to the platform.
   app.get('/operations',async(_request,reply)=>reply.redirect('/platform/health'));
@@ -169,19 +178,22 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     if(busy.has(session.owner))throw new AppError('action_in_progress',409);
     busy.add(session.owner);
     try{
+      let channelsBySuperAdmin=false;
       const platformAction=action==='seller-state'||action==='product-state'||action==='shop-decide';
       // Each role acts only on its own side: shop and product decisions are the super admin's, catalog, checkout, channels and
       // policies the retailer's. Asking for or deciding portal access is open to both, as before.
       if(action!=='access-request'&&action!=='access-decide'){
         const role=await roleOf(session.accessToken);
         if(platformAction&&role!=='super_admin')throw new AppError('super_admin_required',403);
+        // AI channels are the one retailer setting the super admin also switches, from Platform › AI channels.
+        if(action==='channels'&&role==='super_admin'){channelsBySuperAdmin=true;}
         if(!platformAction&&!['store-policies','preview','approve','import'].includes(action)&&await shopOf(session.accessToken))throw new AppError('shop_scope_forbidden',403);
-        if(!platformAction&&role==='super_admin')throw new AppError('retailer_action_only',403);
+        if(!platformAction&&!channelsBySuperAdmin&&role==='super_admin')throw new AppError('retailer_action_only',403);
       }
       if(action==='channels'){
-        if(Object.keys(body).some(key=>!['csrf','expectedRevision','claude','web_agent'].includes(key))||['claude','web_agent'].some(key=>body[key]!==undefined&&body[key]!=='on'))throw new AppError('invalid_input');
+        if(Object.keys(body).some(key=>!['csrf','expectedRevision','claude','web_agent','returnTo'].includes(key))||(body.returnTo!==undefined&&!['/channels','/platform/channels'].includes(body.returnTo))||['claude','web_agent'].some(key=>body[key]!==undefined&&body[key]!=='on'))throw new AppError('invalid_input');
         ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels','PUT',{expectedRevision:Number(body.expectedRevision),channels:{claude:body.claude==='on',web_agent:body.web_agent==='on'}}));
-        return reply.redirect('/channels#channel-settings');
+        return reply.redirect((channelsBySuperAdmin?'/platform/channels':'/channels')+'#channel-settings');
       }
       if(action==='seller-state'){
         const form=z.object({csrf:z.string(),sellerId:z.string().regex(/^[a-z0-9-]{1,40}$/),state:z.enum(['active','suspended','locked']),reason:z.string().trim().min(1).max(300)}).strict().parse(body);
