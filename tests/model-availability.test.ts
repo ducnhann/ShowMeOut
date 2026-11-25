@@ -116,4 +116,6 @@ test('the quota and retry readers only claim a daily limit when the report says 
   assert.equal(dailyQuotaSpent('Quota exceeded for requests per minute'), false);
   assert.equal(retryAfter(quotaBody), '1h37m');
   assert.equal(retryAfter('no advice here'), undefined);
+  assert.equal(retryAfter('input tokens per minute limit exceeded on Free Tier. Please retry in 51.8s.'), '52s');
+  assert.match(new ModelUnavailableError('busy', '52s').shopperMessage, /again in about 52s/);
 });

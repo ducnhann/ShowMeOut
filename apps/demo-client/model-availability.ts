@@ -10,6 +10,8 @@ export class ModelUnavailableError extends Error {
     if (this.reason === 'quota') {
       return `The shopping assistant has used up its model quota for today${this.retryAfter ? `, which frees up in about ${this.retryAfter}` : ''}. Direct search and the Category button still work.`;
     }
+    // A spent per-minute allowance names its wait, so the shopper does not resend into the same wall.
+    if (this.retryAfter) return `The shopping assistant is busy right now. Send the same message again in about ${this.retryAfter}, or shop with direct search and the Category button.`;
     return 'The shopping assistant is busy right now. Send the same message again, or shop with direct search and the Category button.';
   }
 }
@@ -22,5 +24,8 @@ export function dailyQuotaSpent(detail: string): boolean {
 
 export function retryAfter(detail: string): string | undefined {
   const match = detail.match(/Please retry in ((?:\d+h)?(?:\d+m)?)/);
-  return match?.[1] || undefined;
+  if (match?.[1]) return match[1];
+  // A per-minute limit names only seconds ("Please retry in 51.8s"); round them up so the shopper reads a whole number.
+  const seconds = detail.match(/Please retry in (\d+(?:\.\d+)?)s/)?.[1];
+  return seconds ? `${Math.ceil(Number(seconds))}s` : undefined;
 }

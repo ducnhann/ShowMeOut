@@ -113,3 +113,35 @@ test('007 is idempotent, preserves migrated baseline, defaults future scopes off
     for(const channel of ['claude','web_agent'] as const){assert.deepEqual(await searchCatalog(f.pool,foreign,'',10,channel).catch(error=>error.code),'channel_disabled');await assert.rejects(getCatalogItem(f.pool,foreign,randomUUID(),channel),/channel_disabled/);await assert.rejects(listCatalogItems(f.pool,foreign,channel),/channel_disabled/);}
   }finally{await admin.end();await f.close();}
 });
+
+test('the super admin reads and saves the AI channels from the platform workspace',{timeout:120000},async()=>{
+  const f=await portalFixture('https://operator.example',undefined,{superAdminSubjects:['operator']});
+  try{
+    const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!;
+    // The retailer page still sends the super admin to the platform; the platform has its own AI channels tab.
+    assert.equal((await f.portal!.inject({url:'/channels',headers:{host:'operator.example',cookie}})).headers.location,'/platform');
+    const page=await f.portal!.inject({url:'/platform/channels',headers:{host:'operator.example',cookie}});assert.equal(page.statusCode,200);
+    assert.match(page.body,/<h1>AI channels<\/h1>/);assert.match(page.body,/Claude \/ MCP/);assert.match(page.body,/Web agent \/ UCP/);assert.match(page.body,/data-channel-status="web_agent"/);
+    assert.match(page.body,/<a href="\/platform\/channels" aria-current="page">AI channels<\/a>/);assert.match(page.body,/<button>Save channels<\/button>/);
+    const revision=(await f.apiCall('/admin/channels')).body.revision;
+    const save=await f.portal!.inject({method:'POST',url:'/actions/channels',headers:{host:'operator.example',cookie,origin:'https://operator.example','content-type':'application/x-www-form-urlencoded'},payload:`csrf=${f.csrf}&expectedRevision=${revision}&returnTo=%2Fplatform%2Fchannels&claude=on&web_agent=on`});
+    assert.equal(save.statusCode,302);assert.equal(save.headers.location,'/platform/channels#channel-settings');
+    assert.deepEqual((await f.apiCall('/admin/channels')).body.channels,{claude:true,web_agent:true});
+    // Other retailer actions stay the retailer's.
+    const checkout=await f.portal!.inject({method:'POST',url:'/actions/checkout-policy',headers:{host:'operator.example',cookie,origin:'https://operator.example','content-type':'application/x-www-form-urlencoded'},payload:`csrf=${f.csrf}`});
+    assert.equal(checkout.headers.location,'/platform');
+  }finally{await f.close();}
+});
+
+test('only catalog scopes narrow a session: openid/profile/email alone is identity, and a read-only session reads imports',{timeout:120000},async()=>{
+  const f=await portalFixture();
+  try{
+    // Auth0 puts openid profile email in the scope of an account that has no role; that used to refuse every page.
+    const identity=await f.issue('operator',['openid','profile','email']);
+    for(const path of ['/admin/access','/admin/channels','/admin/imports','/admin/source'])assert.equal((await f.apiCall(path,undefined,identity)).status,200,path);
+    for(const path of ['/admin/imports','/admin/commerce-controls'])assert.equal((await f.apiCall(path,undefined,f.readToken)).status,200,path);
+    const address=f.api!.server.address();assert(address&&typeof address!=='string');
+    const put=await fetch('http://127.0.0.1:'+address.port+'/admin/channels',{method:'PUT',headers:{authorization:'Bearer '+f.readToken,'content-type':'application/json'},body:JSON.stringify({expectedRevision:1,channels:{claude:true,web_agent:true}})});
+    assert.equal(put.status,403);assert.equal((await put.json()).error,'insufficient_scope');
+  }finally{await f.close();}
+});

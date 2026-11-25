@@ -149,14 +149,18 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       // Asking for access, and reading one's own standing, are the only routes an unapproved signed-in person may use. Asking is
       // a POST but needs no write scope: it changes nothing but the request itself.
       const selfRoute=(request.method==='GET'&&path==='/admin/access')||(request.method==='POST'&&path==='/admin/access/request');
-      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/store-policies','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/operations-summary','/admin/access','/admin/operators','/admin/operators/history',...PLATFORM_READ_ROUTES].includes(path)||/^\/admin\/mappings\/[0-9a-f-]{36}$/i.test(path));
+      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/store-policies','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/operations-summary','/admin/access','/admin/operators','/admin/operators/history','/admin/imports','/admin/commerce-controls','/admin/shopping-status',...PLATFORM_READ_ROUTES].includes(path)||/^\/admin\/(mappings|imports)\/[0-9a-f-]{36}$/i.test(path));
       // Auth0 proves who this is; the operators table says what they may do. A brand-new Auth0 account carries no role, so
       // demanding an Auth0 permission here would keep an approved operator out of their own workspace.
       const principal=await config.authenticate(request.headers.authorization,'');
       // A token that was issued with narrower rights stays narrow: a session granted catalog:read only cannot write, whatever
       // the operators table says. A token with no granted scope at all is identity, and the table alone decides.
       const needed=read||selfRoute?'catalog:read':'catalog:write';
-      if(principal.scopes.length&&!principal.scopes.includes(needed))throw new AppError('insufficient_scope',403);
+      // Only this API's own scopes narrow a session. Auth0 also puts openid/profile/email in the scope of an account that has
+      // no role, and reading those as "narrowed" refused every page of a newly approved operator with insufficient_scope.
+      const granted=principal.scopes.filter(scope=>scope.startsWith('catalog:'));
+      // Writing implies reading: a session that may change the catalog may also read what it changes.
+      if(granted.length&&!granted.includes(needed)&&!(needed==='catalog:read'&&granted.includes('catalog:write')))throw new AppError('insufficient_scope',403);
       await seedOnce();
       const standing=await operatorAccess(pool,config.scope,principal.subject);
       if(!selfRoute&&standing?.state!=='approved')throw new AppError('operator_not_bound',403);

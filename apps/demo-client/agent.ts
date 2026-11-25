@@ -57,7 +57,7 @@ export async function gemini(contents: Content[], forced: boolean): Promise<Mode
           tools, toolConfig: { functionCallingConfig: { mode: forced ? 'ANY' : 'AUTO' } } }),
       });
     } catch (error) {
-      if (error instanceof Error && error.name === 'TimeoutError') { busy = new ModelUnavailableError('busy'); continue; }
+      if (error instanceof Error && error.name === 'TimeoutError') { console.error(`gemini ${name}: no answer before the time budget (attempt ${attempt + 1})`); busy = new ModelUnavailableError('busy'); continue; }
       throw error;
     }
     if (response.ok) {
@@ -66,8 +66,11 @@ export async function gemini(contents: Content[], forced: boolean): Promise<Mode
       return JSON.parse(body) as ModelReply;
     }
     const detail = await response.text().catch(() => '');
+    // The shopper only reads "busy" or "quota"; the operator's terminal says which model answered what, so a wrong
+    // model name, a spent minute or an overloaded model can be told apart. Google's error body carries no key.
+    console.error(`gemini ${name}: HTTP ${response.status} (attempt ${attempt + 1}) ${detail.replace(/\s+/g, ' ').slice(0, 300)}`);
     if (response.status === 429 && dailyQuotaSpent(detail)) throw new ModelUnavailableError('quota', retryAfter(detail));
-    if (response.status === 429 || overloaded.has(response.status)) { busy = new ModelUnavailableError('busy'); continue; }
+    if (response.status === 429 || overloaded.has(response.status)) { busy = new ModelUnavailableError('busy', response.status === 429 ? retryAfter(detail) : busy?.retryAfter); continue; }
     throw new Error(`gemini_http_${response.status}`);
   }
   throw busy ?? new ModelUnavailableError('busy');

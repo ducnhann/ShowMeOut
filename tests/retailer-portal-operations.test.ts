@@ -43,7 +43,7 @@ test('operations summary is an operator read with hashed actors and exact rate-l
     assert.match(page.body,/deployment administrator action/);
     for(const secret of ['portal-fixture:operator','limited-client',f.token])assert(!page.body.includes(secret));
     assert.doesNotMatch(page.body,/action="\/actions\//);
-    assert.match(page.body,/<a href="\/platform\/orders" >All orders<\/a><a href="\/platform\/health" aria-current="page">Connection health<\/a><a href="\/access" >Portal access<\/a><a href="\/platform\/audit" >Audit log<\/a><\/nav>/);
+    assert.match(page.body,/<a href="\/platform\/orders" >All orders<\/a><a href="\/platform\/health" aria-current="page">Connection health<\/a><a href="\/platform\/channels" >AI channels<\/a><a href="\/access" >Portal access<\/a><a href="\/platform\/audit" >Audit log<\/a><\/nav>/);
     for(const retailerTab of ['/catalog','/checkout','/channels','/policies'])assert(!page.body.includes(`href="${retailerTab}"`),retailerTab);
     // A super admin opening a retailer page is sent to the platform, and cannot use a retailer action.
     assert.equal((await f.portal!.inject({url:'/catalog',headers:{host:'operator.example',cookie}})).headers.location,'/platform');
