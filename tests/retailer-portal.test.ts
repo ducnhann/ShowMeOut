@@ -247,7 +247,8 @@ test('real HTTP adapter/API and PostgreSQL worker: preview, approval, pending, a
     assert.equal((await page()).statusCode,200);
     const source=await apiCall('/admin/source');assert.equal(source.body.state,'connected');assert(!source.body.fields.includes('private_key'));
     assert.equal((await apiCall('/admin/source',undefined,fixture.foreignToken)).status,403);
-    assert.equal((await apiCall('/admin/imports',undefined,fixture.readToken)).status,403);
+    // Every portal page reads import status, so a read-only session reads it too; starting an import still needs catalog:write.
+    assert.equal((await apiCall('/admin/imports',undefined,fixture.readToken)).status,200);
     assert.equal((await apiCall('/admin/source/preview',{mapping:englishMapping,origin:'https://evil.example'})).status,400);
     assert.equal((await action('import')).statusCode,409);
     for(const configured of [false,true]){

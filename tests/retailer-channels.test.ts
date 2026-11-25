@@ -132,3 +132,16 @@ test('the super admin reads and saves the AI channels from the platform workspac
     assert.equal(checkout.headers.location,'/platform');
   }finally{await f.close();}
 });
+
+test('only catalog scopes narrow a session: openid/profile/email alone is identity, and a read-only session reads imports',{timeout:120000},async()=>{
+  const f=await portalFixture();
+  try{
+    // Auth0 puts openid profile email in the scope of an account that has no role; that used to refuse every page.
+    const identity=await f.issue('operator',['openid','profile','email']);
+    for(const path of ['/admin/access','/admin/channels','/admin/imports','/admin/source'])assert.equal((await f.apiCall(path,undefined,identity)).status,200,path);
+    for(const path of ['/admin/imports','/admin/commerce-controls'])assert.equal((await f.apiCall(path,undefined,f.readToken)).status,200,path);
+    const address=f.api!.server.address();assert(address&&typeof address!=='string');
+    const put=await fetch('http://127.0.0.1:'+address.port+'/admin/channels',{method:'PUT',headers:{authorization:'Bearer '+f.readToken,'content-type':'application/json'},body:JSON.stringify({expectedRevision:1,channels:{claude:true,web_agent:true}})});
+    assert.equal(put.status,403);assert.equal((await put.json()).error,'insufficient_scope');
+  }finally{await f.close();}
+});
