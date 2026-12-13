@@ -753,6 +753,16 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     return seen;
   }
   function canSell(it) { return !!it && it.availability === 'in_stock' && it.snapshotFresh === true && typeof it.priceMinor === 'number'; }
+  // A price that is not current is never shown. The shopper reads it on the shop's own page instead.
+  var AT_SHOP = 'Xem giá tại cửa hàng';
+  function priceAtShop(it) { return !!it && it.snapshotFresh === false && typeof it.retailerUrl === 'string' && /^https:\/\//.test(it.retailerUrl); }
+  function shopPriceButton(it, cls, name) {
+    var b = button(AT_SHOP, cls, function () { openLink(it.retailerUrl); }, AT_SHOP + ': ' + name);
+    b.setAttribute('lang', 'vi');
+    b.addEventListener('keydown', function (e) { if (e && e.stopPropagation) e.stopPropagation(); });
+    b.addEventListener('click', function (e) { if (e && e.stopPropagation) e.stopPropagation(); });
+    return b;
+  }
   function productName(it) { return typeof it.productTitle === 'string' ? it.productTitle : typeof it.title === 'string' ? it.title : ''; }
   function shortDate(days) { return new Date(Date.now() + days * 86400000).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }); }
   function window_(minDays, maxDays) { return minDays === maxDays ? shortDate(minDays) : shortDate(minDays) + ' – ' + shortDate(maxDays); }
@@ -837,7 +847,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
     }
     var price = el('div', 'price');
     if (sellable.length && prices.some(function (p) { return p !== low; })) add(price, el('span', 'from', 'From'));
-    add(price, el('span', '', sellable.length ? vnd(low) : 'No price yet'));
+    add(price, el('span', '', sellable.length ? vnd(low) : rows.some(priceAtShop) ? AT_SHOP : 'No price yet'));
     add(meta, price);
     if (!sellable.length) add(meta, el('span', 'badge warn', 'Not confirmed'));
     var seller = sellerLine(rows);
@@ -963,14 +973,15 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
         sellable.forEach(function (r) { low = low === null ? r.priceMinor : Math.min(low, r.priceMinor); high = high === null ? r.priceMinor : Math.max(high, r.priceMinor); });
         var cheapest = sellable.filter(function (r) { return r.priceMinor === low; })[0] || shop.rows[0];
         var options = shopOptions(shop.rows);
-        var price = ok ? (low !== high ? 'From ' : '') + vnd(low) : 'Not available';
-        var line = el('div', 'seller shop' + (ok ? '' : ' off'));
+        var elsewhere = ok ? null : shop.rows.filter(priceAtShop)[0];
+        var price = ok ? (low !== high ? 'From ' : '') + vnd(low) : elsewhere ? '' : 'Not available';
+        var line = el('div', 'seller shop' + (ok || elsewhere ? '' : ' off'));
         line.setAttribute('role', 'listitem');
         var act_ = el('div', 'grow');
-        add(act_, el('div', 'shopname', shop.name), el('div', 'muted', delivery(cheapest.delivery) || (ok ? '' : 'Not available')));
+        add(act_, el('div', 'shopname', shop.name), el('div', 'muted', delivery(cheapest.delivery) || (ok || elsewhere ? '' : 'Not available')));
         if (options) add(act_, el('div', 'muted', options));
-        add(line, el('div', 'avatar', initial(shop.name)), act_, el('div', 'amt', price));
-        var text = shop.name + ', ' + price + (cheapest.delivery ? ', ' + delivery(cheapest.delivery) : '') + (options ? ', ' + options : '');
+        add(line, el('div', 'avatar', initial(shop.name)), act_, elsewhere ? shopPriceButton(elsewhere, 'ghost mini', shop.name) : el('div', 'amt', price));
+        var text = shop.name + ', ' + (elsewhere ? AT_SHOP : price) + (cheapest.delivery ? ', ' + delivery(cheapest.delivery) : '') + (options ? ', ' + options : '');
         if (ok) {
           // The whole row opens the shop; a real button inside it keeps the keyboard and screen reader path simple.
           var open = el('button', 'ghost mini'); open.textContent = 'Choose'; open.setAttribute('aria-label', 'Choose shop ' + shop.name + ' - ' + text);
@@ -979,7 +990,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
           line.addEventListener('click', function () { events.notification('shop', { key: shop.key }); });
         } else {
           line.setAttribute('aria-label', text);
-          line.setAttribute('aria-disabled', 'true');
+          if (!elsewhere) line.setAttribute('aria-disabled', 'true');
         }
         add(list, line);
       });
@@ -1039,7 +1050,7 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
         var who = sellerLine(all);
         if (who) add(body, el('div', 'muted', who));
       }
-      add(body, el('div', 'big-price', it && canSell(it) ? vnd(it.priceMinor) : 'No price yet'));
+      add(body, priceAtShop(it) ? shopPriceButton(it, 'ghost', name) : el('div', 'big-price', it && canSell(it) ? vnd(it.priceMinor) : 'No price yet'));
       if (sizes.length) {
         add(body, el('div', 'muted', 'Size'));
         var sz = el('div', 'sizes');
@@ -1056,12 +1067,12 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
         var sellers = el('div', 'sellers');
         list.forEach(function (o) {
           var ok = canSell(o);
-          var text = (o.seller ? o.seller.name : String(o.title || '')) + ', ' + vnd(o.priceMinor) + (o.delivery ? ', ' + delivery(o.delivery) : '') + (ok ? '' : ', not available');
+          var text = (o.seller ? o.seller.name : String(o.title || '')) + ', ' + (priceAtShop(o) ? AT_SHOP : vnd(o.priceMinor)) + (o.delivery ? ', ' + delivery(o.delivery) : '') + (ok ? '' : ', not available');
           var line = el('div', 'seller' + (o === it ? ' on' : '') + (ok ? '' : ' off'));
           line.setAttribute('role', 'radio'); line.setAttribute('aria-checked', o === it ? 'true' : 'false'); line.setAttribute('aria-label', text);
           line.setAttribute('tabindex', ok ? '0' : '-1');
           var mid = el('div', 'grow'); add(mid, el('div', '', o.seller ? o.seller.name : String(o.title || '')), el('div', 'muted', delivery(o.delivery) || (ok ? '' : 'Not available')));
-          add(line, el('div', 'avatar', initial(o.seller ? o.seller.name : o.title)), mid, el('div', 'amt', vnd(o.priceMinor)));
+          add(line, el('div', 'avatar', initial(o.seller ? o.seller.name : o.title)), mid, el('div', 'amt', priceAtShop(o) ? AT_SHOP : vnd(o.priceMinor)));
           function choose() { if (ok) events.notification('offer', { offer: o }); }
           line.addEventListener('click', choose);
           line.addEventListener('keydown', function (e) { if (e && (e.key === 'Enter' || e.key === ' ')) choose(); });
@@ -1069,7 +1080,8 @@ textarea,input[readonly]{width:100%;margin-top:6px;padding:7px 9px;border:1.5px 
         });
         add(body, sellers);
       } else if (state.shop !== null && it && !canSell(it)) {
-        add(body, el('p', 'muted note', 'This colour and size is not available from ' + shop.name + ' right now. Try another one.'));
+        add(body, el('p', 'muted note', priceAtShop(it) ? 'ShowMeOut has no current price or stock for this from ' + shop.name + '. The shop\'s page shows them.' :
+          'This colour and size is not available from ' + shop.name + ' right now. Try another one.'));
       }
       var ready = canSell(state.offer);
       var dock = el('div', 'dock');

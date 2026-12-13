@@ -1,0 +1,58 @@
+- generic [active] [ref=f1e1]:
+  - link "Skip to content" [ref=f1e2] [cursor=pointer]:
+    - /url: "#content"
+  - generic [ref=f1e3]:
+    - complementary [ref=f1e4]:
+      - generic [ref=f1e5]: ShowMeOut.
+      - generic [ref=f1e6]: SUPER ADMIN
+      - navigation "Workspace" [ref=f1e7]:
+        - link "Retailers" [ref=f1e8] [cursor=pointer]:
+          - /url: /platform
+        - link "Catalog moderation" [ref=f1e9] [cursor=pointer]:
+          - /url: /platform/catalog
+        - link "All orders" [ref=f1e10] [cursor=pointer]:
+          - /url: /platform/orders
+        - link "Connection health" [ref=f1e11] [cursor=pointer]:
+          - /url: /platform/health
+        - link "AI channels" [ref=f1e12] [cursor=pointer]:
+          - /url: /platform/channels
+        - link "Portal access" [ref=f1e13] [cursor=pointer]:
+          - /url: /access
+        - link "Audit log" [ref=f1e14] [cursor=pointer]:
+          - /url: /platform/audit
+    - main [ref=f1e15]:
+      - generic [ref=f1e16]:
+        - generic [ref=f1e17]:
+          - paragraph [ref=f1e18]: ShowMeOut platform
+          - heading "Retailers" [level=1] [ref=f1e19]
+          - paragraph [ref=f1e20]: Suspend, lock or reactivate a shop. A suspended or locked shop disappears from search on every channel; its catalog is kept and comes back when you reactivate it.
+        - link "Refresh" [ref=f1e21] [cursor=pointer]:
+          - /url: /platform
+      - generic [ref=f1e22]:
+        - generic [ref=f1e23]:
+          - heading "New shops" [level=2] [ref=f1e24]
+          - generic [ref=f1e25]: None waiting
+        - paragraph [ref=f1e26]: Shops that registered through Become a seller. Approving makes the shop active and its owner an operator of that shop only; rejecting needs a reason the shop sees, and it can fix the registration and send it again.
+        - status [ref=f1e27]: No registration is waiting.
+      - generic [ref=f1e28]:
+        - heading "Catalog sync" [level=2] [ref=f1e29]
+        - table [ref=f1e31]:
+          - rowgroup [ref=f1e32]:
+            - row [ref=f1e33]:
+              - columnheader "Shop" [ref=f1e34]
+              - columnheader "Source and offers" [ref=f1e35]
+          - rowgroup [ref=f1e36]:
+            - row [ref=f1e37]:
+              - rowheader "Fashion Store my-fashion-store" [ref=f1e38]: Fashion Storemy-fashion-store
+              - cell [ref=f1e39]:
+                - paragraph [ref=f1e40]:
+                  - strong [ref=f1e41]: Retailer adapter
+                  - text: · active
+                - paragraph [ref=f1e42]: 12 offers · 10 fresh prices · 2 stale prices · 0 expired descriptions
+                - paragraph [ref=f1e43]: Last success · 2026-12-13 11:10 UTCLast observation · 2026-12-13 11:09 UTCNext run · 2026-12-13 11:15 UTC
+      - generic [ref=f1e44]:
+        - generic [ref=f1e45]:
+          - heading "Shops on the platform" [level=2] [ref=f1e46]
+          - generic [ref=f1e47]: 0 not active
+        - status [ref=f1e48]: No shop has products yet.
+        - paragraph [ref=f1e49]: "Suspend: temporary (overdue, complaint under review). Lock: serious violation. Accounts of retailer staff are approved or revoked under Portal access."

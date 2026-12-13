@@ -13,6 +13,21 @@ const RETAILER: Kind[] = ['staff'];
 const RETAILER_READ: Kind[] = ['staff', 'super'];
 const PLATFORM: Kind[] = ['super'];
 export const ADMIN_ROUTES: Record<string, Kind[]> = {
+  'GET /admin/ingestion-keys':['shop'], 'POST /admin/ingestion-keys':['shop'], 'DELETE /admin/ingestion-keys':['shop'],
+  'POST /admin/ingestion-keys/:id/revoke':['shop'],
+  'GET /admin/ingest-snapshots':['shop'], 'POST /admin/ingest-snapshots/:id/approve':['shop'],
+  'POST /admin/ingest-snapshots/:id/retry':['shop'], 'POST /admin/ingest-snapshots/:id/skip':['shop'],
+  'POST /admin/platform/shops/:shop/ingest-snapshots/:id/verify':PLATFORM,
+  // A shop's first adapter. Replacing a source in use is the super admin's.
+  'GET /admin/catalog-source':['shop'], 'PUT /admin/catalog-source':['shop'],
+  'POST /admin/catalog-source/test':['shop'], 'POST /admin/catalog-source/verify':['shop'],
+  'GET /admin/onboarding-requests':['shop'], 'POST /admin/onboarding-requests':['shop'],
+  'GET /admin/platform/onboarding-requests':PLATFORM, 'PUT /admin/platform/onboarding-requests':PLATFORM,
+  'GET /admin/catalog-file':['shop'], 'POST /admin/catalog-file':['shop'], 'PUT /admin/catalog-file/:id/columns':['shop'],
+  'GET /admin/catalog-file/:id/preview':['shop'], 'GET /admin/catalog-file/:id/rows':['shop'],
+  'POST /admin/catalog-file/:id/approve-mapping':['shop'], 'POST /admin/catalog-file/:id/confirm':['shop'],
+  'GET /admin/source-health': ['shop'], 'GET /admin/platform/shops/:shop/source-health': PLATFORM,
+  'POST /admin/source/verify': ['shop'],
   'GET /admin/access': ALL, 'POST /admin/access/request': ALL,
   // Staff: a shop's owner sees and decides their own shop's staff; the super admin everyone's.
   'GET /admin/operators': ['shop', 'super'], 'GET /admin/operators/history': ['shop', 'super'], 'PUT /admin/operators': ['shop', 'super'],
@@ -27,6 +42,9 @@ export const ADMIN_ROUTES: Record<string, Kind[]> = {
   'GET /admin/checkout-policy': RETAILER_READ, 'PUT /admin/checkout-policy': RETAILER,
   'GET /admin/commerce-controls': RETAILER_READ, 'PUT /admin/commerce-controls': RETAILER,
   'GET /admin/capabilities': RETAILER_READ, 'GET /admin/shopping-status': RETAILER_READ, 'GET /admin/operations-summary': RETAILER_READ,
+  'GET /admin/platform/shops/:shop/catalog-source': PLATFORM, 'PUT /admin/platform/shops/:shop/catalog-source': PLATFORM,
+  'POST /admin/platform/shops/:shop/catalog-source/confirm': PLATFORM,
+  'POST /admin/platform/shops/:shop/catalog-source/test': PLATFORM, 'POST /admin/platform/shops/:shop/catalog-source/verify': PLATFORM,
   // The platform's own pages.
   'GET /admin/platform/sellers': PLATFORM, 'PUT /admin/platform/sellers': PLATFORM, 'GET /admin/platform/products': PLATFORM,
   'PUT /admin/platform/products': PLATFORM, 'GET /admin/platform/quality': PLATFORM, 'GET /admin/platform/audit': PLATFORM,

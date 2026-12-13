@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {pushFixture} from './fixtures/ingest.ts';
+
+// PORTAL_HTML=<folder> keeps the rendered pages for a visual check.
+const keep=async(name:string,html:string)=>{
+  const folder=process.env.PORTAL_HTML;
+  if(folder){await mkdir(folder,{recursive:true});await writeFile(`${folder}/${name}.html`,html)}
+};
+
+test('a shop creates, revokes and uses a push key from the Portal, approves the baseline and recovers a blocked revision',async t=>{
+  const f=await pushFixture(t);
+  f.data.items[0]!.ten='<script>alert(1)</script> Shirt';
+  const {page,send}=f.portalFor(f.owner);
+  const empty=await page('/catalog');
+  assert.match(empty,/id="connect"/);
+  assert.match(empty,/id="push-api"/);
+  assert(!empty.includes(f.key));
+  const issued=await send('push-key',{label:'<b>Second</b>'});
+  assert.equal(issued.statusCode,200);
+  const key=/smo_ing_[A-Za-z0-9_-]+/.exec(issued.body)![0];
+  assert.match(issued.body,/shown once/);
+  assert.equal(issued.headers['cache-control'],'no-store');
+  await keep('issued',issued.body.replace(key,'smo_ing_'+'0'.repeat(36)+'_'+'x'.repeat(43)));
+  assert.equal((await f.open({revision:1},'first',key)).status,201);
+  const listed=await page('/catalog');
+  assert(!listed.includes(key));assert.match(listed,/&lt;b&gt;Second/);
+  const keyId=key.split('_')[2]!;
+  assert.equal((await send('push-revoke',{id:keyId},'wrong')).statusCode,403);
+  assert.equal((await send('push-revoke',{id:keyId})).statusCode,302);
+  assert.equal((await f.open({revision:2},'second',key)).status,401);
+  assert.match(await page('/catalog'),/Revoked 20/);
+
+  const id=await f.push({revision:100},f.rows(100,(row,i)=>i?{...row,gia_ban:'1.5'}:row));
+  const waiting=await page('/catalog');
+  await keep('waiting',waiting);
+  assert.match(waiting,/Approve standard mapping and import/);assert.match(waiting,/&lt;script&gt;alert/);assert.match(waiting,/Invalid row/);
+  assert(!waiting.includes('<script>'));
+  assert.equal((await send('push-approve',{id})).headers.location,'/catalog#push-api');
+  await f.worker();
+  const live=await page('/catalog');
+  assert.match(live,/Push API<\/strong> · active/);assert(!/Shop chưa có nguồn sản phẩm/.test(live));
+  assert.match(await page('/'),/Generation 1/);
+
+  const blocked=await f.push({revision:101,mode:'partial'},f.rows(101));
+  await f.push({revision:102,mode:'partial'},f.rows(102));
+  await f.sql("UPDATE ingest_snapshots SET state='blocked',outcome_code='source_or_validation_failure' WHERE id=$1",[blocked]);
+  await f.sql("UPDATE jobs SET state='dead',attempts=3 WHERE snapshot_ref=$1",[blocked]);
+  const stuck=await page('/catalog');
+  await keep('blocked',stuck);
+  assert.match(stuck,/Revision 101 is blocked/);assert.match(stuck,/1 waiting behind it/);
+  assert.equal((await send('push-skip',{id:blocked,reason:'x'})).statusCode,400);
+  assert.equal((await f.status(blocked)).state,'blocked');
+  assert.equal((await send('push-retry',{id:blocked})).statusCode,302);
+  await f.drain();
+  assert.equal((await f.status(blocked)).state,'active');
+  // The super admin has no shop, so none of these forms are theirs.
+  assert.equal((await f.portalFor(f.boss).send('push-key',{label:'x'})).headers.location,'/platform');
+});

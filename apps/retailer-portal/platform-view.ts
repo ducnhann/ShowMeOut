@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type { AuditSchema, PlatformProductsSchema, PlatformSellersSchema, QualitySchema } from '../../apps/api/platform-admin.ts';
 import type { ShopListSchema } from '../../apps/api/shops.ts';
+import {healthView} from './imports-view.ts';
 import { systemCategories, systemTaxonomy } from '../../packages/contracts/system-taxonomy.ts';
 
 // Pages of the ShowMeOut super admin: the platform's administrator. They decide which shops and products shoppers may see and
@@ -56,7 +57,10 @@ export function sellersView(data: PlatformSellers | undefined, csrf: string, sho
     `${seller.reason ? `<p class="muted">${escape(seller.reason)} · ${utc(seller.changedAt)}</p>` : ''}</td><td class="row-actions stack">` +
     (seller.state === 'active' ? decide(seller.id, [['suspended', 'Suspend', 'danger'], ['locked', 'Lock', 'danger']]) : decide(seller.id, [['active', 'Reactivate', 'primary']])) +
     '</td></tr>').join('');
-  return top + registrationsView(shops, csrf, error) + `<section class="card" id="retailers"><div class="split"><h2>Shops on the platform</h2><span class="badge">${data.sellers.filter(seller => seller.state !== 'active').length} not active</span></div>` +
+  const active=shops?.shops.filter(s=>s.health)??[];
+  const health=active.length?`<section class="card" id="source-health"><h2>Catalog sync</h2><div class="table-scroll"><table><thead><tr><th>Shop</th><th>Source and offers</th></tr></thead><tbody>${active.map(s=>
+    `<tr><th scope="row">${escape(s.name)}<br><span class="mono">${escape(s.sellerId)}</span></th><td>${healthView(s.health!)}</td></tr>`).join('')}</tbody></table></div></section>`:'';
+  return top + registrationsView(shops, csrf, error) + health + `<section class="card" id="retailers"><div class="split"><h2>Shops on the platform</h2><span class="badge">${data.sellers.filter(seller => seller.state !== 'active').length} not active</span></div>` +
     (data.sellers.length ? `<div class="table-scroll"><table class="wide"><caption>Every shop in the accepted catalog</caption><thead><tr><th>Shop</th><th>Catalog</th><th>State</th><th>Action</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p role="status">No shop has products yet.</p>') +
     '<p class="muted">Suspend: temporary (overdue, complaint under review). Lock: serious violation. Accounts of retailer staff are approved or revoked under Portal access.</p></section>';
 }
@@ -94,7 +98,7 @@ export function moderationView(data: ModerationData, csrf: string) {
 export function auditView(data: Audit | undefined) {
   const top = heading('ShowMeOut platform', 'Audit log', 'Every decision a super admin made: shops, products and portal access, newest first.', '/platform/audit');
   if (!data) return top + unavailable('The audit log');
-  const kind = { seller: 'Shop', product: 'Product', access: 'Portal access' } as const;
+  const kind = { seller: 'Shop', product: 'Product', access: 'Portal access', source: 'Catalog source' } as const;
   return top + `<section class="card" id="audit">${data.events.length ? `<div class="table-scroll"><table><caption>Last ${data.events.length} decisions</caption><thead><tr><th>When</th><th>What</th><th>Target</th><th>Decision</th><th>Reason</th><th>By</th></tr></thead><tbody>` +
     data.events.map(event => `<tr><td>${utc(event.at)}</td><td>${kind[event.kind]}</td><td class="mono">${escape(event.target)}</td><td>${escape(event.state)}</td><td>${escape(event.reason ?? '—')}</td><td class="mono">${escape(event.actor)}</td></tr>`).join('') +
     '</tbody></table></div><p class="muted">By shows the first 8 characters of a one-way hash, not an identity.</p>' : '<p role="status">No decision has been made yet.</p>'}</section>`;

@@ -70,7 +70,10 @@ All concrete values in `.env.example` are synthetic/local or placeholders. Actua
 | `ADMIN_DATABASE_URL` | Persistent local migration/provisioning only; local admin role, never application traffic |
 | `DATABASE_URL`, `RETAILER_DATABASE_URL` | Persistent middleware and separate retailer runtime DB roles; required for their respective services; embedded tests/demo generate their own |
 | `TENANT_ID`, `APP_ENVIRONMENT` | Configured UUID tenant and nonproduction scope for API/worker/live/bootstrap; keep `demo` |
-| `MAPPING_ID` | Bootstrap-approved mapping UUID; required by standalone worker, generated internally in `dev:live` |
+| `MAPPING_ID` | Optional mapping UUID for the shared feed. Shop refreshes use the latest approved mapping of each active source. |
+| `SOURCE_SECRETS_KEY`, `SOURCE_SECRETS_KEY_PREVIOUS` | Standalone API and worker require the same base64-encoded 32 random bytes. The previous key is optional during rotation. Keep both outside Git and the database. |
+| `WORKER_CONCURRENCY` | Parallel imports, 1–16, default 4. Active sources are checked every 30 seconds. |
+| `ALLOW_LOCAL_SOURCES` | Set `true` for the standalone worker with a private development shared feed on `127.0.0.1` as in `.env.example`. Defaults to disabled. Never grants access to Portal-configured origins. |
 | `RETAILER_ORIGIN`, `RETAILER_TOKEN` | Trusted configured adapter endpoint and bearer; persistent API/worker/retailer need matching secret, at least 32 chars. Live stack generates its own |
 | `PUBLIC_ORIGIN` | Exact public API HTTPS origin; Host checks and metadata; required by API/live |
 | `AUTH_ISSUER`, `AUTH_AUDIENCE`, `AUTH_CLIENT_IDS` | Managed operator auth/startup; audience currently exact public origin plus `/mcp`; nonempty allowed clients. Does not require MCP shoppers to authenticate |
@@ -88,7 +91,11 @@ The API startup coupling to operator Auth0 remains current behavior. Removing sh
 
 ## Retailer catalog onboarding
 
-Provision the read-only adapter using [the retailer contract](docs/RETAILER_CONTRACT.md), with database credentials retained in the retailer environment. Set the trusted `CATALOG_SOURCE_ORIGIN` / `CATALOG_SOURCE_TOKEN` in API and worker settings. Bootstrap the configured scope before starting protected admin traffic. Keep the API, worker and portal on the same deployed revision.
+Provision the read-only adapter using [the retailer contract](docs/RETAILER_CONTRACT.md), with database credentials retained in the retailer environment. Use `CATALOG_SOURCE_ORIGIN` and `CATALOG_SOURCE_TOKEN` for a shared feed. For registered shops, follow the [Portal guide](docs/PORTAL_GUIDE.md). Bootstrap the configured scope before starting protected admin traffic. Keep the API, worker and portal on the same deployed revision.
+
+For standalone development generate the key once with `node -p "require('node:crypto').randomBytes(32).toString('base64')"` in a private terminal. Store it securely and retain a separate recovery copy. Quiesce old workers and migrate before starting the new version. Production stays locked even with valid keys and commerce disabled.
+
+`pnpm dev:live` creates a development key in the ignored local state file if needed. Keep that file private. Restart preserves the key, `--fresh` uses a disposable cluster and `--reset` deletes the local data and generates new state. Approved demo shops use encrypted source credentials bound to that run's local adapters. Production and shop-supplied sources cannot use this local exception. A paused legacy catalog without verified origin requires an explicitly verified replacement.
 
 Start the portal separately with `pnpm dev:retailer-portal` and route its configured HTTPS origin to loopback 3201, preserving Host. Production startup always uses the existing managed Auth0 PKCE/state/nonce flow. The portal requests catalog read/write, holds the access token in its private SQLite session store, uses an isolated Secure/HttpOnly operator cookie and requires same-origin POST plus CSRF. Restrict `.cache/retailer-portal` to the service account; do not publish or copy its private journal into evidence.
 

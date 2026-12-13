@@ -339,17 +339,17 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
       await assert.rejects(scoped(pool, scope, db => db.query('INSERT INTO tenants VALUES($1,$2)', [other.tenant, 'demo'])), /row-level security/);
     });
     await t.test('repeated import preserves IDs and rejects inconsistent source revisions or late activation', async () => {
-      await activate(pool, scope, mapping, 1, { revision: 1, items: retailerItems, total: 2, complete: true });
+      await activate(pool, scope, mapping, 1, {family:'live',observedAt:new Date().toISOString(), revision: 1, items: retailerItems, total: 2, complete: true });
       assert.equal((await searchCatalog(pool, scope, ''))[0]!.id, variant.id);
-      await assert.rejects(activate(pool, scope, mapping, 1, { revision: 1, items: retailerItems, total: 2, complete: true }), /activation_conflict/);
-      await assert.rejects(activate(pool, scope, mapping, 2, { revision: 1, items: [{ ...retailerItems[0], gia_ban: '1' }, retailerItems[1]], total: 2, complete: true }), /same_revision_conflict/);
-      await assert.rejects(activate(pool, scope, mapping, 2, { revision: 2, items: [retailerItems[0]], total: 2, complete: true }), /incomplete_snapshot/);
+      await assert.rejects(activate(pool, scope, mapping, 1, {family:'live',observedAt:new Date().toISOString(), revision: 1, items: retailerItems, total: 2, complete: true }), /activation_conflict/);
+      await assert.rejects(activate(pool, scope, mapping, 2, {family:'live',observedAt:new Date().toISOString(), revision: 1, items: [{ ...retailerItems[0], gia_ban: '1' }, retailerItems[1]], total: 2, complete: true }), /same_revision_conflict/);
+      await assert.rejects(activate(pool, scope, mapping, 2, {family:'live',observedAt:new Date().toISOString(), revision: 2, items: [retailerItems[0]], total: 2, complete: true }), /incomplete_snapshot/);
       assert.equal((await searchCatalog(pool, scope, '')).length, 2);
     });
     await t.test('quarantine keeps prior expiry; no accidental deletion or fresh price', async () => {
       const before = await getCatalogItem(pool, scope, variant.id);
       const bad = retailerItems.map(item => item.ma_bien_the === before.retailerVariantId ? { ...item, gia_ban: 'bad', revision: 2 } : { ...item, revision: 2 });
-      const result = await activate(pool, scope, mapping, 2, { revision: 2, items: bad, total: 2, complete: true });
+      const result = await activate(pool, scope, mapping, 2, {family:'live',observedAt:new Date().toISOString(), revision: 2, items: bad, total: 2, complete: true });
       assert.equal(result.quarantined, 1);
       const after = await getCatalogItem(pool, scope, variant.id);
       assert.equal(after.commercialExpiresAt.toISOString(), before.commercialExpiresAt.toISOString());
@@ -359,20 +359,20 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
     });
     await t.test('C3/C7 delta omission preserves rows and non-authoritative patches are rejected', async () => {
       const updated = { ...retailerItems[0], gia_ban: '160000', revision: 3 };
-      await activate(pool, scope, mapping, 3, { source: 'retailer-rest-v1', mode: 'delta', revision: 3,
+      await activate(pool, scope, mapping, 3, {family:'live',observedAt:new Date().toISOString(), source: 'retailer-rest-v1', mode: 'delta', revision: 3,
         items: [updated], tombstones: [], total: 1, complete: true });
       const rows = await searchCatalog(pool, scope, '');
       assert.equal(rows.length, 2);
       assert.equal(rows.find(row => row.retailerVariantId === updated.ma_bien_the)?.priceMinor, 160000);
-      await assert.rejects(activate(pool, scope, mapping, 4, { source: 'untrusted-patch', mode: 'delta', revision: 4,
+      await assert.rejects(activate(pool, scope, mapping, 4, {family:'live',observedAt:new Date().toISOString(), source: 'untrusted-patch', mode: 'delta', revision: 4,
         items: [], tombstones: [], total: 0, complete: true } as never), /non_authoritative_source/);
     });
     await t.test('expired worker lease can be reclaimed and job failure is durable', async () => {
       const pending = await enqueueImport(pool, scope, mapping);
       await scoped(pool, scope, db => db.query("UPDATE jobs SET state='running',lease=$1,lease_until=now()-interval '1 second' WHERE id=$2", [randomUUID(), pending]));
-      await assert.rejects(runImportJob(pool, scope, retailerOrigin, 'wrong-token-long-enough-for-http', true), /source_response_rejected/);
+      await assert.rejects(runImportJob(pool, scope, retailerOrigin, 'wrong-token-long-enough-for-http', true), /source_unauthorized/);
       const row = await scoped(pool, scope, async db => (await db.query('SELECT state,attempts,error_code FROM jobs WHERE id=$1', [pending])).rows[0]);
-      assert.equal(row.state, 'pending'); assert.equal(row.attempts, 1); assert.equal(row.error_code, 'source_response_rejected');
+      assert.equal(row.state, 'pending'); assert.equal(row.attempts, 1); assert.equal(row.error_code, 'source_unauthorized');
     });
     await t.test('official MCP SDK discovers and invokes real catalog tools over HTTP', async () => {
       const port = await availablePort();
@@ -453,13 +453,13 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
       } finally { await app.close(); }
     });
     await t.test('C6/C8 explicit tombstones survive replay and stale rollback', async () => {
-      await activate(pool, scope, mapping, 4, { source: 'retailer-rest-v1', mode: 'delta', revision: 4,
+      await activate(pool, scope, mapping, 4, {family:'live',observedAt:new Date().toISOString(), source: 'retailer-rest-v1', mode: 'delta', revision: 4,
         items: [], tombstones: [retailerItems[0]!.ma_bien_the], total: 0, complete: true });
       assert.equal((await searchCatalog(pool, scope, '')).length, 1);
-      await assert.rejects(activate(pool, scope, mapping, 5, { revision: 3, items: retailerItems, total: 2, complete: true }), /older_snapshot/);
-      await assert.rejects(activate(pool, scope, mapping, 5, { source: 'retailer-rest-v1', mode: 'delta', revision: 5,
+      await assert.rejects(activate(pool, scope, mapping, 5, {family:'live',observedAt:new Date().toISOString(), revision: 3, items: retailerItems, total: 2, complete: true }), /older_snapshot/);
+      await assert.rejects(activate(pool, scope, mapping, 5, {family:'live',observedAt:new Date().toISOString(), source: 'retailer-rest-v1', mode: 'delta', revision: 5,
         items: [{ ...retailerItems[0], revision: 5 }], tombstones: [], total: 1, complete: true }), /tombstoned_identifier/);
-      await activate(pool, scope, mapping, 5, { revision: 6, items: [], total: 0, complete: true });
+      await activate(pool, scope, mapping, 5, {family:'live',observedAt:new Date().toISOString(), revision: 6, items: [], total: 0, complete: true });
       assert.equal((await searchCatalog(pool, scope, '')).length, 0);
     });
     await t.test('C9 unordered notifications coalesce and refetch current retailer state', async () => {
@@ -475,13 +475,13 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
       await runImportJob(pool, notificationScope, retailerOrigin, token, true);
       assert((await searchCatalog(pool, notificationScope, '')).every(row => row.priceMinor === 170000));
       await assert.rejects(activate(pool, notificationScope, notificationMapping, 1,
-        { revision: 6, items: retailerItems.map(item => ({ ...item, revision: 6 })), total: 2, complete: true }), /older_snapshot/);
+        {family:'live',observedAt:new Date().toISOString(), revision: 6, items: retailerItems.map(item => ({ ...item, revision: 6 })), total: 2, complete: true }), /older_snapshot/);
       assert((await searchCatalog(pool, notificationScope, '')).every(row => row.priceMinor === 170000));
     });
     await t.test('30-product catalog supports relevance and UCP cursor pages', async () => {
       const expanded: Scope = { tenant: randomUUID(), environment: 'test' };
       const mapping = await approveMapping(pool, expanded, defaultMapping, 'test-operator');
-      const imported = await activate(pool, expanded, mapping, 0, { revision: 2, items: expandedRetailerItems, total: 60, complete: true });
+      const imported = await activate(pool, expanded, mapping, 0, {family:'live',observedAt:new Date().toISOString(), revision: 2, items: expandedRetailerItems, total: 60, complete: true });
       assert.equal(imported.accepted, 60);
       const cases = [
         ['blue tee', 'shirt-01'], ['white tee', 'shirt-02'], ['black tee', 'shirt-03'], ['red tee', 'shirt-04'],

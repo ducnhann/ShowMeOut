@@ -328,6 +328,6 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
     });
   } finally {
     await browser?.close(); for (const app of apps) await app.close();
-    await retailer.close(); await pool.end(); await retailerDb.end(); await pg.postgres.stop(); await rm(pg.directory, { recursive: true, force: true }); await rm(directory, { recursive: true, force: true });
+    await retailer.close(); await pool.end(); await retailerDb.end(); await pg.postgres.stop(); await rm(pg.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); await rm(directory, { recursive: true, force: true });
   }
 });

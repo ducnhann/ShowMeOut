@@ -1,7 +1,11 @@
 import { approveFixtureMapping as approveMapping } from './fixtures/channels.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import {portalFixture} from './fixtures/retailer-portal.ts';
+import {loadSecretsKey} from '../apps/api/source-secrets.ts';
+import {scoped} from '../apps/api/db.ts';
+import {retailerItems} from '../packages/contracts/retailer-fixture.ts';
+import { randomBytes,randomUUID } from 'node:crypto';
 import { localPostgres } from '../scripts/local-postgres.ts';
 import { database } from '../apps/api/db.ts';
 import { catalogCategories, getCatalogItem, searchCatalog } from '../apps/api/catalog.ts';
@@ -12,6 +16,50 @@ import { marketplaceRetailerItems } from '../packages/contracts/retailer-fixture
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
 import { enqueueImport, runImportJob } from '../apps/worker/jobs.ts';
 import { portalPage } from '../apps/retailer-portal/view.ts';
+
+test('only platform admins manage draft sources and verify without activation or credential disclosure',async t=>{
+  const token=randomUUID(),logs:unknown[]=[],calls:string[]=[];
+  const f=await portalFixture('https://operator.example',undefined,{superAdminSubjects:['boss'],
+    sourceKeys:loadSecretsKey({SOURCE_SECRETS_KEY:randomBytes(32).toString('base64')}),requestLog:x=>logs.push(x),
+    sourceRead:async(url,auth,local)=>{
+      assert.equal(auth,token);assert.equal(local,false);
+      calls.push(url.pathname+url.search);
+      const last=url.searchParams.has('cursor');
+      return {snapshot_id:'test',revision:100,total:22,complete:last,next_cursor:last?null:'part2',
+        items:last?Array.from({length:21},(_,i)=>({ma_bien_the:'bad'+i,ten:'invalid'})):[retailerItems[0]]};
+    }});
+  t.after(f.close);
+  const boss=await f.issueFor('boss'),owner=await f.issueFor('owner');
+  const call=async(auth:string,path:string,method='GET',body?:unknown)=>{
+    const res=await fetch(new URL('/admin/'+path,f.apiOrigin),{method,headers:{authorization:'Bearer '+auth,...(body?{'content-type':'application/json'}:{})},body:JSON.stringify(body)});
+    const raw=await res.text();assert(!raw.includes(token));return {status:res.status,data:JSON.parse(raw)};
+  };
+  const route='platform/shops/store/catalog-source';
+  assert.equal((await call(owner,'access/request','POST',{shopCode:'store',shopName:'My Shop',contactName:'Owner',email:'owner@example.com',phone:'0901234567',acceptTerms:true})).status,200);
+  assert.equal((await call(boss,'platform/shops','PUT',{sellerId:'store',state:'active'})).status,200);
+  const input={kind:'retailer_rest',config:{origin:'https://fixture.example'},secret:{token}};
+  for(const auth of [owner,f.token])for(const [suffix,method] of [['','GET'],['','PUT'],['/test','POST'],['/verify','POST']] as const)
+    assert.equal((await call(auth,route+suffix,method)).status,403);
+  assert.equal((await call(boss,route,'PUT',{...input,authoritative:true})).status,400);
+  const legacy=await scoped(f.pool,f.scope,async db=>{
+    const row=await db.query("INSERT INTO catalog_sources(tenant_id,environment,seller_id,kind,created_by) SELECT *,'store','retailer_rest','migration-017' FROM tenants RETURNING id");
+    await db.query("INSERT INTO mappings(tenant_id,environment,definition,approved_by,seller_id,source_id) SELECT *,$1,'owner','store',$2 FROM tenants",[defaultMapping,row.rows[0].id]);
+    return row.rows[0].id;
+  });
+  const saved=await call(boss,route,'PUT',input);
+  assert.notEqual(saved.data.id,legacy);
+  assert.equal((await call(boss,route+'?sourceId='+legacy)).data.hasSecret,false);
+  assert.equal(saved.data.state,'draft');assert.equal(saved.data.authoritative,false);
+  assert.equal((await call(boss,route)).data.hasSecret,true);
+  assert.equal((await call(boss,route+'/test','POST')).data.total,22);assert.equal(calls.length,1);
+  const check=(await call(boss,route+'/verify','POST')).data;
+  assert.equal(calls.length,3);assert.equal(check.valid,1);assert.equal(check.invalid,21);assert.equal(check.errors.length,20);
+  assert.deepEqual([check.matched,check.only_in_current,check.only_in_new],[0,0,22]);
+  const audit=(await auditLog(f.pool,f.scope)).events.filter(event=>event.kind==='source');
+  assert.equal(audit.length,3);
+  const catalog=await scoped(f.pool,f.scope,db=>db.query("SELECT FROM variants WHERE starts_with(source_id,'shop:store:')"));
+  assert.equal(catalog.rowCount,0);assert(!JSON.stringify([audit,logs]).includes(token));
+});
 
 test('retailer category words in any spelling map to one system taxonomy anchored to Google, and unknown words are never guessed', () => {
   assert.deepEqual(mapCategory('tops'), { category: 'tops', google: { id: 212, path: 'Apparel & Accessories > Clothing > Shirts & Tops' } });

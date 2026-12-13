@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID,randomBytes } from 'node:crypto';
 import { liveDataRoot, localPostgres, persistentPostgres } from './local-postgres.ts';
 import { database, scoped } from '../apps/api/db.ts';
 import { authenticator } from '../apps/api/auth.ts';
@@ -7,12 +7,15 @@ import { approveMapping } from '../apps/api/catalog.ts';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
 import { seedBuyer } from '../apps/mock-retailer/hosted.ts';
 import { retailerOperations, catalogSource,retailerCheckoutPolicy,retailerStorePolicies } from '../apps/api/retailer.ts';
-import { enqueueImport, enqueueShopRefreshes, runImportJob } from '../apps/worker/jobs.ts';
+import { enqueueImport, runSourceJob } from '../apps/worker/jobs.ts';
+import { scheduleDue } from '../apps/worker/scheduler.ts';
+import { registryResolver } from '../apps/api/catalog-sources.ts';
+import { loadSecretsKey } from '../apps/api/source-secrets.ts';
 import { defaultMapping, MappingSchema, ScopeSchema } from '../packages/contracts/catalog.ts';
 import { marketplaceRetailerItems } from '../packages/contracts/retailer-fixture.ts';
 import { retailerPortal } from '../apps/retailer-portal/server.ts';
 import { fetchUcpProfile } from '../packages/contracts/ucp/remote.ts';
-import { startShopDatabases } from './shop-databases.ts';
+import { startShopDatabases,seedShopSources } from './shop-databases.ts';
 
 const { PUBLIC_ORIGIN, AUTH_ISSUER, AUTH_AUDIENCE, AUTH_CLIENT_IDS } = process.env;
 if (!PUBLIC_ORIGIN || !AUTH_ISSUER || !AUTH_AUDIENCE || !AUTH_CLIENT_IDS) throw new Error('PUBLIC_ORIGIN and managed Auth0 settings are required');
@@ -23,6 +26,7 @@ const operatorSubjects=subjectList(process.env.AUTH_OPERATOR_SUBJECTS);
 const superAdminSubjects=subjectList(process.env.AUTH_SUPER_ADMIN_SUBJECTS);
 if(!operatorSubjects.length&&!superAdminSubjects.length)throw new Error('AUTH_SUPER_ADMIN_SUBJECTS (or AUTH_OPERATOR_SUBJECTS) binding to this retailer scope is required');
 if (scope.environment === 'production') throw new Error('The local live stack cannot run as production');
+const configuredKeys = process.env.SOURCE_SECRETS_KEY === undefined ? undefined : loadSecretsKey(process.env);
 const commerceEnabled = process.env.MCP_COMMERCE_DEMO === 'enabled';
 const ucpCommerceEnabled = process.env.UCP_COMMERCE_DEMO === 'enabled';
 const anyCommerce = commerceEnabled || ucpCommerceEnabled;
@@ -69,13 +73,17 @@ console.log(fresh ? 'Database: disposable (--fresh); it is not kept.'
   : `Database: saved in ${dataRoot} (${'created' in pg && pg.created ? 'new' : 'reused'}). Use --reset to start over.`);
 if (Boolean(process.env.DEMO_BUYER_SUBJECT) !== Boolean(process.env.DEMO_BUYER_SECRET)) throw new Error('Set both optional retailer buyer credentials or neither');
 const pool = database(pg.databaseUrl); const retailerDb = database(pg.retailerUrl);
+const sourceKeys=configuredKeys??loadSecretsKey({SOURCE_SECRETS_KEY:
+  'sourceSecretsKey' in pg && typeof pg.sourceSecretsKey==='string'?pg.sourceSecretsKey:randomBytes(32).toString('base64')});
 const retailerToken = 'retailerToken' in pg && typeof pg.retailerToken === 'string' ? pg.retailerToken : randomUUID();
 // The registered demo shops' own databases (LIVE_SHOPS=0 turns them off): each shop that signs up with one of these codes imports
 // its catalog from its own database, and checkout prices its lines from there.
 const shops = process.env.LIVE_SHOPS === '0' ? undefined : await startShopDatabases(pg.adminUrl);
+const registry=registryResolver(pool,scope,sourceKeys,shops?.sources);
 const retailer = retailerServer(retailerDb, retailerToken, { hostedOrigin: anyCommerce ? hostedOrigin : undefined, shops: shops?.catalogs });
 let api: ReturnType<typeof apiServer> | undefined; let portal: Awaited<ReturnType<typeof retailerPortal>> | undefined; let refresh: NodeJS.Timeout | undefined; let importPoll: NodeJS.Timeout | undefined; let refreshing = false;
 try {
+  if(shops)await seedShopSources(pool,scope,registry,shops.sources);
   // The first start seeds the fixture. A saved database keeps its retailer data; only a changed fixture (for example a new
   // RETAILER_HOSTED_ORIGIN in the picture addresses, or the English catalog) is added as the next snapshot revision. Its items
   // carry that revision too: the import refuses an item whose content changed under the revision it already has. The first
@@ -91,13 +99,14 @@ try {
   if (anyCommerce && process.env.DEMO_BUYER_SUBJECT && process.env.DEMO_BUYER_SECRET) await seedBuyer(retailerDb, process.env.DEMO_BUYER_SUBJECT!, process.env.DEMO_BUYER_SECRET!);
   const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: anyCommerce ? 3101 : 0 });
   const source=catalogSource({CATALOG_SOURCE_ORIGIN:process.env.CATALOG_SOURCE_ORIGIN,CATALOG_SOURCE_TOKEN:process.env.CATALOG_SOURCE_TOKEN,RETAILER_ORIGIN:retailerOrigin,RETAILER_TOKEN:retailerToken})!;
+  const runJob = (jobId?:string) => runSourceJob(pool,scope,{jobId,shared:source,fixtures:shops?.sources,allowLocal:true,registry});
   // A saved database keeps the mapping the operator approved in the portal; the bootstrap mapping is only for an empty scope.
   const kept = fresh || ('created' in pg && pg.created) ? undefined
     : await scoped(pool, scope, async db => (await db.query('SELECT id FROM mappings WHERE seller_id IS NULL ORDER BY approved_at DESC LIMIT 1')).rows[0]?.id as string | undefined);
   const mapping = kept ?? (emptyCatalog ? undefined : await approveMapping(pool, scope, mappingDefinition, 'local-live-bootstrap'));
   if (mapping) {
-    await enqueueImport(pool, scope, mapping);
-    await runImportJob(pool, scope, source.origin, source.token, true, shops?.sources);
+    // Older shop jobs may have been superseded by the new demo endpoints.
+    await runJob(await enqueueImport(pool, scope, mapping));
   }
   // An empty-catalog stack follows the operator: the refresh uses the newest approved mapping (none yet: nothing to refresh).
   const latestMapping = async () => emptyCatalog
@@ -106,7 +115,7 @@ try {
   const authenticate = authenticator({ issuer: AUTH_ISSUER, audience: AUTH_AUDIENCE,
     clients: AUTH_CLIENT_IDS.split(',').map(value => value.trim()).filter(Boolean) });
   const commerceRetailer = anyCommerce ? retailerOperations(retailerOrigin, retailerToken, true, hostedOrigin!) : undefined;
-  api = apiServer(pool, { origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, scope, operatorSubjects, superAdminSubjects, authenticate, ucp, catalogSource:source, shopSources: shops?.sources, guestShopping: anyCommerce,
+  api = apiServer(pool, { origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, scope, sourceKeys, operatorSubjects, superAdminSubjects, authenticate, ucp, catalogSource:source, shopSources: shops?.sources, guestShopping: anyCommerce,
     checkoutPolicy:retailerCheckoutPolicy(retailerOrigin,retailerToken,true),storePolicies:retailerStorePolicies(retailerOrigin,retailerToken,true),
     commerce: commerceEnabled ? { retailer: commerceRetailer! } : undefined,
     ucpCommerce: ucpCommerceEnabled ? { retailer: commerceRetailer!, clients: [] } : undefined,
@@ -130,19 +139,25 @@ try {
     refreshing = true;
     try {
       const current = await latestMapping();
-      if (current) { await enqueueImport(pool, scope, current); await runImportJob(pool, scope, source.origin, source.token, true, shops?.sources); }
-      // Registered shops' catalogs refresh on the same schedule; the import poll runs their jobs.
-      if (shops) await enqueueShopRefreshes(pool, scope, shops.sources);
+      if (current) { await enqueueImport(pool, scope, current); await runJob(); }
     }
     catch (error) { console.error(error instanceof Error ? error.message : 'catalog_refresh_failed'); }
     finally { refreshing = false; }
   }, 5 * 60 * 1000);
   // The portal's Import button only queues a job. An empty-catalog stack, or one with registered shops, runs queued jobs within
   // seconds so the demo does not wait for the five-minute refresh; it shares the refresh's guard, so the two never run at once.
-  if (emptyCatalog || shops) importPoll = setInterval(async () => {
+  let nextPoll = 0;
+  importPoll = setInterval(async () => {
     if (refreshing) return;
     refreshing = true;
-    try { const result = await runImportJob(pool, scope, source.origin, source.token, true, shops?.sources); if (result) console.log(JSON.stringify(result)); }
+    try {
+      if (Date.now()>=nextPoll) {
+        nextPoll=Date.now()+30000;
+        await scheduleDue(pool,scope,registry);
+      }
+      const result = await runJob();
+      if (result) console.log(JSON.stringify(result));
+    }
     catch (error) { console.error(error instanceof Error ? error.message : 'import_failed'); }
     finally { refreshing = false; }
   }, 3000);

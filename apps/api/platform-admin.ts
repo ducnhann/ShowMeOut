@@ -28,7 +28,7 @@ export const PlatformProductsSchema = z.object({ products: z.array(z.object({ pr
 export const QualitySchema = z.object({ checkedProducts: z.number().int(), issues: z.array(z.object({ productId: z.string(), title: z.string(),
   issue: z.enum(['missing_category', 'unmapped_category', 'missing_attributes', 'price_unusually_low', 'price_unusually_high', 'stale_price']),
   detail: z.string().max(200) }).strict()).max(300), counts: z.record(z.string(), z.number().int()) }).strict();
-export const AuditSchema = z.object({ events: z.array(z.object({ kind: z.enum(['seller', 'product', 'access']), target: z.string(), state: z.string(),
+export const AuditSchema = z.object({ events: z.array(z.object({ kind: z.enum(['seller', 'product', 'access', 'source']), target: z.string(), state: z.string(),
   reason: z.string().nullable(), actor: z.string().regex(/^[0-9a-f]{8}$/), at: iso }).strict()).max(100) }).strict();
 
 const actorHash = (label: string) => createHash('sha256').update(label).digest('hex');

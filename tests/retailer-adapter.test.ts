@@ -21,7 +21,7 @@ import {AppError} from '../packages/contracts/errors.ts';
 test('real read-only PostgreSQL snapshots are authenticated, materialized, bounded and expiring', {timeout:120000},async t=>{
   const pg=await localPostgres(),adminUrl=new URL(pg.adminUrl);adminUrl.pathname='/showmeout_retailer';const admin=database(adminUrl.href),password=randomUUID();
   let reader:ReturnType<typeof database>|undefined,app:any;
-  t.after(async()=>{await app?.close();await reader?.end();await admin.end();await pg.postgres.stop();await rm(pg.directory,{recursive:true,force:true});});
+  t.after(async()=>{await app?.close();await reader?.end();await admin.end();await pg.postgres.stop();await rm(pg.directory,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
   await admin.query(`CREATE TABLE reference_catalog_rows(product_id text,variant_id text,title text,price numeric,currency text,stock text,product_url text,image_url text,revision bigint,private_key text DEFAULT 'PRIVATE_DB_FIELD');
     INSERT INTO reference_catalog_rows SELECT 'product-'||i,'variant-'||i,'Fixture shirt '||i,150000,'VND','available','https://retailer.example/p/'||i,'https://retailer.example/i/'||i,1,'PRIVATE_DB_FIELD' FROM generate_series(1,204) i;
     CREATE VIEW reference_catalog_view AS SELECT product_id,variant_id,title,price,currency,stock,product_url,image_url,revision FROM reference_catalog_rows;
@@ -38,12 +38,13 @@ test('real read-only PostgreSQL snapshots are authenticated, materialized, bound
   assert.equal((await request(undefined,'wrong')).status,401);assert.equal((await fetch(origin+'/catalog/snapshot')).status,401);
   const first=await request();assert.equal(first.status,200);assert.equal(first.body.items.length,100);assert.equal(first.body.total,204);assert.equal(first.body.revision,1);assert(!JSON.stringify(first.body).includes('PRIVATE_DB_FIELD'));
   await admin.query("UPDATE reference_catalog_rows SET price=180000,revision=2 WHERE variant_id='variant-150';INSERT INTO reference_catalog_rows VALUES('late','variant-205','Late shirt',190000,'VND','available','https://retailer.example/p/late','https://retailer.example/i/late',2,'PRIVATE_DB_FIELD');UPDATE reference_revision SET revision=2");
-  const second=await request(first.body.next_cursor);assert.equal(second.body.snapshot_id,first.body.snapshot_id);assert.equal(second.body.revision,1);assert.equal(second.body.total,204);assert.equal(second.body.items[49].price,'150000');
+  const second=await request(first.body.next_cursor);assert.equal(second.body.snapshot_id,first.body.snapshot_id);assert(first.body.observed_at);assert.equal(second.body.observed_at,first.body.observed_at);assert.equal(second.body.revision,1);assert.equal(second.body.total,204);assert.equal(second.body.items[49].price,'150000');
   const final=await request(second.body.next_cursor);assert.equal(final.body.items.length,4);assert.equal(final.body.complete,true);assert.equal(final.body.next_cursor,null);
   assert.deepEqual((await request(first.body.next_cursor)).body,second.body);
   assert.equal((await request('forged_cursor')).status,400);assert.equal((await request('A'.repeat(43))).status,400);
   const newer=await request();assert.equal(newer.body.total,205);assert.equal(newer.body.revision,2);assert.notEqual(newer.body.snapshot_id,first.body.snapshot_id);
-  assert.equal((await request()).status,200);assert.equal((await request()).status,200);assert.equal((await request()).status,503);
+  // The first snapshot was read to the end, so it gives up its place. Four unfinished ones are the limit.
+  for(let i=0;i<3;i++)assert.equal((await request()).status,200);assert.equal((await request()).status,503);
   now+=300001;assert.equal((await request(first.body.next_cursor)).status,400);assert.equal((await request()).status,200);
   await app.close();app=retailerAdapter(options);const concurrentOrigin=await app.listen({host:'127.0.0.1',port:0});
   const raced=await Promise.all(Array.from({length:5},async()=>{const response=await fetch(concurrentOrigin+'/catalog/snapshot',{headers:{authorization:`Bearer ${token}`}});return{status:response.status,body:await response.json() as any};}));
@@ -70,31 +71,31 @@ test('real read-only PostgreSQL snapshots are authenticated, materialized, bound
 
 test('immutable approved v2 mapping determines preview, quarantine and stable activation identity', {timeout:120000},async t=>{
   const pg=await localPostgres(),pool=database(pg.databaseUrl),scope={tenant:randomUUID(),environment:'test' as const};
-  t.after(async()=>{await pool.end();await pg.postgres.stop();await rm(pg.directory,{recursive:true,force:true});});
+  t.after(async()=>{await pool.end();await pg.postgres.stop();await rm(pg.directory,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
   const v1=await approveMapping(pool,scope,defaultMapping,'fixture');
-  await activate(pool,scope,v1,0,{revision:1,total:1,complete:true,items:[retailerItems[0]]});
+  await activate(pool,scope,v1,0,{family:'live',observedAt:new Date().toISOString(),revision:1,total:1,complete:true,items:[retailerItems[0]]});
   const first=(await searchCatalog(pool,scope,'tee'))[0]!;
   const v2=await approveMapping(pool,scope,englishMapping,'fixture');const row=englishItem();
   assert.deepEqual(preview([row],MappingSchema.parse(englishMapping))[0]!.item,preview([retailerItems[0]])[0]!.item);
-  const activated=await activate(pool,scope,v2,1,{revision:2,total:1,complete:true,items:[{...row,ma_bien_the:'ignored-v1-identity'}]});assert.equal(activated.accepted,1,'activation must use approved v2 fields rather than quarantine a valid mapped row');
+  const activated=await activate(pool,scope,v2,1,{family:'live',observedAt:new Date().toISOString(),revision:2,total:1,complete:true,items:[{...row,ma_bien_the:'ignored-v1-identity'}]});assert.equal(activated.accepted,1,'activation must use approved v2 fields rather than quarantine a valid mapped row');
   const second=(await searchCatalog(pool,scope,'tee'))[0]!;assert.equal(second.id,first.id);assert.equal(second.productId,first.productId);assert.equal(second.mappingId,v2);
-  await activate(pool,scope,v2,2,{revision:2,total:1,complete:true,items:[row]});assert.equal((await searchCatalog(pool,scope,'tee'))[0]!.id,first.id);
+  await activate(pool,scope,v2,2,{family:'live',observedAt:new Date().toISOString(),revision:2,total:1,complete:true,items:[row]});assert.equal((await searchCatalog(pool,scope,'tee'))[0]!.id,first.id);
   await assert.rejects(scoped(pool,scope,db=>db.query('UPDATE mappings SET definition=$1 WHERE id=$2',[defaultMapping,v2])));
   const changedDefinition={...englishMapping,fields:{...englishMapping.fields,price:'alternate_price'}};
   const changedMapping=await approveMapping(pool,scope,changedDefinition,'fixture');
-  await assert.rejects(activate(pool,scope,changedMapping,3,{revision:2,total:1,complete:true,items:[{...row,alternate_price:row.price}]}),/same_revision_conflict/,'immutable definition is part of v2 import identity even when canonical facts agree');
-  const rejected=await activate(pool,scope,v2,3,{revision:3,total:1,complete:true,items:[{...row,price:'1.5'}]});assert.equal(rejected.quarantined,1);assert.equal((await searchCatalog(pool,scope,'tee'))[0]!.id,first.id);
+  await assert.rejects(activate(pool,scope,changedMapping,3,{family:'live',observedAt:new Date().toISOString(),revision:2,total:1,complete:true,items:[{...row,alternate_price:row.price}]}),/same_revision_conflict/,'immutable definition is part of v2 import identity even when canonical facts agree');
+  const rejected=await activate(pool,scope,v2,3,{family:'live',observedAt:new Date().toISOString(),revision:3,total:1,complete:true,items:[{...row,price:'1.5'}]});assert.equal(rejected.quarantined,1);assert.equal((await searchCatalog(pool,scope,'tee'))[0]!.id,first.id);
   assert.equal((await scoped(pool,scope,db=>db.query('SELECT source_id FROM quarantine WHERE import_id=$1',[rejected.importId]))).rows[0].source_id,row.variant_id);
-  await assert.rejects(activate(pool,scope,v2,4,{revision:4,total:2,complete:true,items:[row,row]}),/duplicate_variant/);
-  await assert.rejects(activate(pool,scope,v2,4,{revision:4,total:2,complete:true,items:[row]}),/incomplete_snapshot/);
+  await assert.rejects(activate(pool,scope,v2,4,{family:'live',observedAt:new Date().toISOString(),revision:4,total:2,complete:true,items:[row,row]}),/duplicate_variant/);
+  await assert.rejects(activate(pool,scope,v2,4,{family:'live',observedAt:new Date().toISOString(),revision:4,total:2,complete:true,items:[row]}),/incomplete_snapshot/);
   assert.equal((await searchCatalog(pool,scope,'tee'))[0]!.id,first.id);
-  await activate(pool,scope,v2,4,{revision:4,total:0,complete:true,items:[]});assert.equal((await searchCatalog(pool,scope,'tee')).length,0);
+  await activate(pool,scope,v2,4,{family:'live',observedAt:new Date().toISOString(),revision:4,total:0,complete:true,items:[]});assert.equal((await searchCatalog(pool,scope,'tee')).length,0);
 });
 
 test('real adapter catalog HTTP, immutable approval/import and independent retailer commerce use separate credentials', {timeout:120000},async t=>{
   const pg=await localPostgres(),url=new URL(pg.adminUrl);url.pathname='/showmeout_retailer';const admin=database(url.href),pool=database(pg.databaseUrl),commerceDb=database(pg.retailerUrl);
   const {retailerAdapter}=await import('../apps/retailer-adapter/server.ts');const password=randomUUID(),sourceToken=randomUUID(),commerceToken=randomUUID();let reader:any,sourceApp:any,retailer:any,api:any;
-  t.after(async()=>{await api?.close();await sourceApp?.close();await retailer?.close();await reader?.end();await admin.end();await pool.end();await commerceDb.end();await pg.postgres.stop();await rm(pg.directory,{recursive:true,force:true});});
+  t.after(async()=>{await api?.close();await sourceApp?.close();await retailer?.close();await reader?.end();await admin.end();await pool.end();await commerceDb.end();await pg.postgres.stop();await rm(pg.directory,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
   await admin.query(`CREATE TABLE english_rows(product_id text,variant_id text,title text,price numeric,currency text,stock text,product_url text,image_url text,revision bigint);
     CREATE VIEW english_view AS SELECT * FROM english_rows;CREATE TABLE english_revision(revision bigint);INSERT INTO english_revision VALUES(1);CREATE VIEW english_revision_view AS SELECT revision FROM english_revision;
     CREATE ROLE separate_catalog_reader LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
@@ -104,7 +105,7 @@ test('real adapter catalog HTTP, immutable approval/import and independent retai
   sourceApp=retailerAdapter({pool:reader,token:sourceToken,view:'english_view',revisionView:'english_revision_view',columns:Object.values(englishMapping.fields),revisionColumn:'revision'});const sourceOrigin=await sourceApp.listen({host:'127.0.0.1',port:0});
   await seedRetailer(commerceDb);retailer=retailerServer(commerceDb,commerceToken);const commerceOrigin=await retailer.listen({host:'127.0.0.1',port:0});
   const source=catalogSource({CATALOG_SOURCE_ORIGIN:sourceOrigin,CATALOG_SOURCE_TOKEN:sourceToken,RETAILER_ORIGIN:commerceOrigin,RETAILER_TOKEN:commerceToken})!;
-  await assert.rejects(fetchSnapshot(source.origin,commerceToken,true),/source_response_rejected/);
+  await assert.rejects(fetchSnapshot(source.origin,commerceToken,true),/source_unauthorized/);
   const snapshot=await fetchSnapshot(source.origin,source.token,true);const scope={tenant:randomUUID(),environment:'test' as const};
   const apiPort=await availablePort();let apiOrigin='http://127.0.0.1:'+apiPort;
   const authenticate=async(header:string|undefined)=>{if(header!=='Bearer fixture-operator')throw new AppError('unauthorized',401);return{subject:'fixture',client:'fixture',scopes:['catalog:read','catalog:write']};};

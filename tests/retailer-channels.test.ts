@@ -16,7 +16,7 @@ import {prepareOperation,executeOperation,recoverOperation,readCart} from '../ap
 import {retailerOperations} from '../apps/api/retailer.ts';
 
 const optIn=async(f:Awaited<ReturnType<typeof portalFixture>>,claude=true,web_agent=true)=>setChannelPolicy(f.pool,f.scope,{expectedRevision:(await channelPolicy(f.pool,f.scope)).revision,channels:{claude,web_agent}},'channel-test');
-async function catalog(f:Awaited<ReturnType<typeof portalFixture>>){const mapping=await approveMapping(f.pool,f.scope,defaultMapping,'channel-test');await activate(f.pool,f.scope,mapping,0,{revision:1,items:retailerItems,complete:true,total:retailerItems.length});return(await searchCatalog(f.pool,f.scope,''))[0]!;}
+async function catalog(f:Awaited<ReturnType<typeof portalFixture>>){const mapping=await approveMapping(f.pool,f.scope,defaultMapping,'channel-test');await activate(f.pool,f.scope,mapping,0,{family:'live',observedAt:new Date().toISOString(),revision:1,items:retailerItems,complete:true,total:retailerItems.length});return(await searchCatalog(f.pool,f.scope,''))[0]!;}
 
 test('new scopes start disabled and protected channel writes use an expected revision',{timeout:120000},async()=>{
   const f=await portalFixture();

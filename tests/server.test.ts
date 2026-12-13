@@ -3,6 +3,23 @@ import assert from 'node:assert/strict';
 import type { Pool } from 'pg';
 import { apiServer } from '../apps/api/server.ts';
 import { AppError } from '../packages/contracts/errors.ts';
+import {productionGate} from '../apps/api/production-gate.ts';
+import {spawnSync} from 'node:child_process';
+
+test('API and worker refuse production before startup and report every unmet condition without credentials',()=>{
+  const env={APP_ENVIRONMENT:'production',SOURCE_SECRETS_KEY:'invalid-secret-sentinel',UCP_COMMERCE_DEMO:'enabled',ALLOW_LOCAL_SOURCES:'true'};
+  const unmet=['production_readiness_review_not_passed','invalid_source_secrets_key','commerce_demo_enabled','local_sources_enabled'];
+  assert.deepEqual(productionGate(env),unmet);
+  assert.deepEqual(productionGate({APP_ENVIRONMENT:'production',SOURCE_SECRETS_KEY:Buffer.alloc(32).toString('base64')}),[unmet[0]]);
+  for(const mode of ['demo','test'])assert.deepEqual(productionGate({...env,APP_ENVIRONMENT:mode}),[]);
+  for(const app of ['api','worker']){
+    const result=spawnSync(process.execPath,['--import','tsx',`apps/${app}/main.ts`],
+      {env:{...process.env,...env},encoding:'utf8',windowsHide:true,timeout:30000});
+    assert.equal(result.status,1);
+    for(const code of unmet)assert(result.stderr.includes(code));
+    assert(!result.stderr.includes(env.SOURCE_SECRETS_KEY));
+  }
+});
 
 test('admin retains its OAuth challenge even when the database is unavailable', async () => {
   const pool = { connect: async () => { throw new Error('database unavailable'); } } as unknown as Pool;

@@ -58,7 +58,9 @@ const lookFields = { productTitle: z.string().optional(), category: z.string().o
   seller: z.object({ id: z.string(), name: z.string() }).optional(),
   delivery: z.object({ feeMinor: z.number().nullable(), minDays: z.number(), maxDays: z.number() }).optional() };
 const itemOutput = z.object({ id: z.string(), title: z.string(), priceMinor: z.number().nullable(), currency: z.string(),
-  availability: z.string(), snapshotFresh: z.boolean(), productId: z.string().optional(), ...lookFields });
+  availability: z.string(), snapshotFresh: z.boolean(), productId: z.string().optional(),
+  // Only when the price is not current: the shop's own page, where the shopper reads it.
+  retailerUrl: z.string().optional(), ...lookFields });
 const cartOutput = z.object({ id: z.string(), status: z.string(), revision: z.number(), currency: z.string(),
   subtotal: z.number(), discount: z.number(), total: z.number(),
   // catalogId is the canonical catalog id the view needs to send replace_cart; absent when it could not be resolved.
@@ -89,7 +91,7 @@ export const viewOutputSchema = z.object({
 export const viewTool = { outputSchema: viewOutputSchema, _meta: appToolMeta };
 type Look = { productTitle?: string; category?: string; imageUrl?: string; options?: { size?: string; color?: string };
   seller?: { id: string; name: string }; delivery?: { feeMinor: number | null; minDays: number; maxDays: number } };
-type ItemLike = Look & { id: string; title: string; priceMinor: number | null; currency: string; availability: string; snapshotFresh: boolean; productId?: string };
+type ItemLike = Look & { id: string; title: string; priceMinor: number | null; currency: string; availability: string; snapshotFresh: boolean; productId?: string; retailerUrl?: string };
 // What the catalog knows about a cart line (see catalogLinesByRetailerVariant); structurally a CatalogLine.
 export type LineInfo = Look & { id: string; productId?: string };
 type CartLike = { id: string; status: string; revision: number; currency: string; subtotal: number; discount: number; total: number;
@@ -105,8 +107,9 @@ const look = (value: Look) => ({
   ...(value.options ? { options: { ...(value.options.size ? { size: value.options.size } : {}), ...(value.options.color ? { color: value.options.color } : {}) } } : {}),
   ...(value.seller ? { seller: { id: value.seller.id, name: value.seller.name } } : {}),
   ...(value.delivery ? { delivery: { feeMinor: value.delivery.feeMinor, minDays: value.delivery.minDays, maxDays: value.delivery.maxDays } } : {}) });
-const item = (value: ItemLike) => ({ id: value.id, title: value.title, priceMinor: value.priceMinor, currency: value.currency,
-  availability: value.availability, snapshotFresh: value.snapshotFresh, ...(value.productId ? { productId: value.productId } : {}), ...look(value) });
+const item = (value: ItemLike) => ({ id: value.id, title: value.title, priceMinor: value.snapshotFresh ? value.priceMinor : null, currency: value.currency,
+  availability: value.availability, snapshotFresh: value.snapshotFresh, ...(value.productId ? { productId: value.productId } : {}),
+  ...(!value.snapshotFresh && value.retailerUrl?.startsWith('https://') && value.retailerUrl.length <= 2048 ? { retailerUrl: value.retailerUrl } : {}), ...look(value) });
 const cart = (value: CartLike, lines?: ReadonlyMap<string, LineInfo>) => ({ id: value.id, status: value.status, revision: value.revision, currency: value.currency,
   subtotal: value.subtotal, discount: value.discount, total: value.total,
   items: value.items.map(line => { const info = lines?.get(line.variantId);

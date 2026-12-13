@@ -1,0 +1,31 @@
+# Runs the adapter behind an HTTPS proxy on the retailer's own host. Steps: docs/ADAPTER_SETUP.md
+#   docker compose --env-file apps/retailer-adapter/.env -f apps/retailer-adapter/compose.example.yaml up -d --build
+name: showmeout-adapter
+services:
+  # Gets and renews the certificate for ADAPTER_DOMAIN by itself. Ports 80 and 443 must be reachable from the Internet.
+  proxy:
+    image: caddy:2-alpine
+    command: caddy reverse-proxy --from ${ADAPTER_DOMAIN:?Set ADAPTER_DOMAIN} --to 127.0.0.1:3102
+    ports: ['80:80', '443:443']
+    volumes: ['caddy:/data']
+    extra_hosts: ['host.docker.internal:host-gateway']
+    restart: unless-stopped
+  adapter:
+    build:
+      context: ../..
+      # Only these files are copied. The .env files never enter the image.
+      dockerfile_inline: |
+        FROM node:24-alpine
+        WORKDIR /app
+        COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+        RUN corepack enable && pnpm install --prod --frozen-lockfile
+        COPY packages ./packages
+        COPY apps/retailer-adapter/*.ts ./apps/retailer-adapter/
+        USER node
+        CMD ["node", "apps/retailer-adapter/main.ts"]
+    env_file: [.env]
+    # The adapter listens on loopback only. Sharing the proxy's network makes the proxy the only way in.
+    network_mode: service:proxy
+    restart: unless-stopped
+volumes:
+  caddy:

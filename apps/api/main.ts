@@ -1,3 +1,5 @@
+import {loadSecretsKey} from './source-secrets.ts';
+import {productionGate} from './production-gate.ts';
 import { database } from './db.ts';
 import { authenticator } from './auth.ts';
 import { apiServer } from './server.ts';
@@ -6,6 +8,8 @@ import { fetchUcpProfile } from '../../packages/contracts/ucp/remote.ts';
 import { retailerOperations, catalogSource,retailerCheckoutPolicy,retailerStorePolicies } from './retailer.ts';
 import { guestIdleMinutes } from '../../packages/contracts/guest-session.ts';
 
+const unmet=productionGate(process.env);
+if(unmet.length)throw new Error(unmet.join(', '));
 const { DATABASE_URL, PUBLIC_ORIGIN, AUTH_ISSUER, AUTH_AUDIENCE, AUTH_CLIENT_IDS } = process.env;
 if (!DATABASE_URL || !PUBLIC_ORIGIN || !AUTH_ISSUER || !AUTH_AUDIENCE || !AUTH_CLIENT_IDS) throw new Error('Managed auth/database configuration is required; no public demo-auth fallback');
 if (new URL(PUBLIC_ORIGIN).protocol !== 'https:' || AUTH_AUDIENCE !== `${new URL(PUBLIC_ORIGIN).origin}/mcp`) throw new Error('HTTPS origin and exact MCP audience required');
@@ -24,7 +28,7 @@ const operatorSubjects=subjectList(process.env.AUTH_OPERATOR_SUBJECTS);
 // approve anyone. A super admin is the one who may approve the rest.
 const superAdminSubjects=subjectList(process.env.AUTH_SUPER_ADMIN_SUBJECTS);
 if(!operatorSubjects.length&&!superAdminSubjects.length)throw new Error('AUTH_SUPER_ADMIN_SUBJECTS (or AUTH_OPERATOR_SUBJECTS) binding to this retailer scope is required');
-if (scope.environment === 'production') throw new Error('This synthetic catalog slice has not passed live activation gates');
+const sourceKeys=loadSecretsKey(process.env);
 const commerceEnabled = process.env.MCP_COMMERCE_DEMO === 'enabled';
 const ucpCommerceEnabled = process.env.UCP_COMMERCE_DEMO === 'enabled';
 if ((commerceEnabled || ucpCommerceEnabled) && (!process.env.RETAILER_ORIGIN || !process.env.RETAILER_TOKEN || !process.env.RETAILER_HOSTED_ORIGIN)) {
@@ -39,7 +43,7 @@ const ucp = platformProfileUrl ? {
   platformProfileUrl,
   platformProfile: await fetchUcpProfile(platformProfileUrl) } : undefined;
 if (ucpCommerceEnabled && !ucp) throw new Error('UCP_COMMERCE_DEMO requires a platform profile');
-const app = apiServer(pool, { scope, operatorSubjects, superAdminSubjects, origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, catalogSource:catalogSource(process.env), guestShopping: commerceEnabled || ucpCommerceEnabled,
+const app = apiServer(pool, { scope, sourceKeys, operatorSubjects, superAdminSubjects, origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, catalogSource:catalogSource(process.env), guestShopping: commerceEnabled || ucpCommerceEnabled,
   checkoutPolicy:policySource?retailerCheckoutPolicy(policySource.origin,policySource.token,true):undefined,
   storePolicies:policySource?retailerStorePolicies(policySource.origin,policySource.token,true):undefined,
   authenticate: authenticator({ issuer: AUTH_ISSUER, audience: AUTH_AUDIENCE, clients: AUTH_CLIENT_IDS.split(',').map(value => value.trim()).filter(Boolean) }), ucp,

@@ -169,7 +169,7 @@ test('web agent: checkout of one shop in a two-shop cart creates only that shop\
   const directory=await mkdtemp(path.join(tmpdir(),'web-agent-split-'));
   try{
     const items=marketplaceRetailerItems();await seedRetailer(f.checkoutDb!,items,3);const mapping=await approveMapping(f.pool,f.scope,defaultMapping,'web-agent-split');
-    await activate(f.pool,f.scope,mapping,0,{revision:3,items,complete:true,total:items.length});
+    await activate(f.pool,f.scope,mapping,0,{family:'live',observedAt:new Date().toISOString(),revision:3,items,complete:true,total:items.length});
     const current=(await f.apiCall('/admin/channels')).body;await setChannelPolicy(f.pool,f.scope,{expectedRevision:current.revision,channels:{claude:true,web_agent:true}},'web-agent-split');
     const shirts=await searchCatalog(f.pool,f.scope,'blue tee',10);
     const official=shirts.find(row=>row.seller?.id==='smo-official'&&row.options?.size==='M')!,pho=shirts.find(row=>row.seller?.id==='street-style'&&row.options?.size==='M')!;

@@ -137,7 +137,7 @@ test('the portal gives a shop operator its own reduced workspace: no shared sett
     assert.equal(saved.headers.location, '/policies#store-policies', saved.body);
     const catalog = await get('/catalog');
     assert.equal(catalog.statusCode, 200, catalog.body);
-    assert.match(catalog.body, /SHOP ADMIN · shop-a/); assert.match(catalog.body, /has no catalog source connected yet/);
+    assert.match(catalog.body, /SHOP ADMIN · shop-a/); assert.match(catalog.body, /Shop chưa có nguồn sản phẩm/);
     assert.doesNotMatch(catalog.body, /Preview mapping|AI channels|href="\/checkout"/);
     assert.match(catalog.body, /<a href="\/access" >Staff<\/a>/);
     assert(!seen.includes('/admin/channels'), 'a shop page never asks for the shared channel settings');

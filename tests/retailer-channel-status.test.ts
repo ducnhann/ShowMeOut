@@ -52,7 +52,7 @@ test('history route is read-scoped, operator-bound and shows only a hash prefix;
     const page=async()=>{const response=await f.portal!.inject({url:'/channels',headers:{host:'operator.example',cookie}});assert.equal(response.statusCode,200,response.body);return response.body;};
     let html=await page();
     assert.match(html,/data-channel-status="claude">Not ready</);assert.match(html,/No catalog has been accepted yet/);assert.match(html,/No channel changes have been saved yet/);
-    const mapping=await approveMapping(f.pool,f.scope,defaultMapping,'status-test');await activate(f.pool,f.scope,mapping,0,{revision:1,items:retailerItems,complete:true,total:retailerItems.length});
+    const mapping=await approveMapping(f.pool,f.scope,defaultMapping,'status-test');await activate(f.pool,f.scope,mapping,0,{family:'live',observedAt:new Date().toISOString(),revision:1,items:retailerItems,complete:true,total:retailerItems.length});
     html=await page();assert.match(html,/data-channel-status="claude">Ready</);assert.match(html,/data-channel-status="web_agent">Ready</);
     await setChannelPolicy(f.pool,f.scope,{expectedRevision:(await channelPolicy(f.pool,f.scope)).revision,channels:{claude:true,web_agent:false}},'status-operator');
     html=await page();assert.match(html,/data-channel-status="claude">Active</);assert.match(html,/data-channel-status="web_agent">Ready</);

@@ -1,4 +1,5 @@
 import type {Status} from './view.ts';
+import type {SourceHealth} from '../api/catalog-sources.ts';
 
 const escape=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
 export const QUARANTINE_DISPLAY_LIMIT=50;
@@ -9,10 +10,21 @@ const reasons:Record<string,string>={invalid_source_item:'The row did not pass m
 const rate=(accepted:number,received:number)=>received>0?`${Math.floor(accepted/received*1000)/10}%`:'—';
 
 // Import history and data-quality report. Shows only what the worker recorded: imports exist only for activated snapshots.
-export function importsView(status?:Status){
+const when=(at:string|null)=>at?escape(at.slice(0,16).replace('T',' '))+' UTC':'—';
+export function healthView(health:SourceHealth){
+  const {kind,state,lastSuccessAt,lastObservedAt,lastErrorCode,nextRunAt,offers}=health;
+  if(!kind)return '<span class="muted">No catalog source connected</span>';
+  const name={retailer_rest:'Retailer adapter',file_feed:'Scheduled feed',file_upload:'CSV',push_api:'Push API',kiotviet:'KiotViet'}[kind];
+  return `<p><strong>${name}</strong> · ${escape(state)}</p>`+
+    (lastErrorCode?`<p class="alert">Last error · ${escape(lastErrorCode)}</p>`:'')+
+    `<p>${offers.total} offers · ${offers.commercialFresh} fresh prices · ${offers.commercialStale} stale prices · ${offers.descriptiveExpired} expired descriptions</p>`+
+    `<p class="muted">Last success · ${when(lastSuccessAt)}<br>Last observation · ${when(lastObservedAt)}<br>Next run · ${when(nextRunAt)}</p>`;
+}
+export function importsView(status?:Status,health?:SourceHealth){
   const imports=status?.imports??[],jobs=status?.jobs??[],latest=imports[0];
   const active=status?.catalog?.activated_at?status.catalog.generation:undefined;
   let html='<div class="heading"><div><p class="eyebrow">Catalog</p><h1>Import history</h1><p class="muted">Every activated catalog snapshot, the worker jobs behind them, and what was quarantined.</p></div><a class="refresh" href="/imports">Refresh history</a></div>';
+  if(health)html+='<section class="card" id="source-health"><h2>Catalog sync</h2>'+healthView(health)+'</section>';
   html+=`<section class="card" id="imports"><h2>Recent imports</h2><p class="muted">Each row is a snapshot the worker validated and activated as a new catalog generation. Failed attempts do not create a row; see import jobs below. Acceptance rate is accepted ÷ received, rounded down.</p>${imports.length?`<div class="table-scroll"><table><caption>Last ${imports.length} imports, newest first</caption><thead><tr><th>Time</th><th>Generation</th><th>Received</th><th>Accepted</th><th>Quarantined</th><th>Acceptance rate</th><th>Catalog</th></tr></thead><tbody>${imports.map(row=>`<tr><td>${escape(row.created_at)}</td><td>${escape(row.generation)}</td><td>${escape(row.received)}</td><td>${escape(row.accepted)}</td><td>${escape(row.quarantined)}</td><td>${rate(row.accepted,row.received)}</td><td>${row.generation===active?'<span class="badge ok">Active</span>':'Superseded'}</td></tr>`).join('')}</tbody></table></div>`:'<p>No imports yet. Approve a mapping and start an import from catalog connection.</p>'}</section>`;
   html+=`<section class="card" id="jobs"><h2>Import jobs</h2><dl>${Object.entries(jobStates).map(([state,text])=>`<dt><strong>${state}</strong></dt><dd class="muted">${text}</dd>`).join('')}</dl>${jobs.length?`<div class="table-scroll"><table><caption>Last ${jobs.length} import jobs</caption><thead><tr><th>Job</th><th>State</th><th>Attempts</th><th>Error code</th></tr></thead><tbody>${jobs.map(job=>`<tr><td class="mono">${escape(job.id)}</td><td>${escape(job.state)}${job.state==='pending'&&job.error_code&&job.available_at?`<br><span class="muted">Retry not before ${escape(job.available_at)}</span>`:''}</td><td>${escape(job.attempts)}</td><td>${job.error_code?`<span class="mono">${escape(job.error_code)}</span>${errorCodes[job.error_code]?`<br><span class="muted">${escape(errorCodes[job.error_code])}</span>`:''}`:'—'}</td></tr>`).join('')}</tbody></table></div><p class="muted">An error code is the most recent failure; a job that later succeeded may still show it.</p>`:'<p>No import jobs yet.</p>'}</section>`;
   html+=`<section class="card" id="quality"><h2>Data quality report</h2>`;

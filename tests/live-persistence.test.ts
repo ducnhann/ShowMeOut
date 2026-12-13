@@ -32,18 +32,21 @@ test('persistent live database: data and retailer token survive a restart, and r
   try {
     const first = await open();
     assert.equal(first.created, true);
+    assert.equal(Buffer.from(first.sourceSecretsKey,'base64').length,32);
     const before = database(first.retailerUrl);
     await before.query("INSERT INTO snapshots(revision,items) VALUES (91,'[]')");
     await before.end(); await stop(first);
 
     const second = await open();
     assert.equal(second.created, false); assert.equal(second.retailerToken, first.retailerToken);
+    assert(second.sourceSecretsKey===first.sourceSecretsKey);
     const after = database(second.retailerUrl);
     assert.equal((await after.query('SELECT 1 FROM snapshots WHERE revision=91')).rowCount, 1);
     await after.end(); await stop(second);
 
     const third = await open(true);
     assert.equal(third.created, true); assert.notEqual(third.retailerToken, first.retailerToken);
+    assert(third.sourceSecretsKey!==first.sourceSecretsKey);
     const clean = database(third.retailerUrl);
     assert.equal((await clean.query('SELECT 1 FROM snapshots WHERE revision=91')).rowCount, 0);
     await clean.end(); await stop(third);

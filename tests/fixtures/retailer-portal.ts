@@ -54,14 +54,14 @@ export async function portalFixture(portalOrigin='https://operator.example',chec
     };
     const csrf='fixture-csrf',journalPath=path.resolve('.cache/r2',randomUUID()+'.sqlite');
     const wireReads:{route:string;bytes:number}[]=[];
-    // Loopback bridge mirrors production JSON decoding and its unchanged 262144-byte ceiling; not production HTTPS/DNS.
-    const boundedRemote=async(endpoint:URL,proof:string,method:'GET'|'POST'|'PUT',body?:unknown)=>new Promise<{status:number;body:unknown}>((resolve,reject)=>{
+    // Loopback bridge mirrors production JSON decoding and its 262144-byte default ceiling; not production HTTPS/DNS.
+    const boundedRemote=async(endpoint:URL,proof:string,method:'GET'|'POST'|'PUT',body?:unknown,maxBytes=262144)=>new Promise<{status:number;body:unknown}>((resolve,reject)=>{
       const encoded=body===undefined?undefined:Buffer.from(JSON.stringify(body));
       const sent=request(new URL(endpoint.pathname+endpoint.search,apiOrigin),{method,timeout:10000,headers:{authorization:'Bearer '+proof,accept:'application/json',...(encoded?{'content-type':'application/json','content-length':String(encoded.length)}:{})}},response=>{
         const status=response.statusCode??0;
         if(status>=300&&status<400||!String(response.headers['content-type']).startsWith('application/json')){response.resume();reject(new Error('ucp_profile_response_rejected'));return;}
         let size=0;const chunks:Buffer[]=[];
-        response.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>262144)sent.destroy(new Error('ucp_response_too_large'));else chunks.push(chunk);});
+        response.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>maxBytes)sent.destroy(new Error('ucp_response_too_large'));else chunks.push(chunk);});
         response.on('end',()=>{try{wireReads.push({route:endpoint.pathname,bytes:size});resolve({status,body:JSON.parse(Buffer.concat(chunks).toString('utf8'))});}catch{reject(new Error('invalid_ucp_json'));}});
         response.on('error',reject);
       });

@@ -1,3 +1,7 @@
+import {lockedCatalog,validateApproval,checkActor,type Approval} from './source-approval.ts';
+import {lockShop,sourceAudit} from './catalog-sources.ts';
+import {stagedActivation,finishStage} from '../worker/staged.ts';
+import {catalogTTL,observationSchema,observationTime} from '../../packages/contracts/catalog.ts';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { MappingSchema, mapItem, sourceIdentity, normalizeSearch, searchableText, defaultMapping, type Mapping, type Scope, type CatalogItem } from '../../packages/contracts/catalog.ts';
@@ -9,14 +13,30 @@ import { VISIBLE_OFFER } from './platform-admin.ts';
 import { systemCategories, systemTaxonomy, type SystemCategory } from '../../packages/contracts/system-taxonomy.ts';
 
 // shop: a registered shop's own mapping, for its own source; undefined: the shared feed's mapping.
-export async function approveMapping(pool: Pool, scope: Scope, input: unknown, approver: string, shop?: string) {
+export async function approveMapping(pool: Pool, scope: Scope, input: unknown, approver: string, shop?: string, sourceId?: string, sourceVersion?: number) {
   const mapping = MappingSchema.parse(input);
   if (!approver.trim() || approver.length > 200) throw new AppError('invalid_approver');
   return scoped(pool, scope, async db => {
     await db.query('INSERT INTO tenants VALUES ($1,$2) ON CONFLICT DO NOTHING', [scope.tenant, scope.environment]);
     await db.query('INSERT INTO catalogs(tenant_id,environment) VALUES ($1,$2) ON CONFLICT DO NOTHING', [scope.tenant, scope.environment]);
-    if (shop) await db.query('INSERT INTO shop_catalogs(tenant_id,environment,seller_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [scope.tenant, scope.environment, shop]);
-    const result = await db.query('INSERT INTO mappings(tenant_id,environment,definition,approved_by,seller_id) VALUES ($1,$2,$3,$4,$5) RETURNING id', [scope.tenant, scope.environment, mapping, approver, shop ?? null]);
+    if (shop) {
+      await lockShop(db,scope,shop);
+      await db.query('INSERT INTO shop_catalogs(tenant_id,environment,seller_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [scope.tenant, scope.environment, shop]);
+    }
+    if (sourceId) {
+      const source=(await db.query('SELECT state,config_version FROM catalog_sources WHERE id=$1 AND seller_id=$2 FOR UPDATE',[sourceId,shop])).rows[0];
+      if(!source)throw new AppError('source_not_found',404);
+      if(!['draft','active'].includes(source.state)||sourceVersion!==undefined && sourceVersion!==source.config_version)
+        throw new AppError('source_superseded',409);
+    }
+    // Deployment-provided fixtures have no registry credentials.
+    if (shop && !sourceId) {
+      const bound = (await db.query("SELECT id, created_by,state FROM catalog_sources WHERE seller_id=$1 AND authoritative",[shop])).rows[0];
+      if (bound && (bound.created_by !== 'static-fixture' || bound.state !== 'active')) throw new AppError('source_not_configured',409);
+      sourceId = bound?.id ?? (await db.query(`INSERT INTO catalog_sources(tenant_id,environment,seller_id,kind,state,authoritative,created_by)
+        VALUES($1,$2,$3,'retailer_rest','active',true,'static-fixture') RETURNING id`,[scope.tenant,scope.environment,shop])).rows[0].id;
+    }
+    const result = await db.query('INSERT INTO mappings(tenant_id,environment,definition,approved_by,seller_id,source_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [scope.tenant, scope.environment, mapping, approver, shop ?? null, sourceId ?? null]);
     return result.rows[0].id as string;
   });
 }
@@ -45,11 +65,11 @@ async function identity(db: PoolClient, scope: Scope, kind: string, sourceId: st
   return result.rows[0].canonical_id;
 }
 
-export type CompleteSnapshot = {
+export type CompleteSnapshot = {family:'live'|'manual';observedAt?:string;reportedAt?:string;receivedAt?:string} & ({
   source?: 'retailer-rest-v1'; mode?: 'full_snapshot'; revision: number; items: unknown[]; complete: true; total: number;
 } | {
   source?: 'retailer-rest-v1'; mode: 'delta'; revision: number; items: unknown[]; tombstones: string[]; complete: true; total: number;
-};
+});
 // shop: import a registered shop's own catalog. Its offers are named for the shop whatever the feed says (a shop cannot publish as
 // another shop), it replaces only that shop's offers, and a product the platform has not seen waits for the super admin's review.
 export async function activate(pool: Pool, scope: Scope, mappingId: string, expectedGeneration: number,
@@ -62,8 +82,9 @@ export async function activate(pool: Pool, scope: Scope, mappingId: string, expe
   const prefix = shop ? shopSourcePrefix(shop.id) : '';
   const tombstones = rawTombstones.map(id => prefix + id);
   return scoped(pool, scope, async db => {
-    const mapping = (await db.query('SELECT definition,seller_id FROM mappings WHERE id=$1', [mappingId])).rows[0];
+    const mapping = (await db.query('SELECT definition,seller_id,source_id FROM mappings WHERE id=$1', [mappingId])).rows[0];
     if (!mapping || (mapping.seller_id ?? undefined) !== shop?.id) throw new AppError('mapping_not_approved', 409);
+    const locked=shop?await lockedCatalog(db,scope,shop.id,mapping.source_id,true):undefined;
     const approved = MappingSchema.parse(mapping.definition);
     const seen = new Set<string>(tombstones);
     const rows = snapshot.items.map(input => {
@@ -73,45 +94,123 @@ export async function activate(pool: Pool, scope: Scope, mappingId: string, expe
       seen.add(sourceId);
       let item: CatalogItem | null;
       try { item = mapItem(input,approved); } catch { item = null; }
-      if (item && shop) item = { ...item, productId: shopOfferId(item.productId, shop.id), variantId: shopOfferId(item.variantId, shop.id), seller: { id: shop.id, name: shop.name } };
+      if (item && locked) item = { ...item, productId: shopOfferId(item.productId, locked.shop.id), variantId: shopOfferId(item.variantId, locked.shop.id), seller: locked.shop };
       if (item && item.sourceRevision > snapshot.revision) throw new AppError('inconsistent_revision');
       return { sourceId, item };
     });
     const hash = createHash('sha256').update(JSON.stringify({ ...(approved.version === 2 ? {mapping:approved} : {}), mode, rows: [...rows].sort((a,b) => a.sourceId.localeCompare(b.sourceId)), tombstones: [...tombstones].sort() })).digest('hex');
+    const catalog=locked?.catalog??(await db.query('SELECT * FROM catalogs FOR UPDATE')).rows[0];
+    const source=locked?.source;
+    let approval:Approval|undefined;
+    let stagedId:string|undefined;
+    if(shop && !lease)throw new AppError('job_lease_lost',409);
     if (lease) {
-      const owned = await db.query("SELECT id FROM jobs WHERE id=$1 AND lease=$2 AND state='running' AND lease_until>now() FOR UPDATE", [lease.jobId, lease.token]);
-      if (!owned.rowCount) throw new AppError('job_lease_lost', 409);
+      const owned=(await db.query(`SELECT * FROM jobs WHERE id=$1 AND lease=$2 AND mapping_id=$3 AND state='running'
+        AND lease_until>clock_timestamp() FOR UPDATE`,[lease.jobId,lease.token,mappingId])).rows[0];
+      if(!owned)throw new AppError('job_lease_lost',409);
+      if(locked){
+        if(owned.source_id!==source.id||owned.source_config_version!==source.config_version)throw new AppError('source_superseded',409);
+        if(owned.snapshot_ref&&await stagedActivation(db,owned.id,snapshot.revision))stagedId=owned.snapshot_ref;
+        approval=owned.approval;
+        if(approval){
+          if(approval.mappingId!==mappingId||approval.id!==owned.snapshot_ref||approval.generation!==owned.reviewed_generation||
+            JSON.stringify(approval.snapshot)!==JSON.stringify(snapshot))throw new AppError('preview_outdated',409);
+          validateApproval(scope,locked,approval);
+          await checkActor(db,shop!.id,approval);
+          if(mode==='full_snapshot'){
+            const removed=await db.query(`SELECT source_id FROM variants WHERE starts_with(source_id,$1)
+              AND tombstone_revision IS NULL AND NOT(source_id=ANY($2::text[]))`,[prefix,[...seen]]);
+            const ids=removed.rows.map(r=>r.source_id.slice(prefix.length)).sort();
+            if(JSON.stringify(ids)!==JSON.stringify(approval.removals))throw new AppError('preview_outdated',409);
+          }
+          if(approval.mode==='switch' && rows.some(r=>!r.item)){
+            const bad=rows.filter(r=>!r.item).map(r=>r.sourceId);
+            if((await db.query('SELECT FROM variants WHERE source_id=ANY($1) AND tombstone_revision IS NULL',[bad])).rowCount)
+              throw new AppError('invalid_replacement',409);
+          }
+        }else if(source.state!=='active'||!source.authoritative||owned.snapshot_ref&&(!stagedId||source.kind!=='push_api'))throw new AppError('source_superseded',409);
+      }
     }
-    const catalog = (shop ? await db.query('SELECT * FROM shop_catalogs WHERE seller_id=$1 FOR UPDATE', [shop.id]) : await db.query('SELECT * FROM catalogs FOR UPDATE')).rows[0];
-    if (!catalog || catalog.generation !== expectedGeneration) throw new AppError('activation_conflict', 409);
-    if (BigInt(snapshot.revision) < BigInt(catalog.source_revision)) throw new AppError('older_snapshot', 409);
-    if (String(snapshot.revision) === catalog.source_revision && catalog.source_hash !== hash) throw new AppError('same_revision_conflict', 409);
+    if (!catalog || catalog.generation !== expectedGeneration) throw new AppError('activation_conflict',409);
+    const last=source?source.last_revision:catalog.source_revision;
+    if (last!=null && (BigInt(snapshot.revision)<BigInt(last) ||
+      ['file_upload','push_api'].includes(source?.kind) && BigInt(snapshot.revision)===BigInt(last)))throw new AppError('older_snapshot',409);
+    if (String(snapshot.revision)===last && (source?source.last_hash:catalog.source_hash)!==hash)throw new AppError('same_revision_conflict',409);
+    const file=['file_upload','file_feed'].includes(source?.kind);
+    const family=file||source?.kind==='push_api'?'manual':'live';
+    const now=Date.now();
+    let observed:Date|null=null,reported:Date|null=null;
+    let received:number;
+    try {
+      received=snapshot.receivedAt===undefined && family==='live'?now:Date.parse(observationSchema.parse(snapshot.receivedAt));
+      // The receipt is the database's clock. Allow it the same two minutes as a source's.
+      if(snapshot.family!==family||!Number.isFinite(received)||received>now+120000)throw new Error();
+      if(snapshot.observedAt!==undefined){
+        const raw=snapshot.reportedAt??snapshot.observedAt;
+        observed=observationTime(raw,received);
+        reported=new Date(raw);
+        if(snapshot.reportedAt!==undefined && (family!=='live'||observed.getTime()!==Date.parse(snapshot.observedAt)))throw new Error();
+      }
+      else if(!file)throw new Error();
+      if(source?.kind==='file_upload' && observed && Date.parse(snapshot.observedAt!)>received)throw new Error();
+    } catch {throw new AppError('invalid_observation',409)}
+    if(observed && reported){
+      // The same producer time always uses the original cap, including after the wall clock catches up.
+      for(const history of [source,catalog]){
+        const effective:Date|null|undefined=history?.last_observed_at;
+        const previous:Date|null|undefined=history?.last_reported_at??effective;
+        if(!previous)continue;
+        if(reported<previous || (source?.kind==='file_upload' && reported<=previous))throw new AppError('older_observation',409);
+        if(effective && reported.getTime()===previous.getTime() && effective<observed)observed=effective;
+      }
+      if(observed<catalog.last_observed_at||observed<source?.last_observed_at)throw new AppError('older_observation',409);
+    }
+    let undatedHash:string|undefined;
+    if(!observed){
+      // Internal revisions order files. They do not prove a newer observation.
+      const contents=rows.map(({sourceId,item})=>({sourceId,item:item && {...item,sourceRevision:undefined,seller:undefined}}))
+        .sort((a,b)=>a.sourceId<b.sourceId?-1:a.sourceId>b.sourceId?1:0);
+      undatedHash=createHash('sha256').update(JSON.stringify({mode,contents,tombstones:[...tombstones].sort()})).digest('hex');
+      // A new source or mapping cannot give the same shop a new first receipt.
+      const replay=await db.query('SELECT FROM imports WHERE seller_id=$1 AND undated_hash=$2 LIMIT 1',[shop!.id,undatedHash]);
+      if(replay.rowCount)throw new AppError('undated_replay',409);
+    }
+    const ttl=catalogTTL[family];
+    const commercialExpiry=new Date(observed?observed.getTime()+ttl.commercial*1000:0);
+    const descriptionExpiry=new Date((observed?.getTime()??received)+(source?.config.descriptiveDays*86400||ttl.descriptive)*1000);
     const generation = expectedGeneration + 1;
     const accepted = rows.filter(row => row.item).length;
-    const job = await db.query(`INSERT INTO imports(tenant_id,environment,mapping_id,generation,source_revision,received,accepted,quarantined,seller_id)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, [scope.tenant, scope.environment, mappingId, generation, snapshot.revision, rows.length, accepted, rows.length-accepted, shop?.id ?? null]);
+    const job = await db.query(`INSERT INTO imports(tenant_id,environment,mapping_id,generation,source_revision,received,accepted,quarantined,seller_id,undated_hash)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, [scope.tenant, scope.environment, mappingId, generation, snapshot.revision, rows.length, accepted, rows.length-accepted, shop?.id ?? null,undatedHash]);
     const importId: string = job.rows[0].id;
     for (const row of rows) {
       if (!row.item) {
         await db.query('INSERT INTO quarantine VALUES ($1,$2,$3,$4,$5)', [scope.tenant, scope.environment, importId, row.sourceId, 'invalid_source_item']);
         continue;
       }
-      const item = row.item;
-      const previous = (await db.query('SELECT item, tombstone_revision FROM variants WHERE source_id=$1', [row.sourceId])).rows[0];
-      if (previous?.tombstone_revision !== null && previous?.tombstone_revision !== undefined) throw new AppError('tombstoned_identifier', 409);
-      if (previous && item.sourceRevision < previous.item.sourceRevision) throw new AppError('older_item_revision', 409);
-      if (previous && item.productId !== previous.item.productId) throw new AppError('variant_parent_changed', 409);
-      if (previous && item.sourceRevision === previous.item.sourceRevision) {
-        const same = await db.query('SELECT item=$2::jsonb AS same FROM variants WHERE source_id=$1', [row.sourceId, item]);
-        if (!same.rows[0].same) throw new AppError('same_item_revision_conflict', 409);
-      }
+      let item = row.item;
+      const previous=(await db.query('SELECT item,tombstone_revision,observed_at,commercial_expires_at,commercial_source_id FROM variants WHERE source_id=$1',[row.sourceId])).rows[0];
+      if(previous?.tombstone_revision!=null)throw new AppError('tombstoned_identifier',409);
+      if(previous && item.productId!==previous.item.productId)throw new AppError('variant_parent_changed',409);
+      if(observed && observed<previous?.observed_at)throw new AppError('older_observation',409);
+      const baseline=source?(await db.query('SELECT item FROM catalog_row_revisions WHERE source_id=$1 AND variant_key=$2',[source.id,row.sourceId])).rows[0]:previous;
+      if(baseline && item.sourceRevision<baseline.item.sourceRevision)throw new AppError('older_item_revision',409);
+      if(baseline && item.sourceRevision===baseline.item.sourceRevision &&
+        !(await db.query('SELECT $1::jsonb=$2::jsonb AS same',[baseline.item,item])).rows[0].same)throw new AppError('same_item_revision_conflict',409);
+      if(source)await db.query(`INSERT INTO catalog_row_revisions VALUES($1,$2,$3,$4,$5,$6)
+        ON CONFLICT(tenant_id,environment,source_id,variant_key) DO UPDATE SET revision=excluded.revision,item=excluded.item`,
+        [scope.tenant,scope.environment,source.id,row.sourceId,item.sourceRevision,item]);
+      if(!observed && previous) item={...item,priceMinor:previous.item.priceMinor,availability:previous.item.availability,delivery:previous.item.delivery};
       const productId = await identity(db, scope, 'product', item.productId);
       const variantId = await identity(db, scope, 'variant', item.variantId);
-      await db.query(`INSERT INTO variants(tenant_id,environment,source_id,canonical_id,product_id,mapping_id,item,search_text,observed_at,commercial_expires_at,descriptive_expires_at,generation)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),now()+interval '15 minutes',now()+interval '24 hours',$9)
+      await db.query(`INSERT INTO variants(tenant_id,environment,source_id,canonical_id,product_id,mapping_id,item,search_text,observed_at,commercial_expires_at,descriptive_expires_at,generation,catalog_source_id,commercial_source_id)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
         ON CONFLICT(tenant_id,environment,source_id) DO UPDATE SET item=excluded.item,search_text=excluded.search_text,mapping_id=excluded.mapping_id,
-          observed_at=excluded.observed_at,commercial_expires_at=excluded.commercial_expires_at,descriptive_expires_at=excluded.descriptive_expires_at,generation=excluded.generation`,
-      [scope.tenant, scope.environment, row.sourceId, variantId, productId, mappingId, item, searchableText(item), generation]);
+          observed_at=excluded.observed_at,commercial_expires_at=excluded.commercial_expires_at,descriptive_expires_at=excluded.descriptive_expires_at,
+          generation=excluded.generation,catalog_source_id=excluded.catalog_source_id,commercial_source_id=excluded.commercial_source_id`,
+      [scope.tenant,scope.environment,row.sourceId,variantId,productId,mappingId,item,searchableText(item),
+        observed??previous?.observed_at??null,!observed&&previous?previous.commercial_expires_at:commercialExpiry,descriptionExpiry,
+        generation,source?.id,observed?source?.id:previous?.commercial_source_id]);
       if (shop) await db.query(`INSERT INTO product_moderation(tenant_id,environment,product_id,state,reason) VALUES($1,$2,$3,'pending_review',$4)
         ON CONFLICT(tenant_id,environment,product_id) DO NOTHING`, [scope.tenant, scope.environment, item.productId, 'New product from ' + shop.name + ': waiting for review']);
     }
@@ -125,9 +224,33 @@ export async function activate(pool: Pool, scope: Scope, mappingId: string, expe
       await db.query(`UPDATE variants SET tombstone_revision=$1,generation=$2 WHERE NOT(source_id=ANY($3::text[])) AND tombstone_revision IS NULL
         AND ${shop ? "starts_with(source_id,$4)" : "NOT starts_with(source_id,'shop:')"}`, [snapshot.revision, generation, [...seen], ...(shop ? [prefix] : [])]);
     }
-    if (shop) await db.query('UPDATE shop_catalogs SET generation=$1,source_revision=$2,source_hash=$3,activated_at=now() WHERE seller_id=$4', [generation, snapshot.revision, hash, shop.id]);
-    else await db.query('UPDATE catalogs SET generation=$1,source_revision=$2,source_hash=$3,activated_at=now()', [generation, snapshot.revision, hash]);
-    if (lease) await db.query("UPDATE jobs SET state='succeeded',lease_until=NULL WHERE id=$1 AND lease=$2", [lease.jobId, lease.token]);
+    if(locked && shop){
+      const count=await db.query('SELECT count(*) AS n FROM variants WHERE starts_with(source_id,$1) AND tombstone_revision IS NULL',[prefix]);
+      if(Number(count.rows[0].n)>10000)throw new AppError('catalog_too_large',409);
+      if(approval?.mode==='switch')await db.query(`UPDATE catalog_sources SET state='disabled',authoritative=false,config_version=config_version+1,
+        next_run_at=NULL,updated_at=now() WHERE id=$1`,[locked.incumbent.id]);
+      await db.query(`UPDATE catalog_sources SET state='active',authoritative=true,last_revision=$2,last_hash=$3,
+        last_observed_at=coalesce($4,last_observed_at),last_run_at=clock_timestamp(),last_success_at=clock_timestamp(),last_error_code=NULL,
+        last_reported_at=coalesce($5,last_reported_at),
+        next_run_at=coalesce(next_run_at,now()+refresh_seconds*interval '1 second') WHERE id=$1`,[source.id,snapshot.revision,hash,observed,reported]);
+      // An adapter that was set up but never used would otherwise stay in front of the source that now works.
+      if(approval?.mode==='first'&&['push_api','file_upload'].includes(source.kind)){
+        const unused=(await db.query(`UPDATE catalog_sources SET state='disabled',config_version=config_version+1,updated_at=now()
+          WHERE seller_id=$1 AND id<>$2 AND state='draft' AND kind='retailer_rest' RETURNING id`,[shop.id,source.id])).rows;
+        for(const {id} of unused)await sourceAudit(db,scope,{id,sellerId:shop.id,state:'disabled'},approval.actor,'first_source_active');
+      }
+      if(approval)await db.query(`INSERT INTO platform_events(tenant_id,environment,kind,target,state,reason,actor_hash)
+        VALUES($1,$2,'source',$3,'active',$4,$5)`,[scope.tenant,scope.environment,shop.id+'/'+source.id,approval.mode,createHash('sha256').update(approval.actor).digest('hex')]);
+    }
+    if (shop) await db.query(`UPDATE shop_catalogs SET generation=$1,source_revision=$2,source_hash=$3,activated_at=now(),
+      last_observed_at=coalesce($5,last_observed_at),last_reported_at=coalesce($6,last_reported_at) WHERE seller_id=$4`, [generation, snapshot.revision, hash, shop.id,observed,reported]);
+    else await db.query('UPDATE catalogs SET generation=$1,source_revision=$2,source_hash=$3,activated_at=now(),last_observed_at=$4,last_reported_at=$5', [generation, snapshot.revision, hash,observed,reported]);
+    if (lease) {
+      const done=await db.query(`UPDATE jobs SET state='succeeded',lease_until=NULL,error_code=NULL
+        WHERE id=$1 AND lease=$2 AND state='running' AND lease_until>clock_timestamp()`, [lease.jobId, lease.token]);
+      if(!done.rowCount)throw new AppError('job_lease_lost',409);
+      if(stagedId)await finishStage(db,stagedId,rows.length-accepted);
+    }
     return { importId, generation, accepted, quarantined: rows.length-accepted };
   });
 }
@@ -158,11 +281,11 @@ export async function searchCatalog(pool: Pool, scope: Scope, query: string, lim
     return result.rows.map(publicItem);
   });
 }
-function publicItem(row: { item: CatalogItem; id: string; product_id: string; fresh: boolean; observed_at: Date; commercial_expires_at: Date; mapping_id: string; generation: number }) {
+function publicItem(row: { item: CatalogItem; id: string; product_id: string; fresh: boolean; observed_at: Date|null; commercial_expires_at: Date; mapping_id: string; generation: number }) {
   const item = row.item as CatalogItem;
   return { id: row.id, productId: row.product_id, title: item.title, retailerVariantId: item.variantId,
     priceMinor: row.fresh ? item.priceMinor : null, currency: item.currency, availability: row.fresh ? item.availability : 'unknown',
-    snapshotFresh: row.fresh, observedAt: row.observed_at, commercialExpiresAt: row.commercial_expires_at,
+    snapshotFresh: row.fresh, observedAt: row.observed_at??undefined, commercialExpiresAt: row.commercial_expires_at,
     mappingId: row.mapping_id, generation: row.generation, retailerUrl: item.url, imageUrl: item.imageUrl,
     // Offer facts when the retailer supplies them. The delivery fee is commercial, so it is suppressed with the price when stale.
     ...(item.productTitle ? { productTitle: item.productTitle } : {}), ...(item.category ? { category: item.category } : {}), ...(item.attributes ? { attributes: item.attributes } : {}),
@@ -237,7 +360,7 @@ export async function catalogCategories(pool: Pool, scope: Scope, channel?: Chan
     if (channel) await requireChannel(db, channel);
     const rows = (await db.query(`SELECT max(item->>'category') AS category,max(item->'attributes'->>'type') AS type,
         (array_agg(item->'attributes'->'occasions'))[1] AS occasions
-      FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND commercial_expires_at>now() AND ${VISIBLE_OFFER}
+      FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND ${VISIBLE_OFFER}
       GROUP BY product_id LIMIT 10000`)).rows;
     const byCategory = new Map<string, { products: number; types: Map<string, number>; occasions: Map<string, number> }>();
     let uncategorised = 0;

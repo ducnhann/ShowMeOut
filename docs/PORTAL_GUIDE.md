@@ -63,13 +63,58 @@ Ba ô trạng thái ở trên cùng: **Catalog source**, **Last import**, **AI c
 
 Hệ thống không bao giờ giữ mật khẩu database của retailer. Cửa hàng dựng một **nguồn đọc-chỉ** (một view SQL + một adapter HTTP); portal chỉ thấy tên cột và dữ liệu đã kiểm tra.
 
-**Bước 1 — Select source fields**: chọn cột nguồn cho từng trường chuẩn (mã sản phẩm, mã biến thể, tên, giá, tiền tệ, tồn kho, URL, ảnh, revision) và hai giá trị cho biết còn hàng / hết hàng. Bấm **Preview mapping**.
+Shop chưa có nguồn tự nhập địa chỉ adapter trong Portal (xem [Kết nối database qua adapter](#kết-nối-database-qua-adapter)). Super admin cũng có thể tạo nguồn nháp `retailer_rest` tại `PUT /admin/platform/shops/{shop}/catalog-source`. Nhập origin HTTPS của adapter và token riêng cho catalog qua kết nối bảo mật. Token được mã hóa khi lưu. Chỉ các shop demo do máy chủ cục bộ quản lý mới được dùng adapter trên máy đó.
+
+Chủ shop xem trước và duyệt mapping. Có thể kiểm tra toàn bộ dữ liệu bằng `POST /admin/source/verify` với `mappingId` đã duyệt. Lần import đầu tiên kiểm tra lại toàn bộ trước khi kích hoạt. Sản phẩm mới chờ super admin duyệt ở **Catalog moderation** trước khi xuất hiện trong tìm kiếm.
+
+Vào **Import history → Catalog sync** để xem lần đồng bộ thành công gần nhất, thời điểm quan sát dữ liệu, lỗi cuối, lịch chạy tiếp và số biến thể hết hạn. Các mốc giờ hiển thị theo UTC. Giá và tồn kho của adapter hết hạn sau 15 phút kể từ lúc quan sát. Mô tả hết hạn sau 24 giờ. Super admin xem trạng thái từng shop tại **Retailers → Catalog sync**.
+
+**Bước 1 — Select source fields**: chọn cột nguồn cho từng trường chuẩn (mã sản phẩm, mã biến thể, tên, giá, tiền tệ, tồn kho, URL, ảnh, revision) và hai giá trị cho biết còn hàng / hết hàng. Tên chung của sản phẩm, danh mục, size và màu là tùy chọn. Bấm **Preview mapping**.
 
 **Bước 2 — Review preview**: hiện tối đa 20 dòng mẫu đã kiểm tra, kèm số dòng hỏng. Nếu giá không phải số nguyên VND, hoặc URL không phải HTTPS, dòng đó bị đánh dấu không hợp lệ. Bấm **Approve mapping** → mapping được lưu **bất biến**, có mã riêng.
 
 **Bước 3 — Start import**: tạo job cho worker. Nút này chỉ xếp hàng; worker mới là bên thực sự import.
 
 **Bước 4 — Import and quarantine status**: trạng thái job (`pending` → `running` → `succeeded`, hoặc `dead` khi hết lượt thử) và danh sách bản ghi bị cách ly kèm lý do.
+
+### Chọn cách kết nối
+
+Shop chưa có nguồn sản phẩm thấy phần **Kết nối catalog của bạn**. Trả lời hai câu hỏi (đang quản lý sản phẩm ở đâu, giá và tồn kho thay đổi thường xuyên thế nào) để xem cách phù hợp. **Xem tất cả cách kết nối** liệt kê mọi cách. KiotViet và đường dẫn file tự cập nhật ghi **Sắp có** cho tới khi làm xong.
+
+**ShowMeOut hỗ trợ kết nối** gửi hệ thống đang dùng, số lượng sản phẩm, liên hệ và ghi chú cho super admin. Mỗi shop có một yêu cầu đang mở, gửi lại là sửa yêu cầu đó. Super admin xem và đổi trạng thái tại **Retailers → Connection help requests**. Hệ thống không gửi email.
+
+### Kết nối database qua adapter
+
+1. Cài adapter ở phía shop theo [ADAPTER_SETUP.md](ADAPTER_SETUP.md). Mật khẩu database chỉ nằm ở đó, không nhập vào Portal.
+2. Tại **Catalog connection → Kết nối database qua adapter**, nhập địa chỉ HTTPS của adapter và mã truy cập (`CATALOG_ADAPTER_TOKEN`). Bấm **Lưu và kiểm tra kết nối**. Mã được mã hóa khi lưu và không hiện lại.
+3. Nếu kiểm tra lỗi, Portal nêu một nguyên nhân: sai mã, không kết nối được, quá thời gian, dữ liệu không đúng định dạng, hoặc thiếu cột. Mỗi shop kiểm tra tối đa 6 lần mỗi phút.
+4. Khi đã đọc được dữ liệu, làm tiếp bốn bước chọn cột, xem trước, duyệt và nhập ở trên.
+
+Đổi sang địa chỉ khác tạo một nguồn nháp mới và phải nhập lại mã. Shop đang có nguồn hoạt động không tự thay được, super admin thực hiện việc thay nguồn.
+
+### Giá đã hết hạn
+
+Khi giá không còn mới, người mua thấy **Xem giá tại cửa hàng** kèm liên kết tới trang sản phẩm của shop, thay cho giá cũ. Sản phẩm đó chưa thêm vào giỏ được và không khớp với tìm kiếm theo khoảng giá.
+
+### Tải file CSV
+
+1. Lưu file từ Excel ở dạng **CSV UTF-8**, hoặc bắt đầu từ file mẫu. Tối đa 10 MB, 10.000 dòng, 100 cột.
+2. Chọn cách áp dụng. Mặc định chỉ cập nhật sản phẩm có trong file. **Thay toàn bộ catalog** sẽ gỡ sản phẩm không có trong file, và mã đã gỡ không dùng lại được.
+3. Nhập thời điểm xuất file theo giờ Việt Nam. Giá và tồn kho chỉ hiện trong 15 phút kể từ thời điểm này. Nếu chọn **Tôi không biết thời điểm xuất file**, giá và tồn kho đang có giữ nguyên, còn sản phẩm mới chưa hiện giá.
+4. Nếu tên cột khác file mẫu, chọn cột cho từng thông tin. Lựa chọn được nhớ cho lần sau.
+5. Xem trước số sản phẩm mới, thay đổi, giữ nguyên, bị gỡ và dòng lỗi. Có thể tải danh sách lỗi và danh sách bị gỡ. Dòng lỗi không được nhập, sản phẩm đã có giữ thông tin cũ.
+6. Bấm **Xác nhận nhập**. Trước bước này không có gì thay đổi. Nếu catalog đổi sau lần xem trước, hệ thống yêu cầu xem lại.
+
+Shop đang dùng nguồn khác phải chọn **Thay toàn bộ catalog**, không có dòng lỗi, và chờ super admin xác nhận. Nguồn tự cập nhật luôn mới hơn file, nên super admin cần tạm dừng nguồn đó trước khi shop tải file.
+
+### Push API (cho lập trình viên)
+
+Cuối trang **Catalog connection** của shop có phần **Push API**. Hệ thống của shop tự gửi sản phẩm lên theo [tài liệu Push API](INGESTION_API.md).
+
+1. Đặt tên và bấm **Create key**. Khóa chỉ hiện **một lần**. Mất khóa thì **Revoke** rồi tạo khóa mới.
+2. Hệ thống gửi catalog đầy đủ lần đầu. Phần này hiện tối đa 10 dòng đầu, dòng hỏng được đánh dấu. Bấm **Approve standard mapping and import** để import, hoặc **Discard this upload** để bỏ và gửi lại bản đúng.
+3. Nếu shop đang dùng nguồn khác, bản gửi chờ super admin so sánh và xác nhận. Catalog hiện tại vẫn chạy cho tới lúc đó. Nếu nguồn đang dùng tự cập nhật, super admin cần tạm dừng nguồn đó trước khi shop gửi bản thay thế.
+4. Nếu một bản gửi lỗi ba lần, phần này báo **is blocked** kèm mã lỗi và số bản đang chờ phía sau. **Retry** chạy lại đúng bản đó. **Skip this revision** cần lý do và xác nhận. Sau khi bỏ qua, hệ thống phải gửi lại catalog đầy đủ trước khi gửi cập nhật một phần.
 
 > Quan trọng: import **không ghi đè** catalog đang chạy nếu thất bại. Catalog cũ vẫn phục vụ khách cho tới khi có bản mới được kích hoạt trọn vẹn.
 

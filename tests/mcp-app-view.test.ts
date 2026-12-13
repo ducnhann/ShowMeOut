@@ -90,6 +90,36 @@ test('MCP App view: cancelled, empty and product list; a stale snapshot cannot b
   assert.equal(button(view, 'Add to cart').disabled, false);
 });
 
+test('MCP App view: an offer without a current price sends the shopper to the shop, and never shows or sells an old price', async () => {
+  const offer = <T extends object>(id: string, seller: string, extra: T) => ({ id, title: 'Áo thun', productId: 'p', currency: 'VND', seller: { id: seller, name: seller }, ...extra });
+  const stale = offer('22222222-2222-4222-8222-222222222222', 'Shop Cũ', { priceMinor: 99000, availability: 'in_stock', snapshotFresh: false, retailerUrl: 'https://old.example/p/1' });
+  const fresh = offer(ITEM, 'Shop Mới', { priceMinor: 150000, availability: 'in_stock', snapshotFresh: true, retailerUrl: 'https://new.example/p/1' });
+  // The server side keeps the old amount out and gives the link only where it is needed.
+  const built = productsView([stale, fresh]) as { items: Record<string, unknown>[] };
+  assert.equal(built.items[0]!.priceMinor, null); assert.equal(built.items[0]!.retailerUrl, 'https://old.example/p/1');
+  assert(!('retailerUrl' in built.items[1]!));
+  assert(!('retailerUrl' in (productsView([{ ...stale, retailerUrl: 'http://old.example' }]) as typeof built).items[0]!));
+  viewOutputSchema.parse(built);
+  assert(!mcpAppHtml.includes('https://')); // The page itself still names no address.
+
+  const only = mountView(); await connected(only);
+  only.notify('ui/notifications/tool-result', { structuredContent: productsView([stale]) });
+  assert.match(only.text(), /Xem giá tại cửa hàng/); assert.doesNotMatch(only.text(), /99,000|No price yet/);
+  openCard(only);
+  assert.equal(button(only, 'Add to cart').disabled, true); assert.equal(button(only, 'Buy now').disabled, true);
+  button(only, 'Xem giá tại cửa hàng').fire('click'); await tick();
+  assert.equal(last(only.posted, 'ui/open-link').params!.url, 'https://old.example/p/1');
+
+  // Among several shops the card's lowest price counts current offers only, and the other shop has a link in place of a price.
+  const both = mountView(); await connected(both);
+  both.notify('ui/notifications/tool-result', { structuredContent: built });
+  assert.match(cards(both)[0]!.textContent, /150,000 VND/); assert.doesNotMatch(cards(both)[0]!.textContent, /From|99,000/);
+  openCard(both);
+  assert.match(both.text(), /from 150,000 VND/); assert.doesNotMatch(both.text(), /99,000/);
+  button(both, 'Xem giá tại cửa hàng').fire('click'); await tick();
+  assert.equal(last(both.posted, 'ui/open-link').params!.url, 'https://old.example/p/1');
+});
+
 test('MCP App view: "Add to cart" adds to the cart directly, then edits it in place without chat messages', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-result', { structuredContent: products });

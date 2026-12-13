@@ -48,7 +48,7 @@ test('GET /admin/imports reports received, retry time and full reason counts; th
   try{
     const mapping=await approveMapping(f.pool,f.scope,defaultMapping,'imports-test');
     const invalid=Array.from({length:3},(_,i)=>({...retailerItems[0]!,ma_bien_the:`bad-${i}`,gia_ban:'12.5'}));
-    await activate(f.pool,f.scope,mapping,0,{revision:1,items:[...retailerItems,...invalid],complete:true,total:retailerItems.length+3});
+    await activate(f.pool,f.scope,mapping,0,{family:'live',observedAt:new Date().toISOString(),revision:1,items:[...retailerItems,...invalid],complete:true,total:retailerItems.length+3});
     await scoped(f.pool,f.scope,db=>db.query("INSERT INTO jobs(tenant_id,environment,mapping_id,state,attempts,error_code) VALUES($1,$2,$3,'dead',3,'older_snapshot')",[f.scope.tenant,f.scope.environment,mapping]));
     const body=(await f.apiCall('/admin/imports')).body;
     assert.equal(body.imports[0].received,retailerItems.length+3);assert.equal(body.imports[0].quarantined,3);

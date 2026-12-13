@@ -1,5 +1,5 @@
 import { mkdir, cp, access, readFile, writeFile, rm, chown, readdir } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -95,12 +95,13 @@ export function liveDataRoot(raw: string | undefined, options: { emptyCatalog?: 
   if (options.emptyCatalog && root === main) throw new Error('An empty-catalog stack cannot use the main .cache/live data');
   return root;
 }
-export type LiveState ={ password: string; retailerToken: string };
+export type LiveState ={ password: string; retailerToken: string; sourceSecretsKey?:string };
 export const parseLiveState = (text: string): LiveState | undefined => {
   try {
     const value = JSON.parse(text) as Partial<LiveState>;
     return typeof value.password === 'string' && value.password.length >= 16 && typeof value.retailerToken === 'string' && value.retailerToken.length >= 32
-      ? { password: value.password, retailerToken: value.retailerToken } : undefined;
+      ? { password: value.password, retailerToken: value.retailerToken,
+        ...(value.sourceSecretsKey!==undefined?{sourceSecretsKey:value.sourceSecretsKey}:{}) } : undefined;
   } catch { return undefined; }
 };
 export async function persistentPostgres(options: { root?: string; reset?: boolean } = {}) {
@@ -113,7 +114,11 @@ export async function persistentPostgres(options: { root?: string; reset?: boole
   if (existing && !saved) throw new Error('The saved live database has no readable state file. Start once with --reset to recreate it (this deletes its data).');
   // A leftover data directory without state cannot be opened, and a state without data is stale: both start clean.
   const state: LiveState = existing && saved ? saved : { password: randomUUID(), retailerToken: randomUUID() };
-  if (!existing) { await rm(directory, { recursive: true, force: true }); await writeFile(statePath, JSON.stringify(state), { mode: 0o600 }); }
+  if (!existing) await rm(directory, { recursive: true, force: true });
+  if(state.sourceSecretsKey===undefined){
+    state.sourceSecretsKey=randomBytes(32).toString('base64');
+    await writeFile(statePath, JSON.stringify(state), { mode: 0o600 });
+  }
   const port = await availablePort();
   await ownForPostgres(directory);
   const postgres = new EmbeddedPostgres({ databaseDir: directory, user: 'postgres', password: state.password, port,
@@ -125,7 +130,7 @@ export async function persistentPostgres(options: { root?: string; reset?: boole
   await postgres.start();
   const adminUrl = `postgres://postgres:${state.password}@127.0.0.1:${port}/postgres`;
   try { await migrate(adminUrl); } catch (error) { await postgres.stop(); throw error; }
-  return { postgres, adminUrl, directory, created: !existing, retailerToken: state.retailerToken,
+  return { postgres, adminUrl, directory, created: !existing, retailerToken: state.retailerToken,sourceSecretsKey:state.sourceSecretsKey,
     databaseUrl: `postgres://showmeout_app:local-app-only@127.0.0.1:${port}/showmeout`,
     retailerUrl: `postgres://retailer_app:local-retailer-only@127.0.0.1:${port}/showmeout_retailer`,
   };

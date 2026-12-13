@@ -6,8 +6,9 @@ import type { Scope } from '../../packages/contracts/catalog.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { platformPolicyVersion } from '../../packages/contracts/platform-policy.ts';
 import type { Principal } from './auth.ts';
-import { scoped } from './db.ts';
+import { briefLocks, scoped } from './db.ts';
 import { operatorAccess } from './operators.ts';
+import {sourceHealth,SourceHealthSchema,type Registry} from './catalog-sources.ts';
 
 // "Become a seller": someone signed in registers a new shop on ShowMeOut. The shop and its first operator wait for the ShowMeOut
 // super admin, who approves (the shop becomes active and its owner an operator of that shop only) or rejects with a reason the
@@ -20,7 +21,7 @@ export const ShopSchema = z.object({ sellerId: z.string(), name: z.string(), con
   state: z.enum(['pending', 'active', 'rejected']), reason: z.string().nullable(), owner: z.string(), termsVersion: z.string(),
   requestedAt: z.string().datetime(), decidedAt: z.string().datetime().nullable() }).strict();
 export type Shop = z.infer<typeof ShopSchema>;
-export const ShopListSchema = z.object({ shops: z.array(ShopSchema).max(200) }).strict();
+export const ShopListSchema = z.object({ shops: z.array(ShopSchema.extend({health:SourceHealthSchema.optional()})).max(200) }).strict();
 export const ShopDecisionSchema = z.object({ sellerId: ShopCodeSchema, state: z.enum(['active', 'rejected']), reason: z.string().trim().min(1).max(300).optional() }).strict()
   .refine(value => value.state !== 'rejected' || value.reason, { message: 'reason_required', path: ['reason'] });
 
@@ -35,6 +36,7 @@ export async function registerShop(pool: Pool, scope: Scope, subject: string, in
   // Staff of the deployment's own retailer, a super admin, or an approved operator already has a workspace.
   if (standing && standing.state !== 'rejected' && !(standing.state === 'pending' && !standing.sellerId)) throw new AppError('already_registered', 409);
   return scoped(pool, scope, async db => {
+    await briefLocks(db);
     const mine = (await db.query('SELECT seller_id,state FROM shops WHERE owner_subject=$1 FOR UPDATE', [subject])).rows[0];
     if (mine && mine.state !== 'rejected') throw new AppError('already_registered', 409);
     // A code is a shop's identity everywhere (search, orders, policies): it cannot be one a shop in the feed or another registration uses.
@@ -54,12 +56,16 @@ export async function registerShop(pool: Pool, scope: Scope, subject: string, in
   });
 }
 export async function listShops(pool: Pool, scope: Scope) {
-  return scoped(pool, scope, async db => ShopListSchema.parse({ shops: (await db.query(
-    `SELECT * FROM shops ORDER BY CASE state WHEN 'pending' THEN 0 WHEN 'active' THEN 1 ELSE 2 END,requested_at LIMIT 200`)).rows.map(shop) }));
+  return scoped(pool, scope, async db => {
+    const shops=(await db.query(`SELECT * FROM shops ORDER BY CASE state WHEN 'pending' THEN 0 WHEN 'active' THEN 1 ELSE 2 END,requested_at LIMIT 200`)).rows.map(shop);
+    const health=await sourceHealth(db,shops.filter(s=>s.state==='active').map(s=>s.sellerId));
+    return ShopListSchema.parse({shops:shops.map(s=>({...s,health:health.get(s.sellerId)}))});
+  });
 }
-export async function decideShop(pool: Pool, scope: Scope, input: unknown, actor: { subject: string; label: string }) {
+export async function decideShop(pool: Pool, scope: Scope, input: unknown, actor: { subject: string; label: string },registry?:Registry) {
   const decision = ShopDecisionSchema.parse(input);
   return scoped(pool, scope, async db => {
+    await briefLocks(db);
     const current = (await db.query('SELECT * FROM shops WHERE seller_id=$1 FOR UPDATE', [decision.sellerId])).rows[0];
     if (!current) throw new AppError('shop_not_found', 404);
     if (current.state !== 'pending') throw new AppError('only_pending_can_be_decided', 409);
@@ -75,6 +81,7 @@ export async function decideShop(pool: Pool, scope: Scope, input: unknown, actor
       [scope.tenant, scope.environment, current.owner_subject, state, 'operator', actorHash(actor.label), decision.state === 'rejected' ? reason : null]);
     await db.query('INSERT INTO platform_events(tenant_id,environment,kind,target,state,reason,actor_hash) VALUES($1,$2,$3,$4,$5,$6,$7)',
       [scope.tenant, scope.environment, 'seller', decision.sellerId, decision.state, reason, actorHash(actor.label)]);
+    if(decision.state==='active')await registry?.seedDemo(db,decision.sellerId);
     return shop(updated);
   });
 }
@@ -86,6 +93,7 @@ export async function joinShop(pool: Pool, scope: Scope, subject: string, input:
   const standing = await operatorAccess(pool, scope, subject);
   if (standing && standing.state !== 'rejected') throw new AppError('already_registered', 409);
   return scoped(pool, scope, async db => {
+    await briefLocks(db);
     if (!(await db.query("SELECT 1 FROM shops WHERE seller_id=$1 AND state='active'", [form.joinShop])).rowCount) throw new AppError('shop_not_active', 409);
     await db.query(`INSERT INTO operators(tenant_id,environment,subject,email,contact_name,seller_id) VALUES($1,$2,$3,$4,$5,$6)
       ON CONFLICT(tenant_id,environment,subject) DO UPDATE SET email=excluded.email,contact_name=excluded.contact_name,seller_id=excluded.seller_id,
@@ -97,10 +105,18 @@ export async function joinShop(pool: Pool, scope: Scope, subject: string, input:
 export async function shopOwner(pool: Pool, scope: Scope, sellerId: string, subject: string) {
   return scoped(pool, scope, async db => Boolean((await db.query("SELECT 1 FROM shops WHERE seller_id=$1 AND owner_subject=$2 AND state='active'", [sellerId, subject])).rowCount));
 }
-export function registerShops(app: FastifyInstance, pool: Pool, scope: Scope, superAdmin: (request: FastifyRequest) => Principal) {
+export function registerShops(app: FastifyInstance, pool: Pool, scope: Scope, superAdmin: (request: FastifyRequest) => Principal,registry?:Registry) {
+  app.get('/admin/platform/shops/:shop/source-health',async request=>{
+    superAdmin(request);
+    z.strictObject({}).parse(request.query);
+    const {shop}=z.strictObject({shop:ShopCodeSchema}).parse(request.params);
+    const health=await scoped(pool,scope,async db=>(await sourceHealth(db,[shop])).get(shop));
+    if(!health)throw new AppError('shop_not_found',404);
+    return health;
+  });
   app.get('/admin/platform/shops', async request => { superAdmin(request); z.object({}).strict().parse(request.query); return listShops(pool, scope); });
   app.put('/admin/platform/shops', async request => {
     const principal = superAdmin(request);
-    return { shop: await decideShop(pool, scope, request.body, { subject: principal.subject, label: `${principal.client}:${principal.subject}` }) };
+    return { shop: await decideShop(pool, scope, request.body, { subject: principal.subject, label: `${principal.client}:${principal.subject}` },registry) };
   });
 }

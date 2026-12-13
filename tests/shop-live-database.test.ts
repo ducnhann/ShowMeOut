@@ -1,7 +1,15 @@
 import { approveFixtureMapping } from './fixtures/channels.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomUUID,randomBytes } from 'node:crypto';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {setTimeout as delay} from 'node:timers/promises';
+import {loadSecretsKey} from '../apps/api/source-secrets.ts';
+import {registryResolver} from '../apps/api/catalog-sources.ts';
+import {runSourceJob} from '../apps/worker/jobs.ts';
+import {scheduleDue} from '../apps/worker/scheduler.ts';
+import {seedShopSources} from '../scripts/shop-databases.ts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { localPostgres, availablePort } from '../scripts/local-postgres.ts';
@@ -18,6 +26,77 @@ import { demoShops } from '../packages/contracts/demo-shops.ts';
 import { AppError } from '../packages/contracts/errors.ts';
 
 type Item = { id: string; title: string; priceMinor: number; seller?: { id: string; name: string } };
+
+test('standalone worker only reads a deployed loopback shared feed with private development enabled',async t=>{
+  const pg=await localPostgres(),pool=database(pg.databaseUrl),retailerDb=database(pg.retailerUrl);
+  const token=randomUUID(),retailer=retailerServer(retailerDb,token);
+  t.after(async()=>{await retailer.close();await retailerDb.end();await pool.end();await pg.postgres.stop()});
+  await seedRetailer(retailerDb,expandedRetailerItems,2);
+  const origin=await retailer.listen({host:'127.0.0.1',port:0});
+  for(const enabled of ['false','true']){
+    const scope:Scope={tenant:randomUUID(),environment:'demo'};
+    const mapping=await approveMapping(pool,scope,defaultMapping,'bootstrap');
+    const worker=spawn(process.execPath,['--import','tsx','apps/worker/main.ts'],{windowsHide:true,stdio:'ignore',
+      env:{...process.env,APP_ENVIRONMENT:scope.environment,TENANT_ID:scope.tenant,DATABASE_URL:pg.databaseUrl,
+        SOURCE_SECRETS_KEY:randomBytes(32).toString('base64'),SOURCE_SECRETS_KEY_PREVIOUS:undefined,
+        MAPPING_ID:mapping,RETAILER_ORIGIN:origin,RETAILER_TOKEN:token,WORKER_CONCURRENCY:'1',
+        CATALOG_SOURCE_ORIGIN:'',CATALOG_SOURCE_TOKEN:'',ALLOW_LOCAL_SOURCES:enabled}});
+    const exited=once(worker,'exit');
+    try{
+      const deadline=Date.now()+30000;
+      while(true){
+        const job=await scoped(pool,scope,async db=>(await db.query('SELECT state,error_code FROM jobs WHERE mapping_id=$1',[mapping])).rows[0]);
+        if(job?.error_code||job?.state==='succeeded'){
+          if(enabled==='true')assert.equal(job.state,'succeeded');
+          else assert.equal(job.error_code,'https_required');
+          break;
+        }
+        assert(worker.exitCode===null&&Date.now()<deadline,'worker did not process shared job');
+        await delay(100);
+      }
+    }finally{worker.kill();await exited}
+  }
+});
+
+test('local registry binds an approved demo shop, rotates its endpoint and preserves the mapping on restart',async t=>{
+  const pg=await localPostgres(),pool=database(pg.databaseUrl);
+  const scope:Scope={tenant:randomUUID(),environment:'demo'};
+  const keys=loadSecretsKey({SOURCE_SECRETS_KEY:randomBytes(32).toString('base64')});
+  const demo=demoShops[0]!,seller=demo.code;
+  let shops=await startShopDatabases(pg.adminUrl,[demo]);
+  t.after(async()=>{await shops.close();await pool.end();await pg.postgres.stop()});
+  const query=(text:string,values:unknown[]=[])=>scoped(pool,scope,async db=>(await db.query(text,values)).rows);
+  await query('INSERT INTO tenants VALUES($1,$2)',[scope.tenant,scope.environment]);
+  await query(`INSERT INTO shops(tenant_id,environment,seller_id,name,contact_name,email,phone,state,owner_subject,terms_version)
+    SELECT *,$1,$2,'Owner','test@example.com','0901234567','active','owner','1' FROM tenants`,[seller,demo.name]);
+  let registry=registryResolver(pool,scope,keys,shops.sources);
+  await seedShopSources(pool,scope,registry,shops.sources);
+  const first=(await registry.activeSource(seller))!;
+  assert(first.hasSecret);
+  assert(!JSON.stringify(first).includes(shops.sources[seller]!.token));
+  await assert.rejects(registryResolver(pool,scope,keys).resolveSource(first.id,seller),/source_not_configured/);
+  const mappings=()=>query('SELECT id,source_id FROM mappings WHERE seller_id=$1',[seller]);
+  const approved=await mappings();
+  assert.equal(approved.length,1);assert.equal(approved[0].source_id,first.id);
+  assert.equal(await scheduleDue(pool,scope,registry),1);
+  const run=()=>runSourceJob(pool,scope,{registry,allowLocal:true});
+  assert.equal((await run())!.accepted,demo.items(1).length);
+  const oldJob=await enqueueImport(pool,scope,approved[0].id,seller);
+  await shops.close();
+  shops=await startShopDatabases(pg.adminUrl,[demo]);
+  registry=registryResolver(pool,scope,keys,shops.sources);
+  await seedShopSources(pool,scope,registry,shops.sources);
+  assert.deepEqual(await mappings(),approved);
+  assert.equal((await registry.activeSource(seller))!.configVersion,first.configVersion+1);
+  const mapping=await approveMapping(pool,scope,defaultMapping,'local-live-bootstrap');
+  const jobId=await enqueueImport(pool,scope,mapping);
+  const shared=shops.sources[seller]!;
+  assert.equal((await runSourceJob(pool,scope,{shared,registry,allowLocal:true,jobId}))!.generation,1);
+  assert.equal((await query('SELECT state FROM jobs WHERE id=$1',[oldJob]))[0].state,'pending');
+  await assert.rejects(run(),/source_superseded/);
+  assert.equal(await scheduleDue(pool,scope,registry),1);
+  assert.equal((await run())!.generation,2);
+});
 
 test('a shop with its own database: imported from it, hidden until reviewed, then bought at its own price under its own name', { timeout: 240000 }, async () => {
   const pg = await localPostgres(); const pool = database(pg.databaseUrl); const retailerDb = database(pg.retailerUrl);

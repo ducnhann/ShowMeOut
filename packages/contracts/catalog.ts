@@ -25,7 +25,15 @@ export const SourceItemSchema = z.object({
     .strict().refine(delivery => delivery.ngay_toi_thieu <= delivery.ngay_toi_da, 'Delivery range is inverted').optional(),
 }).strict();
 export type SourceItem = z.infer<typeof SourceItemSchema>;
+export const catalogTTL = { live: { commercial: 900, descriptive: 86400 }, manual: { commercial: 900, descriptive: 7*86400 } } as const;
+export const observationSchema = z.iso.datetime({offset:true});
+export function observationTime(value:string,receipt=Date.now()){
+  const time=Date.parse(observationSchema.parse(value));
+  if(!Number.isFinite(time)||time>receipt+120000)throw new Error('invalid_observation');
+  return new Date(Math.min(time,receipt));
+}
 export const SourcePageSchema = z.object({
+  observed_at: observationSchema.optional(),
   snapshot_id: z.string().min(1).max(120), revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   items: z.array(z.unknown()).max(100), next_cursor: z.string().max(512).nullable(),
   complete: z.boolean(), total: z.number().int().min(0).max(10000),
@@ -41,6 +49,8 @@ const flatKey = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/);
 const V2MappingSchema = z.object({version:z.literal(2),fields:z.object({
   productId:flatKey,variantId:flatKey,title:flatKey,price:flatKey,currency:flatKey,availability:flatKey,
   url:flatKey,imageUrl:flatKey,sourceRevision:flatKey,
+  // Optional offer facts. An empty value in a row means the product has none.
+  productTitle:flatKey.optional(),category:flatKey.optional(),size:flatKey.optional(),color:flatKey.optional(),
 }).strict(),availabilityValues:z.object({inStock:z.string().min(1).max(80),outOfStock:z.string().min(1).max(80)}).strict()
   .refine(values=>values.inStock!==values.outOfStock,'Availability values must differ')}).strict();
 export const MappingSchema = z.discriminatedUnion('version',[V1MappingSchema,V2MappingSchema]);
@@ -76,7 +86,11 @@ export function mapItem(input: unknown, mapping: Mapping = defaultMapping, categ
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid source row');
     const value = (key: string) => Object.hasOwn(input,key) ? (input as Record<string,unknown>)[key] : undefined;
     const fields = mapping.fields, price = value(fields.price), revision = value(fields.sourceRevision), stock = value(fields.availability);
-    normalized = {ma_san_pham:value(fields.productId),ma_bien_the:value(fields.variantId),ten:value(fields.title),
+    const fact=(key?:string)=>{const found=key===undefined?undefined:value(key);return found===null||typeof found==='string'&&!found.trim()?undefined:found};
+    const facts={ten_san_pham:fact(fields.productTitle),danh_muc:fact(fields.category)},options={kich_co:fact(fields.size),mau:fact(fields.color)};
+    normalized = {...(facts.ten_san_pham===undefined?{}:{ten_san_pham:facts.ten_san_pham}),...(facts.danh_muc===undefined?{}:{danh_muc:facts.danh_muc}),
+      ...(options.kich_co===undefined&&options.mau===undefined?{}:{thuoc_tinh:options}),
+      ma_san_pham:value(fields.productId),ma_bien_the:value(fields.variantId),ten:value(fields.title),
       gia_ban:typeof price==='number' && Number.isSafeInteger(price) && price>=0 ? String(price) : price,
       tien_te:value(fields.currency),ton_kho:stock===mapping.availabilityValues.inStock?'con_hang':stock===mapping.availabilityValues.outOfStock?'tam_het':undefined,
       url:value(fields.url),anh:value(fields.imageUrl),revision:typeof revision==='string' && /^(0|[1-9]\d*)$/.test(revision)?Number(revision):revision};

@@ -11,7 +11,7 @@ import { ScopeSchema, MappingSchema, normalizeSearch, type Scope } from '../../p
 import { mergeBounds, parsePriceQuery } from '../../packages/contracts/search.ts';
 import { approveMapping, catalogCategories, catalogImageOrigins, getCatalogItem, preview, searchCatalog } from './catalog.ts';
 import { scoped } from './db.ts';
-import { enqueueImport, type ShopSources } from '../worker/jobs.ts';
+import { enqueueImport } from '../worker/jobs.ts';
 import type { Principal } from './auth.ts';
 import { joinShop, registerShop, registerShops, shopOwner } from './shops.ts';
 import { admitted, kindOf } from './admin-gate.ts';
@@ -61,7 +61,21 @@ const mcpInstructions = (commerce: boolean) => 'ShowMeOut searches the catalog o
   ' not in this catalog. Never turn the shopper\'s own words into a category. For delivery, returns, payment, data or complaints call' +
   ' get_showmeout_policy and answer from ShowMeOut\'s terms; each shop\'s own delivery fee and return window are on its checkout page.';
 
+import {reviewPull} from './source-approval.ts';
+import {compareSnapshot} from './platform-sources.ts';
+import {fetchSnapshot} from './retailer.ts';
+import {currentGeneration} from './catalog.ts';
+import {registryResolver,staticResolver} from './catalog-sources.ts';
+import type {SecretsKey} from './source-secrets.ts';
+import {registerPlatformSources} from './platform-sources.ts';
+import {registerIngest,registerKeys,storableBody} from './ingest.ts';
+import {registerIngestAdmin} from './ingest-admin.ts';
+import {registerOnboarding} from './onboarding.ts';
+import {registerShopSource} from './shop-source.ts';
+import {registerCatalogFile} from './catalog-file.ts';
 export type ApiConfig = {
+  sourceKeys?:SecretsKey;
+  sourceRead?:typeof import('./retailer.ts').readJson;
   guestShopping?: boolean;
   origin: string; issuer: string; scope: Scope;
   authenticate: (authorization: string | undefined, scope: string) => Promise<Principal>;
@@ -70,8 +84,8 @@ export type ApiConfig = {
   superAdminSubjects?: string[];
   ucp?: UcpConfig;
   catalogSource?: CatalogSource;
-  // Each registered shop's own catalog source (deployment configuration, so tokens stay out of the database).
-  shopSources?: ShopSources;
+  // Deployment fixtures only. Registry-backed shops use encrypted credentials under ADR 0011.
+  shopSources?: Record<string,CatalogSource>;
   checkoutPolicy?:ReturnType<typeof retailerCheckoutPolicy>;
   storePolicies?:ReturnType<typeof retailerStorePolicies>;
   commerce?: { retailer: RetailerCommerce; buyerSubject?: string };
@@ -82,6 +96,7 @@ export type ApiConfig = {
 };
 export function apiServer(pool: Pool, config: ApiConfig) {
   ScopeSchema.parse(config.scope);
+  const registry=config.sourceKeys?registryResolver(pool,config.scope,config.sourceKeys,config.shopSources):undefined;
   const origin = new URL(config.origin);
   const operators=new Set(z.array(z.string().trim().min(1).max(200)).max(100).parse(config.operatorSubjects??[]));
   const superAdmins=new Set(z.array(z.string().trim().min(1).max(200)).max(100).parse(config.superAdminSubjects??[]));
@@ -111,12 +126,17 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       status, ms: Math.round(performance.now() - startedAt.get(request)!), ...(error ? { error } : {}), ...extra });
   };
   app.setErrorHandler((error, request, reply) => {
-    const code = error instanceof AppError ? error.code : error instanceof ZodError ? 'invalid_input' : 'internal_error';
+    const busy = (error as { code?: string }).code === '55P03';
+    // PostgreSQL cannot store a NUL character.
+    const unstorable = ['22021', '22P05'].includes((error as { code?: string }).code ?? '');
+    const code = busy ? 'shop_busy' : unstorable ? 'invalid_input' : error instanceof AppError ? error.code : error instanceof ZodError ? 'invalid_input' : 'internal_error';
     errorCodes.set(request, code);
-    const status = error instanceof AppError ? error.status : error instanceof ZodError ? 400 : (error as { statusCode?: number }).statusCode === 413 ? 413 : (error as { statusCode?: number }).statusCode === 400 ? 400 : 500;
+    const status = busy ? 503 : unstorable ? 400 : error instanceof AppError ? error.status : error instanceof ZodError ? 400 : [400, 413, 415].find(known => known === (error as { statusCode?: number }).statusCode) ?? 500;
     const ucp = request.url.startsWith('/ucp/');
     if (status === 429) reply.header('retry-after', '60');
-    if (status === 401 && !guestRoute(request.url)) reply.header('www-authenticate', `Bearer resource_metadata="${origin.origin}/.well-known/oauth-protected-resource/${ucp ? 'ucp' : 'admin'}"`);
+    if (busy) reply.header('retry-after', '5');
+    if(status===401&&request.url.startsWith('/ingest/'))reply.header('www-authenticate','Bearer realm="ingest"');
+    else if (status === 401 && !guestRoute(request.url)) reply.header('www-authenticate', `Bearer resource_metadata="${origin.origin}/.well-known/oauth-protected-resource/${ucp ? 'ucp' : 'admin'}"`);
     if (status === 403 && code === 'insufficient_scope') reply.header('www-authenticate', 'Bearer error="insufficient_scope"');
     if (ucp) {
       const capability = request.url.includes('/checkout-sessions') ? 'dev.ucp.shopping.checkout' : request.url.includes('/carts') ? 'dev.ucp.shopping.cart' :
@@ -124,6 +144,10 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       void reply.code(status).send({ ucp: { version: '2026-08-25', status: 'error', capabilities: { [capability]: [{ version: '2026-08-25' }] } },
         messages: [{ type: 'error', code, content: code, severity: status >= 500 ? 'recoverable' : 'unrecoverable' }] });
     } else void reply.code(status).send({ error: code });
+  });
+  // Half of a character pair is valid JSON, but PostgreSQL stores it neither as text nor as JSON.
+  app.addHook('preValidation',async request=>{
+    if(request.url.startsWith('/admin/')&&!storableBody(request.body))throw new AppError('invalid_input');
   });
   // Registered first so the timer also covers requests the admission hooks reject.
   if (config.requestLog) {
@@ -143,13 +167,14 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     const publicCatalog = Boolean(config.ucp && (request.url.startsWith('/ucp/catalog/') || request.url.split('?')[0] === '/ucp/categories'));
     if (guestRoute(request.url)) { await admitShopping(pool, config.scope, request.ip, request.url.split('?')[0] === '/mcp' ? 'mcp' : ucpGuestClient(config.ucp!.platformProfileUrl), 'request'); return; }
     if (!publicCatalog && !request.headers.authorization) throw new AppError('unauthorized', 401);
+    if(request.routeOptions.url?.startsWith('/ingest/v1/'))return; // Separate per-key authentication and admission.
     const path=request.url.split('?')[0]!;
     if(/^\/admin(?:\/|$)/.test(path)){
       if(!operators.size&&!superAdmins.size)throw new AppError('operator_binding_required',403);
       // Asking for access, and reading one's own standing, are the only routes an unapproved signed-in person may use. Asking is
       // a POST but needs no write scope: it changes nothing but the request itself.
       const selfRoute=(request.method==='GET'&&path==='/admin/access')||(request.method==='POST'&&path==='/admin/access/request');
-      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/store-policies','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/operations-summary','/admin/access','/admin/operators','/admin/operators/history','/admin/imports','/admin/commerce-controls','/admin/shopping-status',...PLATFORM_READ_ROUTES].includes(path)||/^\/admin\/(mappings|imports)\/[0-9a-f-]{36}$/i.test(path));
+      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/store-policies','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/operations-summary','/admin/access','/admin/operators','/admin/operators/history','/admin/imports','/admin/commerce-controls','/admin/shopping-status',...PLATFORM_READ_ROUTES].includes(path)||['/admin/ingestion-keys','/admin/ingest-snapshots','/admin/catalog-file','/admin/catalog-file/:id/rows','/admin/catalog-source','/admin/onboarding-requests','/admin/platform/onboarding-requests','/admin/source-health','/admin/platform/shops/:shop/source-health','/admin/platform/shops/:shop/catalog-source'].includes(request.routeOptions.url??'')||/^\/admin\/(mappings|imports)\/[0-9a-f-]{36}$/i.test(path));
       // Auth0 proves who this is; the operators table says what they may do. A brand-new Auth0 account carries no role, so
       // demanding an Auth0 permission here would keep an approved operator out of their own workspace.
       const principal=await config.authenticate(request.headers.authorization,'');
@@ -179,6 +204,16 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     });
     if (!allowed) { reply.header('retry-after', '60'); throw new AppError('rate_limited', 429); }
   });
+  const shopOperator=(r:FastifyRequest)=>{
+    const seller=shopOf(r);
+    if(!seller)throw new AppError('shop_scope_forbidden',403);
+    return {seller,actor:adminPrincipal(r).subject};
+  };
+  registerIngest(app,pool,config.scope);
+  registerKeys(app,pool,config.scope,shopOperator);
+  registerIngestAdmin(app,pool,config.scope,shopOperator,r=>superAdminPrincipal(r).subject);
+  registerCatalogFile(app,pool,config.scope,shopOperator);
+  registerOnboarding(app,pool,config.scope,shopOperator,r=>superAdminPrincipal(r).subject);
   app.get('/health', async () => ({ status: 'ok', release: 'catalog-slice', mcpAuth: 'none', commerce: config.commerce ? 'demo_enabled' : 'blocked', ucpCommerce: config.ucpCommerce ? 'demo_enabled' : 'blocked' }));
   app.get('/ready', async () => { await pool.query('SELECT 1'); return { status: 'ready' }; });
   const metadata = () => ({ resource: `${origin.origin}/admin`, authorization_servers: [config.issuer],
@@ -221,12 +256,40 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   });
   app.post('/admin/mappings', async request => {
     const principal = adminPrincipal(request);
-    return { id: await approveMapping(pool, config.scope, request.body, `${principal.client}:${principal.subject}`, shopOf(request)) };
+    const seller = shopOf(request);
+    const {sourceId}=z.strictObject({sourceId:z.uuid().optional()}).parse(request.query);
+    const record=seller&&registry?await registry.getSource(seller,sourceId):undefined;
+    if(sourceId&&!record)throw new AppError('source_not_found',404);
+    if(record?.kind==='push_api'||record?.kind==='file_upload')throw new AppError('standard_mapping_required',409);
+    if(seller&&!record&&!config.shopSources?.[seller])throw new AppError('source_not_configured',409);
+    if(record&&!['active','draft'].includes(record.state))throw new AppError('source_superseded',409);
+    return { id: await approveMapping(pool, config.scope, request.body, `${principal.client}:${principal.subject}`,seller,record?.id,record?.configVersion) };
   });
   app.post('/admin/imports', async request => {
     adminPrincipal(request);
     const body = z.object({ mappingId: z.string().uuid() }).strict().parse(request.body);
-    return { id: await enqueueImport(pool, config.scope, body.mappingId, shopOf(request)) };
+    const seller=shopOf(request);
+    if(seller&&registry){
+      const mapping=await scoped(pool,config.scope,async db=>(await db.query(`SELECT m.definition,m.source_id,c.created_by FROM mappings m
+        JOIN catalog_sources c ON c.id=m.source_id WHERE m.id=$1 AND m.seller_id=$2`,[body.mappingId,seller])).rows[0]);
+      if(!mapping)throw new AppError('mapping_not_found',404);
+      if(mapping.created_by==='static-fixture' && config.shopSources?.[seller])
+        return {id:await enqueueImport(pool,config.scope,body.mappingId,seller)};
+      const record=await registry.getSource(seller,mapping.source_id);
+      if(!record||record.kind!=='retailer_rest')throw new AppError('mapping_not_found',404);
+      if(record.state==='draft'){
+        const generation=await currentGeneration(pool,config.scope,seller);
+        if(generation!==0)throw new AppError('replacement_required',409);
+        const from=await registry.resolveSource(record.id,seller,record.configVersion);
+        if(from.kind!=='retailer_rest'||!from.secret)throw new AppError('source_not_configured',409);
+        const data=await fetchSnapshot(from.config.origin,from.secret.token,false,config.sourceRead);
+        const verification=await compareSnapshot(pool,config.scope,seller,data,MappingSchema.parse(mapping.definition));
+        // Nothing is published yet, so a bad row is quarantined as it is for a file or a push.
+        if(verification.refusal)throw new AppError(verification.refusal,409);
+        return reviewPull(pool,config.scope,record,body.mappingId,adminPrincipal(request).subject,data,generation,[]);
+      }
+    }
+    return { id: await enqueueImport(pool, config.scope, body.mappingId,seller) };
   });
   app.get('/admin/imports', async request => {
     adminPrincipal(request);
@@ -284,9 +347,12 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     const principal = adminPrincipal(request);
     return { access: await decideOperator(pool, config.scope, request.body, { subject: principal.subject, label: `${principal.client}:${principal.subject}` }, shop) };
   });
+  registerPlatformSources(app,pool,config.scope,superAdminPrincipal,
+    registry,config.sourceRead);
   registerPlatformAdmin(app,pool,config.scope,superAdminPrincipal);
-  registerShops(app,pool,config.scope,superAdminPrincipal);
-  registerRetailerAdmin(app,pool,config.scope,adminPrincipal,config.catalogSource,config.checkoutPolicy,config.storePolicies,shopOf,config.shopSources);
+  registerShops(app,pool,config.scope,superAdminPrincipal,registry);
+  registerShopSource(app,pool,config.scope,shopOperator,registry,config.sourceRead);
+  registerRetailerAdmin(app,pool,config.scope,adminPrincipal,staticResolver(config.catalogSource,config.shopSources),config.checkoutPolicy,config.storePolicies,shopOf,registry,config.sourceRead);
   app.route({ method: ['GET','POST','DELETE'], url: '/mcp', handler: async (request, reply) => {
     // The server version names the view too, for hosts that key their cached views by server version rather than by URI.
     const server = new McpServer({ name: 'showmeout', version: `0.1.0-view.${MCP_APP_VERSION}` }, { instructions: mcpInstructions(Boolean(config.commerce)) });

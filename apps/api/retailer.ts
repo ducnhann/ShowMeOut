@@ -3,7 +3,7 @@ import { BlockList, isIP } from 'node:net';
 import { request as httpsRequest } from 'node:https';
 import { request as httpRequest } from 'node:http';
 import { z, type ZodType } from 'zod';
-import { SourcePageSchema } from '../../packages/contracts/catalog.ts';
+import { SourcePageSchema, observationTime } from '../../packages/contracts/catalog.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import type { CompleteSnapshot } from './catalog.ts';
 import { RetailerOperationSchema, RetailerOutcomeSchema, RetailerCartSchema, RetailerCheckoutSchema,
@@ -65,6 +65,7 @@ async function requestJson(url: URL, token: string, allowLocal = false, method: 
 
 export async function readJson(url: URL, token: string, allowLocal = false): Promise<unknown> {
   const response = await requestJson(url, token, allowLocal) as { status: number; body: unknown };
+  if (response.status === 401 || response.status === 403) throw new AppError('source_unauthorized', 502);
   if (response.status !== 200) throw new AppError('source_response_rejected', 502);
   return response.body;
 }
@@ -177,22 +178,31 @@ export function retailerOperations(origin: string, token: string, allowLocal = f
   };
 }
 
-export async function fetchSnapshot(origin: string, token: string, allowLocal = false): Promise<CompleteSnapshot> {
+export async function fetchSnapshot(origin: string, token: string, allowLocal = false, read=readJson): Promise<CompleteSnapshot> {
   const base = new URL(origin);
   if (base.pathname !== '/' || base.search) throw new AppError('invalid_source_origin');
+  const started=Date.now();
+  let observed:string|undefined,received=started;
   const items: unknown[] = []; const visited = new Set<string>();
   let cursor: string | null = null; let snapshotId: string | undefined; let revision: number | undefined; let total: number | undefined;
   for (let pageNumber = 0; pageNumber < 100; pageNumber++) {
     const url = new URL('/catalog/snapshot', base);
     if (cursor) url.searchParams.set('cursor', cursor);
-    const page = SourcePageSchema.parse(await readJson(url, token, allowLocal));
+    const page = SourcePageSchema.parse(await read(url, token, allowLocal));
+    if(!pageNumber){observed=page.observed_at;received=Date.now()}
+    else if(page.observed_at!==observed)throw new AppError('snapshot_changed',409);
     snapshotId ??= page.snapshot_id; revision ??= page.revision; total ??= page.total;
     if (page.snapshot_id !== snapshotId || page.revision !== revision || page.total !== total) throw new AppError('snapshot_changed', 409);
+    // A source may echo the bearer value in a row or a field name. Reject it before preview or storage.
+    if(token && JSON.stringify(page.items).includes(JSON.stringify(token).slice(1,-1)))throw new AppError('source_response_rejected',502);
     items.push(...page.items);
     if (items.length > total) throw new AppError('source_count_mismatch', 409);
     if (page.complete) {
       if (items.length !== total) throw new AppError('incomplete_snapshot', 409);
-      return { source: 'retailer-rest-v1', mode: 'full_snapshot', items, revision, total, complete: true };
+      let observedAt:string;
+      try {observedAt=observed?observationTime(observed,received).toISOString():new Date(started).toISOString()}
+      catch {throw new AppError('invalid_observation',409)}
+      return { source: 'retailer-rest-v1', family:'live', observedAt, reportedAt:observed, receivedAt:new Date(received).toISOString(), mode: 'full_snapshot', items, revision, total, complete: true };
     }
     cursor = page.next_cursor;
     if (!cursor || visited.has(cursor)) throw new AppError('cursor_loop', 409);

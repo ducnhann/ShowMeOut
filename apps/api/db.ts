@@ -23,6 +23,8 @@ export function database(connectionString: string) {
   pool.end = end;
   return pool;
 }
+// A request must not sit on a pooled connection while a long import holds its shop. The server answers 503 shop_busy instead.
+export const briefLocks=(db:PoolClient)=>db.query("SET LOCAL lock_timeout='2s'");
 export async function scoped<T>(pool: Pool, input: Scope, run: (db: PoolClient) => Promise<T>): Promise<T> {
   const scope = ScopeSchema.parse(input);
   const db = await pool.connect();

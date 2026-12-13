@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
 import { z } from 'zod';
-import { scoped } from './db.ts';
+import { briefLocks, scoped } from './db.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import type { Scope } from '../../packages/contracts/catalog.ts';
 
@@ -79,6 +79,7 @@ export async function operatorAccess(pool: Pool, scope: Scope, subject: string) 
 export async function requestAccess(pool: Pool, scope: Scope, subject: string, input: Registration = {}) {
   const value = subjectSchema.parse(subject); const form = RegistrationSchema.parse(input);
   return scoped(pool, scope, async db => {
+    await briefLocks(db);
     await db.query(`INSERT INTO operators(tenant_id,environment,subject,email,shop_name,contact_name,phone) VALUES($1,$2,$3,$4,$5,$6,$7)
       ON CONFLICT(tenant_id,environment,subject) DO UPDATE SET email=excluded.email,shop_name=excluded.shop_name,contact_name=excluded.contact_name,
         phone=excluded.phone,state='pending',requested_at=now(),decided_at=NULL,decided_by=NULL,decision_reason=NULL WHERE operators.state='rejected'`,
@@ -101,6 +102,8 @@ export async function decideOperator(pool: Pool, scope: Scope, input: unknown, a
   if (decision.subject === actor.subject) throw new AppError('cannot_decide_own_access', 409);
   if (shop && decision.role) throw new AppError('shop_cannot_set_role', 403);
   return scoped(pool, scope, async db => {
+    // An import in progress holds the row of the person who approved it.
+    await briefLocks(db);
     const current = (await db.query('SELECT role,state,seller_id FROM operators WHERE subject=$1 FOR UPDATE', [decision.subject])).rows[0];
     if (!current) throw new AppError('operator_not_found', 404);
     // A new shop's owner is decided with the shop itself, under Retailers, so the shop and its owner never disagree.
