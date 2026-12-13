@@ -1,15 +1,17 @@
 import type {PoolClient} from 'pg';
 import {AppError} from '../../packages/contracts/errors.ts';
 import type {CompleteSnapshot} from '../api/catalog.ts';
+import {logRefused} from '../api/sync-runs.ts';
 
 export async function cleanupStaging(db:PoolClient){
   await db.query(`UPDATE ingest_snapshots SET state='expired',terminal_at=now(),outcome_code='upload_expired'
-    WHERE expires_at<=now() AND (state='open' OR origin='file_upload' AND state IN ('staged','previewed'))`);
+    WHERE expires_at<=now() AND (state='open' OR origin IN ('file_upload','file_feed') AND state IN ('staged','previewed'))`);
   // Nobody can approve a baseline whose source settings changed since.
   await db.query(`UPDATE ingest_snapshots s SET state='expired',terminal_at=now(),outcome_code='source_superseded' FROM catalog_sources c
     WHERE c.id=s.source_id AND s.state='staged' AND s.origin='push_api' AND s.source_config_version<>c.config_version`);
   await db.query(`DELETE FROM ingest_parts p USING ingest_snapshots s
     WHERE p.snapshot_id=s.id AND s.terminal_at<=now()-interval '24 hours'`);
+  await db.query("DELETE FROM sync_runs WHERE started_at<now()-interval '90 days'");
 }
 
 export async function pushSnapshot(db:PoolClient,id:string):Promise<CompleteSnapshot>{
@@ -28,8 +30,9 @@ export const noPredecessor=`NOT EXISTS(
 
 // A skipped revision, or a rejected push, leaves changes out. A partial above it must wait for a full snapshot that lies between them:
 // an older full snapshot does not contain the missing change, whenever it is committed or activated.
+// Every fetch of a feed is the whole file again, so nothing depends on a skipped one.
 // This replaces catalog_sources.requires_baseline, which migration 018 still creates and nothing reads.
-const gapBelow=(revision:string)=>`EXISTS(SELECT FROM ingest_snapshots gap WHERE gap.source_id=$1 AND gap.revision<${revision}
+const gapBelow=(revision:string)=>`EXISTS(SELECT FROM ingest_snapshots gap WHERE gap.source_id=$1 AND gap.revision<${revision} AND gap.origin<>'file_feed'
   AND (gap.state='skipped' OR gap.state='rejected' AND gap.origin='push_api')
   AND NOT EXISTS(SELECT FROM ingest_snapshots f WHERE f.source_id=$1 AND f.mode='full_snapshot' AND f.state IN ('active','queued','blocked')
     AND f.revision>gap.revision AND f.revision<${revision}))`;
@@ -58,11 +61,13 @@ export async function finishStage(db:PoolClient,id:string,quarantined:number){
 // Jobs are locked before snapshots, in the same order as a worker claiming one.
 export async function rejectDependents(db:PoolClient,sourceId:string){
   await db.query(`SELECT FROM jobs WHERE snapshot_ref IN (SELECT id FROM ingest_snapshots WHERE source_id=$1 AND state='queued') ORDER BY id FOR UPDATE`,[sourceId]);
-  await db.query(`WITH superseded AS (
+  const refused=await db.query(`WITH superseded AS (
     UPDATE ingest_snapshots s SET state='rejected',terminal_at=now(),outcome_code='missing_predecessor'
-    WHERE source_id=$1 AND mode='partial' AND state='queued' AND ${gapBelow('s.revision')} RETURNING id)
+    WHERE source_id=$1 AND mode='partial' AND state='queued' AND ${gapBelow('s.revision')} RETURNING id), jobless AS (
     UPDATE jobs SET state='dead',error_code='missing_predecessor',lease_until=NULL,lease=NULL
-    WHERE snapshot_ref IN (SELECT id FROM superseded)`,[sourceId]);
+    WHERE snapshot_ref IN (SELECT id FROM superseded))
+    SELECT id FROM superseded`,[sourceId]);
+  await logRefused(db,refused.rows.map(r=>r.id));
 }
 
 export async function failedStage(db:PoolClient,id:string,code:string,terminal:boolean,exhausted:boolean){

@@ -33,9 +33,9 @@ const hidden=(html:string,name:string)=>new RegExp(`name="${name}" value="([^"]*
 test('each answer pair has a usable recommendation, and only file prices that change often carry the warning',()=>{
   for(const system of onboardingSystems)for(const frequency of ['often','daily','weekly'] as const){
     const {use,later,priceWarning}=recommend(system,frequency);
-    assert(use.length);assert(!use.includes('kiotviet')&&!use.includes('feed'));
+    assert(use.length);assert(!use.includes('kiotviet'));assert.equal(use.includes('feed'),system==='export');
     assert.equal(priceWarning,use.includes('csv')&&frequency!=='weekly');
-    assert.deepEqual(later,system==='kiotviet'?['kiotviet']:system==='export'?['feed']:[]);
+    assert.deepEqual(later,system==='kiotviet'?['kiotviet']:[]);
   }
   assert.deepEqual(recommend('database','often'),{use:['adapter','help'],later:[],priceWarning:false});
   assert.deepEqual(recommend('kiotviet','weekly').use,['csv','help']);

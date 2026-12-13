@@ -7,6 +7,7 @@ import {runSourceJob} from '../../apps/worker/jobs.ts';
 import {scoped} from '../../apps/api/db.ts';
 import {retailerItems} from '../../packages/contracts/retailer-fixture.ts';
 import {defaultMapping} from '../../packages/contracts/catalog.ts';
+import type {FeedAnswer} from '../../apps/api/retailer.ts';
 import type {TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -23,7 +24,14 @@ export async function shopFixture(t:TestContext,project:(row:typeof retailerItem
     if(token==='offline')throw Error('offline');
     return {...data,items:data.items.map(project),total:data.items.length,complete:true,next_cursor:null,snapshot_id:'test'};
   };
-  const f=await portalFixture('https://operator.example',undefined,{sourceKeys:keys,sourceRead:read,superAdminSubjects:['boss']});
+  // What the shop's scheduled file answers. Every request it got is kept.
+  const feed={requests:[] as {url:string;authorization?:string;etag?:string;lastModified?:string;timeout?:number}[],answer:async():Promise<FeedAnswer>=>{throw new Error('offline')}};
+  const feedRead=async(url:URL,headers:{authorization?:string;etag?:string;lastModified?:string}={},timeout?:number,local?:boolean)=>{
+    assert(!local);
+    feed.requests.push({url:url.href,...headers,timeout});
+    return feed.answer();
+  };
+  const f=await portalFixture('https://operator.example',undefined,{sourceKeys:keys,sourceRead:read,feedRead,superAdminSubjects:['boss']});
   // What a test opened on this fixture's PostgreSQL closes before the server stops.
   const closing:(()=>Promise<unknown>)[]=[];
   let stopped:Promise<void>|undefined;
@@ -38,7 +46,7 @@ export async function shopFixture(t:TestContext,project:(row:typeof retailerItem
   await call(owner,'access/request','POST',{shopCode:seller,shopName:'Fashion Store',contactName:'Owner',email:'owner@example.com',phone:'0901234567',acceptTerms:true});
   await call(boss,'platform/shops','PUT',{sellerId:seller,state:'active'});
   const registry=registryResolver(f.pool,f.scope,keys);
-  const worker=()=>runSourceJob(f.pool,f.scope,{registry,read});
+  const worker=()=>runSourceJob(f.pool,f.scope,{registry,read,readFeed:feedRead});
   const sql=(text:string,args:unknown[]=[])=>scoped(f.pool,f.scope,async db=>(await db.query(text,args)).rows);
   async function draft(token:string){
     const source=await call(boss,route,'PUT',{kind:'retailer_rest',config:{origin:'https://'+token+'.example'},secret:{token}});
@@ -61,5 +69,5 @@ export async function shopFixture(t:TestContext,project:(row:typeof retailerItem
         headers:{...headers,origin:'https://operator.example','content-type':'application/x-www-form-urlencoded'},payload:new URLSearchParams({csrf:proof,...fields}).toString()})
     };
   }
-  return {...f,close,keys,portalFor,registry,worker,sql,seller,route,boss,owner,call,draft,data,reads,closing,use:(source:typeof other)=>{other=source}};
+  return {...f,close,keys,portalFor,registry,worker,sql,seller,route,boss,owner,call,draft,data,reads,feed,closing,use:(source:typeof other)=>{other=source}};
 }

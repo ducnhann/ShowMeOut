@@ -67,7 +67,21 @@ Shop chưa có nguồn tự nhập địa chỉ adapter trong Portal (xem [Kết
 
 Chủ shop xem trước và duyệt mapping. Có thể kiểm tra toàn bộ dữ liệu bằng `POST /admin/source/verify` với `mappingId` đã duyệt. Lần import đầu tiên kiểm tra lại toàn bộ trước khi kích hoạt. Sản phẩm mới chờ super admin duyệt ở **Catalog moderation** trước khi xuất hiện trong tìm kiếm.
 
-Vào **Import history → Catalog sync** để xem lần đồng bộ thành công gần nhất, thời điểm quan sát dữ liệu, lỗi cuối, lịch chạy tiếp và số biến thể hết hạn. Các mốc giờ hiển thị theo UTC. Giá và tồn kho của adapter hết hạn sau 15 phút kể từ lúc quan sát. Mô tả hết hạn sau 24 giờ. Super admin xem trạng thái từng shop tại **Retailers → Catalog sync**.
+Vào **Import history → Catalog sync** để xem lần đồng bộ thành công gần nhất, thời điểm quan sát dữ liệu, lỗi cuối, lịch chạy tiếp và số biến thể hết hạn. Các mốc giờ hiển thị theo UTC. Giá và tồn kho của adapter hết hạn sau 15 phút kể từ lúc quan sát. Mô tả hết hạn sau 24 giờ. Super admin xem trạng thái từng shop tại **Retailers → Catalog sync**, lọc theo trạng thái, shop có dữ liệu cũ nhất đứng đầu.
+
+**Sync history** liệt kê 30 lần đọc nguồn gần nhất, kèm lỗi và file CSV các dòng bị loại. Lịch sử giữ 90 ngày. **Offers without a current price** liệt kê sản phẩm đang ẩn giá hoặc hết hạn.
+
+| Trạng thái | Nghĩa |
+| --- | --- |
+| Paused | Nguồn đang tạm dừng |
+| Never synced | Chưa đọc lần nào |
+| Failing | Ba lần đọc gần nhất đều lỗi |
+| Expired | Mọi sản phẩm đã hết hạn mô tả |
+| Prices out of date | Hơn một nửa sản phẩm đang ẩn giá |
+| Partly out of date | Một phần sản phẩm ẩn giá, hoặc lần đọc thành công gần nhất trễ hơn hai chu kỳ (bảy ngày với CSV và Push) |
+| Healthy | Bình thường |
+
+Khi nguồn chuyển sang Failing, Expired hoặc Prices out of date, mọi trang của shop hiện một thông báo cho tới khi trạng thái thay đổi, và worker ghi một dòng log `catalog_source_alert`. Hệ thống không gửi email.
 
 **Bước 1 — Select source fields**: chọn cột nguồn cho từng trường chuẩn (mã sản phẩm, mã biến thể, tên, giá, tiền tệ, tồn kho, URL, ảnh, revision) và hai giá trị cho biết còn hàng / hết hàng. Tên chung của sản phẩm, danh mục, size và màu là tùy chọn. Bấm **Preview mapping**.
 
@@ -79,7 +93,7 @@ Vào **Import history → Catalog sync** để xem lần đồng bộ thành cô
 
 ### Chọn cách kết nối
 
-Shop chưa có nguồn sản phẩm thấy phần **Kết nối catalog của bạn**. Trả lời hai câu hỏi (đang quản lý sản phẩm ở đâu, giá và tồn kho thay đổi thường xuyên thế nào) để xem cách phù hợp. **Xem tất cả cách kết nối** liệt kê mọi cách. KiotViet và đường dẫn file tự cập nhật ghi **Sắp có** cho tới khi làm xong.
+Shop chưa có nguồn sản phẩm thấy phần **Kết nối catalog của bạn**. Trả lời hai câu hỏi (đang quản lý sản phẩm ở đâu, giá và tồn kho thay đổi thường xuyên thế nào) để xem cách phù hợp. **Xem tất cả cách kết nối** liệt kê mọi cách. KiotViet ghi **Sắp có** cho tới khi làm xong. Nối đường dẫn file tự cập nhật: [FEED_SETUP.md](FEED_SETUP.md).
 
 **ShowMeOut hỗ trợ kết nối** gửi hệ thống đang dùng, số lượng sản phẩm, liên hệ và ghi chú cho super admin. Mỗi shop có một yêu cầu đang mở, gửi lại là sửa yêu cầu đó. Super admin xem và đổi trạng thái tại **Retailers → Connection help requests**. Hệ thống không gửi email.
 

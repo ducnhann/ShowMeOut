@@ -41,7 +41,7 @@ export function validateApproval(scope:Scope,locked:Awaited<ReturnType<typeof lo
   if(source.id!==a.sourceId||source.config_version!==a.version||!['draft','active'].includes(source.state))throw new AppError('source_superseded',409);
   if(catalog.generation!==a.generation||a.incumbent!==(incumbent?.id??null)||a.incumbentVersion!==(incumbent?.config_version??null))
     throw new AppError('preview_outdated',409);
-  if(a.mode==='first' && (incumbent||catalog.generation!==0||source.state!=='draft'||a.snapshot.mode==='delta'&&source.kind!=='file_upload') ||
+  if(a.mode==='first' && (incumbent||catalog.generation!==0||source.state!=='draft'||a.snapshot.mode==='delta'&&!['file_upload','file_feed'].includes(source.kind)) ||
     a.mode==='switch' && (!incumbent||source.state!=='draft'||a.snapshot.mode==='delta') ||
     a.mode==='update' && (source.id!==incumbent?.id||source.state!=='active'))throw new AppError('source_superseded',409);
   // The source being replaced may have refreshed meanwhile. Say so before anyone confirms, not in the worker.

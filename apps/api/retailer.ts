@@ -1,9 +1,10 @@
 import { lookup } from 'node:dns/promises';
-import { BlockList, isIP } from 'node:net';
+import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { request as httpsRequest } from 'node:https';
 import { request as httpRequest } from 'node:http';
 import { z, type ZodType } from 'zod';
 import { SourcePageSchema, observationTime } from '../../packages/contracts/catalog.ts';
+import { fileLimits } from '../../packages/contracts/catalog-file.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import type { CompleteSnapshot } from './catalog.ts';
 import { RetailerOperationSchema, RetailerOutcomeSchema, RetailerCartSchema, RetailerCheckoutSchema,
@@ -39,18 +40,23 @@ function parseRetailer<T>(schema: ZodType<T>, raw: unknown): T {
 for (const [address, prefix] of [['0.0.0.0',8],['10.0.0.0',8],['100.64.0.0',10],['127.0.0.0',8],['169.254.0.0',16],['172.16.0.0',12],['192.0.0.0',24],['192.168.0.0',16],['198.18.0.0',15],['224.0.0.0',4],['240.0.0.0',4]] as const) blocked.addSubnet(address,prefix,'ipv4');
 for (const [address, prefix] of [['::',128],['::1',128],['::ffff:0:0',96],['fc00::',7],['fe80::',10],['ff00::',8],['64:ff9b::',96],['64:ff9b:1::',48],['2002::',16]] as const) blocked.addSubnet(address,prefix,'ipv6');
 
-async function requestJson(url: URL, token: string, allowLocal = false, method: 'GET' | 'POST' | 'PUT' = 'GET', body?: unknown) {
+// Every outbound request starts here: checked address, resolved once, connected to exactly that address. Redirects are never followed.
+async function connection(url: URL, allowLocal: boolean) {
   if (url.username || url.password || url.hash || !['https:', 'http:'].includes(url.protocol)) throw new AppError('unsafe_source_url');
   const local = allowLocal && url.hostname === '127.0.0.1';
   if (!local && url.protocol !== 'https:') throw new AppError('https_required');
   const addresses = isIP(url.hostname) ? [{ address: url.hostname, family: isIP(url.hostname) }] : await lookup(url.hostname, { all: true });
   if (!addresses.length || (!local && addresses.some(item => blocked.check(item.address, item.family === 4 ? 'ipv4' : 'ipv6')))) throw new AppError('private_source_address');
   const selected = addresses[0]!;
+  const pinned: LookupFunction = (_hostname, _options, callback) => callback(null, selected.address, selected.family);
+  return { send: url.protocol === 'https:' ? httpsRequest : httpRequest, options: { family: selected.family, lookup: pinned } };
+}
+async function requestJson(url: URL, token: string, allowLocal = false, method: 'GET' | 'POST' | 'PUT' = 'GET', body?: unknown) {
+  const { send, options } = await connection(url, allowLocal);
   const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body));
   return new Promise((resolve, reject) => {
-    const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, {
-      method, family: selected.family,
-      lookup: (_hostname, _options, callback) => callback(null, selected.address, selected.family),
+    const request = send(url, {
+      method, ...options,
       headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'accept-encoding': 'identity',
         ...(payload ? { 'content-type': 'application/json', 'content-length': payload.length } : {}) },
       signal: AbortSignal.timeout(5000),
@@ -76,6 +82,31 @@ export async function readJson(url: URL, token: string, allowLocal = false): Pro
   if (response.status === 401 || response.status === 403) throw new AppError('source_unauthorized', 502);
   if (response.status !== 200) throw new AppError('source_response_rejected', 502);
   return response.body;
+}
+
+// A shop's scheduled file. The same connection rules as every other source, with room for a full CSV.
+export type FeedAnswer={modified:false}|{modified:true;body:Buffer;etag?:string;lastModified?:string};
+export async function readFeed(url:URL,{authorization,etag,lastModified}:{authorization?:string;etag?:string;lastModified?:string}={},timeout=30000,allowLocal=false):Promise<FeedAnswer>{
+  // One time limit for everything, the name lookup included.
+  const signal=AbortSignal.timeout(timeout);
+  const {send,options}=await Promise.race([connection(url,allowLocal),new Promise<never>((_,late)=>signal.addEventListener('abort',()=>late(signal.reason),{once:true}))]);
+  return new Promise((resolve,reject)=>{
+    const request=send(url,{method:'GET',...options,signal,headers:{accept:'text/csv, application/json;q=0.9, */*;q=0.1','accept-encoding':'identity',
+      ...(authorization?{authorization}:{}),...(etag?{'if-none-match':etag}:{}),...(lastModified?{'if-modified-since':lastModified}:{})}},response=>{
+      const refuse=(code:string)=>{response.resume();request.destroy();reject(new AppError(code,502))};
+      const status=response.statusCode;
+      if(status===401||status===403)return refuse('source_unauthorized');
+      if(status===304&&(etag||lastModified)){response.resume();return resolve({modified:false})}
+      // A web page is a sign-in or an error, whatever its status says.
+      if(status!==200||response.headers['content-encoding']||/^(text\/html|application\/xhtml)/i.test(response.headers['content-type']??''))return refuse('source_response_rejected');
+      let size=0;const chunks:Buffer[]=[];
+      response.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>fileLimits.bytes)refuse('file_too_large');else chunks.push(chunk)});
+      const short=(value?:string)=>value&&value.length<=500?value:undefined;
+      response.on('end',()=>resolve({modified:true,body:Buffer.concat(chunks),etag:short(response.headers.etag),lastModified:short(response.headers['last-modified'])}));
+      response.on('error',reject);
+    });
+    request.on('error',reject);request.end();
+  });
 }
 
 export function retailerCheckoutPolicy(origin:string,token:string,allowLocal=false){

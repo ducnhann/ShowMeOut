@@ -1,6 +1,7 @@
 import {lockedCatalog,validateApproval,checkActor,type Approval} from './source-approval.ts';
 import {lockShop,sourceAudit} from './catalog-sources.ts';
 import {stagedActivation,finishStage} from '../worker/staged.ts';
+import {logRun,type RowError} from './sync-runs.ts';
 import {catalogTTL,observationSchema,observationTime} from '../../packages/contracts/catalog.ts';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
@@ -65,7 +66,10 @@ async function identity(db: PoolClient, scope: Scope, kind: string, sourceId: st
   return result.rows[0].canonical_id;
 }
 
-export type CompleteSnapshot = {family:'live'|'manual';observedAt?:string;reportedAt?:string;receivedAt?:string} & ({
+// What a feed's last accepted fetch said: validators for the next request, and the contents and time it stood for.
+// reading: the settings the file was read with. Other settings may make something else of the same file.
+export type FeedState={etag?:string;lastModified?:string;rows:string;observedAt:string|null;reading:string};
+export type CompleteSnapshot = {family:'live'|'manual';feed?:FeedState;observedAt?:string;reportedAt?:string;receivedAt?:string} & ({
   source?: 'retailer-rest-v1'; mode?: 'full_snapshot'; revision: number; items: unknown[]; complete: true; total: number;
 } | {
   source?: 'retailer-rest-v1'; mode: 'delta'; revision: number; items: unknown[]; tombstones: string[]; complete: true; total: number;
@@ -73,7 +77,7 @@ export type CompleteSnapshot = {family:'live'|'manual';observedAt?:string;report
 // shop: import a registered shop's own catalog. Its offers are named for the shop whatever the feed says (a shop cannot publish as
 // another shop), it replaces only that shop's offers, and a product the platform has not seen waits for the super admin's review.
 export async function activate(pool: Pool, scope: Scope, mappingId: string, expectedGeneration: number,
-  snapshot: CompleteSnapshot, lease?: { jobId: string; token: string }, shop?: { id: string; name: string }) {
+  snapshot: CompleteSnapshot, lease?: { jobId: string; token: string; startedAt?: Date; total?: number; rowErrors?: RowError[] }, shop?: { id: string; name: string }) {
   if (snapshot.source !== undefined && snapshot.source !== 'retailer-rest-v1') throw new AppError('non_authoritative_source', 409);
   if (snapshot.complete !== true || snapshot.items.length !== snapshot.total || snapshot.total > 10000 || !Number.isSafeInteger(snapshot.revision) || snapshot.revision < 0) throw new AppError('incomplete_snapshot');
   const mode = snapshot.mode ?? 'full_snapshot';
@@ -231,12 +235,12 @@ export async function activate(pool: Pool, scope: Scope, mappingId: string, expe
         next_run_at=NULL,updated_at=now() WHERE id=$1`,[locked.incumbent.id]);
       await db.query(`UPDATE catalog_sources SET state='active',authoritative=true,last_revision=$2,last_hash=$3,
         last_observed_at=coalesce($4,last_observed_at),last_run_at=clock_timestamp(),last_success_at=clock_timestamp(),last_error_code=NULL,
-        last_reported_at=coalesce($5,last_reported_at),
-        next_run_at=coalesce(next_run_at,now()+refresh_seconds*interval '1 second') WHERE id=$1`,[source.id,snapshot.revision,hash,observed,reported]);
-      // An adapter that was set up but never used would otherwise stay in front of the source that now works.
-      if(approval?.mode==='first'&&['push_api','file_upload'].includes(source.kind)){
+        last_reported_at=coalesce($5,last_reported_at),feed=coalesce($6::jsonb,feed),
+        next_run_at=coalesce(next_run_at,now()+refresh_seconds*interval '1 second') WHERE id=$1`,[source.id,snapshot.revision,hash,observed,reported,snapshot.feed&&JSON.stringify(snapshot.feed)]);
+      // An adapter or a feed that was set up but never used would otherwise stay in front of the source that now works.
+      if(approval?.mode==='first'&&['push_api','file_upload','file_feed'].includes(source.kind)){
         const unused=(await db.query(`UPDATE catalog_sources SET state='disabled',config_version=config_version+1,updated_at=now()
-          WHERE seller_id=$1 AND id<>$2 AND state='draft' AND kind='retailer_rest' RETURNING id`,[shop.id,source.id])).rows;
+          WHERE seller_id=$1 AND id<>$2 AND state='draft' AND kind IN ('retailer_rest','file_feed') RETURNING id`,[shop.id,source.id])).rows;
         for(const {id} of unused)await sourceAudit(db,scope,{id,sellerId:shop.id,state:'disabled'},approval.actor,'first_source_active');
       }
       if(approval)await db.query(`INSERT INTO platform_events(tenant_id,environment,kind,target,state,reason,actor_hash)
@@ -250,6 +254,11 @@ export async function activate(pool: Pool, scope: Scope, mappingId: string, expe
         WHERE id=$1 AND lease=$2 AND state='running' AND lease_until>clock_timestamp()`, [lease.jobId, lease.token]);
       if(!done.rowCount)throw new AppError('job_lease_lost',409);
       if(stagedId)await finishStage(db,stagedId,rows.length-accepted);
+      // A file may have rows that could not even be named. They count as refused, and the file's own list says where they are.
+      const uploaded=stagedId?(await db.query("SELECT total,preview->'rowErrors' AS errors FROM ingest_snapshots WHERE id=$1 AND origin<>'push_api'",[stagedId])).rows[0]:undefined;
+      const total=lease.total??uploaded?.total??rows.length;
+      await logRun(db,lease.jobId,{startedAt:lease.startedAt,outcome:accepted<total?'partial':'success',importId,total,accepted,
+        quarantined:total-accepted,observedAt:observed,rowErrors:lease.rowErrors??uploaded?.errors});
     }
     return { importId, generation, accepted, quarantined: rows.length-accepted };
   });

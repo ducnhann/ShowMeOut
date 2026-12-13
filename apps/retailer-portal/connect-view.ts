@@ -15,18 +15,18 @@ type Method='csv'|'kiotviet'|'feed'|'adapter'|'help'|'push';
 //   KiotViet                 CSV now with our help; its own connection comes later (P3-06).
 //   Sapo, Haravan, Shopify   CSV now with our help.
 //   Own database             the read-only adapter (docs/ADAPTER_SETUP.md), with our help if needed.
-//   Software with exports    CSV now; a scheduled feed comes later (P2-01).
+//   Software with exports    the address of its export file, or the file itself.
 //   Excel or nothing         CSV.
 // Prices from a file are shown for 15 minutes after the export, so a shop whose prices change daily or more often is told that
 // shoppers will usually read "Xem giá tại cửa hàng".
 export function recommend(system:System,frequency:keyof typeof frequencies):{use:Method[];later:Method[];priceWarning:boolean}{
-  const use:Method[]=system==='database'?['adapter','help']:['kiotviet','sapo','haravan','shopify'].includes(system)?['csv','help']:['csv'];
-  return {use,later:system==='kiotviet'?['kiotviet']:system==='export'?['feed']:[],priceWarning:use.includes('csv')&&frequency!=='weekly'};
+  const use:Method[]=system==='database'?['adapter','help']:['kiotviet','sapo','haravan','shopify'].includes(system)?['csv','help']:system==='export'?['feed','csv']:['csv'];
+  return {use,later:system==='kiotviet'?['kiotviet']:[],priceWarning:use.includes('csv')&&frequency!=='weekly'};
 }
 const methods:Record<Method,{name:string;text:string;link?:[string,string]}>={
   csv:{name:'Tải file CSV',text:'Xuất sản phẩm ra file, tải lên, xem trước rồi xác nhận. Không cần lập trình.',link:['#catalog-file','Tải file lên']},
   kiotviet:{name:'KiotViet',text:'Sản phẩm, giá và tồn kho sẽ tự cập nhật từ KiotViet.'},
-  feed:{name:'Đường dẫn file tự cập nhật',text:'ShowMeOut sẽ tự đọc file mà phần mềm của bạn xuất định kỳ.'},
+  feed:{name:'Đường dẫn file tự cập nhật',text:'ShowMeOut tự đọc file mà phần mềm của bạn xuất định kỳ ra một đường dẫn HTTPS.',link:['#feed','Nhập đường dẫn']},
   adapter:{name:'Kết nối database',text:'Một chương trình chỉ đọc chạy ở phía bạn và gửi dữ liệu sản phẩm cho ShowMeOut. Mật khẩu database không rời khỏi máy của bạn.',link:['#adapter','Nhập địa chỉ adapter']},
   help:{name:'ShowMeOut hỗ trợ kết nối',text:'Để lại thông tin, chúng tôi liên hệ và làm cùng bạn lần đầu.',link:['#onboarding','Gửi yêu cầu']},
   push:{name:'Push API',text:'Hệ thống của bạn tự gửi sản phẩm qua HTTPS.',link:['#push-api','Tạo khóa']}
@@ -40,7 +40,7 @@ export function connectView(answers:WizardAnswers,connected:boolean){
     <label>Giá và tồn kho thay đổi thường xuyên thế nào?<select required name="frequency">${options(frequencies,frequency)}</select></label></div><p><button>Xem cách kết nối phù hợp</button></p></form>`;
   const result=advice?`<div id="recommendation"><h3>Phù hợp với bạn</h3><div class="methods">${[...advice.use,...advice.later].map(card).join('')}</div>${
     advice.priceWarning?'<p class="notice" role="status">Giá lấy từ file chỉ hiện trong 15 phút sau khi xuất. Giá của bạn thay đổi thường xuyên, nên người mua thường sẽ thấy “Xem giá tại cửa hàng” thay cho giá.</p>':''}</div>`:'';
-  const all=`<details><summary>Xem tất cả cách kết nối</summary><div class="methods">${(['csv','adapter','help','kiotviet','feed'] as const).map(card).join('')}</div><h3>Tích hợp cho lập trình viên</h3><div class="methods">${card('push')}</div></details>`;
+  const all=`<details><summary>Xem tất cả cách kết nối</summary><div class="methods">${(['csv','feed','adapter','help','kiotviet'] as const).map(card).join('')}</div><h3>Tích hợp cho lập trình viên</h3><div class="methods">${card('push')}</div></details>`;
   const style='<style>#connect>details:first-child{border-top:0;margin-top:0;padding-top:0}.methods{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:12px 0}.method{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:0}</style>';
   const body=questions+result+all;
   return style+`<section class="card" id="connect" lang="vi" tabindex="-1">${connected?`<details ${advice?'open':''}><summary>Đổi cách kết nối</summary>${body}</details>`:`<h2>Kết nối catalog của bạn</h2><p>Shop chưa có nguồn sản phẩm. Trả lời hai câu hỏi để chọn cách phù hợp.</p>${body}`}</section>`;

@@ -3,9 +3,10 @@ import {channelsView,type ChannelsPageData} from './channels-view.ts';
 import type { Mapping } from '../../packages/contracts/catalog.ts';
 import type { ClientSession } from '../demo-client/auth.ts';
 import {recipientFields,type CheckoutPolicy} from '../../packages/contracts/retailer-policy.ts';
-import {healthView,importsView} from './imports-view.ts';
+import {alertBanner,healthView,importsView} from './imports-view.ts';
+import type {SyncHealth,SyncRuns} from '../api/sync-runs.ts';
 import {adapterView,connectView,type AdapterData,onboardingFormView,onboardingListView,type WizardAnswers} from './connect-view.ts';
-import {fileView,type FileData} from './file-view.ts';
+import {feedView,fileView,type FeedData,type FileData} from './file-view.ts';
 import type {OnboardingRequest} from '../api/onboarding.ts';
 import {issuedKeyView,pushView,type PushData} from './push-view.ts';
 import {ordersView} from './orders-view.ts';
@@ -25,7 +26,7 @@ const shopCatalogPending=(shop:string)=>`<section class="card" id="shop-catalog"
 export const shopNav=[['/','Overview'],['/catalog','Catalog connection'],['/imports','Import history'],['/orders','Orders'],['/policies','Store policies'],['/access','Staff']] as const;
 export const retailerNav=[['/','Overview'],['/catalog','Catalog connection'],['/imports','Import history'],['/orders','Orders'],['/checkout','Checkout'],['/channels','AI channels'],['/policies','Store policies'],['/access','Portal access']] as const;
 export const platformNav=[['/platform','Retailers'],['/platform/catalog','Catalog moderation'],['/platform/orders','All orders'],['/platform/health','Connection health'],['/platform/channels','AI channels'],['/access','Portal access'],['/platform/audit','Audit log']] as const;
-export type PlatformPageData={connect?:{answers:WizardAnswers;adapter?:AdapterData;requests?:OnboardingRequest[];file:FileData};onboarding?:OnboardingRequest[];push?:PushData;issuedKey?:string;health?:import('../api/catalog-sources.ts').SourceHealth;role?:'operator'|'super_admin';shop?:string;next?:string;sellers?:PlatformSellers;shops?:ShopList;error?:string;moderation?:ModerationData;audit?:Audit;connection?:string};
+export type PlatformPageData={sync?:SyncRuns;syncHealth?:{status:string;list?:SyncHealth};connect?:{answers:WizardAnswers;adapter?:AdapterData;requests?:OnboardingRequest[];file:FileData;feed?:FeedData};onboarding?:OnboardingRequest[];push?:PushData;issuedKey?:string;health?:import('../api/catalog-sources.ts').SourceHealth;role?:'operator'|'super_admin';shop?:string;next?:string;sellers?:PlatformSellers;shops?:ShopList;error?:string;moderation?:ModerationData;audit?:Audit;connection?:string};
 export type PortalState={mapping?:Mapping;preview?:{rows:{item:{title:string;variantId:string;priceMinor:number;currency:'VND';availability:string}|null;issue:string|null}[];total:number;revision:number;sampled:number};approvedId?:string;jobId?:string};
 type Source={state:string;fields:string[];origin?:string;total?:number;revision?:number;checkedAt?:string};
 export type Status={catalog:{generation:number;source_revision:string|number;activated_at:string|null}|null;imports:{id:string;received:number;accepted:number;quarantined:number;created_at:string;generation:number}[];jobs:{id:string;mapping_id:string;state:string;attempts:number;error_code:string|null;available_at?:string}[];quarantine:{import_id:string;source_id:string;reason:string}[];quarantineReasons?:{reason:string;count:number}[]};
@@ -46,7 +47,7 @@ export function portalPage(route:string,session:ClientSession|undefined,state:Po
   // Portal access is the one page an unapproved operator may open, so it is rendered before any error about not being bound.
   const superAdmin=platform.role==='super_admin';
   if(route==='/signed-out')content=signedOutView(platform.next);
-  else if(route==='/platform')content=sellersView(platform.sellers,csrf,platform.shops,platform.error)+onboardingListView(platform.onboarding,csrf);
+  else if(route==='/platform')content=sellersView(platform.sellers,csrf,platform.shops,platform.error,platform.syncHealth)+onboardingListView(platform.onboarding,csrf);
   else if(route==='/platform/catalog')content=moderationView(platform.moderation??{query:{}},csrf);
   else if(route==='/platform/orders')content=ordersView(orders,{path:'/platform/orders',eyebrow:'ShowMeOut platform',title:'All orders',lead:'Orders of every shop on the platform, read-only. Filter by status, shop or channel; uncertain checkouts are listed below.'});
   else if(route==='/platform/health')content=operationsView(operations,{eyebrow:'ShowMeOut platform',title:'Connection health',refresh:'/platform/health'})+(platform.connection??'');
@@ -57,7 +58,7 @@ export function portalPage(route:string,session:ClientSession|undefined,state:Po
   else if(error&&!failedAction)content=`<section class="card"><h1 tabindex="-1" autofocus role="alert">Request could not finish</h1><p>${escape(error)}</p><p>${route==='/channels'?'Reload channel settings before saving again. This response does not confirm a save.':route==='/checkout'?'Reload checkout requirements before saving again. The policy may have changed; this response does not confirm a save.':'Refresh import status before retrying: a request may have reached the worker even when its response is unavailable. Check connection and mapping before another change.'}</p><a href="${route==='/channels'?'/channels':route==='/checkout'?'/checkout':'/catalog'}">${route==='/channels'?'Reload channel settings before saving again. This response does not confirm a save.':route==='/checkout'?'Reload checkout requirements':'Return to catalog connection'}</a> · <a href="/login?next=${encodeURIComponent(route==='/channels'?'/channels':route==='/checkout'?'/checkout':'/catalog')}">Sign in</a></section>`;
   else if(route==='/channels')content=channelsView(channels,csrf);
   else if(platform.issuedKey)content=issuedKeyView(platform.issuedKey);
-  else if(route==='/imports')content=importsView(status,platform.health);
+  else if(route==='/imports')content=importsView(status,platform.health,platform.sync);
   else if(route==='/orders')content=ordersView(orders);
   else if(route==='/operations')content=operationsView(operations);
   else if(route==='/checkout'){
@@ -87,8 +88,8 @@ export function portalPage(route:string,session:ClientSession|undefined,state:Po
       content+=accepted+`<section class="card" id="status" tabindex="-1"><h2>4. Import and quarantine status</h2><p class="muted">Pending: queued or retrying. Running: worker lease active. Succeeded: activation committed. Dead: retries exhausted.</p>${status?.jobs.length?status.jobs.map(job=>`<article><div class="split"><span class="mono">${escape(job.id)}</span><strong>${escape(job.state)}</strong></div><p>Attempts ${escape(job.attempts)}${job.error_code?` · ${escape(job.error_code)}`:''}</p></article>`).join(''):'<p>No import jobs yet.</p>'}${status?.quarantine.length?`<h3>Quarantined records</h3><ul>${status.quarantine.map(row=>`<li>${escape(row.source_id)} · ${escape(row.reason)} · import ${escape(row.import_id)}</li>`).join('')}</ul>`:'<p>No retained quarantine entries.</p>'}</section>`;
     }
     if(route==='/catalog'&&platform.connect){
-      const {answers,requests,file,adapter}=platform.connect,connected=manual||source.state!=='not_configured';
-      content+=connectView(answers,connected)+(adapter?adapterView(adapter,source.state==='connected',csrf):'')+fileView(file,csrf)+(platform.push?pushView(platform.push,csrf):'')+onboardingFormView(requests,answers.system,csrf);
+      const {answers,requests,file,feed,adapter}=platform.connect,connected=manual||source.state!=='not_configured';
+      content+=connectView(answers,connected)+(adapter?adapterView(adapter,source.state==='connected',csrf):'')+fileView(file,csrf)+(feed?feedView(feed,csrf):'')+(platform.push?pushView(platform.push,csrf):'')+onboardingFormView(requests,answers.system,csrf);
     }
   }
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(active)} · ShowMeOut</title><style>
@@ -123,7 +124,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}caption{text-align:left
 article{border-top:1px solid var(--line);padding:12px 0}.channel{border-top:1px solid var(--line)}.refresh{font-size:13px;white-space:nowrap}form{margin-top:16px}li{overflow-wrap:anywhere}
 @media(max-width:900px){main{padding:28px 22px}.shell{grid-template-columns:190px 1fr}.fields{grid-template-columns:repeat(2,minmax(0,1fr))}aside{padding:25px 10px}.heading{align-items:flex-start;flex-direction:column}}
 @media(max-width:600px){.shell{display:block}aside{padding:16px}.brand{font-size:20px;padding-left:0}.subtitle{margin-bottom:12px;padding-left:0}nav{grid-template-columns:1fr 1fr;gap:4px}nav a{font-size:13px;padding:8px}.account{margin-top:12px;padding:10px 0 0;display:flex;align-items:center;justify-content:space-between;gap:10px}.account form,.account button{margin:0}main{padding:24px 14px}h1{font-size:26px}.card{padding:18px}.fields{grid-template-columns:1fr}.steps{gap:8px;font-size:11px}.split{flex-wrap:wrap}.channel .muted,.channel details{margin-left:0}th,td{padding:7px}button{min-height:44px}}
-</style></head><body><a class="skip" href="#content">Skip to content</a><div class="shell"><aside><div class="brand">ShowMeOut<span style="color:#8ac6a0">.</span></div><div class="subtitle">${route==='/signed-out'?'PORTAL':superAdmin?'SUPER ADMIN':platform.shop?'SHOP ADMIN · '+escape(platform.shop):'RETAILER ADMIN'}</div>${route==='/signed-out'?'':`<nav aria-label="Workspace">${(superAdmin?platformNav:platform.shop?shopNav:retailerNav).map(([url,label])=>`<a href="${url}" ${url===route?'aria-current="page"':''}>${label}</a>`).join('')}</nav>`}${session?`<div class="account"><span>${escape(session.account)}</span><form method="post" action="/logout">${csrf}<button>Sign out</button></form></div>`:''}</aside><main id="content" tabindex="-1">${content}</main></div></body></html>`;
+</style></head><body><a class="skip" href="#content">Skip to content</a><div class="shell"><aside><div class="brand">ShowMeOut<span style="color:#8ac6a0">.</span></div><div class="subtitle">${route==='/signed-out'?'PORTAL':superAdmin?'SUPER ADMIN':platform.shop?'SHOP ADMIN · '+escape(platform.shop):'RETAILER ADMIN'}</div>${route==='/signed-out'?'':`<nav aria-label="Workspace">${(superAdmin?platformNav:platform.shop?shopNav:retailerNav).map(([url,label])=>`<a href="${url}" ${url===route?'aria-current="page"':''}>${label}</a>`).join('')}</nav>`}${session?`<div class="account"><span>${escape(session.account)}</span><form method="post" action="/logout">${csrf}<button>Sign out</button></form></div>`:''}</aside><main id="content" tabindex="-1">${alertBanner(platform.health)}${content}</main></div></body></html>`;
 }
 
 function salesView(sales?:Sales){

@@ -109,17 +109,27 @@ export function mapFileRow(headers:string[],cells:string[],map:FileColumns):{id?
     ton_kho:ton_kho??'tam_het' as const,url:value('url'),anh:value('anh'),
     ...(value('ten_san_pham')?{ten_san_pham:value('ten_san_pham')}:{}),...(value('danh_muc')?{danh_muc:value('danh_muc')}:{}),
     ...(Object.keys(options).length?{thuoc_tinh:options}:{})};
+  return checked(row,found.success?found.data:undefined,errors);
+}
+// A row of a JSON feed already uses the contract's own fields (docs/RETAILER_CONTRACT.md). Its revision is not used: the feed is dated as a whole.
+export function mapJsonRow(input:unknown):ReturnType<typeof mapFileRow>{
+  const row=input&&typeof input==='object'&&!Array.isArray(input)?input as Record<string,unknown>:{};
+  const found=SourceItemSchema.shape.ma_bien_the.safeParse(row.ma_bien_the);
+  return checked(row,found.success?found.data:undefined,[...required,'tien_te'].filter(field=>row[field]===undefined).map(field=>({field,code:'missing_value'})));
+}
+function checked(row:Record<string,unknown>,id:string|undefined,errors:{field:string;code:string}[]):ReturnType<typeof mapFileRow>{
   const parsed=SourceItemSchema.safeParse({...row,revision:0});
   if(!parsed.success)for(const issue of parsed.error.issues){
     const field=String(issue.path.at(-1)??'');
     if(!errors.some(e=>e.field===field))errors.push({field,code:'invalid_value'});
   }else try{mapItem(parsed.data)}catch{
     // The schema accepts http links. Only HTTPS without credentials can be shown to shoppers.
-    for(const field of ['url','anh'] as const){const u=URL.parse(row[field]);if(u?.protocol!=='https:'||u.username||u.password)errors.push({field,code:'https_required'})}
+    for(const field of ['url','anh'] as const){const u=URL.parse(parsed.data[field]);if(u?.protocol!=='https:'||u.username||u.password)errors.push({field,code:'https_required'})}
+    if(wholeVnd(parsed.data.gia_ban)!==parsed.data.gia_ban)errors.push({field:'gia_ban',code:'invalid_price'});
     if(!errors.length)errors.push({field:'',code:'invalid_value'});
   }
   const {revision:_,...item}=parsed.success?parsed.data:{revision:0} as SourceItem;
-  return {...(found.success?{id:found.data}:{}),...(errors.length?{}:{item:item as FileRow}),errors};
+  return {...(id!==undefined?{id}:{}),...(errors.length?{}:{item:item as FileRow}),errors};
 }
 
 // A cell that a spreadsheet would run as a formula is prefixed, then quoted as usual.

@@ -3,15 +3,16 @@ import type {FastifyInstance,FastifyRequest} from 'fastify';
 import type {Pool,PoolClient} from 'pg';
 import {z} from 'zod';
 import {defaultMapping,mapItem,observationSchema,type CatalogItem,type Scope} from '../../packages/contracts/catalog.ts';
-import {FileColumnsSchema,fileLimits,mapFileRow,parseCsv,templateColumns,type FileColumns,type FileError,type FileRow} from '../../packages/contracts/catalog-file.ts';
+import {FileColumnsSchema,fileLimits,mapFileRow,mapJsonRow,parseCsv,templateColumns,type FileColumns,type FileError,type FileRow} from '../../packages/contracts/catalog-file.ts';
 import {AppError} from '../../packages/contracts/errors.ts';
 import {scoped} from './db.ts';
-import {sourceAudit} from './catalog-sources.ts';
+import {reading,sourceAudit} from './catalog-sources.ts';
 import {lockedCatalog,pin,queueApproval,stable,validateApproval} from './source-approval.ts';
-import {shopOfferId,shopSourcePrefix,type CompleteSnapshot} from './catalog.ts';
+import {shopOfferId,shopSourcePrefix,type CompleteSnapshot,type FeedState} from './catalog.ts';
 import {manualSource} from './ingest.ts';
 import {missingBaseline} from '../worker/staged.ts';
 import {standardMapping} from './ingest-admin.ts';
+import {logRefused,ROW_ERRORS} from './sync-runs.ts';
 
 const digest=(value:unknown)=>createHash('sha256').update(stable(value)).digest('hex');
 const EXAMPLES=50;
@@ -38,8 +39,11 @@ export async function compareFile(db:PoolClient,locked:Locked,s:Staged){
   const prefix=shopSourcePrefix(shop.id),full=s.mode==='full_snapshot';
   const current=new Map((await db.query('SELECT source_id,item,tombstone_revision FROM variants WHERE starts_with(source_id,$1)',[prefix])).rows
     .map(row=>[row.source_id.slice(prefix.length) as string,row as {item:CatalogItem;tombstone_revision:string|null}]));
-  const raw=(await db.query('SELECT rows FROM ingest_parts WHERE snapshot_id=$1 ORDER BY n',[s.id])).rows.flatMap(part=>part.rows as [number,...string[]][]);
-  const errors:FileError[]=[...s.file.errors],mapped=raw.map(([row,...cells])=>({row,...mapFileRow(s.file.headers,cells,columns)}));
+  // A scheduled feed brings its rows along. An upload, and the first preview of a feed, were stored.
+  const raw=(s.rows??(await db.query('SELECT rows FROM ingest_parts WHERE snapshot_id=$1 ORDER BY n',[s.id])).rows.flatMap(part=>part.rows)) as [number,...string[]][];
+  const errors:FileError[]=[...s.file.errors],mapped=raw.map(([row,...cells])=>({row,...(s.file.format==='json'?mapJsonRow(cells[0]):mapFileRow(s.file.headers,cells,columns))}));
+  // What the file itself says, whatever the catalog makes of it.
+  const rows=digest([mapped.map(m=>stable(m.item??{id:m.id??null})).sort(),s.file.errors.length]);
   const times=new Map<string,number>();
   for(const {id} of mapped)if(id)times.set(id,(times.get(id)??0)+1);
   const items=new Map<string,FileRow|{ma_bien_the:string}>(),invalid=new Set<string>();
@@ -72,7 +76,7 @@ export async function compareFile(db:PoolClient,locked:Locked,s:Staged){
   const valid=items.size-invalid.size;
   const content=digest([s.mode,[...items.values()].sort((a,b)=>a.ma_bien_the<b.ma_bien_the?-1:1)]);
   const accepted=(await db.query(`SELECT p.content_hash,p.observed_at FROM ingest_snapshots p JOIN catalog_sources c ON c.id=p.source_id
-    WHERE c.seller_id=$1 AND p.origin='file_upload' AND p.state='active' ORDER BY p.terminal_at DESC`,[shop.id])).rows;
+    WHERE c.seller_id=$1 AND p.origin IN ('file_upload','file_feed') AND p.state='active' ORDER BY p.terminal_at DESC`,[shop.id])).rows;
   const repeats=accepted.filter(row=>row.content_hash===content);
   const last=[catalog.last_observed_at,source.last_observed_at,catalog.last_reported_at,source.last_reported_at].filter(Boolean).map(Number);
   const blockers:string[]=[];
@@ -80,41 +84,69 @@ export async function compareFile(db:PoolClient,locked:Locked,s:Staged){
   // Their variants cannot be named, so a replacement could remove one of them by mistake.
   if(full&&unidentified)blockers.push('unidentified_rows');
   if(live.length-removed.length+groups.new.length>fileLimits.rows)blockers.push('catalog_too_large');
-  if(s.observed_at&&last.some(time=>s.observed_at.getTime()<=time))blockers.push('older_observation');
+  if(s.observed_at&&last.some(time=>source.kind==='file_upload'?s.observed_at.getTime()<=time:s.observed_at.getTime()<time))blockers.push('older_observation');
   if(!s.observed_at&&repeats.length)blockers.push('undated_replay');
   if(!full&&await missingBaseline(db,source.id))blockers.push('full_baseline_required');
-  if(incumbent&&incumbent.id!==source.id){
+  // Only a whole uploaded file can be compared and switched to by a super admin.
+  if(incumbent&&incumbent.id!==source.id&&source.kind==='file_feed')blockers.push('replacement_required');
+  else if(incumbent&&incumbent.id!==source.id){
     if(!full)blockers.push('full_file_required_to_replace');
     if(invalidRows)blockers.push('invalid_replacement');
   }
   // The shop must say that an identical file really is a new export. The system cannot check that.
   // Any accepted file counts, not only the last one: an old price list sent again is still old.
-  const repeated=s.observed_at&&repeats[0]?{observedAt:repeats[0].observed_at?.toISOString()??null}:null;
+  const repeated=source.kind==='file_upload'&&s.observed_at&&repeats[0]?{observedAt:repeats[0].observed_at?.toISOString()??null}:null;
   const binding=digest([shop.id,s.id,s.mode,s.observed_at,columns,source.id,source.config_version,catalog.generation,incumbent?.id,content,
     groups.new.map(e=>e.id),groups.updated.map(e=>e.id),removals,blockers,repeated]);
-  return {items:[...items.values()],content,binding,removals,errors:errors.sort((a,b)=>a.row-b.row),blockers,repeated,
+  errors.sort((a,b)=>a.row-b.row);
+  const ids=new Map(mapped.map(m=>[m.row,m.id]));
+  return {items:[...items.values()],rows,content,binding,removals,errors,
+    // For the import history, which is read long after the file is gone.
+    rowErrors:errors.slice(0,ROW_ERRORS).map(e=>{const id=ids.get(e.row);return id===undefined?e:{...e,id}}),blockers,repeated,
     counts:{rows:s.total,valid,existing:groups.updated.length+groups.unchanged.length,new:groups.new.length,updated:groups.updated.length,
       unchanged:groups.unchanged.length,removed:removals.length,invalid:invalidRows},
     examples:{new:groups.new.slice(0,EXAMPLES),updated:groups.updated.slice(0,EXAMPLES),unchanged:groups.unchanged.slice(0,EXAMPLES),
       removed:removed.slice(0,EXAMPLES).map(([id,row])=>({id,title:row.item.title.slice(0,80),price:row.item.priceMinor}))}};
 }
-export function fileSnapshot(s:Staged,items:Awaited<ReturnType<typeof compareFile>>['items'],revision:number):CompleteSnapshot{
-  const data={family:'manual' as const,complete:true as const,total:items.length,revision,receivedAt:s.created_at.toISOString() as string,
+export function fileSnapshot(s:Staged,items:Awaited<ReturnType<typeof compareFile>>['items'],revision:number,feed?:FeedState):CompleteSnapshot{
+  const data={family:'manual' as const,...(feed?{feed}:{}),complete:true as const,total:items.length,revision,receivedAt:s.created_at.toISOString() as string,
     ...(s.observed_at?{observedAt:s.observed_at.toISOString() as string}:{}),items:items.map(item=>({...item,revision}))};
   return s.mode==='partial'?{...data,mode:'delta',tombstones:[]}:{...data,mode:'full_snapshot'};
 }
 
+const approved=async(db:PoolClient,source:Staged)=>(await db.query('SELECT id FROM mappings WHERE source_id=$1 AND seller_id=$2 AND definition=$3::jsonb ORDER BY approved_at DESC LIMIT 1',
+  [source.id,source.seller_id,defaultMapping])).rows[0]?.id as string|undefined;
+const event=(actor:string,action:string,extra:object={})=>JSON.stringify({action,at:new Date().toISOString(),actor:createHash('sha256').update(actor).digest('hex'),...extra});
+export async function describeFile(db:PoolClient,s:Staged){
+  const source=(await db.query('SELECT * FROM catalog_sources WHERE id=$1',[s.source_id])).rows[0] as Staged;
+  return {id:s.id,state:s.state,outcomeCode:s.outcome_code,mode:s.mode,exportedAt:s.observed_at,uploadedAt:s.created_at,total:s.total,
+    headers:s.file.headers,columns:columnsFor(source.config.fileColumns,s.file.headers)??null,errorCount:s.file.errors.length,errors:s.file.errors.slice(0,EXAMPLES),
+    mappingApproved:!!await approved(db,source),fixedColumns:s.file.format==='json'};
+}
+// A confirmed file is bound to the catalog it was compared with. Finish it before starting another.
+async function idle(db:PoolClient,sourceId:string){
+  if((await db.query("SELECT FROM ingest_snapshots WHERE source_id=$1 AND state IN ('queued','blocked')",[sourceId])).rowCount)
+    throw new AppError('import_in_progress',409);
+}
+// Keeps a file that was read but not yet confirmed, in place of an earlier one. The caller holds the shop lock.
+export async function stageFile(db:PoolClient,scope:Scope,source:Staged,f:{origin:'file_upload'|'file_feed';mode:string;observed:Date|null;total:number;rows:unknown[][];hash:string;
+  file:object;actor:string;receivedAt?:Date}){
+  await idle(db,source.id);
+  await logRefused(db,(await db.query(`UPDATE ingest_snapshots SET state='rejected',outcome_code='replaced_by_upload',terminal_at=now()
+    WHERE source_id=$1 AND origin=$2 AND state IN ('staged','previewed','confirmed') RETURNING id`,[source.id,f.origin])).rows.map(r=>r.id));
+  const s=(await db.query(`INSERT INTO ingest_snapshots(tenant_id,environment,source_id,source_config_version,origin,idempotency_key,request_hash,
+    mode,observed_at,total,state,file,history,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'staged',$11,$12,coalesce($13,clock_timestamp())) RETURNING *`,
+    [scope.tenant,scope.environment,source.id,source.config_version,f.origin,randomUUID(),f.hash,f.mode,f.observed,f.total,
+      JSON.stringify(f.file),'['+event(f.actor,f.origin==='file_feed'?'fetch':'upload',{exportTime:f.observed?'declared':'unknown'})+']',f.receivedAt])).rows[0] as Staged;
+  for(let n=0;n*1000<f.rows.length;n++){
+    const rows=JSON.stringify(f.rows.slice(n*1000,(n+1)*1000));
+    await db.query('INSERT INTO ingest_parts VALUES($1,$2,$3,$4,$5,$6)',[scope.tenant,scope.environment,s.id,n+1,createHash('sha256').update(rows).digest('hex'),rows]);
+  }
+  return s;
+}
+
 export function registerCatalogFile(app:FastifyInstance,pool:Pool,scope:Scope,operator:(r:FastifyRequest)=>{seller:string;actor:string}){
   const path='/admin/catalog-file';
-  const describe=(s:Staged,source:Staged,mapping:boolean)=>{
-    const columns=columnsFor(source.config.fileColumns,s.file.headers);
-    return {id:s.id,state:s.state,outcomeCode:s.outcome_code,mode:s.mode,exportedAt:s.observed_at,uploadedAt:s.created_at,total:s.total,
-      headers:s.file.headers,columns:columns??null,errorCount:s.file.errors.length,errors:s.file.errors.slice(0,EXAMPLES),mappingApproved:mapping};
-  };
-  const approved=async(db:PoolClient,source:Staged)=>(await db.query('SELECT id FROM mappings WHERE source_id=$1 AND seller_id=$2 AND definition=$3::jsonb ORDER BY approved_at DESC LIMIT 1',
-    [source.id,source.seller_id,defaultMapping])).rows[0]?.id as string|undefined;
-  const event=(actor:string,action:string,extra:object={})=>JSON.stringify({action,at:new Date().toISOString(),actor:createHash('sha256').update(actor).digest('hex'),...extra});
-
   app.addContentTypeParser('text/csv',{parseAs:'buffer'},(_req,body,done)=>done(null,body));
   // The Portal's outbound client speaks JSON only, so the same text is also accepted as one JSON string. Escaping can double its size.
   app.post(path,{bodyLimit:2*fileLimits.bytes+2},async(req,reply)=>{
@@ -128,40 +160,25 @@ export function registerCatalogFile(app:FastifyInstance,pool:Pool,scope:Scope,op
     const file=parseCsv(req.body),hash=createHash('sha256').update(req.body).digest('hex');
     return scoped(pool,scope,async db=>{
       const source=await manualSource(db,scope,seller,'file_upload',actor);
-      await idle(db,source.id);
-      await db.query(`UPDATE ingest_snapshots SET state='rejected',outcome_code='replaced_by_upload',terminal_at=now()
-        WHERE source_id=$1 AND origin='file_upload' AND state IN ('staged','previewed','confirmed')`,[source.id]);
-      const s=(await db.query(`INSERT INTO ingest_snapshots(tenant_id,environment,source_id,source_config_version,origin,idempotency_key,request_hash,
-        mode,observed_at,total,state,file,history) VALUES($1,$2,$3,$4,'file_upload',$5,$6,$7,$8,$9,'staged',$10,$11) RETURNING *`,
-        [scope.tenant,scope.environment,source.id,source.config_version,randomUUID(),hash,mode,observed,file.rows.length+file.errors.length,
-          JSON.stringify({headers:file.headers,errors:file.errors}),'['+event(actor,'upload',{exportTime:observed?'declared':'unknown'})+']'])).rows[0];
-      for(let n=0;n*1000<file.rows.length;n++){
-        const rows=JSON.stringify(file.rows.slice(n*1000,(n+1)*1000).map(r=>[r.row,...r.cells]));
-        await db.query('INSERT INTO ingest_parts VALUES($1,$2,$3,$4,$5,$6)',[scope.tenant,scope.environment,s.id,n+1,createHash('sha256').update(rows).digest('hex'),rows]);
-      }
+      const s=await stageFile(db,scope,source,{origin:'file_upload',mode,observed,total:file.rows.length+file.errors.length,rows:file.rows.map(r=>[r.row,...r.cells]),hash,
+        file:{headers:file.headers,errors:file.errors},actor});
       reply.code(201);
-      return describe(s,source,!!await approved(db,source));
+      return describeFile(db,s);
     });
   });
-  // A confirmed file is bound to the catalog it was compared with. Finish it before starting another.
-  async function idle(db:PoolClient,sourceId:string){
-    if((await db.query("SELECT FROM ingest_snapshots WHERE source_id=$1 AND state IN ('queued','blocked')",[sourceId])).rowCount)
-      throw new AppError('import_in_progress',409);
-  }
   app.get(path,async req=>scoped(pool,scope,async db=>{
     const {seller}=operator(req);
     const s=(await db.query(`SELECT s.* FROM ingest_snapshots s JOIN catalog_sources c ON c.id=s.source_id
       WHERE c.seller_id=$1 AND s.origin='file_upload' ORDER BY s.created_at DESC LIMIT 1`,[seller])).rows[0];
     if(!s)return {file:null};
-    const source=(await db.query('SELECT * FROM catalog_sources WHERE id=$1',[s.source_id])).rows[0];
-    return {file:describe(s,source,!!await approved(db,source))};
+    return {file:await describeFile(db,s)};
   }));
 
   async function open(db:PoolClient,req:FastifyRequest,states=['staged','previewed']){
     const {seller,actor}=operator(req);
     const {id}=z.object({id:z.uuid()}).parse(req.params);
     const found=(await db.query(`SELECT s.source_id FROM ingest_snapshots s JOIN catalog_sources c ON c.id=s.source_id
-      WHERE s.id=$1 AND c.seller_id=$2 AND s.origin='file_upload'`,[id,seller])).rows[0];
+      WHERE s.id=$1 AND c.seller_id=$2 AND s.origin IN ('file_upload','file_feed')`,[id,seller])).rows[0];
     if(!found)throw new AppError('file_not_found',404);
     const locked=await lockedCatalog(db,scope,seller,found.source_id);
     const s=(await db.query('SELECT *,expires_at<=now() AS expired FROM ingest_snapshots WHERE id=$1 FOR UPDATE',[id])).rows[0] as Staged;
@@ -199,7 +216,7 @@ export function registerCatalogFile(app:FastifyInstance,pool:Pool,scope:Scope,op
     const {items:_,...result}=await compareFile(db,locked,s);
     const id=s.state==='previewed'&&s.preview?.binding===result.binding?s.preview.id as string:randomUUID();
     await db.query("UPDATE ingest_snapshots SET state='previewed',content_hash=$2,preview=$3 WHERE id=$1",[s.id,result.content,
-      JSON.stringify({id,binding:result.binding,removals:result.removals,errors:result.errors})]);
+      JSON.stringify({id,binding:result.binding,removals:result.removals,errors:result.errors,rowErrors:result.rowErrors})]);
     return {previewId:id,mode:s.mode,exportedAt:s.observed_at,counts:result.counts,examples:result.examples,errors:result.errors.slice(0,EXAMPLES),
       errorCount:result.errors.length,blockers:result.blockers,repeated:result.repeated,replaces:!!locked.incumbent&&locked.incumbent.id!==locked.source.id};
   }));
@@ -209,7 +226,7 @@ export function registerCatalogFile(app:FastifyInstance,pool:Pool,scope:Scope,op
     const {id}=z.object({id:z.uuid()}).parse(req.params);
     const {list}=z.strictObject({list:z.enum(['errors','removals'])}).parse(req.query);
     const row=(await db.query(`SELECT s.preview->'id' AS preview,s.preview->$3 AS list FROM ingest_snapshots s JOIN catalog_sources c ON c.id=s.source_id
-      WHERE s.id=$1 AND c.seller_id=$2 AND s.origin='file_upload'`,[id,seller,list])).rows[0];
+      WHERE s.id=$1 AND c.seller_id=$2 AND s.origin IN ('file_upload','file_feed')`,[id,seller,list])).rows[0];
     if(!row)throw new AppError('file_not_found',404);
     if(!row.list)throw new AppError('preview_required',409);
     return {previewId:row.preview,rows:row.list};
@@ -234,7 +251,7 @@ export function registerCatalogFile(app:FastifyInstance,pool:Pool,scope:Scope,op
     const replaces=!!incumbent&&incumbent.id!==source.id,state=replaces?'confirmed':'queued';
     if(!replaces){
       const approval=pin(scope,seller,{id:s.id,sourceId:source.id,version:source.config_version,mappingId,generation:catalog.generation,actor,
-        mode:incumbent?'update':'first',snapshot:fileSnapshot(s,result.items,revision),incumbent:incumbent?.id??null,
+        mode:incumbent?'update':'first',snapshot:fileSnapshot(s,result.items,revision,s.file.feed&&{...s.file.feed,rows:result.rows,observedAt:s.observed_at?.toISOString()??null,reading:reading(source.config)}),incumbent:incumbent?.id??null,
         incumbentVersion:incumbent?.config_version??null,removals:result.removals});
       validateApproval(scope,locked,approval);
       await queueApproval(db,scope,seller,approval);

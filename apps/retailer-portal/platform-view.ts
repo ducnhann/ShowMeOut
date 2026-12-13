@@ -1,7 +1,9 @@
 import type { z } from 'zod';
 import type { AuditSchema, PlatformProductsSchema, PlatformSellersSchema, QualitySchema } from '../../apps/api/platform-admin.ts';
 import type { ShopListSchema } from '../../apps/api/shops.ts';
-import {healthView} from './imports-view.ts';
+import {healthNames,healthView} from './imports-view.ts';
+import {healthStates} from '../api/catalog-sources.ts';
+import type {SyncHealth} from '../api/sync-runs.ts';
 import { systemCategories, systemTaxonomy } from '../../packages/contracts/system-taxonomy.ts';
 
 // Pages of the ShowMeOut super admin: the platform's administrator. They decide which shops and products shoppers may see and
@@ -44,7 +46,7 @@ function registrationsView(data: ShopList | undefined, csrf: string, error?: str
     (decided.length ? `<details><summary>Rejected (${decided.length})</summary>${table(decided.map(shop => row(shop, false)).join(''), 'Rejected registrations')}</details>` : '') + '</section>';
 }
 
-export function sellersView(data: PlatformSellers | undefined, csrf: string, shops?: ShopList, error?: string) {
+export function sellersView(data: PlatformSellers | undefined, csrf: string, shops?: ShopList, error?: string, sync?: {status:string;list?:SyncHealth}) {
   const top = heading('ShowMeOut platform', 'Retailers', 'Suspend, lock or reactivate a shop. A suspended or locked shop disappears from search on every channel; its catalog is kept and comes back when you reactivate it.', '/platform');
   if (!data) return top + registrationsView(shops, csrf, error) + unavailable('Retailers');
   // One reason, then the decision: each button submits its own state.
@@ -57,9 +59,10 @@ export function sellersView(data: PlatformSellers | undefined, csrf: string, sho
     `${seller.reason ? `<p class="muted">${escape(seller.reason)} · ${utc(seller.changedAt)}</p>` : ''}</td><td class="row-actions stack">` +
     (seller.state === 'active' ? decide(seller.id, [['suspended', 'Suspend', 'danger'], ['locked', 'Lock', 'danger']]) : decide(seller.id, [['active', 'Reactivate', 'primary']])) +
     '</td></tr>').join('');
-  const active=shops?.shops.filter(s=>s.health)??[];
-  const health=active.length?`<section class="card" id="source-health"><h2>Catalog sync</h2><div class="table-scroll"><table><thead><tr><th>Shop</th><th>Source and offers</th></tr></thead><tbody>${active.map(s=>
-    `<tr><th scope="row">${escape(s.name)}<br><span class="mono">${escape(s.sellerId)}</span></th><td>${healthView(s.health!)}</td></tr>`).join('')}</tbody></table></div></section>`:'';
+  const listed=sync?.list?.shops??[],chosen=sync?.status??'';
+  const health=`<section class="card" id="source-health"><h2>Catalog sync</h2><form class="window-form" method="get" action="/platform#source-health"><label>State<select name="sync"><option value="">All</option>${healthStates.map(s=>`<option value="${s}" ${s===chosen?'selected':''}>${healthNames[s]}</option>`).join('')}</select></label><button>Show</button></form>${
+    !sync?.list?'<p role="status">Sync health is unavailable. Refresh this page.</p>':!listed.length?'<p role="status">No shop is in this state.</p>':`<div class="table-scroll"><table><caption>Oldest data first</caption><thead><tr><th>Shop</th><th>Source and offers</th></tr></thead><tbody>${listed.map(s=>
+    `<tr><th scope="row">${escape(s.name)}<br><span class="mono">${escape(s.sellerId)}</span></th><td>${healthView(s.health)}</td></tr>`).join('')}</tbody></table></div>`}</section>`;
   return top + registrationsView(shops, csrf, error) + health + `<section class="card" id="retailers"><div class="split"><h2>Shops on the platform</h2><span class="badge">${data.sellers.filter(seller => seller.state !== 'active').length} not active</span></div>` +
     (data.sellers.length ? `<div class="table-scroll"><table class="wide"><caption>Every shop in the accepted catalog</caption><thead><tr><th>Shop</th><th>Catalog</th><th>State</th><th>Action</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p role="status">No shop has products yet.</p>') +
     '<p class="muted">Suspend: temporary (overdue, complaint under review). Lock: serious violation. Accounts of retailer staff are approved or revoked under Portal access.</p></section>';

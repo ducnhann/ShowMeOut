@@ -52,7 +52,7 @@ test('new shop previews, verifies, imports, passes moderation and refreshes with
   assert.deepEqual(paused.offers,{total:2,commercialFresh:1,commercialStale:1,descriptiveExpired:1});
   const list=await call(boss,'platform/shops');
   assert.deepEqual(list.shops[0].health,paused);
-  for(const html of [importsView(undefined,paused),sellersView(await call(boss,'platform/sellers'),'csrf',list)]){
+  for(const html of [importsView(undefined,paused),sellersView(await call(boss,'platform/sellers'),'csrf',list,undefined,{status:'',list:await call(boss,'platform/sync-health')})]){
     assert.match(html,/Retailer adapter.*paused/);
     assert.match(html,/1 stale prices/);
   }

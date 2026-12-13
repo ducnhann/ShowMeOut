@@ -7,6 +7,7 @@ import {AppError} from '../../packages/contracts/errors.ts';
 import {briefLocks,scoped} from './db.ts';
 import {openSecret,sealSecret,type SecretsKey} from './source-secrets.ts';
 import type {CatalogSource} from './retailer.ts';
+import {stable} from './source-approval.ts';
 
 const url = (file:boolean)=>z.string().max(2048).transform((raw,ctx)=>{
   const u=URL.parse(raw);
@@ -26,7 +27,9 @@ const base={
 };
 export const SourceInput=z.discriminatedUnion('kind',[
   z.strictObject({...base,kind:z.literal('retailer_rest'),config:z.strictObject({origin:url(false)}),secret:z.strictObject({token}).optional()}),
-  z.strictObject({...base,kind:z.literal('file_feed'),config:z.strictObject({...manual,...fileColumns,url:url(true)}),secret:z.strictObject({authorization:z.string().min(1).max(4096).regex(/^[ -~]+$/)}).optional()}),
+  z.strictObject({...base,kind:z.literal('file_feed'),config:z.strictObject({...manual,...fileColumns,url:url(true),mode:z.enum(['partial','full_snapshot']).default('partial'),
+    // The CSV column that holds the export time, the same in every row. exporterSetsLastModified is the super admin's statement about a checked exporter.
+    observedColumn:z.string().trim().min(1).max(200).optional(),exporterSetsLastModified:z.literal(true).optional()}),secret:z.strictObject({authorization:z.string().min(1).max(4096).regex(/^[ -~]+$/)}).optional()}),
   z.strictObject({...base,kind:z.literal('kiotviet'),config:z.strictObject({retailer:z.string().regex(/^[\w-]{1,100}$/)}),secret:z.strictObject({clientId:token,clientSecret:token}).optional()}),
   z.strictObject({...base,kind:z.literal('push_api'),config:z.strictObject(manual)}),
   z.strictObject({...base,kind:z.literal('file_upload'),config:z.strictObject({...manual,...fileColumns})})
@@ -53,6 +56,8 @@ function identity(input:Pick<SourceInput,'kind'|'config'>){
   const c=input.config;
   return 'origin' in c?c.origin:'url' in c?c.url:'retailer' in c?c.retailer:undefined;
 }
+// How a feed's file is understood. Its address, its schedule and its credential are not part of that.
+export const reading=(config:object)=>{const {url:_,descriptiveDays:__,...rest}=config as Record<string,unknown>;return stable(rest)};
 export const aad=(s:Scope,id:string)=>[s.tenant,s.environment,id].join('|');
 export async function sourceAudit(db:PoolClient,scope:Scope,source:Pick<CatalogSourceRecord,'id'|'sellerId'|'state'>,actor:string,action:string){
   await db.query(`INSERT INTO platform_events(tenant_id,environment,kind,target,state,reason,actor_hash)
@@ -117,20 +122,28 @@ export function registryResolver(pool:Pool,scope:Scope,keys:SecretsKey,demos:Rec
       return write(db,seller,raw,actor,id,expected);
     });
   }
-  // The shop's own first adapter. Everything is decided under the shop lock, where no import can make a source active.
-  async function connectAdapter(seller:string,raw:unknown,actor:string){
+  // The shop's own first adapter or feed. Everything is decided under the shop lock, where no import can make a source active.
+  async function connectFirst(seller:string,raw:unknown,actor:string){
     const input=SourceInput.parse(raw);
     return scoped(pool,scope,async db=>{
       await lockShop(db,scope,seller);
       const rows=(await db.query<CatalogSourceRecord&{changed:Date}>(`SELECT ${columns},updated_at AS changed FROM catalog_sources WHERE seller_id=$1
-        AND (authoritative OR state='draft' AND kind='retailer_rest') ORDER BY id FOR UPDATE`,[seller])).rows;
-      if(rows.some(s=>s.authoritative))throw new AppError('replacement_required',409);
+        AND (authoritative OR state='draft' AND kind IN ('retailer_rest','file_feed')) ORDER BY id FOR UPDATE`,[seller])).rows;
+      const own=rows.find(s=>s.authoritative);
+      // The feed in use keeps its address, and write() keeps how it is read. Its credential and its schedule may change.
+      if(own&&(input.kind!=='file_feed'||own.kind!=='file_feed'||identity(own)!==identity(input)))throw new AppError('replacement_required',409);
       // ShowMeOut's staff may have left several drafts of this address. The newest one that has a token is the one in use.
-      const same=rows.filter(s=>identity(s)===identity(input)).sort((a,b)=>Number(b.hasSecret)-Number(a.hasSecret)||b.changed.getTime()-a.changed.getTime())[0],secret='secret' in input&&input.secret;
+      const same=own??rows.filter(s=>s.kind===input.kind&&identity(s)===identity(input)).sort((a,b)=>Number(b.hasSecret)-Number(a.hasSecret)||b.changed.getTime()-a.changed.getTime())[0],secret='secret' in input&&input.secret;
       // Another address is another source. It never inherits the saved token.
-      if(!secret&&!same?.hasSecret)throw new AppError('source_credentials_missing');
+      if(input.kind==='retailer_rest'&&!secret&&!same?.hasSecret)throw new AppError('source_credentials_missing');
+      // Saved columns and a super admin's statement about the exporter stay with the address they were made for.
+      if(input.kind==='file_feed'&&same){
+        const {fileColumns,exporterSetsLastModified,descriptiveDays}=same.config as typeof input.config;
+        input.config={...(fileColumns?{fileColumns}:{}),...(exporterSetsLastModified?{exporterSetsLastModified}:{}),...(descriptiveDays?{descriptiveDays}:{}),...input.config};
+      }
       // An older draft may have no address at all, so it is switched off without reading its settings.
-      for(const old of rows)if(old!==same){
+      // Beside a feed in use, the other drafts are ShowMeOut's preparations for replacing it.
+      for(const old of own?[]:rows)if(old!==same){
         await db.query("UPDATE catalog_sources SET state='disabled',config_version=config_version+1,updated_at=now() WHERE id=$1",[old.id]);
         await sourceAudit(db,scope,{...old,state:'disabled'},actor,'update');
       }
@@ -145,6 +158,8 @@ export function registryResolver(pool:Pool,scope:Scope,keys:SecretsKey,demos:Rec
       if(prev && expected!==prev.configVersion)throw new AppError('source_superseded',409);
       if(prev && (prev.kind!==input.kind||identity(input)!==identity(prev)))throw new AppError('replacement_required',409);
       const state=input.state??prev?.state??'draft';
+      // How a running feed is read was confirmed on a preview. Another way of reading it needs its own.
+      if(prev?.authoritative&&input.kind==='file_feed'&&reading(prev.config)!==reading(input.config))throw new AppError('activation_required',409);
       if(state==='active' && (!prev?.authoritative||!prev.hasSecret && ['retailer_rest','kiotviet'].includes(input.kind)) ||
         prev?.authoritative && !['active','paused'].includes(state))throw new AppError('activation_required',409);
       const uuid=prev?.id??randomUUID(),refresh=interval(input,prev);
@@ -178,7 +193,7 @@ export function registryResolver(pool:Pool,scope:Scope,keys:SecretsKey,demos:Rec
     });
   }
   return {
-    getSource,resolveSource,seedDemo,connectAdapter,
+    getSource,resolveSource,seedDemo,connectFirst,
     incumbent:(seller:string)=>scoped(pool,scope,async db=>(await db.query<CatalogSourceRecord>(`SELECT ${columns} FROM catalog_sources WHERE seller_id=$1 AND authoritative`,[seller])).rows[0]),
     activeSource:(seller:string)=>getSource(seller,undefined,true),
     createSource:(seller:string,input:unknown,actor:string)=>save(seller,input,actor),
@@ -199,7 +214,15 @@ export function registryResolver(pool:Pool,scope:Scope,keys:SecretsKey,demos:Rec
 }
 export type Registry=ReturnType<typeof registryResolver>;
 
+export const healthStates=['never_synced','paused','failing','expired','stale','degraded','healthy'] as const;
+export type HealthState=typeof healthStates[number];
+// A change into one of these is worth interrupting someone for.
+export const alertStates:readonly HealthState[]=['failing','expired','stale'];
+const MANUAL_CADENCE=168*3600;
 export const SourceHealthSchema=z.strictObject({
+  // Whether reading works and what shoppers can see are separate questions. status answers with the more serious one first.
+  status:z.enum(healthStates).nullable(),failedAttempts:z.number().int().min(0).max(3),overdue:z.boolean(),
+  alert:z.strictObject({status:z.enum(healthStates),since:z.iso.datetime()}).nullable(),
   kind:z.enum(['retailer_rest','push_api','file_upload','file_feed','kiotviet']).nullable(),
   state:z.enum(['not_configured','draft','active','paused','disabled']),
   lastSuccessAt:z.iso.datetime().nullable(),lastObservedAt:z.iso.datetime().nullable(),
@@ -210,8 +233,12 @@ export type SourceHealth=z.infer<typeof SourceHealthSchema>;
 
 // One scoped query serves both the platform list and a single shop. Include hidden offers and exclude tombstones.
 export async function sourceHealth(db:PoolClient,sellers:string[]){
+  return new Map((await healthRows(db,sellers)).map(r=>[r.seller,r.health]));
+}
+export async function healthRows(db:PoolClient,sellers:string[]){
   const result=await db.query(`WITH chosen AS (
-      SELECT DISTINCT ON (seller_id) seller_id,kind,state,last_success_at,last_observed_at,last_error_code,next_run_at
+      SELECT DISTINCT ON (seller_id) seller_id,id,authoritative,kind,state,last_run_at,last_success_at,last_observed_at,last_error_code,next_run_at,
+        refresh_seconds,health_status,health_since
       FROM catalog_sources WHERE seller_id=ANY($1::text[])
       ORDER BY seller_id,authoritative DESC,(state='draft') DESC,updated_at DESC,id
     ), counts AS (
@@ -220,12 +247,27 @@ export async function sourceHealth(db:PoolClient,sellers:string[]){
         count(*) FILTER(WHERE descriptive_expires_at<=now())::int AS expired
       FROM variants WHERE tombstone_revision IS NULL AND starts_with(source_id,'shop:')
         AND split_part(source_id,':',2)=ANY($1::text[]) GROUP BY 1
-    ) SELECT s.seller_id,c.kind,c.state,c.last_success_at,c.last_observed_at,c.last_error_code,c.next_run_at,n.total,n.fresh,n.expired
+    ) SELECT s.seller_id,c.id,c.authoritative,c.kind,c.state,c.last_run_at,c.last_success_at,c.last_observed_at,c.last_error_code,c.next_run_at,
+      c.health_status,c.health_since,n.total,n.fresh,n.expired,f.failed,
+      c.state='active' AND coalesce(c.last_success_at,'-infinity')<now()-coalesce(2*c.refresh_seconds,$2)*interval '1 second' AS overdue
     FROM shops s LEFT JOIN chosen c USING(seller_id) LEFT JOIN counts n USING(seller_id)
-    WHERE s.seller_id=ANY($1::text[])`,[sellers]);
-  return new Map(result.rows.map(r=>[r.seller_id as string,SourceHealthSchema.parse({
+    -- Attempts in a row that failed, newest first, up to three. Work that another decision cancelled says nothing about the source,
+    -- and neither does a feed that returned to contents it had before.
+    LEFT JOIN LATERAL (SELECT coalesce(min(n) FILTER(WHERE NOT bad)-1,count(*))::int AS failed FROM (
+        SELECT row_number() OVER(ORDER BY r.started_at DESC,r.finished_at DESC) AS n,r.outcome IN ('failed','rejected') AS bad FROM sync_runs r
+        WHERE r.seller_id=c.seller_id AND r.source_id=c.id AND r.job_id IS NOT NULL
+          AND coalesce(r.error_code,'') NOT IN ('source_superseded','job_lease_lost','snapshot_out_of_order','undated_replay')
+        ORDER BY r.started_at DESC,r.finished_at DESC LIMIT 3) last) f ON true
+    WHERE s.seller_id=ANY($1::text[])`,[sellers,MANUAL_CADENCE]);
+  return result.rows.map(r=>{
+    const total=r.total??0,stale=total-(r.fresh??0),expired=r.expired??0;
+    const status:HealthState|null=!r.kind?null:['paused','disabled'].includes(r.state)?'paused':!r.last_run_at?'never_synced':r.failed>=3?'failing':
+      total&&expired===total?'expired':stale*2>total?'stale':stale||r.overdue||!r.last_success_at?'degraded':'healthy';
+    const alert=status&&alertStates.includes(status)&&r.health_status===status?{status,since:r.health_since.toISOString()}:null;
+    return {seller:r.seller_id as string,sourceId:r.id as string|null,watched:!!r.authoritative,status,stored:r.health_status as string|null,health:SourceHealthSchema.parse({
+    status,failedAttempts:r.failed??0,overdue:!!r.overdue&&!!r.last_run_at,alert,
     kind:r.kind,state:r.state??'not_configured',lastSuccessAt:r.last_success_at?.toISOString()??null,
     lastObservedAt:r.last_observed_at?.toISOString()??null,lastErrorCode:r.last_error_code,nextRunAt:r.next_run_at?.toISOString()??null,
-    offers:{total:r.total??0,commercialFresh:r.fresh??0,commercialStale:(r.total??0)-(r.fresh??0),descriptiveExpired:r.expired??0}
-  })]));
+    offers:{total,commercialFresh:r.fresh??0,commercialStale:stale,descriptiveExpired:expired}
+  })}});
 }

@@ -25,6 +25,17 @@ const missing=(items:unknown[],mapping:Mapping)=>{
   return items.length?Object.values(mapping.fields).filter(name=>name!==undefined&&!fields.has(name)):[];
 };
 const CHECKS_PER_MINUTE=6;
+// Each check reads the shop's own server, up to 100 pages or one whole file.
+export function checkLimit(){
+  const checks=new Map<string,number[]>();
+  return (seller:string)=>{
+    const now=Date.now();
+    for(const [shop,times] of checks)if(times.every(at=>at<=now-60000))checks.delete(shop);
+    const recent=(checks.get(seller)??[]).filter(at=>at>now-60000);
+    if(recent.length>=CHECKS_PER_MINUTE)throw new AppError('rate_limited',429);
+    checks.set(seller,[...recent,now]);
+  };
+}
 
 // A shop connects its own adapter for the first time. Replacing a source that is already in use stays with a super admin.
 export function registerShopSource(app:FastifyInstance,pool:Pool,scope:Scope,operator:(r:FastifyRequest)=>{seller:string;actor:string},registry?:Registry,read=readJson){
@@ -48,18 +59,10 @@ export function registerShopSource(app:FastifyInstance,pool:Pool,scope:Scope,ope
     const {seller,actor}=operator(request);
     const body=z.strictObject({kind:z.literal('retailer_rest'),origin:z.string().max(2048),token:z.string().max(4096).optional()}).parse(request.body);
     const input={kind:body.kind,config:{origin:body.origin},...(body.token?{secret:{token:body.token}}:{})};
-    return shown(await need().connectAdapter(seller,input,actor));
+    return shown(await need().connectFirst(seller,input,actor));
   });
 
-  // Each check reads the shop's own server, up to 100 pages.
-  const checks=new Map<string,number[]>();
-  function admit(seller:string){
-    const now=Date.now();
-    for(const [shop,times] of checks)if(times.every(at=>at<=now-60000))checks.delete(shop);
-    const recent=(checks.get(seller)??[]).filter(at=>at>now-60000);
-    if(recent.length>=CHECKS_PER_MINUTE)throw new AppError('rate_limited',429);
-    checks.set(seller,[...recent,now]);
-  }
+  const admit=checkLimit();
   for(const action of ['test','verify'] as const)app.post(path+'/'+action,async request=>{
     const {seller,actor}=operator(request);
     const {mapping}=z.strictObject({mapping:MappingSchema.optional()}).parse(request.body??{});

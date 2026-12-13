@@ -21,12 +21,15 @@ export const ADMIN_ROUTES: Record<string, Kind[]> = {
   // A shop's first adapter. Replacing a source in use is the super admin's.
   'GET /admin/catalog-source':['shop'], 'PUT /admin/catalog-source':['shop'],
   'POST /admin/catalog-source/test':['shop'], 'POST /admin/catalog-source/verify':['shop'],
+  'GET /admin/catalog-feed':['shop'], 'PUT /admin/catalog-feed':['shop'], 'POST /admin/catalog-feed/check':['shop'],
   'GET /admin/onboarding-requests':['shop'], 'POST /admin/onboarding-requests':['shop'],
   'GET /admin/platform/onboarding-requests':PLATFORM, 'PUT /admin/platform/onboarding-requests':PLATFORM,
   'GET /admin/catalog-file':['shop'], 'POST /admin/catalog-file':['shop'], 'PUT /admin/catalog-file/:id/columns':['shop'],
   'GET /admin/catalog-file/:id/preview':['shop'], 'GET /admin/catalog-file/:id/rows':['shop'],
   'POST /admin/catalog-file/:id/approve-mapping':['shop'], 'POST /admin/catalog-file/:id/confirm':['shop'],
   'GET /admin/source-health': ['shop'], 'GET /admin/platform/shops/:shop/source-health': PLATFORM,
+  'GET /admin/sync-runs':['shop'], 'GET /admin/sync-runs/:id/quarantine':['shop'], 'GET /admin/sync-runs/:id/quarantine.csv':['shop'],
+  'GET /admin/platform/sync-health':PLATFORM,
   'POST /admin/source/verify': ['shop'],
   'GET /admin/access': ALL, 'POST /admin/access/request': ALL,
   // Staff: a shop's owner sees and decides their own shop's staff; the super admin everyone's.
