@@ -103,6 +103,7 @@ test('every route that needs the shop gives up its connection while an import ho
   }
   await holder.query('ROLLBACK');holder.release();await other.end();
   for(const label of ['a\ud800b','\udfff'])assert.equal((await f.call(f.owner,'ingestion-keys','POST',{label},400)).error,'invalid_input');
+  assert.equal((await f.api!.inject({method:'POST',url:'/admin/ingestion-keys',headers:{host:new URL(f.apiOrigin).host,authorization:'Bearer '+f.owner,'content-type':'application/json'},payload:'['.repeat(30000)+']'.repeat(30000)})).statusCode,400);
   assert.equal((await f.call(f.owner,'ingestion-keys','POST',{label:'a\u0000b'},400)).error,'invalid_input');
 });
 

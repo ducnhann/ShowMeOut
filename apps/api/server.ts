@@ -146,8 +146,9 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     } else void reply.code(status).send({ error: code });
   });
   // Half of a character pair is valid JSON, but PostgreSQL stores it neither as text nor as JSON.
+  // The CSV upload checks its own text and explains how to save the file.
   app.addHook('preValidation',async request=>{
-    if(request.url.startsWith('/admin/')&&!storableBody(request.body))throw new AppError('invalid_input');
+    if(request.url.startsWith('/admin/')&&request.url.split('?')[0]!=='/admin/catalog-file'&&!storableBody(request.body))throw new AppError('invalid_input');
   });
   // Registered first so the timer also covers requests the admission hooks reject.
   if (config.requestLog) {

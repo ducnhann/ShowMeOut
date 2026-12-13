@@ -12,12 +12,13 @@ export type AdapterConfig=z.input<typeof adapterConfigSchema>;
 
 export function catalogSnapshots(pool:Pool,input:AdapterConfig,now=Date.now) {
   const config=adapterConfigSchema.parse(input),relation=`"${config.schema}"."${config.view}"`,revisionRelation=`"${config.schema}"."${config.revisionView}"`;
-  type Snapshot={observedAt?:string;id:string;expires:number;items?:Record<string,unknown>[];revision?:number;cursors:Map<string,number>;served?:true};
+  type Snapshot={observedAt?:string;id:string;expires:number;items?:Record<string,unknown>[];revision?:number;cursors:Map<string,number>;served?:true;used:number};
   const snapshots=new Map<string,Snapshot>();
   const page=(snapshot:Snapshot,offset:number)=>{
     if(!snapshot.items)throw new AppError('snapshot_not_ready',503);
     const end=Math.min(offset+100,snapshot.items.length);let next:string|null=null;
     if(end<snapshot.items.length){next=[...snapshot.cursors].find(([,position])=>position===end)?.[0]??randomBytes(32).toString('base64url');snapshot.cursors.set(next,end);}
+    snapshot.used=now();
     if(next===null)snapshot.served=true;
     return SourcePageSchema.parse({snapshot_id:snapshot.id,observed_at:snapshot.observedAt,revision:snapshot.revision,items:snapshot.items.slice(offset,end),total:snapshot.items.length,complete:next===null,next_cursor:next});
   };
@@ -27,11 +28,11 @@ export function catalogSnapshots(pool:Pool,input:AdapterConfig,now=Date.now) {
       for(const snapshot of snapshots.values()){const offset=snapshot.cursors.get(cursor);if(offset!==undefined)return page(snapshot,offset);}
       throw new AppError('invalid_or_expired_cursor',400);
     }
-    // A snapshot that was read to the end stays readable for a retry only while nothing else needs its place.
-    if(snapshots.size>=4)for(const [id,old]of snapshots)if(old.served){snapshots.delete(id);break;}
+    // At capacity, one that was read to the end gives up its place, or one that nobody continued: a reader asks for the next page at once.
+    if(snapshots.size>=4)for(const [id,old]of snapshots)if(old.served||old.items&&old.used+30000<=now()){snapshots.delete(id);break;}
     if(snapshots.size>=4)throw new AppError('snapshot_capacity_reached',503);
     // Reserve synchronously, so concurrent SQL reads count toward the same four-session bound.
-    const snapshot:Snapshot={id:randomUUID(),expires:now()+300000,cursors:new Map()};snapshots.set(snapshot.id,snapshot);
+    const snapshot:Snapshot={id:randomUUID(),expires:now()+300000,used:now(),cursors:new Map()};snapshots.set(snapshot.id,snapshot);
     let client;
     try{
       client=await pool.connect();await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');await client.query("SET LOCAL statement_timeout='3s'");

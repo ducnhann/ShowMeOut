@@ -68,6 +68,7 @@ test('a new shop answers two questions, uploads a file, reviews it and imports i
   await refused(rows,{exportedAt:local(f.ago(-5))},'export_time_in_future');
   await refused('',{exportedAt:at},'file_required');
   await refused(Buffer.from([0x61,0xff]),{exportedAt:at},'file_encoding');
+  await refused(Buffer.from('a,b\n1,2','utf16le'),{exportedAt:at},'file_encoding');
   await refused(rows,{exportedAt:at,extra:'1'},'invalid_input');
   await refused('a'.repeat(10*1024*1024+70000),{exportedAt:at},'file_too_large');
   assert.equal((await f.uploadForm(rows,{exportedAt:at},'wrong')).statusCode,403);

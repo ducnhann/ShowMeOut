@@ -89,4 +89,4 @@ Mục này chỉ hiện khi shop chưa có nguồn nào đang dùng. Muốn đ�
 | `catalog_source_unavailable` | Không vào được database, sai tên cột, hoặc truy vấn quá 3 giây. |
 | `snapshot_row_limit`, `snapshot_row_payload_limit`, `snapshot_payload_limit` | Quá 10.000 dòng, 8 KB mỗi dòng hoặc 8 MB tổng. |
 | `invalid_source_revision`, `invalid_snapshot_revision` | Hai view không cùng cách tính `revision`. |
-| `snapshot_capacity_reached` | Bốn lượt đọc đang dở dang. Lượt đã đọc hết không tính. Đợi tối đa 5 phút rồi thử lại. |
+| `snapshot_capacity_reached` | Bốn lượt đọc đang dở dang. Lượt đã đọc hết hoặc bỏ dở quá 30 giây không tính. Đợi 30 giây rồi thử lại. |

@@ -122,13 +122,18 @@ export function registryResolver(pool:Pool,scope:Scope,keys:SecretsKey,demos:Rec
     const input=SourceInput.parse(raw);
     return scoped(pool,scope,async db=>{
       await lockShop(db,scope,seller);
-      const rows=(await db.query<CatalogSourceRecord>(`SELECT ${columns} FROM catalog_sources WHERE seller_id=$1 AND created_by<>'static-fixture'
-        AND (authoritative OR state='draft' AND kind='retailer_rest') ORDER BY updated_at DESC,id`,[seller])).rows;
+      const rows=(await db.query<CatalogSourceRecord&{changed:Date}>(`SELECT ${columns},updated_at AS changed FROM catalog_sources WHERE seller_id=$1
+        AND (authoritative OR state='draft' AND kind='retailer_rest') ORDER BY id FOR UPDATE`,[seller])).rows;
       if(rows.some(s=>s.authoritative))throw new AppError('replacement_required',409);
-      const same=rows.find(s=>identity(s)===identity(input)),secret='secret' in input&&input.secret;
+      // ShowMeOut's staff may have left several drafts of this address. The newest one that has a token is the one in use.
+      const same=rows.filter(s=>identity(s)===identity(input)).sort((a,b)=>Number(b.hasSecret)-Number(a.hasSecret)||b.changed.getTime()-a.changed.getTime())[0],secret='secret' in input&&input.secret;
       // Another address is another source. It never inherits the saved token.
       if(!secret&&!same?.hasSecret)throw new AppError('source_credentials_missing');
-      for(const old of rows)if(old!==same)await write(db,seller,{kind:old.kind,config:old.config,state:'disabled'},actor,old.id,old.configVersion);
+      // An older draft may have no address at all, so it is switched off without reading its settings.
+      for(const old of rows)if(old!==same){
+        await db.query("UPDATE catalog_sources SET state='disabled',config_version=config_version+1,updated_at=now() WHERE id=$1",[old.id]);
+        await sourceAudit(db,scope,{...old,state:'disabled'},actor,'update');
+      }
       return write(db,seller,input,actor,same?.id,same?.configVersion);
     });
   }

@@ -45,6 +45,8 @@ test('real read-only PostgreSQL snapshots are authenticated, materialized, bound
   const newer=await request();assert.equal(newer.body.total,205);assert.equal(newer.body.revision,2);assert.notEqual(newer.body.snapshot_id,first.body.snapshot_id);
   // The first snapshot was read to the end, so it gives up its place. Four unfinished ones are the limit.
   for(let i=0;i<3;i++)assert.equal((await request()).status,200);assert.equal((await request()).status,503);
+  // A connection check reads one page and stops. Its place is free again after half a minute.
+  now+=30000;assert.equal((await request()).status,200);
   now+=300001;assert.equal((await request(first.body.next_cursor)).status,400);assert.equal((await request()).status,200);
   await app.close();app=retailerAdapter(options);const concurrentOrigin=await app.listen({host:'127.0.0.1',port:0});
   const raced=await Promise.all(Array.from({length:5},async()=>{const response=await fetch(concurrentOrigin+'/catalog/snapshot',{headers:{authorization:`Bearer ${token}`}});return{status:response.status,body:await response.json() as any};}));

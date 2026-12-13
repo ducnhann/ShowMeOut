@@ -160,6 +160,21 @@ test('connecting an adapter never races an import or another tab, and an unused 
   assert.deepEqual(answers.map(r=>r.statusCode),[200,200]);
   assert.deepEqual((await drafts()).map(r=>r.state).sort(),['disabled','draft']);
 
+  // A shop from before the source registry has a draft without an address.
+  await f.sql("UPDATE catalog_sources SET state='disabled'");
+  await f.sql(`INSERT INTO catalog_sources(tenant_id,environment,seller_id,kind,state,created_by) VALUES($1,$2,$3,'retailer_rest','draft','migration-017')`,[f.scope.tenant,f.scope.environment,f.seller]);
+  assert.equal((await put('https://one.example')).statusCode,200);
+  const [empty]=await f.sql("SELECT id,state FROM catalog_sources WHERE config='{}'");assert.equal(empty!.state,'disabled');
+  assert.equal((await f.sql('SELECT FROM platform_events WHERE target=$1',[f.seller+'/'+empty!.id])).length,1);
+  await f.sql('UPDATE catalog_sources SET created_by=$2,state=$3,authoritative=$4 WHERE id=$1',[empty!.id,'static-fixture','active',true]);
+  assert.equal((await put('https://four.example')).json().error,'replacement_required');
+  await f.sql("UPDATE catalog_sources SET state='disabled',authoritative=false,kind='file_upload' WHERE id=$1",[empty!.id]);
+
+  // Of several drafts of one address, the newest one's token is kept.
+  for(let i=0;i<6;i++)await f.call(f.boss,f.route,'PUT',{kind:'retailer_rest',config:{origin:'https://one.example'},secret:{token:'t'+i}});
+  const kept=await f.call(f.owner,path,'PUT',{kind:'retailer_rest',origin:'https://one.example'});
+  const used=await f.registry.resolveSource(kept.id,f.seller);assert(used.kind==='retailer_rest');assert.equal(used.secret!.token,'t5');
+
   // The last moment of a first import: the request has arrived, and the source becomes active before it gets the shop.
   const live=(await drafts()).find(r=>r.state==='draft')!,other=database(f.pg.databaseUrl),holder=await other.connect();
   f.closing.push(()=>other.end());
@@ -173,14 +188,14 @@ test('connecting an adapter never races an import or another tab, and an unused 
     const res=await waiting;assert.deepEqual([res.statusCode,res.json().error],[409,'replacement_required'],origin);
   }
   holder.release();
-  const after=await drafts();assert.equal(after.length,2);
+  const after=await drafts();assert.equal(after.length,3+6);
   assert.deepEqual(after.find(r=>r.id===live.id)!.secret_ciphertext,live.secret_ciphertext);
   await f.sql("UPDATE catalog_sources SET state='draft',authoritative=false WHERE id=$1",[live.id]);
 
   // The shop gives up on the adapter and goes live with a file.
   await f.accept([f.row(1)]);await f.worker();
   assert.equal((await f.registry.activeSource(f.seller))!.kind,'file_upload');
-  assert.deepEqual((await drafts()).map(r=>r.state),['disabled','disabled']);
+  assert((await drafts()).every(r=>r.state==='disabled'));
   assert.equal((await f.sql("SELECT FROM platform_events WHERE target=$1 AND state='disabled' AND reason='first_source_active'",[f.seller+'/'+live.id])).length,1);
   const reads=f.reads.length,source=await f.call(f.owner,'source');
   assert.equal(source.state,'not_configured');assert.equal(f.reads.length,reads);
@@ -191,6 +206,7 @@ test('a first adapter import quarantines a bad row, and says why when nothing ca
   await f.call(f.owner,'catalog-source','PUT',{kind:'retailer_rest',origin:'https://one.example',token:'good'});
   const {id:mappingId}=await f.call(f.owner,'mappings','POST',defaultMapping),good=structuredClone(items);
   const attempt=(status:number)=>f.call(f.owner,'imports','POST',{mappingId},status);
+  items.splice(0,items.length);assert.equal((await attempt(409)).error,'no_valid_rows');
   items.splice(0,items.length,...good.map(r=>({...r,gia_ban:'1.5'})));assert.equal((await attempt(409)).error,'no_valid_rows');
   items.splice(0,items.length,good[0]!,good[0]!);assert.equal((await attempt(409)).error,'duplicate_variant');
   items.splice(0,items.length,...good.map((r,n)=>n?r:{...r,gia_ban:'1.5'}));

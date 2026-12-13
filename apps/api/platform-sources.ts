@@ -38,7 +38,7 @@ export async function compareSnapshot(pool:Pool,scope:Scope,seller:string,data:C
     if(code){invalid++;if(errors.length<20)errors.push({row:i+1,code})}
   }
   const removals=[...current].filter(id=>!incoming.has(id)).map(id=>id.slice(prefix.length)).sort();
-  if(rows.length&&invalid===rows.length)refusal??='no_valid_rows';
+  if(invalid===rows.length)refusal??='no_valid_rows';
   return {removals,refusal,ok:!invalid,valid:rows.length-invalid,invalid,errors,matched,only_in_current:current.size-matched,only_in_new:incoming.size-matched};
 }
 

@@ -182,10 +182,16 @@ export function registerIngest(app:FastifyInstance,pool:Pool,scope:Scope){
 // PostgreSQL stores neither a NUL character nor half of a surrogate pair.
 export function storable(text:string){return !/[\0\p{Surrogate}]/u.test(text)}
 // The same for every text inside a JSON body.
-export function storableBody(value:unknown):boolean{
-  if(typeof value==='string')return storable(value);
-  if(!value||typeof value!=='object'||Buffer.isBuffer(value))return true;
-  return Object.entries(value).every(([key,inner])=>storable(key)&&storableBody(inner));
+export function storableBody(body:unknown){
+  // A list instead of recursion: a small body can be nested deeper than the stack.
+  const left=[body];
+  while(left.length){
+    const value=left.pop();
+    if(typeof value==='string'&&!storable(value))return false;
+    if(!value||typeof value!=='object'||Buffer.isBuffer(value))continue;
+    for(const [key,inner] of Object.entries(value)){if(!storable(key))return false;left.push(inner)}
+  }
+  return true;
 }
 function decodePart(data:Buffer,revision:number){
   let rows;
