@@ -11,7 +11,7 @@ Trên nhánh cục bộ `catalog-target`, sau [G](catalog-G.md). Chưa deploy, c
 
 ## Kiểm chứng và review
 
-- `pnpm exec tsx --test tests/*.test.ts` **420/420** trong 271 giây (`.cache/catalog-V1.log`), trước các sửa theo review. Sau đó chạy lại `ingest`, `demo`, `catalog` 17/17 và `pnpm check`.
+- `pnpm exec tsx --test tests/*.test.ts` trên bản đã commit `14f4687`: **421/421** trong 301 giây (`.cache/catalog-V2.log`). `pnpm check` và `pnpm contracts:check` đạt.
 - `tests/demo.test.ts`: ba shop mẫu nối qua adapter, CSV, Push với PostgreSQL thật, cập nhật giá, duyệt, tìm ra cả ba, giá hết hạn bị ẩn, rồi khôi phục và kiểm tra.
 - Chạy thật tại máy sáu tiến trình với biến môi trường lấy từ `docker compose config`: feed chung nhập 705 phân loại qua địa chỉ được phép, `/health` 200, host lạ 403, adapter và feed không token 401. UCP tắt trong lần chạy này vì cần tên miền công khai.
 - Reviewer độc lập chỉ đọc: vòng 1 FAIL D-03 và D-05 (lệnh khôi phục, thiếu file CSV mẫu trong image). Vòng 2 **PASS** cả năm. Bảy góp ý nhỏ của vòng 2 đã sửa, chưa review lại.
