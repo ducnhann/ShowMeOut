@@ -18,6 +18,7 @@ Base `02b576d`, nhánh `catalog-target`. Không push, không deploy, không gử
 - `sync_runs` là bảng đầu tiên cho ứng dụng quyền DELETE, khác quy ước REVOKE DELETE của ADR 0011. Policy chỉ cho xóa dòng cũ hơn 90 ngày, và ứng dụng không sửa được dòng nào.
 - CSV không bao giờ gỡ sản phẩm vắng mặt. Chỉ JSON có `total` khớp mới thay toàn bộ catalog.
 - Feed mặc định mỗi giờ nên giá ẩn ít nhất 45 phút trong mỗi giờ. Feed không có thời điểm xuất sẽ luôn ở trạng thái "Prices out of date".
+- Shop dùng CSV, Push hoặc feed mỗi giờ sẽ chuyển sang "Prices out of date" 15 phút sau mỗi lần nhập, nên thông báo và log cảnh báo lặp lại theo từng chu kỳ. Đúng chữ của P2-04. Có nên bớt cảnh báo này cho nguồn không tự cập nhật liên tục là quyết định của nhan.
 - Job làm worker chết nhiều lần vẫn được nhận lại không giới hạn, nay hiện thành `worker_lost` và tính vào `failing`.
 - Chưa chạy với máy chủ feed thật qua HTTPS và DNS thật.
 
