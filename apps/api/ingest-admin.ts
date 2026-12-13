@@ -75,6 +75,8 @@ export function registerIngestAdmin(app:FastifyInstance,pool:Pool,scope:Scope,
       const removals=(await db.query(`SELECT source_id FROM variants WHERE starts_with(source_id,$1)
         AND tombstone_revision IS NULL AND NOT(source_id=ANY($2::text[]))`,[prefix,ids])).rows.map(r=>r.source_id.slice(prefix.length)).sort();
       if(replacement&&preview(snapshot.items).some(r=>r.issue))throw new AppError('invalid_replacement',409);
+      // As with a file or an adapter, a first catalog without one usable row does not take over the shop.
+      if(!replacement&&preview(snapshot.items).every(r=>r.issue))throw new AppError('no_valid_rows',409);
       const approval=pin(scope,seller,{id:s.id,sourceId:s.source_id,version:s.source_config_version,mappingId,
         generation:catalog.generation,actor,mode:replacement?'switch':'first',snapshot,incumbent:incumbent?.id??null,
         incumbentVersion:incumbent?.config_version??null,removals});

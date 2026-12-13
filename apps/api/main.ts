@@ -5,7 +5,7 @@ import { authenticator } from './auth.ts';
 import { apiServer } from './server.ts';
 import { ScopeSchema } from '../../packages/contracts/catalog.ts';
 import { fetchUcpProfile } from '../../packages/contracts/ucp/remote.ts';
-import { retailerOperations, catalogSource,retailerCheckoutPolicy,retailerStorePolicies } from './retailer.ts';
+import { allowsLoopback, retailerOperations, catalogSource,retailerCheckoutPolicy,retailerStorePolicies } from './retailer.ts';
 import { guestIdleMinutes } from '../../packages/contracts/guest-session.ts';
 
 const unmet=productionGate(process.env);
@@ -34,7 +34,9 @@ const ucpCommerceEnabled = process.env.UCP_COMMERCE_DEMO === 'enabled';
 if ((commerceEnabled || ucpCommerceEnabled) && (!process.env.RETAILER_ORIGIN || !process.env.RETAILER_TOKEN || !process.env.RETAILER_HOSTED_ORIGIN)) {
   throw new Error('Commerce demo requires RETAILER_ORIGIN, RETAILER_TOKEN and RETAILER_HOSTED_ORIGIN');
 }
-const retailer = commerceEnabled || ucpCommerceEnabled ? retailerOperations(process.env.RETAILER_ORIGIN!, process.env.RETAILER_TOKEN!, true,
+const feed=catalogSource(process.env);
+const localRetailer=allowsLoopback(process.env,process.env.RETAILER_ORIGIN?.trim());
+const retailer = commerceEnabled || ucpCommerceEnabled ? retailerOperations(process.env.RETAILER_ORIGIN!, process.env.RETAILER_TOKEN!, localRetailer,
   process.env.RETAILER_HOSTED_ORIGIN!.trim()) : undefined;
 const pool = database(DATABASE_URL);
 const policySource=catalogSource({RETAILER_ORIGIN:process.env.RETAILER_ORIGIN,RETAILER_TOKEN:process.env.RETAILER_TOKEN});
@@ -43,9 +45,9 @@ const ucp = platformProfileUrl ? {
   platformProfileUrl,
   platformProfile: await fetchUcpProfile(platformProfileUrl) } : undefined;
 if (ucpCommerceEnabled && !ucp) throw new Error('UCP_COMMERCE_DEMO requires a platform profile');
-const app = apiServer(pool, { scope, sourceKeys, operatorSubjects, superAdminSubjects, origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, catalogSource:catalogSource(process.env), guestShopping: commerceEnabled || ucpCommerceEnabled,
-  checkoutPolicy:policySource?retailerCheckoutPolicy(policySource.origin,policySource.token,true):undefined,
-  storePolicies:policySource?retailerStorePolicies(policySource.origin,policySource.token,true):undefined,
+const app = apiServer(pool, { scope, sourceKeys, operatorSubjects, superAdminSubjects, origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, catalogSource:feed, localCatalogSource:allowsLoopback(process.env,feed?.origin), guestShopping: commerceEnabled || ucpCommerceEnabled,
+  checkoutPolicy:policySource?retailerCheckoutPolicy(policySource.origin,policySource.token,localRetailer):undefined,
+  storePolicies:policySource?retailerStorePolicies(policySource.origin,policySource.token,localRetailer):undefined,
   authenticate: authenticator({ issuer: AUTH_ISSUER, audience: AUTH_AUDIENCE, clients: AUTH_CLIENT_IDS.split(',').map(value => value.trim()).filter(Boolean) }), ucp,
   commerce: commerceEnabled ? { retailer: retailer! } : undefined,
   ucpCommerce: ucpCommerceEnabled ? { retailer: retailer!,

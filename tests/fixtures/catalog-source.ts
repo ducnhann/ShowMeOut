@@ -26,7 +26,9 @@ export async function shopFixture(t:TestContext,project:(row:typeof retailerItem
   const f=await portalFixture('https://operator.example',undefined,{sourceKeys:keys,sourceRead:read,superAdminSubjects:['boss']});
   // What a test opened on this fixture's PostgreSQL closes before the server stops.
   const closing:(()=>Promise<unknown>)[]=[];
-  t.after(async()=>{for(const close of closing)await close();await f.close()});
+  let stopped:Promise<void>|undefined;
+  const close=()=>stopped??=f.close();
+  t.after(async()=>{for(const end of closing)await end();await close()});
   const boss=await f.issueFor('boss'),owner=await f.issueFor('owner');
   const call=async(auth:string,path:string,method='GET',body?:unknown,status=200)=>{
     const res=await f.api!.inject({url:'/admin/'+path,headers:{host:new URL(f.apiOrigin).host,authorization:'Bearer '+auth},method:method as 'GET'|'PUT'|'POST',payload:body as object});
@@ -59,5 +61,5 @@ export async function shopFixture(t:TestContext,project:(row:typeof retailerItem
         headers:{...headers,origin:'https://operator.example','content-type':'application/x-www-form-urlencoded'},payload:new URLSearchParams({csrf:proof,...fields}).toString()})
     };
   }
-  return {...f,portalFor,registry,worker,sql,seller,route,boss,owner,call,draft,data,reads,closing,use:(source:typeof other)=>{other=source}};
+  return {...f,close,keys,portalFor,registry,worker,sql,seller,route,boss,owner,call,draft,data,reads,closing,use:(source:typeof other)=>{other=source}};
 }

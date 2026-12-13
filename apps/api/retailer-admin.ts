@@ -18,7 +18,7 @@ import type {readJson} from './retailer.ts';
 // shopOf: the registered shop a signed-in operator works for, or undefined for the retailer's own staff and the super admin. A shop
 // operator's reads and writes are about that shop only; which routes they reach at all is decided in admin-gate.ts.
 export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: Scope,operator:(request:FastifyRequest)=>Principal, resolve: SourceResolver,policy?:ReturnType<typeof retailerCheckoutPolicy>,storePolicies?:ReturnType<typeof retailerStorePolicies>,
-  shopOf:(request:FastifyRequest)=>string|undefined=()=>undefined,registry?:Registry,read?:typeof readJson) {
+  shopOf:(request:FastifyRequest)=>string|undefined=()=>undefined,registry?:Registry,read?:typeof readJson,local=scope.environment!=='production') {
   app.get('/admin/channels',async request=>{operator(request);z.object({}).strict().parse(request.query);return channelPolicy(pool,scope);});
   app.get('/admin/channels/history',async request=>{operator(request);z.object({}).strict().parse(request.query);return channelHistory(pool,scope);});
   app.put('/admin/channels',async request=>{const principal=operator(request);return setChannelPolicy(pool,scope,request.body,`${principal.client}:${principal.subject}`);});
@@ -59,7 +59,7 @@ export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: S
       :await resolve.resolveSource(shop??'shared',shop??'');
     if(source.kind!=='retailer_rest'||!source.secret)throw new AppError('source_not_configured',409);
     return {origin:source.config.origin,token:source.secret.token,key:JSON.stringify([shop??null,source.id,source.configVersion]),
-      local:!!source.localDemo||!record&&scope.environment!=='production'};
+      local:!!source.localDemo||!record&&local};
   }
   async function snapshot(from:Awaited<ReturnType<typeof sourceFor>>){
     const {key}=from,hit=cached.get(key);

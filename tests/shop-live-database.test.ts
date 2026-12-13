@@ -27,27 +27,28 @@ import { AppError } from '../packages/contracts/errors.ts';
 
 type Item = { id: string; title: string; priceMinor: number; seller?: { id: string; name: string } };
 
-test('standalone worker only reads a deployed loopback shared feed with private development enabled',async t=>{
+test('standalone worker only reads a loopback shared feed that the deployer trusts',async t=>{
   const pg=await localPostgres(),pool=database(pg.databaseUrl),retailerDb=database(pg.retailerUrl);
   const token=randomUUID(),retailer=retailerServer(retailerDb,token);
   t.after(async()=>{await retailer.close();await retailerDb.end();await pool.end();await pg.postgres.stop()});
   await seedRetailer(retailerDb,expandedRetailerItems,2);
   const origin=await retailer.listen({host:'127.0.0.1',port:0});
-  for(const enabled of ['false','true']){
+  const host=new URL(origin).host;
+  for(const [local,trusted,read] of [['false','',false],['false','127.0.0.1:1',false],['false','127.0.0.1:1, '+host,true],['true','',true]] as const){
     const scope:Scope={tenant:randomUUID(),environment:'demo'};
     const mapping=await approveMapping(pool,scope,defaultMapping,'bootstrap');
     const worker=spawn(process.execPath,['--import','tsx','apps/worker/main.ts'],{windowsHide:true,stdio:'ignore',
       env:{...process.env,APP_ENVIRONMENT:scope.environment,TENANT_ID:scope.tenant,DATABASE_URL:pg.databaseUrl,
         SOURCE_SECRETS_KEY:randomBytes(32).toString('base64'),SOURCE_SECRETS_KEY_PREVIOUS:undefined,
         MAPPING_ID:mapping,RETAILER_ORIGIN:origin,RETAILER_TOKEN:token,WORKER_CONCURRENCY:'1',
-        CATALOG_SOURCE_ORIGIN:'',CATALOG_SOURCE_TOKEN:'',ALLOW_LOCAL_SOURCES:enabled}});
+        CATALOG_SOURCE_ORIGIN:'',CATALOG_SOURCE_TOKEN:'',ALLOW_LOCAL_SOURCES:local,TRUSTED_SOURCE_HOSTS:trusted}});
     const exited=once(worker,'exit');
     try{
       const deadline=Date.now()+30000;
       while(true){
         const job=await scoped(pool,scope,async db=>(await db.query('SELECT state,error_code FROM jobs WHERE mapping_id=$1',[mapping])).rows[0]);
         if(job?.error_code||job?.state==='succeeded'){
-          if(enabled==='true')assert.equal(job.state,'succeeded');
+          if(read)assert.equal(job.state,'succeeded');
           else assert.equal(job.error_code,'https_required');
           break;
         }

@@ -1,0 +1,179 @@
+# The public demo on one small host. Steps, secrets and rollback: docs/DEPLOY_DEMO.md
+#   sh scripts/deploy-demo.sh
+# Every service shares one network namespace and listens on loopback. Only the proxy's ports 80 and 443 reach the Internet, and the
+# services keep the same 127.0.0.1 addresses as in local development.
+name: showmeout-demo
+x-app: &app
+  image: showmeout-demo:${RELEASE:-local}
+  network_mode: service:net
+  restart: unless-stopped
+  init: true
+x-scope: &scope
+  TENANT_ID: ${TENANT_ID:?}
+  APP_ENVIRONMENT: demo
+x-middleware: &middleware
+  <<: *scope
+  DATABASE_URL: postgres://showmeout_app:${APP_DB_PASSWORD:?}@127.0.0.1:5432/showmeout
+  SOURCE_SECRETS_KEY: ${SOURCE_SECRETS_KEY:?}
+  # Passed on only when .env.demo names it. An empty one is refused.
+  SOURCE_SECRETS_KEY_PREVIOUS:
+  # Only the deployer's own feed may use loopback. A source entered in the Portal never can.
+  ALLOW_LOCAL_SOURCES: 'false'
+  TRUSTED_SOURCE_HOSTS: 127.0.0.1:3101
+  RETAILER_ORIGIN: http://127.0.0.1:3101
+  RETAILER_TOKEN: ${RETAILER_TOKEN:?}
+x-commerce: &commerce
+  MCP_COMMERCE_DEMO: enabled
+  UCP_COMMERCE_DEMO: enabled
+  RETAILER_HOSTED_ORIGIN: ${RETAILER_HOSTED_ORIGIN:?}
+x-admin: &admin
+  ADMIN_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?}@127.0.0.1:5432/postgres
+services:
+  # Only holds the shared network, so a restarted proxy or database cannot cut the others off.
+  net:
+    image: caddy:2-alpine
+    command: [sleep, infinity]
+    init: true
+    ports: ['80:80', '443:443']
+    restart: unless-stopped
+  # Gets and renews the certificates by itself. It writes no access log.
+  proxy:
+    image: caddy:2-alpine
+    network_mode: service:net
+    environment:
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?}
+      PORTAL_ORIGIN: ${PORTAL_ORIGIN:?}
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:?}
+      RETAILER_HOSTED_ORIGIN: ${RETAILER_HOSTED_ORIGIN:?}
+      ADAPTER_ORIGIN: ${ADAPTER_ORIGIN:?}
+    volumes: ['./deploy:/etc/caddy:ro', 'caddy:/data']
+    restart: unless-stopped
+  postgres:
+    image: postgres:17.10-alpine
+    network_mode: service:net
+    command: [postgres, -c, listen_addresses=127.0.0.1]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      # The image trusts loopback by default, which here would be every service.
+      POSTGRES_INITDB_ARGS: --auth=scram-sha-256
+    volumes: ['postgres:/var/lib/postgresql/data']
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U postgres']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+  # Runs once for every release: database roles, migrations, the shared feed's mapping and the demo shop's own database.
+  setup:
+    <<: *app
+    restart: 'no'
+    build:
+      context: .
+      # Only these files are copied. No .env file enters the image.
+      dockerfile_inline: |
+        FROM node:22-slim
+        WORKDIR /app
+        COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+        RUN corepack enable && pnpm install --frozen-lockfile --ignore-scripts
+        COPY apps ./apps
+        COPY packages ./packages
+        COPY scripts ./scripts
+        COPY migrations ./migrations
+        COPY assets ./assets
+        COPY docs/templates ./docs/templates
+        RUN mkdir -p .cache/retailer-portal .cache/ucp-client && chown -R node:node .cache
+        USER node
+    command: [sh, -c, 'node --import tsx scripts/migrate.ts && node --import tsx scripts/bootstrap.ts && node --import tsx scripts/demo-shop.ts']
+    environment:
+      <<: [*scope, *admin]
+      DATABASE_URL: postgres://showmeout_app:${APP_DB_PASSWORD:?}@127.0.0.1:5432/showmeout
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+      RETAILER_DB_PASSWORD: ${RETAILER_DB_PASSWORD:?}
+      DEMO_SHOP_DB_PASSWORD: ${DEMO_SHOP_DB_PASSWORD:?}
+      RETAILER_HOSTED_ORIGIN: ${RETAILER_HOSTED_ORIGIN:?}
+    depends_on:
+      postgres: {condition: service_healthy}
+  # The synthetic retailer: the shared marketplace feed, carts, and its own checkout pages.
+  retailer:
+    <<: *app
+    command: [node, --import, tsx, apps/mock-retailer/main.ts]
+    environment:
+      <<: *commerce
+      RETAILER_DATABASE_URL: postgres://retailer_app:${RETAILER_DB_PASSWORD:?}@127.0.0.1:5432/showmeout_retailer
+      RETAILER_TOKEN: ${RETAILER_TOKEN:?}
+    depends_on:
+      setup: {condition: service_completed_successfully}
+  client:
+    <<: *app
+    command: [node, --import, tsx, apps/demo-client/main.ts]
+    environment:
+      UCP_COMMERCE_DEMO: enabled
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:?}
+      BUSINESS_PROFILE_URL: ${PUBLIC_ORIGIN:?}/.well-known/ucp
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+    volumes: ['client:/app/.cache/ucp-client']
+  # Reads the client's public profile when it starts, so it restarts until the proxy has its certificates.
+  api:
+    <<: *app
+    command: [node, --import, tsx, apps/api/main.ts]
+    environment:
+      <<: [*middleware, *commerce]
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?}
+      AUTH_ISSUER: ${AUTH_ISSUER:?}
+      AUTH_AUDIENCE: ${PUBLIC_ORIGIN:?}/mcp
+      AUTH_CLIENT_IDS: ${PORTAL_CLIENT_ID:?}
+      AUTH_SUPER_ADMIN_SUBJECTS: ${AUTH_SUPER_ADMIN_SUBJECTS:?}
+      UCP_PLATFORM_PROFILE_URL: ${CLIENT_ORIGIN:?}/.well-known/ucp
+    depends_on:
+      setup: {condition: service_completed_successfully}
+  worker:
+    <<: *app
+    command: [node, --import, tsx, apps/worker/main.ts]
+    environment:
+      <<: *middleware
+      MAPPING_ID: ${MAPPING_ID:-}
+    depends_on:
+      setup: {condition: service_completed_successfully}
+  portal:
+    <<: *app
+    command: [node, --import, tsx, apps/retailer-portal/main.ts]
+    environment:
+      PORTAL_ORIGIN: ${PORTAL_ORIGIN:?}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?}
+      AUTH_ISSUER: ${AUTH_ISSUER:?}
+      AUTH_AUDIENCE: ${PUBLIC_ORIGIN:?}/mcp
+      PORTAL_CLIENT_ID: ${PORTAL_CLIENT_ID:?}
+      PORTAL_CLIENT_SECRET: ${PORTAL_CLIENT_SECRET:?}
+    volumes: ['portal:/app/.cache/retailer-portal']
+  # Plays a shop's own server: its database and the read-only adapter from docs/ADAPTER_SETUP.md, reached through ADAPTER_ORIGIN.
+  adapter:
+    <<: *app
+    command: [node, --import, tsx, apps/retailer-adapter/main.ts]
+    environment:
+      CATALOG_DATABASE_URL: postgres://showmeout_reader:${DEMO_SHOP_DB_PASSWORD:?}@127.0.0.1:5432/demo_shop
+      CATALOG_SCHEMA: showmeout
+      CATALOG_VIEW: catalog
+      CATALOG_REVISION_VIEW: catalog_revision
+      CATALOG_COLUMNS: ma_san_pham,ma_bien_the,ten,gia_ban,tien_te,ton_kho,url,anh,revision,ten_san_pham,danh_muc,kich_co,mau
+      CATALOG_REVISION_COLUMN: revision
+      CATALOG_ADAPTER_TOKEN: ${CATALOG_ADAPTER_TOKEN:?}
+    depends_on:
+      setup: {condition: service_completed_successfully}
+  # One dump of each database a day, kept for a week. Old ones go only after the new ones are complete.
+  backup:
+    image: postgres:17.10-alpine
+    network_mode: service:net
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes: ['./backups:/backups', './scripts:/scripts:ro']
+    entrypoint: [sh, -c, 'while true; do sh /scripts/backup-demo.sh; sleep 86400; done']
+    init: true
+    depends_on:
+      setup: {condition: service_completed_successfully}
+    restart: unless-stopped
+volumes:
+  postgres:
+  caddy:
+  client:
+  portal:

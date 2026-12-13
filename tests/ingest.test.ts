@@ -176,3 +176,11 @@ test('a push source replaces a live source only after the shop approves and a su
   assert.equal((await f.status(id)).state,'active');
   assert.deepEqual((await f.prices()).filter(row=>row.removed).map(row=>row.id),preview.removals);
 });
+
+test('a first push without a usable row does not take over the shop',async t=>{
+  const f=await pushFixture(t);
+  const id=await f.push({revision:100},f.rows(100,row=>({...row,gia_ban:'1.5'})));
+  assert.equal((await f.approve(id,409)).error,'no_valid_rows');
+  assert.equal(await f.registry.activeSource(f.seller),undefined);
+  assert.deepEqual(await f.sql('SELECT FROM jobs WHERE seller_id=$1',[f.seller]),[]);
+});

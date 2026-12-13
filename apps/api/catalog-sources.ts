@@ -53,7 +53,7 @@ function identity(input:Pick<SourceInput,'kind'|'config'>){
   const c=input.config;
   return 'origin' in c?c.origin:'url' in c?c.url:'retailer' in c?c.retailer:undefined;
 }
-const aad=(s:Scope,id:string)=>[s.tenant,s.environment,id].join('|');
+export const aad=(s:Scope,id:string)=>[s.tenant,s.environment,id].join('|');
 export async function sourceAudit(db:PoolClient,scope:Scope,source:Pick<CatalogSourceRecord,'id'|'sellerId'|'state'>,actor:string,action:string){
   await db.query(`INSERT INTO platform_events(tenant_id,environment,kind,target,state,reason,actor_hash)
     VALUES($1,$2,'source',$3,$4,$5,$6)`,[scope.tenant,scope.environment,source.sellerId+'/'+source.id,source.state,action,createHash('sha256').update(actor).digest('hex')]);

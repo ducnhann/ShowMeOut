@@ -23,13 +23,21 @@ export function catalogSource(env:NodeJS.ProcessEnv):CatalogSource|undefined {
   if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw new AppError('invalid_catalog_source_origin');
   return {origin:url.origin,token};
 }
+// Whether an address the deployer configured, never one a shop entered, may be read over plain loopback. Private development allows
+// every port. Anywhere else the exact address must be listed.
+export function allowsLoopback(env:NodeJS.ProcessEnv,origin:string|undefined):boolean {
+  const trusted=(env.TRUSTED_SOURCE_HOSTS??'').split(',').map(host=>host.trim()).filter(Boolean);
+  if(trusted.some(host=>!/^127\.0\.0\.1:[1-9]\d{0,4}$/.test(host)))throw new Error('TRUSTED_SOURCE_HOSTS takes exact 127.0.0.1:port entries');
+  if(!origin||env.APP_ENVIRONMENT==='production')return false;
+  return env.ALLOW_LOCAL_SOURCES==='true'||trusted.includes(new URL(origin).host);
+}
 function parseRetailer<T>(schema: ZodType<T>, raw: unknown): T {
   const result = schema.safeParse(raw);
   if (!result.success) throw new AppError('retailer_response_rejected', 502);
   return result.data;
 }
 for (const [address, prefix] of [['0.0.0.0',8],['10.0.0.0',8],['100.64.0.0',10],['127.0.0.0',8],['169.254.0.0',16],['172.16.0.0',12],['192.0.0.0',24],['192.168.0.0',16],['198.18.0.0',15],['224.0.0.0',4],['240.0.0.0',4]] as const) blocked.addSubnet(address,prefix,'ipv4');
-for (const [address, prefix] of [['::',128],['::1',128],['::ffff:0:0',96],['fc00::',7],['fe80::',10],['ff00::',8]] as const) blocked.addSubnet(address,prefix,'ipv6');
+for (const [address, prefix] of [['::',128],['::1',128],['::ffff:0:0',96],['fc00::',7],['fe80::',10],['ff00::',8],['64:ff9b::',96],['64:ff9b:1::',48],['2002::',16]] as const) blocked.addSubnet(address,prefix,'ipv6');
 
 async function requestJson(url: URL, token: string, allowLocal = false, method: 'GET' | 'POST' | 'PUT' = 'GET', body?: unknown) {
   if (url.username || url.password || url.hash || !['https:', 'http:'].includes(url.protocol)) throw new AppError('unsafe_source_url');

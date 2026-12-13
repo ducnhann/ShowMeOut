@@ -1,0 +1,22 @@
+# One public HTTPS name for each service. Caddy passes the Host header on unchanged, which every service checks.
+{
+	admin off
+}
+{$PUBLIC_ORIGIN} {
+	reverse_proxy 127.0.0.1:3100
+}
+{$PORTAL_ORIGIN} {
+	reverse_proxy 127.0.0.1:3201
+}
+{$CLIENT_ORIGIN} {
+	reverse_proxy 127.0.0.1:3200
+}
+{$RETAILER_HOSTED_ORIGIN} {
+	# Shoppers need the checkout pages and the pictures. The feed and the commerce API stay inside.
+	@inside path /catalog/* /commerce/*
+	respond @inside 404
+	reverse_proxy 127.0.0.1:3101
+}
+{$ADAPTER_ORIGIN} {
+	reverse_proxy 127.0.0.1:3102
+}

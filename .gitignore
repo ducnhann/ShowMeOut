@@ -4,6 +4,7 @@ node_modules/
 .env.*
 !.env.example
 !.env.demo-tenant.example
+!.env.demo.example
 dist/
 coverage/
 *.tsbuildinfo

@@ -55,6 +55,8 @@ The following path is source-inspected; its Docker startup and complete HTTPS se
 
 Development entry points bind loopback and use fixed ports. Two complete live stacks cannot simply run on the same host with these defaults. Reserve the live stack for one developer; the presentation developer uses isolated fixtures/tests. Do not change another developer's tunnels, environment, databases or running services. Tests use isolated dynamically allocated local listeners. A proxy must preserve configured public Host; forwarded headers remain untrusted.
 
+The public demo uses its own file and passwords: [DEPLOY_DEMO](docs/DEPLOY_DEMO.md).
+
 ## Disposable live alternative
 
 After completing the HTTPS/operator configuration in [guest setup](docs/GUEST_SHOPPING_TEST.md), start the UCP client first if UCP is enabled, then run `pnpm dev:live`. This creates (first start) or reopens (later starts) its own embedded databases under ignored `.cache/live`, with a saved retailer token, the approved mapping/import, API/retailer and periodic refresh. It does not require the persistent Docker DB credentials, `MAPPING_ID`, or configured `RETAILER_TOKEN` for that embedded stack. Commerce uses retailer port 3101; API remains 3100.
@@ -73,7 +75,8 @@ All concrete values in `.env.example` are synthetic/local or placeholders. Actua
 | `MAPPING_ID` | Optional mapping UUID for the shared feed. Shop refreshes use the latest approved mapping of each active source. |
 | `SOURCE_SECRETS_KEY`, `SOURCE_SECRETS_KEY_PREVIOUS` | Standalone API and worker require the same base64-encoded 32 random bytes. The previous key is optional during rotation. Keep both outside Git and the database. |
 | `WORKER_CONCURRENCY` | Parallel imports, 1–16, default 4. Active sources are checked every 30 seconds. |
-| `ALLOW_LOCAL_SOURCES` | Set `true` for the standalone worker with a private development shared feed on `127.0.0.1` as in `.env.example`. Defaults to disabled. Never grants access to Portal-configured origins. |
+| `TRUSTED_SOURCE_HOSTS` | Exact `127.0.0.1:port` entries, separated by commas, that the deployment's own feed and retailer may use over plain HTTP. `.env.example` lists the mock retailer, `127.0.0.1:3101`. The standalone API and worker read it; an existing private `.env` without it needs this line, or `ALLOW_LOCAL_SOURCES=true`. Never grants access to Portal-configured origins. |
+| `ALLOW_LOCAL_SOURCES` | `true` allows every loopback port for that same feed and retailer. Private development only, default `false`. |
 | `RETAILER_ORIGIN`, `RETAILER_TOKEN` | Trusted configured adapter endpoint and bearer; persistent API/worker/retailer need matching secret, at least 32 chars. Live stack generates its own |
 | `PUBLIC_ORIGIN` | Exact public API HTTPS origin; Host checks and metadata; required by API/live |
 | `AUTH_ISSUER`, `AUTH_AUDIENCE`, `AUTH_CLIENT_IDS` | Managed operator auth/startup; audience currently exact public origin plus `/mcp`; nonempty allowed clients. Does not require MCP shoppers to authenticate |

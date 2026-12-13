@@ -84,6 +84,8 @@ export type ApiConfig = {
   superAdminSubjects?: string[];
   ucp?: UcpConfig;
   catalogSource?: CatalogSource;
+  // Set by a deployed API. Tests and the private live stack read their own feed over loopback.
+  localCatalogSource?: boolean;
   // Deployment fixtures only. Registry-backed shops use encrypted credentials under ADR 0011.
   shopSources?: Record<string,CatalogSource>;
   checkoutPolicy?:ReturnType<typeof retailerCheckoutPolicy>;
@@ -353,7 +355,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   registerPlatformAdmin(app,pool,config.scope,superAdminPrincipal);
   registerShops(app,pool,config.scope,superAdminPrincipal,registry);
   registerShopSource(app,pool,config.scope,shopOperator,registry,config.sourceRead);
-  registerRetailerAdmin(app,pool,config.scope,adminPrincipal,staticResolver(config.catalogSource,config.shopSources),config.checkoutPolicy,config.storePolicies,shopOf,registry,config.sourceRead);
+  registerRetailerAdmin(app,pool,config.scope,adminPrincipal,staticResolver(config.catalogSource,config.shopSources),config.checkoutPolicy,config.storePolicies,shopOf,registry,config.sourceRead,config.localCatalogSource);
   app.route({ method: ['GET','POST','DELETE'], url: '/mcp', handler: async (request, reply) => {
     // The server version names the view too, for hosts that key their cached views by server version rather than by URI.
     const server = new McpServer({ name: 'showmeout', version: `0.1.0-view.${MCP_APP_VERSION}` }, { instructions: mcpInstructions(Boolean(config.commerce)) });

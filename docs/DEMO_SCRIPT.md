@@ -126,6 +126,53 @@ Dùng phần này để cho thấy:
 
 ---
 
+## Demo v1 — Ba cách kết nối catalog
+
+Cần ba tài khoản Auth0 khác nhau cho ba shop, cộng tài khoản super admin. Trên máy chủ demo, dữ liệu mẫu của shop adapter được tạo khi deploy. Trong các lệnh dưới đây, `dc` là `docker compose --env-file .env.demo -f compose.demo.yaml`.
+
+Mỗi shop đăng ký ở **Become a seller**, super admin duyệt, rồi shop nối nguồn ở **Catalog connection**. Ba shop bán cùng danh sách sản phẩm mẫu với mã riêng, nên một lần tìm "áo polo" sẽ ra cả ba.
+
+### A. Adapter (shop có database riêng)
+
+1. Ở **Kết nối database qua adapter**, nhập `ADAPTER_ORIGIN` và `CATALOG_ADAPTER_TOKEN`. Bấm **Lưu và kiểm tra kết nối**.
+2. Các cột đã được chọn sẵn. **Preview mapping** → **Approve mapping** → **Start import**.
+3. Super admin duyệt sản phẩm ở **Catalog moderation**.
+4. Đổi giá trong database của shop. Trong khoảng 5 phút giá mới tự lên:
+
+   ```
+   $dc exec backup psql -h 127.0.0.1 -U postgres demo_shop -c "UPDATE prices SET price=199000 WHERE variant_id=1"
+   ```
+
+### B. File CSV (shop dùng bảng tính)
+
+1. Tạo file mẫu: `node --import tsx scripts/demo-catalog.ts <RETAILER_HOSTED_ORIGIN> demo-shop.csv`
+2. Ở Portal, trả lời hai câu hỏi, tải file lên và nhập thời điểm xuất. Xem trước, xác nhận, rồi super admin duyệt sản phẩm.
+3. Sửa giá một dòng, xóa các dòng khác và tải lại ở chế độ cập nhật một phần. Chỉ dòng đó thay đổi.
+
+### C. Push API (shop có phần mềm riêng)
+
+1. Ở **Push API**, tạo khóa. Khóa chỉ hiện một lần. Đặt khóa vào biến môi trường `DEMO_PUSH_KEY` trong terminal, không dán vào slide.
+2. Gửi toàn bộ catalog: `node --import tsx scripts/demo-push.ts full`. Kết quả là `staged`, `awaiting_mapping`.
+3. Shop xác nhận cột ở Portal, super admin duyệt sản phẩm.
+4. Đổi một giá: `node --import tsx scripts/demo-push.ts price push-ao-polo-M 199000`
+
+Hai lệnh trên cần thêm `PUBLIC_ORIGIN` và `RETAILER_HOSTED_ORIGIN`. Chúng và lệnh tạo file CSV chạy trên máy của bạn, trong thư mục mã nguồn.
+
+### D. Giá hết hạn
+
+Giá và tồn kho chỉ hiện 15 phút sau lần shop xác nhận cuối. Shop adapter tự đọc lại nên luôn còn hạn. Shop CSV và Push không gửi lại thì sau 15 phút hiện **Xem giá tại cửa hàng** thay cho giá.
+
+### Giới hạn cần nói rõ
+
+- Link sản phẩm mẫu trỏ tới `shop.example`, không phải trang thật.
+- Sản phẩm của ba shop này tìm và xem được. Giỏ hàng và checkout chỉ chạy với retailer mẫu, vì ShowMeOut không nối vào hệ thống bán hàng của shop.
+
+### Ghi lại sau mỗi lần demo
+
+Ngày, commit, và từng bước đã chạy thật: đăng ký, kết nối, cập nhật giá, duyệt, tìm trên Claude (MCP), tìm trên web agent (UCP), giá hết hạn. Bước nào bỏ qua thì ghi là bỏ qua.
+
+---
+
 ## Phần 3 — Những câu hỏi thầy hay hỏi
 
 **"Dữ liệu sản phẩm lấy ở đâu?"** Từ nguồn đọc-chỉ của retailer, qua một adapter HTTP. Middleware không giữ credential database của họ.

@@ -53,7 +53,7 @@ A row's `revision` may not exceed the upload's. When any field of a row changes,
 
 ## Order and recovery
 
-- The first upload must be `full_snapshot`. One first catalog may wait for approval at a time (`409 baseline_pending`). The shop can discard it in the Portal so a corrected one can be sent.
+- The first upload must be `full_snapshot`. One first catalog may wait for approval at a time (`409 baseline_pending`). The shop can discard it in the Portal so a corrected one can be sent. A first catalog without any valid row cannot be approved (`409 no_valid_rows`).
 - Committed revisions are imported in increasing order. Commit them in that order: once a higher revision is imported, a lower one is `409 stale_revision`.
 - After a committed revision is rejected or skipped, its change is missing. Partial uploads that depended on it are rejected with `missing_predecessor` and new ones answer `409 full_baseline_required` until a `full_snapshot` with a higher revision than the missing one is sent. An older full snapshot does not count, even when it is committed later.
 - `observed_at` may not be older than the last accepted one. Otherwise the upload ends as `rejected`, `older_observation`.
