@@ -18,6 +18,7 @@ import { enqueueImport, runImportJob } from '../apps/worker/jobs.ts';
 import { platformProfile } from '../apps/demo-client/ucp.ts';
 import { guestToken, ucpGuestClient } from '../apps/api/guest-shopping.ts';
 import { AppError } from '../packages/contracts/errors.ts';
+import { demoShops } from '../packages/contracts/demo-shops.ts';
 import { productArt } from '../packages/contracts/product-art.ts';
 import { summarizeShop } from '../apps/demo-client/shop-overview.ts';
 
@@ -56,11 +57,12 @@ test('every shipped product photo has a file and a credit, and only those produc
     assert(bytes.length < 400_000, name + ' must stay under 400 KB');
     assert.match(name, photoKeyPattern);
   }
-  // The feed names a photo only where one exists; every other product keeps its illustration.
-  const items = marketplaceRetailerItems('https://shop.example/');
+  // The feed names a photo only where one exists, and the demo catalog has one for every product colour.
+  const items = [...marketplaceRetailerItems('https://shop.example/'), ...demoShops.flatMap(shop => shop.items(1))];
   const photographed = new Set(items.filter(item => item.anh.endsWith('.jpg')).map(item => photoNameOf(item.anh)!));
   assert.deepEqual([...photographed].sort(), names);
-  assert(items.filter(item => item.anh.endsWith('.svg')).length > items.length / 2, 'most products still use the illustration');
+  assert.equal(photoNameOf('https://shop.example/assets/shirt-01-blue.svg'), undefined, 'an illustration is not named as a photo');
+  assert.deepEqual(items.filter(item => !item.anh.endsWith('.jpg')).map(item => item.anh), [], 'every demo product shows a photograph');
 });
 
 test('marketplace retailer: offers priced per seller, bundle promotions, vouchers and grouped search', { timeout: 120000 }, async () => {
@@ -145,9 +147,9 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
       items: [{ variantId: socks.retailerVariantId, quantity: 2 }] }) as unknown as { cart: Record<string, any> };
     assert.deepEqual(pair.cart.promotions, [{ code: 'SOCKS_2_PLUS', title: 'Buy 2 or more pairs of socks: 10% off socks', amount: Math.floor(2 * socks.priceMinor! / 10) }]);
 
-    // Product illustrations are public on the retailer, drawn from the row's own facts; unknown files are 404.
+    // Product photographs are public on the retailer, only those a row of the current snapshot names; unknown files are 404.
     const image = await retailer.inject({ url: new URL(shirt[0]!.imageUrl).pathname });
-    assert.equal(image.statusCode, 200); assert.equal(image.headers['content-type'], 'image/svg+xml'); assert(image.body.includes('#2f6fd6'));
+    assert.equal(image.statusCode, 200); assert.equal(image.headers['content-type'], 'image/jpeg');
     assert.equal((await retailer.inject({ url: '/assets/nope.svg' })).statusCode, 404);
     assert.equal((await retailer.inject({ url: '/assets/..%2Fsecret' })).statusCode, 404);
 
@@ -208,8 +210,8 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     // A product that ships with a photograph names it, so a client can show the photo from its own files.
     const belts = await ucpSearch({ query: 'belt' }) as unknown as { variants: { metadata?: { showmeout?: { photo?: string } } }[] }[];
     assert(belts.length > 0 && belts.every(item => item.variants.every(each => each.metadata?.showmeout?.photo === 'belt-01-brown')));
-    const unphotographed = await ucpSearch({ query: 'blue tee' }) as unknown as { variants: { metadata?: { showmeout?: { photo?: string } } }[] }[];
-    assert(unphotographed.every(item => item.variants.every(each => each.metadata?.showmeout?.photo === undefined)), 'products without a photo say nothing');
+    const blueTees = await ucpSearch({ query: 'blue tee' }) as unknown as { variants: { metadata?: { showmeout?: { photo?: string } } }[] }[];
+    assert(blueTees.length > 0 && blueTees.every(item => item.variants.every(each => each.metadata?.showmeout?.photo === 'shirt-01-blue')));
     // An expired price snapshot is not an empty shop: the response says so, instead of looking like a shop with no stock.
     await scoped(pool, scope, db => db.query("UPDATE variants SET commercial_expires_at=now()-interval '1 minute'"));
     const staleSearch = await api.inject({ method: 'POST', url: '/ucp/catalog/search',

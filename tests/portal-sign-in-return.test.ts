@@ -45,6 +45,14 @@ test('an ended session goes to sign-in and comes back to the same page or form s
     assert.match(out, /href="\/login\?next=%2Forders">Đăng nhập/); assert.doesNotMatch(out, /href="\/login">/, 'every Sign in link keeps the way back');
     assert.match(out, /Đăng nhập xong, bạn sẽ quay lại đúng trang đó/);
     assert.match((await app.inject({ url: '/signed-out?next=%2F%2Fevil.example', headers })).body, /href="\/login">Đăng nhập/);
+    // The public page is the only one that may load images, and only the shipped photographs are served.
+    const landing = await app.inject({ url: '/signed-out', headers });
+    assert.match(String(landing.headers['content-security-policy']), /img-src 'self'/);
+    assert.doesNotMatch(String((await app.inject({ url: '/terms', headers })).headers['content-security-policy']), /img-src/);
+    const photos = [...landing.body.matchAll(/<img src="([^"]+)"/g)].map(match => match[1]!);
+    assert.equal(photos.length, 3);
+    for (const url of photos) { const photo = await app.inject({ url, headers }); assert.equal(photo.statusCode, 200); assert.equal(photo.headers['content-type'], 'image/jpeg'); }
+    assert.equal((await app.inject({ url: '/assets/landing/..%2F..%2Fpackage.json', headers })).statusCode, 404);
     // A cookie whose session ran out: straight to sign-in, then back to the same page.
     assert.equal((await app.inject({ url: '/orders', headers: { ...headers, cookie: stale } })).headers.location, '/login?next=%2Forders');
     // A form sent after the session ran out returns to its step of Catalog connection, not to an error page.

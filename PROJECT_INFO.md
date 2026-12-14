@@ -64,7 +64,7 @@ TypeScript · Node 22.14–24 · pnpm 11.19.0 · Fastify 5 · PostgreSQL (embedd
 - `search_products` accepts up to 5 queries in one call (results grouped).
 
 **Synthetic marketplace data**
-- 2–3 sellers per product (ShowMeOut Official, Street Style Shop, Fashion Depot 24h), clear sizes/colours, delivery estimates, and SVG illustrations served publicly by the retailer.
+- 2–3 sellers per product (ShowMeOut Official, Street Style Shop, Fashion Depot 24h), clear sizes/colours, delivery estimates, and a product photograph per colour served publicly by the retailer (free-licence files, credited in `assets/products/SOURCES.md`).
 - Automatic retailer-side promotions, computed per seller: top + bottom combo 50,000 VND off per set (`TOP_BOTTOM_COMBO`), 10% off socks when buying 2 or more pairs (`SOCKS_2_PLUS`); the `SAVE10` code applies after the combo; `SALE10` is refused. Shipping is not yet in the total.
 
 **Guest shopping**

@@ -12,6 +12,7 @@ import { AppError } from '../../packages/contracts/errors.ts';
 import { requestUcpJson } from '../../packages/contracts/ucp/remote.ts';
 import { CommerceJournal } from '../demo-client/journal.ts';
 import { clientSession, registerClientLogin, requireClientSession, safeNext, type ClientSession, type LoginConfig } from '../demo-client/auth.ts';
+import { landingPhotos } from './landing-view.ts';
 import { portalPage, type PlatformPageData, type PortalState } from './view.ts';
 import {loadOperations,type OperationsData} from './operations-view.ts';
 import {AuditSchema,PlatformProductsSchema,PlatformSellersSchema,QualitySchema} from '../api/platform-admin.ts';
@@ -44,6 +45,7 @@ const ordersSchema=z.object({synthetic:z.literal(true),days:z.union([z.literal(7
 export type Orders=z.infer<typeof ordersSchema>;
 const historySchema=z.object({history:z.array(z.object({subject:z.string().max(200),state:z.string().max(20),role:z.string().max(20),actor:z.string().max(64),changedAt:z.string(),reason:z.string().max(300).optional()}).strict()).max(50)}).strict();
 const storePoliciesSchema=z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policies:StorePoliciesSchema,own:z.boolean().optional()}).strict(),z.object({state:z.literal('not_configured')}).strict()]);
+const contentPolicy="default-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 export async function retailerPortal(options:{origin:string;middlewareOrigin:string;login:Omit<LoginConfig,'origin'|'scopes'|'returnPath'|'namespace'>;journalPath?:string;
   registerLogin?:typeof registerClientLogin;remote?:(endpoint:URL,token:string,method:'GET'|'POST'|'PUT',body?:unknown,maxBytes?:number)=>Promise<{status:number;body:unknown}>}) {
   let origin:URL,middleware:URL;
@@ -62,7 +64,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   app.addContentTypeParser('multipart/form-data',{parseAs:'buffer'},(_request,body,done)=>done(null,body));
   app.addHook('onRequest',async(request,reply)=>{
     reply.header('cache-control','no-store').header('x-content-type-options','nosniff').header('referrer-policy','same-origin')
-      .header('content-security-policy',"default-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+      .header('content-security-policy',contentPolicy)
       .header('strict-transport-security','max-age=31536000');
     if(request.headers.host!==origin.host||request.headers.origin&&request.headers.origin!==origin.origin||request.method==='POST'&&request.headers.origin!==origin.origin)throw new AppError('origin_denied',403);
   });
@@ -138,10 +140,16 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       {self:self.access,subject:self.subject,...(self.registration?{registration:self.registration}:{}),...(operators?{operators}:{}),...(history?{history}:{}),...(error?{error}:{})},{role:superAdmin?'super_admin':'operator',...(shop?{shop}:{})}));
   });
   // Signed out: no workspace page and no tab is shown, only the public page about ShowMeOut and the ways in.
+  // The photographs of that page: three files this repo ships, so a request can never name another one.
+  app.get('/assets/landing/:file',async(request,reply)=>{
+    const name=landingPhotos.find(photo=>photo+'.jpg'===(request.params as {file:string}).file);
+    if(!name)throw new AppError('not_found',404);
+    return reply.type('image/jpeg').header('cache-control','public, max-age=3600').send(await readFile(new URL(`../../assets/landing/${name}.jpg`,import.meta.url)));
+  });
   app.get('/signed-out',async(request,reply)=>{
     if(clientSession(journal,request,'operator'))return reply.redirect('/');
     const next=safeNext((request.query as {next?:unknown}|undefined)?.next);
-    return reply.type('text/html').send(portalPage('/signed-out',undefined,{},{state:'unavailable',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,next?{next}:{}));
+    return reply.type('text/html').header('content-security-policy',contentPolicy+"; img-src 'self'").send(portalPage('/signed-out',undefined,{},{state:'unavailable',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,next?{next}:{}));
   });
   // The reader's role decides the workspace.
   // A refusal (4xx) means no approved role; an unreachable or broken answer is an error, not "retailer": otherwise a super admin
