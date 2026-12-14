@@ -139,9 +139,10 @@ test('super admin suspends shops and hides products from every discovery read, w
   } finally { await retailer.close(); await retailerDb.end(); await pool.end(); await pg.postgres.stop(); }
 });
 
-test('signed out, the portal shows no tab and no workspace, only the way to sign in', () => {
+test('signed out, the portal shows no tab and no workspace, only the public page with the ways in', () => {
   const html = portalPage('/signed-out', undefined, {}, { state: 'unavailable', fields: [] });
-  assert.match(html, /Bạn đã đăng xuất/); assert.match(html, /<a class="button" href="\/login">Đăng nhập<\/a>/);
+  assert.match(html, /<h1>Khách hỏi AI\.<br>Sản phẩm của shop bạn xuất hiện\.<\/h1>/); assert.match(html, /href="\/login">Đăng nhập<\/a>/);
+  assert.match(html, /<a class="button" href="\/login\?next=%2Faccess%23register">Đăng ký bán hàng<\/a>/); assert.doesNotMatch(html, /<script|<img|https?:\/\//);
   assert.doesNotMatch(html, /<nav/); assert.doesNotMatch(html, /href="\/(catalog|orders|checkout|channels|policies|access|platform)/);
 });
 

@@ -22,7 +22,8 @@ import {accessView,type AccessPageData} from './access-view.ts';
 import type {Readiness} from '../../packages/contracts/readiness.ts';
 import {accountName,pendingAccessView,stepStates,stepsView,termsView,vnTime} from './onboarding-view.ts';
 import type {ShopList} from './platform-view.ts';
-import {auditView,moderationView,sellersView,signedOutView,type Audit,type ModerationData,type PlatformSellers} from './platform-view.ts';
+import {auditView,moderationView,sellersView,type Audit,type ModerationData,type PlatformSellers} from './platform-view.ts';
+import {landingPage} from './landing-view.ts';
 import type {StorePolicies} from '../../packages/contracts/store-policies.ts';
 
 // Who reads the page decides its tabs: a retailer operator works on their own shop, the ShowMeOut super admin on the platform.
@@ -73,9 +74,11 @@ function preferenceControls(route:string,csrf:string,next?:string){
 }
 
 export function portalPage(route:string,session:ClientSession|undefined,state:PortalState,source:Source,status?:Status,mappings:{id:string;definition:Mapping;approved_at:string}[]=[],error?:string,checkoutPolicy?:{state:'connected';policy:CheckoutPolicy}|{state:'not_configured'},channels?:ChannelsPageData,sales?:Sales,failedAction?:'preview'|'approve'|'import',orders?:Orders,storePolicies?:{state:'connected';policies:StorePolicies}|{state:'not_configured'},operations?:OperationsData,access?:AccessPageData,platform:PlatformPageData={}){
-  const active=route==='/signed-out'?ui().signedOut:route==='/terms'?messages().access.termsTitle:route==='/platform'?ui().retailers:route==='/platform/catalog'?ui().catalogModeration:route==='/platform/orders'?ui().allOrders:route==='/platform/health'?ui().connectionHealth:route==='/platform/audit'?ui().auditLog:route==='/access'?ui().portalAccess:route==='/catalog'?ui().catalogConnection:route==='/imports'?ui().importHistory:route==='/orders'?ui().orders:route==='/checkout'?ui().checkout:route==='/channels'?ui().aiChannels:route==='/policies'?messages().policies.title:route==='/readiness'?messages().readiness.title:route==='/operations'?ui().operations:messages().overview.title;
+  const active=route==='/terms'?messages().access.termsTitle:route==='/platform'?ui().retailers:route==='/platform/catalog'?ui().catalogModeration:route==='/platform/orders'?ui().allOrders:route==='/platform/health'?ui().connectionHealth:route==='/platform/audit'?ui().auditLog:route==='/access'?ui().portalAccess:route==='/catalog'?ui().catalogConnection:route==='/imports'?ui().importHistory:route==='/orders'?ui().orders:route==='/checkout'?ui().checkout:route==='/channels'?ui().aiChannels:route==='/policies'?messages().policies.title:route==='/readiness'?messages().readiness.title:route==='/operations'?ui().operations:messages().overview.title;
   const csrf=`<input type="hidden" name="csrf" value="${escape(session?.csrf)}">`;
   const preferences=preferenceControls(platform.connect?.answers.method?'/catalog?method='+platform.connect.answers.method:route,csrf,platform.next);
+  // Without a session there is no workspace to frame: the visitor sees the public page.
+  if(route==='/signed-out')return landingPage(preferences,platform.next);
   const latest=status?.imports[0];
   const o=messages().overview;
   const accepted=`<section class="card" id="accepted" lang="${language()}"><h2>${o.acceptedTitle}</h2>${status?.catalog?.activated_at?`<p class="metric">${escape(fill(o.generation,{n:status.catalog.generation}))}</p><p>${escape(fill(o.source,{revision:String(status.catalog.source_revision),time:vnTime(status.catalog.activated_at)}))}</p><p>${fill(o.counts,{n:Number(latest?.accepted??0),m:Number(latest?.quarantined??0)})}</p>`:`<p>${o.none}</p>`}<p class="muted">${o.kept}</p></section>`;
@@ -96,8 +99,7 @@ export function portalPage(route:string,session:ClientSession|undefined,state:Po
   }
   // Portal access is the one page an unapproved operator may open, so it is rendered before any error about not being bound.
   const superAdmin=platform.role==='super_admin',unapproved=route==='/access'&&access?.self?.state!=='approved';
-  if(route==='/signed-out')content=signedOutView(platform.next);
-  else if(route==='/terms')content=termsView();
+  if(route==='/terms')content=termsView();
   else if(route==='/platform')content=sellersView(platform.sellers,csrf,platform.shops,platform.error,platform.syncHealth)+shopReadinessView(platform.shopReadiness)+onboardingListView(platform.onboarding,csrf);
   else if(route==='/platform/catalog')content=moderationView(platform.moderation??{query:{}},csrf,reviewView(platform.review??{},csrf));
   else if(route==='/platform/orders')content=ordersView(orders,{path:'/platform/orders',eyebrow:ui().showmeoutPlatform,title:ui().allOrders,lead:ui().ordersOfEveryShopOnThe});
@@ -142,7 +144,7 @@ export function portalPage(route:string,session:ClientSession|undefined,state:Po
     if(states.some(state=>state!=='done'))content=stepsView(states,true)+content;
   }
   return `<!doctype html><html lang="${language()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(active)} · ShowMeOut</title><style>
-.row-actions form{display:inline;margin:0}.row-actions.stack form{display:flex;gap:6px;margin:0;align-items:center}.row-actions.stack input{flex:1;min-width:140px;min-height:34px;margin:0;padding:6px 8px;font-size:13px}.row-actions button{white-space:nowrap}table.wide{min-width:720px}.signed-out{max-width:440px;margin:12vh auto}.signed-out .button{margin-top:8px}.row-actions button{padding:6px 10px;font-size:13px}.row-actions .danger{background:var(--surface);color:var(--warn);border:1px solid var(--warn)}
+.row-actions form{display:inline;margin:0}.row-actions.stack form{display:flex;gap:6px;margin:0;align-items:center}.row-actions.stack input{flex:1;min-width:140px;min-height:34px;margin:0;padding:6px 8px;font-size:13px}.row-actions button{white-space:nowrap}table.wide{min-width:720px}.row-actions button{padding:6px 10px;font-size:13px}.row-actions .danger{background:var(--surface);color:var(--warn);border:1px solid var(--warn)}
 .onboarding-steps{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}.onboarding-steps li{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}.onboarding-steps li:first-child{border-top:0}.onboarding-steps p{margin:0}.step-mark{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;border:1px solid var(--line);font-size:13px;color:var(--muted)}.step-done .step-mark{background:var(--soft);border-color:var(--brand);color:var(--brand)}.step-now .step-mark{background:var(--brand);border-color:var(--brand);color:var(--on-action)}.step-title{font-weight:600}.step-later .step-title,.step-unknown .step-title{color:var(--muted)}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 *{box-sizing:border-box}section[id]{scroll-margin-top:16px}section[id]:target{outline:3px solid #cc8617;outline-offset:3px}
 :root{color-scheme:${theme()==='auto'?'light dark':theme()};--surface:light-dark(#fff,#19251f);--on-action:light-dark(#fff,#10291c);--ink:light-dark(#1c2520,#e7f2eb);--muted:light-dark(#57665d,#b6c9be);--line:light-dark(#e1e6e2,#384d42);--field:light-dark(#79887f,#859e91);--brand:light-dark(#176441,#87dbac);--brand-dark:light-dark(#10492f,#aaefc7);--soft:light-dark(#eef5f0,#283e31);--warn:light-dark(#b3261e,#ffa9a2)}
@@ -190,7 +192,7 @@ article{border-top:1px solid var(--line);padding:12px 0}.channel{border-top:1px 
 @media(max-width:900px){.brand{font-size:19px;padding-left:0}.subtitle{padding-left:0}.account>form button{padding-inline:6px}}
 @media(max-width:600px){#language-options{position-area:top;justify-self:center}.account>span{flex:1 1 90px}.account button{min-height:44px;min-width:44px}.badge{white-space:normal}}
 ${platform.connect?wizardStyle:''}
-</style></head><body><a class="skip" href="#content">${ui().skipToContent}</a><div class="shell"><aside><div class="brand">ShowMeOut<span style="color:#8ac6a0">.</span></div><div class="subtitle">${route==='/signed-out'||route==='/terms'?'PORTAL':superAdmin?ui().superADMIN:platform.shop?`${ui().shopADMIN} `+escape(platform.shop):ui().retailerADMIN}</div>${route==='/signed-out'||route==='/terms'?'':`<nav aria-label="${ui().workspace}">${(superAdmin?platformNav():unapproved?pendingNav():platform.shop?shopNav():retailerNav()).map(([url,label])=>`<a href="${url}" ${url===route?'aria-current="page"':''}>${label}</a>`).join('')}</nav>`}<div class="account">${session?`<span>${escape(accountName(session.account))}</span>`:''}${preferences}${session?`<form method="post" action="/logout">${csrf}<button>${ui().signOut}</button></form>`:''}</div></aside><main id="content" tabindex="-1">${alertBanner(platform.health)}${content}</main></div></body></html>`;
+</style></head><body><a class="skip" href="#content">${ui().skipToContent}</a><div class="shell"><aside><div class="brand">ShowMeOut<span style="color:#8ac6a0">.</span></div><div class="subtitle">${route==='/terms'?'PORTAL':superAdmin?ui().superADMIN:platform.shop?`${ui().shopADMIN} `+escape(platform.shop):ui().retailerADMIN}</div>${route==='/terms'?'':`<nav aria-label="${ui().workspace}">${(superAdmin?platformNav():unapproved?pendingNav():platform.shop?shopNav():retailerNav()).map(([url,label])=>`<a href="${url}" ${url===route?'aria-current="page"':''}>${label}</a>`).join('')}</nav>`}<div class="account">${session?`<span>${escape(accountName(session.account))}</span>`:''}${preferences}${session?`<form method="post" action="/logout">${csrf}<button>${ui().signOut}</button></form>`:''}</div></aside><main id="content" tabindex="-1">${alertBanner(platform.health)}${content}</main></div></body></html>`;
 }
 
 function salesView(sales?:Sales){

@@ -42,7 +42,8 @@ test('an ended session goes to sign-in and comes back to the same page or form s
     // Never signed in (or signed out on purpose): the signed-out page, whose Sign in returns to where the operator was going.
     assert.equal((await app.inject({ url: '/orders', headers })).headers.location, '/signed-out');
     const out = (await app.inject({ url: '/signed-out?next=%2Forders', headers })).body;
-    assert.match(out, /href="\/login\?next=%2Forders">Đăng nhập/);
+    assert.match(out, /href="\/login\?next=%2Forders">Đăng nhập/); assert.doesNotMatch(out, /href="\/login">/, 'every Sign in link keeps the way back');
+    assert.match(out, /Đăng nhập xong, bạn sẽ quay lại đúng trang đó/);
     assert.match((await app.inject({ url: '/signed-out?next=%2F%2Fevil.example', headers })).body, /href="\/login">Đăng nhập/);
     // A cookie whose session ran out: straight to sign-in, then back to the same page.
     assert.equal((await app.inject({ url: '/orders', headers: { ...headers, cookie: stale } })).headers.location, '/login?next=%2Forders');
@@ -159,7 +160,7 @@ test('Portal preferences are isolated, allowlisted, script-free and protected on
     payload:new URLSearchParams({csrf:'',returnTo:'/signed-out',...values}).toString()});
   const initial=await read('__Host-portal-theme=invalid; __Host-portal-language=fr');
   assert.match(initial,/<html lang="vi">/);
-  assert.match(initial,/Bạn đã đăng xuất/);
+  assert.match(initial,/Khách hỏi AI/);
   assert.match(initial,/color-scheme:light dark;/);
   assert.doesNotMatch(initial,/<script/i);
   assert.match(initial,/<div class="account">[^]*popovertarget="language-options"[^>]*>VI</);
@@ -181,11 +182,11 @@ test('Portal preferences are isolated, allowlisted, script-free and protected on
   const both=cookie.split(';')[0]+'; '+String(dark.headers['set-cookie']).split(';')[0];
   const [english,vietnamese]=await Promise.all([read(both),read()]);
   assert.match(english,/<html lang="en">/);
-  assert.match(english,/You are signed out/);
+  assert.match(english,/Shoppers ask AI/);
   assert.match(english,/color-scheme:dark;/);
   assert.match(english,/name="theme" value="light" aria-label="Switch to light mode"/);
   assert.doesNotMatch(english,/name="theme" value="dark"/);
-  assert.match(vietnamese,/Bạn đã đăng xuất/);
+  assert.match(vietnamese,/Khách hỏi AI/);
   for(const bad of [{theme:'red'},{language:'fr'},{language:'vi',theme:'light'},{theme:'light',returnTo:'//evil.example'}] as Record<string,string>[]){
     assert.equal((await change(bad)).statusCode,400);
   }

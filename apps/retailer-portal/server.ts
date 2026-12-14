@@ -137,7 +137,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     return reply.type('text/html').send(portalPage('/access',session,load(session.owner),{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,
       {self:self.access,subject:self.subject,...(self.registration?{registration:self.registration}:{}),...(operators?{operators}:{}),...(history?{history}:{}),...(error?{error}:{})},{role:superAdmin?'super_admin':'operator',...(shop?{shop}:{})}));
   });
-  // Signed out: no workspace page and no tab is shown, only the way back in.
+  // Signed out: no workspace page and no tab is shown, only the public page about ShowMeOut and the ways in.
   app.get('/signed-out',async(request,reply)=>{
     if(clientSession(journal,request,'operator'))return reply.redirect('/');
     const next=safeNext((request.query as {next?:unknown}|undefined)?.next);
