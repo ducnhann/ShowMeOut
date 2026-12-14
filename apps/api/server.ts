@@ -63,6 +63,7 @@ const mcpInstructions = (commerce: boolean) => 'ShowMeOut searches the catalog o
 
 import {reviewPull} from './source-approval.ts';
 import {compareSnapshot} from './platform-sources.ts';
+import {registerReadiness} from './readiness.ts';
 import {fetchSnapshot} from './retailer.ts';
 import {currentGeneration} from './catalog.ts';
 import {registryResolver,staticResolver} from './catalog-sources.ts';
@@ -180,7 +181,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       // Asking for access, and reading one's own standing, are the only routes an unapproved signed-in person may use. Asking is
       // a POST but needs no write scope: it changes nothing but the request itself.
       const selfRoute=(request.method==='GET'&&path==='/admin/access')||(request.method==='POST'&&path==='/admin/access/request');
-      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/store-policies','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/operations-summary','/admin/access','/admin/operators','/admin/operators/history','/admin/imports','/admin/commerce-controls','/admin/shopping-status',...PLATFORM_READ_ROUTES].includes(path)||['/admin/ingestion-keys','/admin/ingest-snapshots','/admin/catalog-file','/admin/catalog-file/:id/rows','/admin/catalog-source','/admin/catalog-source/removals','/admin/catalog-feed','/admin/onboarding-requests','/admin/platform/onboarding-requests','/admin/source-health','/admin/sync-runs','/admin/sync-runs/:id/quarantine','/admin/sync-runs/:id/quarantine.csv','/admin/platform/sync-health','/admin/platform/shops/:shop/source-health','/admin/platform/shops/:shop/catalog-source'].includes(request.routeOptions.url??'')||/^\/admin\/(mappings|imports)\/[0-9a-f-]{36}$/i.test(path));
+      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/store-policies','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/operations-summary','/admin/access','/admin/operators','/admin/operators/history','/admin/imports','/admin/commerce-controls','/admin/shopping-status',...PLATFORM_READ_ROUTES].includes(path)||['/admin/ingestion-keys','/admin/ingest-snapshots','/admin/catalog-file','/admin/catalog-file/:id/rows','/admin/catalog-source','/admin/catalog-source/removals','/admin/catalog-feed','/admin/onboarding-requests','/admin/platform/onboarding-requests','/admin/source-health','/admin/readiness','/admin/readiness/issues','/admin/readiness/issues.csv','/admin/platform/readiness','/admin/platform/review','/admin/sync-runs','/admin/sync-runs/:id/quarantine','/admin/sync-runs/:id/quarantine.csv','/admin/platform/sync-health','/admin/platform/shops/:shop/source-health','/admin/platform/shops/:shop/catalog-source'].includes(request.routeOptions.url??'')||/^\/admin\/(mappings|imports)\/[0-9a-f-]{36}$/i.test(path));
       // Auth0 proves who this is; the operators table says what they may do. A brand-new Auth0 account carries no role, so
       // demanding an Auth0 permission here would keep an approved operator out of their own workspace.
       const principal=await config.authenticate(request.headers.authorization,'');
@@ -220,6 +221,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   registerIngestAdmin(app,pool,config.scope,shopOperator,r=>superAdminPrincipal(r).subject);
   registerCatalogFile(app,pool,config.scope,shopOperator);
   registerSyncRuns(app,pool,config.scope,shopOperator,superAdminPrincipal);
+  registerReadiness(app,pool,config.scope,shopOperator,superAdminPrincipal,config.storePolicies);
   registerOnboarding(app,pool,config.scope,shopOperator,r=>superAdminPrincipal(r).subject);
   app.get('/health', async () => ({ status: 'ok', release: 'catalog-slice', mcpAuth: 'none', commerce: config.commerce ? 'demo_enabled' : 'blocked', ucpCommerce: config.ucpCommerce ? 'demo_enabled' : 'blocked' }));
   app.get('/ready', async () => { await pool.query('SELECT 1'); return { status: 'ready' }; });

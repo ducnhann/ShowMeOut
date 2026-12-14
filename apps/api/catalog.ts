@@ -10,7 +10,7 @@ import { mergeBounds, parsePriceQuery, searchTerms, wordStartRegex } from '../..
 import { AppError } from '../../packages/contracts/errors.ts';
 import { requireChannel, type Channel } from './retailer-settings.ts';
 import { scoped } from './db.ts';
-import { VISIBLE_OFFER } from './platform-admin.ts';
+import { NOT_TAKEN_DOWN, VISIBLE_OFFER } from './platform-admin.ts';
 import { systemCategories, systemTaxonomy, type SystemCategory } from '../../packages/contracts/system-taxonomy.ts';
 
 // shop: a registered shop's own mapping, for its own source; undefined: the shared feed's mapping.
@@ -269,7 +269,9 @@ export async function activate(pool: Pool, scope: Scope, mappingId: string, expe
 // A price condition in the query ("tee over 200k") or in `price` (VND) bounds the offers; only offers with a fresh price can satisfy it.
 export async function searchCatalog(pool: Pool, scope: Scope, query: string, limit = 10, channel?: Channel, price: { min?: number; max?: number } = {},
   // System categories ("tops", "shoes") or specific types ("sandals"); any listed one matches, and an empty list means every category.
-  categories: readonly string[] = []) {
+  categories: readonly string[] = [],
+  // A shop trying out its own catalog also finds its products that still wait for review. Nobody else does.
+  own?: string) {
   if (query.length > 200 || !Number.isInteger(limit) || limit < 1 || limit > 50) throw new AppError('invalid_search');
   if (categories.length > 10 || categories.some(value => typeof value !== 'string' || !value.trim() || value.length > 40)) throw new AppError('invalid_search');
   const wanted = categories.map(value => value.trim().toLowerCase());
@@ -280,13 +282,13 @@ export async function searchCatalog(pool: Pool, scope: Scope, query: string, lim
     if (channel) await requireChannel(db, channel);
     const result = await db.query(`WITH matched AS (SELECT canonical_id AS id, product_id, source_id, item, mapping_id, generation, observed_at,
         commercial_expires_at, commercial_expires_at>now() AS fresh
-        FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND ${VISIBLE_OFFER} AND (' ' || search_text || ' ') ~ ALL($1::text[])
+        FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND ${own === undefined ? VISIBLE_OFFER : `starts_with(source_id,$6) AND ${NOT_TAKEN_DOWN}`} AND (' ' || search_text || ' ') ~ ALL($1::text[])
           AND ($3::bigint IS NULL OR (commercial_expires_at>now() AND (item->>'priceMinor')::bigint >= $3))
           AND ($4::bigint IS NULL OR (commercial_expires_at>now() AND (item->>'priceMinor')::bigint <= $4))
           AND ($5::text[] IS NULL OR lower(item->>'category')=ANY($5) OR lower(item->'attributes'->>'type')=ANY($5))),
       products AS (SELECT product_id, min(source_id) AS first FROM matched GROUP BY product_id ORDER BY first LIMIT $2)
       SELECT matched.* FROM matched JOIN products USING (product_id) ORDER BY products.first, matched.source_id LIMIT 600`,
-    [terms, limit, bounds.min ?? null, bounds.max ?? null, wanted.length ? wanted : null]);
+    [terms, limit, bounds.min ?? null, bounds.max ?? null, wanted.length ? wanted : null, ...(own === undefined ? [] : [shopSourcePrefix(own)])]);
     return result.rows.map(publicItem);
   });
 }

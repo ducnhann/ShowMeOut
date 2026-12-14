@@ -13,8 +13,14 @@ import { scoped } from './db.ts';
 
 // SQL condition (on table `variants`) that keeps only offers shoppers may see: the product is not hidden or removed, and its
 // shop is not suspended or locked. Every discovery read (search, lookup, listing) applies it.
-export const VISIBLE_OFFER = `NOT EXISTS(SELECT 1 FROM product_moderation m WHERE m.product_id=variants.item->>'productId' AND m.state<>'visible')
+// NOT IN, not NOT EXISTS: PostgreSQL then reads the decisions once and looks each offer up. Under row security the other form compares
+// every offer with every decision, seconds when thousands of products wait for review. product_id is never null.
+export const VISIBLE_OFFER = `coalesce(variants.item->>'productId','') NOT IN (SELECT m.product_id FROM product_moderation m WHERE m.state<>'visible')
   AND NOT EXISTS(SELECT 1 FROM seller_states s WHERE s.seller_id=variants.item->'seller'->>'id' AND s.state<>'active')`;
+// What the shop itself may still see of its own products before ShowMeOut has reviewed them.
+export const NOT_TAKEN_DOWN = `coalesce(variants.item->>'productId','') NOT IN (SELECT m.product_id FROM product_moderation m WHERE m.state NOT IN ('visible','pending_review'))`;
+// For reads that join offers to their decisions: match the two as sets, for the same reason.
+export const JOIN_AS_SETS = 'SET LOCAL enable_nestloop=off';
 
 const reason = z.string().trim().min(1).max(300);
 export const SellerDecisionSchema = z.object({ sellerId: z.string().regex(/^[a-z0-9-]{1,40}$/), state: z.enum(['active', 'suspended', 'locked']), reason }).strict();
@@ -64,6 +70,7 @@ export async function platformProducts(pool: Pool, scope: Scope, input: unknown)
   const query = ProductQuerySchema.parse(input);
   const pattern = query.q ? '%' + query.q.toLowerCase().replace(/[\\%_]/g, char => '\\' + char) + '%' : null;
   return scoped(pool, scope, async db => {
+    await db.query(JOIN_AS_SETS);
     // Products are named by the retailer's product id (item.productId), the id the retailer and the super admin both recognise.
     const rows = (await db.query(`SELECT v.item->>'productId' AS product_id,max(coalesce(v.item->>'productTitle',v.item->>'title')) AS title,max(v.item->>'category') AS category,
         max(v.item->>'sourceCategory') AS source_category,array_remove(array_agg(DISTINCT v.item->'seller'->>'name'),NULL) AS sellers,count(*)::int AS offers,

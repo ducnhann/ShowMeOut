@@ -48,7 +48,7 @@ export function registerSyncRuns(app:FastifyInstance,pool:Pool,scope:Scope,opera
     const runs=(await db.query(`SELECT id,started_at,finished_at,outcome,rows_total,rows_accepted,rows_quarantined,error_code,observed_at,
         row_errors IS NOT NULL OR rows_quarantined>0 AND import_id IS NOT NULL AS details
       FROM sync_runs WHERE seller_id=$1 ORDER BY started_at DESC,finished_at DESC LIMIT ${RUNS}`,[seller])).rows;
-    const offers=(await db.query(`SELECT split_part(source_id,':',3) AS id,item->>'title' AS title,observed_at,descriptive_expires_at<=now() AS expired
+    const offers=(await db.query(`SELECT substr(source_id,length($1)+1) AS id,item->>'title' AS title,observed_at,descriptive_expires_at<=now() AS expired
       FROM variants WHERE starts_with(source_id,$1) AND tombstone_revision IS NULL AND (commercial_expires_at<=now() OR descriptive_expires_at<=now())
       ORDER BY expired DESC,observed_at NULLS FIRST,source_id LIMIT ${OFFERS}`,['shop:'+seller+':'])).rows;
     return SyncRunsSchema.parse({runs:runs.map(r=>({id:r.id,startedAt:r.started_at.toISOString(),finishedAt:r.finished_at.toISOString(),outcome:r.outcome,

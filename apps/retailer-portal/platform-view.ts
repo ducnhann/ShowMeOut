@@ -68,7 +68,7 @@ export function sellersView(data: PlatformSellers | undefined, csrf: string, sho
     '<p class="muted">Suspend: temporary (overdue, complaint under review). Lock: serious violation. Accounts of retailer staff are approved or revoked under Portal access.</p></section>';
 }
 
-export function moderationView(data: ModerationData, csrf: string) {
+export function moderationView(data: ModerationData, csrf: string, review = '') {
   const top = heading('ShowMeOut platform', 'Catalog moderation', 'Hide or remove products that break the rules (prohibited goods, wrong information, sensitive content), and see where retailers\' data is incomplete.', '/platform/catalog');
   const { products, quality, query } = data;
   const decide = (id: string, buttons: [string, string, string][]) =>
@@ -93,7 +93,7 @@ export function moderationView(data: ModerationData, csrf: string) {
     `<ul>${data.feedErrors.map(entry => `<li>${escape(entry.reason)} · ${entry.count} rows</li>`).join('')}</ul>`;
   const taxonomy = `<div class="table-scroll"><table><caption>System taxonomy (anchored to Google Product Taxonomy)</caption><thead><tr><th>Category</th><th>Google node</th><th>Retailer words mapped to it</th></tr></thead><tbody>` +
     systemCategories.map(name => `<tr><td>${escape(systemTaxonomy[name].label)} <span class="mono">${name}</span></td><td><span class="mono">${systemTaxonomy[name].google.id}</span> ${escape(systemTaxonomy[name].google.path)}</td><td class="muted">${escape(systemTaxonomy[name].synonyms.join(', '))}</td></tr>`).join('') + '</tbody></table></div>';
-  return top + `<section class="card" id="products"><h2>Products</h2>${filter}${list}<p class="muted">Hidden: off the shelf for now (information being fixed). Removed: taken down for a violation. Both keep the retailer's data; Restore brings the product back.</p></section>` +
+  return top + review + `<section class="card" id="products"><h2>Products</h2>${filter}${list}<p class="muted">Hidden: off the shelf for now (information being fixed). Removed: taken down for a violation. Both keep the retailer's data; Restore brings the product back.</p></section>` +
     `<section class="card" id="quality"><h2>Data quality</h2>${report}<h3>Feed errors in the latest import</h3>${feed}</section>` +
     `<section class="card" id="taxonomy"><details><summary>How retailer categories are mapped</summary><p class="muted">Every retailer names categories in its own words. On import each word is matched exactly (accents and case ignored) to a system category; an unknown word leaves the product uncategorised and shows up above as "Category not in taxonomy", never guessed.</p>${taxonomy}</details></section>`;
 }

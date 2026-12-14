@@ -96,10 +96,10 @@ Quy tắc nằm ở `packages/contracts/readiness.ts`. Phân loại **hợp lệ
 | W1 | {n} phân loại đang ẩn giá vì dữ liệu cũ | Catalog connection |
 | W2 | {n} đường dẫn sản phẩm không thuộc website đã khai | danh sách CSV |
 | W3 | {n} phân loại thiếu danh mục, kích cỡ hoặc màu | danh sách CSV |
-| W4 | {n} sản phẩm có từ thuộc nhóm hạn chế | danh sách CSV |
+| W4 | {n} phân loại có từ thuộc nhóm hạn chế | danh sách CSV |
 | W5 | {n} sản phẩm đang chờ ShowMeOut duyệt | không có |
 
-B1–B5 chặn. W1–W5 chỉ là cảnh báo. Khi shop chưa khai website, W2 ghi "Chưa khai website nên chưa đối chiếu được đường dẫn".
+Không đọc được chính sách thì trang ghi "Chưa kiểm tra được", không ghi là thiếu, và shop chưa được coi là sẵn sàng. B1–B5 chặn. W1–W5 chỉ là cảnh báo. Khi shop chưa khai website, W2 ghi "Chưa khai website nên chưa đối chiếu được đường dẫn".
 
 Điểm chất lượng (0–100) là trung bình điểm các phân loại, **chỉ để tham khảo, không chặn**:
 
@@ -115,7 +115,7 @@ B1–B5 chặn. W1–W5 chỉ là cảnh báo. Khi shop chưa khai website, W2 g
 
 Từ 80: "Tốt". 50–79: "Cần cải thiện". Dưới 50: "Yếu". Chưa khai website thì tiêu chí đường dẫn chỉ xét HTTPS.
 
-**Nhóm hạn chế (W4).** So khớp nguyên từ, không phân biệt hoa thường, trên tên và danh mục. Danh sách chỉ gợi ý; super admin quyết định. Nhóm: rượu bia, thuốc lá và thuốc lá điện tử, thuốc kê đơn, vũ khí, nội dung người lớn, cờ bạc. Cụm nhiều tiếng cũng được so khi viết không dấu ("thuoc la"). Từ ngắn dễ nhầm không được dùng riêng (ví dụ "bia" trong "bìa", "thuốc" trong "thuốc nhuộm").
+**Nhóm hạn chế (W4).** So khớp nguyên từ, không phân biệt hoa thường, trên tên phân loại, tên chung của sản phẩm, danh mục, chất liệu, dáng và mô tả. Danh sách chỉ gợi ý; super admin quyết định. Nhóm: rượu bia, thuốc lá và thuốc lá điện tử, thuốc kê đơn, vũ khí, nội dung người lớn, cờ bạc. Cụm nhiều tiếng cũng được so khi viết không dấu ("thuoc la"). Từ ngắn dễ nhầm không được dùng riêng (ví dụ "bia" trong "bìa", "thuốc" trong "thuốc nhuộm").
 
 **Xem thử như AI.** Ô câu hỏi, ví dụ lấy từ danh mục của shop. Dùng đúng hàm tìm kiếm của kênh AI, chỉ trên sản phẩm của shop, không gọi mô hình AI nào. Trang ghi rõ: "Đây là dữ liệu AI nhận được, không phải câu trả lời của AI."
 

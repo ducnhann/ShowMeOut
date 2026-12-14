@@ -28,13 +28,13 @@ const missing=(items:unknown[],mapping:Mapping)=>{
 };
 const CHECKS_PER_MINUTE=6;
 // Each check reads the shop's own server, up to 100 pages or one whole file.
-export function checkLimit(){
+export function checkLimit(perMinute=CHECKS_PER_MINUTE){
   const checks=new Map<string,number[]>();
   return (seller:string)=>{
     const now=Date.now();
     for(const [shop,times] of checks)if(times.every(at=>at<=now-60000))checks.delete(shop);
     const recent=(checks.get(seller)??[]).filter(at=>at>now-60000);
-    if(recent.length>=CHECKS_PER_MINUTE)throw new AppError('rate_limited',429);
+    if(recent.length>=perMinute)throw new AppError('rate_limited',429);
     checks.set(seller,[...recent,now]);
   };
 }
