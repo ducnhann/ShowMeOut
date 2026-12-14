@@ -1,4 +1,4 @@
-import {sourceState,common,ui,messages,language,theme,themes,languages} from './i18n/preferences.ts';
+import {sourceState,common,ui,messages,language,theme,languages} from './i18n/preferences.ts';
 import {readinessView,reviewView,shopReadinessView,type ReadinessData,type ReviewData} from './readiness-view.ts';
 import {fill} from './i18n/vi.ts';
 import type {Sales} from '../../packages/contracts/retailer-settings.ts';
@@ -44,36 +44,38 @@ export const PREVIEW_DISPLAY_LIMIT=20;
 const importErrors=():Record<string,string>=>({duplicate_variant:ui().twoRowsHaveTheSameVariant,unidentifiable_record:ui().aRowHasNoUsableVariant,
   inconsistent_revision:ui().aRowHasANewerRevision,no_valid_rows:ui().theSourceHasNoRowThat,
   deleted_identifier:ui().aRowUsesAVariantID,product_changed:ui().aRowMovesAKnownVariant});
-const themeIcon=(mode:typeof themes[number])=>{
+const themeIcon=(mode:'light'|'dark')=>{
   const path={
-    auto:'<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M12 18v3M8 21h8"/>',
     light:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
     dark:'<path d="M20.8 14a9 9 0 0 1-10.9-11A9.25 9.25 0 1 0 20.8 14Z"/>'
   };
   return `<svg class="icon-${mode}" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">${path[mode]}</svg>`;
 };
-function preferenceMenu(route:string,csrf:string,next?:string){
+function preferenceControls(route:string,csrf:string,next?:string){
   const t=ui(),lang=language(),mode=theme();
-  const label=`${t.language} · ${lang.toUpperCase()} / ${t.theme} · ${t[mode]}`;
+  const label=`${t.language} · ${lang.toUpperCase()}`;
   const fields=csrf+`<input type="hidden" name="returnTo" value="${escape(route)}">`+
     (route==='/signed-out'&&next?`<input type="hidden" name="next" value="${escape(next)}">`:'');
-  const trigger=mode==='auto'?themeIcon('light')+themeIcon('dark'):themeIcon(mode);
-  return `<button type="button" class="preferences" popovertarget="display-options" aria-label="${label}" title="${label}">
-    ${trigger}<span aria-hidden="true"><b>VI</b> / <b>EN</b></span></button>
-    <div id="display-options" popover>
-      <form method="post" action="/preferences" aria-label="${t.language}">${fields}
-        ${languages.map(value=>`<button name="language" value="${value}" lang="${value}" aria-label="${value==='vi'?'Tiếng Việt':'English'}" aria-pressed="${lang===value}">${value.toUpperCase()}</button>`).join('')}
-      </form>
-      <form method="post" action="/preferences" aria-label="${t.theme}">${fields}
-        ${themes.map(value=>`<button name="theme" value="${value}" title="${t[value]}" aria-label="${t[value]}" aria-pressed="${mode===value}">${themeIcon(value)}</button>`).join('')}
-      </form>
-    </div>`;
+  const switchTo=(value:'light'|'dark')=>{
+    const action=value==='light'?t.switchLight:t.switchDark;
+    return `<button name="theme" value="${value}" aria-label="${action}" title="${action}">${themeIcon(value)}</button>`;
+  };
+  // In auto mode the browser knows the device theme, so CSS exposes only the opposite action.
+  return `<div class="preferences">
+    <button type="button" popovertarget="language-options" aria-label="${label}" title="${t.language}">${lang.toUpperCase()}<svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none"/></svg></button>
+    <form id="language-options" popover method="post" action="/preferences" aria-label="${t.language}">${fields}
+      ${languages.map(value=>`<button name="language" value="${value}" lang="${value}" aria-pressed="${lang===value}">${value==='vi'?'Tiếng Việt':'English'}</button>`).join('')}
+    </form>
+    <form class="theme-action ${mode}" method="post" action="/preferences" aria-label="${t.theme}">${fields}
+      ${mode==='auto'?switchTo('dark')+switchTo('light'):switchTo(mode==='light'?'dark':'light')}
+    </form>
+  </div>`;
 }
 
 export function portalPage(route:string,session:ClientSession|undefined,state:PortalState,source:Source,status?:Status,mappings:{id:string;definition:Mapping;approved_at:string}[]=[],error?:string,checkoutPolicy?:{state:'connected';policy:CheckoutPolicy}|{state:'not_configured'},channels?:ChannelsPageData,sales?:Sales,failedAction?:'preview'|'approve'|'import',orders?:Orders,storePolicies?:{state:'connected';policies:StorePolicies}|{state:'not_configured'},operations?:OperationsData,access?:AccessPageData,platform:PlatformPageData={}){
   const active=route==='/signed-out'?ui().signedOut:route==='/terms'?messages().access.termsTitle:route==='/platform'?ui().retailers:route==='/platform/catalog'?ui().catalogModeration:route==='/platform/orders'?ui().allOrders:route==='/platform/health'?ui().connectionHealth:route==='/platform/channels'?ui().aiChannels:route==='/platform/audit'?ui().auditLog:route==='/access'?ui().portalAccess:route==='/catalog'?ui().catalogConnection:route==='/imports'?ui().importHistory:route==='/orders'?ui().orders:route==='/checkout'?ui().checkout:route==='/channels'?ui().aiChannels:route==='/policies'?messages().policies.title:route==='/readiness'?messages().readiness.title:route==='/operations'?ui().operations:messages().overview.title;
   const csrf=`<input type="hidden" name="csrf" value="${escape(session?.csrf)}">`;
-  const preferences=preferenceMenu(route,csrf,platform.next);
+  const preferences=preferenceControls(route,csrf,platform.next);
   const latest=status?.imports[0];
   const o=messages().overview;
   const accepted=`<section class="card" id="accepted" lang="${language()}"><h2>${o.acceptedTitle}</h2>${status?.catalog?.activated_at?`<p class="metric">${escape(fill(o.generation,{n:status.catalog.generation}))}</p><p>${escape(fill(o.source,{revision:String(status.catalog.source_revision),time:vnTime(status.catalog.activated_at)}))}</p><p>${fill(o.counts,{n:Number(latest?.accepted??0),m:Number(latest?.quarantined??0)})}</p>`:`<p>${o.none}</p>`}<p class="muted">${o.kept}</p></section>`;
@@ -158,7 +160,7 @@ fieldset{border:0;padding:0;margin:0}h1{font-size:30px;line-height:1.2;margin:6p
 .skip{position:absolute;left:12px;top:-60px;background:var(--surface);padding:10px;z-index:4}.skip:focus{top:12px}:focus-visible{outline:3px solid #cc8617;outline-offset:3px}
 .shell{display:grid;grid-template-columns:232px 1fr;min-height:100vh}aside{background:#1f2a25;color:#e9efeb;padding:30px 16px}.brand{font-size:22px;font-weight:700;letter-spacing:-.5px;margin-bottom:4px;padding-left:12px}.subtitle{color:#9fb1a6;font-size:11px;letter-spacing:1.5px;margin-bottom:30px;padding-left:12px}
 nav{display:grid;gap:4px}nav a{color:#c8d3cc;text-decoration:none;padding:10px 12px;border-radius:8px}nav a:hover{background:#2b3a32;color:#fff}nav a[aria-current]{background:#3a4e43;color:#fff;font-weight:600}
-main{padding:38px 40px;width:100%;min-width:0}.account{font-size:12px;border-top:1px solid #405047;margin-top:36px;padding:18px 12px 0;overflow-wrap:anywhere}.account button{background:#3a4e43;color:#fff;font-size:12px;margin-top:12px;padding:8px 14px}
+main{padding:38px 40px;width:100%;min-width:0}.account{font-size:12px;border-top:1px solid #405047;margin-top:36px;padding:18px 12px 0;overflow-wrap:anywhere}
 .heading,.split{display:flex;align-items:center;justify-content:space-between;gap:15px}.heading{margin-bottom:24px}.eyebrow{text-transform:uppercase;letter-spacing:1.7px;font-size:11px;font-weight:700;color:light-dark(#486450,#a9c7b5);margin:0}.muted{color:var(--muted);font-size:13px}
 .card{background:var(--surface);border:1px solid light-dark(#dce2dd,#394d40);border-radius:12px;padding:24px;margin-bottom:18px;box-shadow:0 1px 3px #2027230a}
 .badge{border-radius:20px;padding:4px 12px;font-size:12px;font-weight:600;background:light-dark(#f6ecd5,#45381e);color:light-dark(#7a5b16,#ffdd92);white-space:nowrap}.badge.ok{background:light-dark(#e2f2e8,#21422e);color:var(--brand)}
@@ -171,23 +173,24 @@ details{border-top:1px solid var(--line);padding-top:14px;margin-top:16px}summar
 table{border-collapse:collapse;width:100%;font-size:13px}caption{text-align:left;font-weight:600;padding:10px 0}th,td{padding:10px;text-align:left;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{background:light-dark(#f4f7f4,#26372d);font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:light-dark(#47574d,#d1dfd5)}.table-scroll{overflow-x:auto}
 article{border-top:1px solid var(--line);padding:12px 0}.channel{border-top:1px solid var(--line)}.refresh{font-size:13px;white-space:nowrap}form{margin-top:16px}li{overflow-wrap:anywhere}
 @media(max-width:900px){main{padding:28px 22px}.shell{grid-template-columns:190px 1fr}.fields{grid-template-columns:repeat(2,minmax(0,1fr))}aside{padding:25px 10px}.heading{align-items:flex-start;flex-direction:column}}
-@media(max-width:600px){.shell{display:block}aside{padding:16px}.brand{font-size:20px;padding-left:0}.subtitle{margin-bottom:12px;padding-left:0}nav{grid-template-columns:1fr 1fr;gap:4px}nav a{font-size:13px;padding:8px}.account{margin-top:12px;padding:10px 0 0;display:flex;align-items:center;justify-content:space-between;gap:10px}.account form,.account button{margin:0}main{padding:24px 14px}h1{font-size:26px}.card{padding:18px}.fields{grid-template-columns:1fr}.steps{gap:8px;font-size:11px}.split{flex-wrap:wrap}.channel .muted,.channel details{margin-left:0}th,td{padding:7px}button{min-height:44px}}
-.brand-row{display:flex;align-items:center;justify-content:space-between;gap:4px}.brand-row .brand{margin:0}
+@media(max-width:600px){.shell{display:block}aside{padding:16px}.brand{font-size:20px;padding-left:0}.subtitle{margin-bottom:12px;padding-left:0}nav{grid-template-columns:1fr 1fr;gap:4px}nav a{font-size:13px;padding:8px}.account{margin-top:12px;padding:10px 0 0;}main{padding:24px 14px}h1{font-size:26px}.card{padding:18px}.fields{grid-template-columns:1fr}.steps{gap:8px;font-size:11px}.split{flex-wrap:wrap}.channel .muted,.channel details{margin-left:0}th,td{padding:7px}button{min-height:44px}}
 .subtitle{overflow-wrap:anywhere}
-.preferences{width:42px;height:42px;flex:none;display:grid;justify-items:center;align-content:center;gap:2px;padding:0;border:1px solid #50645a;background:transparent;color:#e9efeb;font-size:10px;line-height:1.1}
-.preferences span{color:#b3c2ba}html:lang(vi) .preferences b:first-child,html:lang(en) .preferences b:last-child{color:#aff2c8}
-.preferences:hover,.preferences:has(+ :popover-open){background:#33483c}
-@media(prefers-color-scheme:dark){.preferences:has(.icon-dark) .icon-light{display:none}}
-@media(prefers-color-scheme:light){.preferences:has(.icon-light) .icon-dark{display:none}}
-#display-options{position:fixed;inset:76px auto auto 16px;margin:0;padding:5px;background:#19251f;color:#fff;border:1px solid #50645a;border-radius:12px;box-shadow:0 8px 24px #0003}
-@supports(position-area:bottom span-left){#display-options{inset:auto;position-area:bottom span-left;justify-self:end;margin-top:6px}}
-#display-options form{display:flex;margin:0;gap:3px}
-#display-options form+form{border-top:1px solid #405047;margin-top:4px;padding-top:4px}
-#display-options button{display:grid;place-items:center;flex:1;min-width:42px;height:42px;padding:0;font-size:13px;color:#e9efeb;background:transparent}
-#display-options button:hover{background:#33483c}#display-options button[aria-pressed=true]{color:#173322;background:#b9edcf}
-@media(max-width:900px){.brand-row .brand{font-size:19px;padding-left:0}.subtitle{padding-left:0}}
-@media(max-width:600px){.preferences{width:44px;height:44px}.account{flex-wrap:wrap}.badge{white-space:normal}}
-</style></head><body><a class="skip" href="#content">${ui().skipToContent}</a><div class="shell"><aside><div class="brand-row"><div class="brand">ShowMeOut<span style="color:#8ac6a0">.</span></div>${preferences}</div><div class="subtitle">${route==='/signed-out'||route==='/terms'?'PORTAL':superAdmin?ui().superADMIN:platform.shop?`${ui().shopADMIN} `+escape(platform.shop):ui().retailerADMIN}</div>${route==='/signed-out'||route==='/terms'?'':`<nav aria-label="${ui().workspace}">${(superAdmin?platformNav():unapproved?pendingNav():platform.shop?shopNav():retailerNav()).map(([url,label])=>`<a href="${url}" ${url===route?'aria-current="page"':''}>${label}</a>`).join('')}</nav>`}${session?`<div class="account"><span>${escape(accountName(session.account))}</span><form method="post" action="/logout">${csrf}<button>${ui().signOut}</button></form></div>`:''}</aside><main id="content" tabindex="-1">${alertBanner(platform.health)}${content}</main></div></body></html>`;
+.account{display:flex;align-items:center;flex-wrap:wrap;gap:12px 6px;padding-inline:4px}
+.account>span{flex-basis:100%;min-width:0}.account form{margin:0}.account>form{margin-left:auto}
+.account button{font-size:12px;background:#33443b;color:#edf5ef;padding:0 12px;min-height:36px}
+.account button:hover,.account button[popovertarget]:has(+ :popover-open){background:#465d50}
+.preferences{display:flex;align-items:center;gap:6px}
+.preferences button{display:flex;align-items:center;justify-content:center;gap:5px;min-width:36px;padding:0 8px;background:transparent;border:1px solid #53665b}
+.theme-action.auto [value=light]{display:none}
+@media(prefers-color-scheme:dark){.theme-action.auto [value=light]{display:flex}.theme-action.auto [value=dark]{display:none}}
+#language-options{margin:auto;padding:4px;background:#19251f;color:#fff;border:1px solid #50645a;border-radius:12px;box-shadow:0 8px 24px #0003}
+@supports(position-area:top){#language-options{inset:auto;position-area:top span-right;justify-self:start;position-try-fallbacks:flip-block,flip-inline;margin:6px 0}}
+#language-options button{width:100%;justify-content:flex-start;min-width:128px;padding:0 12px;border:none;font-size:14px}
+#language-options button[aria-pressed=true]{color:#b9edcf;background:#33483c}
+#language-options button[aria-pressed=true]::after{content:"✓";margin-left:auto}
+@media(max-width:900px){.brand{font-size:19px;padding-left:0}.subtitle{padding-left:0}.account>form button{padding-inline:6px}}
+@media(max-width:600px){#language-options{position-area:top;justify-self:center}.account>span{flex:1 1 90px}.account button{min-height:44px;min-width:44px}.badge{white-space:normal}}
+</style></head><body><a class="skip" href="#content">${ui().skipToContent}</a><div class="shell"><aside><div class="brand">ShowMeOut<span style="color:#8ac6a0">.</span></div><div class="subtitle">${route==='/signed-out'||route==='/terms'?'PORTAL':superAdmin?ui().superADMIN:platform.shop?`${ui().shopADMIN} `+escape(platform.shop):ui().retailerADMIN}</div>${route==='/signed-out'||route==='/terms'?'':`<nav aria-label="${ui().workspace}">${(superAdmin?platformNav():unapproved?pendingNav():platform.shop?shopNav():retailerNav()).map(([url,label])=>`<a href="${url}" ${url===route?'aria-current="page"':''}>${label}</a>`).join('')}</nav>`}<div class="account">${session?`<span>${escape(accountName(session.account))}</span>`:''}${preferences}${session?`<form method="post" action="/logout">${csrf}<button>${ui().signOut}</button></form>`:''}</div></aside><main id="content" tabindex="-1">${alertBanner(platform.health)}${content}</main></div></body></html>`;
 }
 
 function salesView(sales?:Sales){

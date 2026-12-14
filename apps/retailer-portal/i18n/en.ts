@@ -46,6 +46,7 @@ export const en:typeof vi={
     hidden:"hidden",
   },
   ui:{
+    switchLight:"Switch to light mode",switchDark:"Switch to dark mode",
     removedIds:"Removed variant ID",language:"Language",theme:"Theme",auto:"Auto",light:"Light",dark:"Dark",
     waitingForApproval:"Waiting for approval",
     approved:"Approved",

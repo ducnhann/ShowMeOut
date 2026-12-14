@@ -39,6 +39,7 @@ export const vi={
     hidden:"đã ẩn",
   },
   ui:{
+    switchLight:"Chuyển sang giao diện sáng",switchDark:"Chuyển sang giao diện tối",
     removedIds:"Mã phân loại bị gỡ",language:"Ngôn ngữ",theme:"Giao diện",auto:"Tự động",light:"Sáng",dark:"Tối",
     waitingForApproval:"Chờ duyệt",
     approved:"Đã duyệt",

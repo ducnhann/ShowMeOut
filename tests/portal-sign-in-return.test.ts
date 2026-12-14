@@ -162,10 +162,13 @@ test('Portal preferences are isolated, allowlisted, script-free and protected on
   assert.match(initial,/Bạn đã đăng xuất/);
   assert.match(initial,/color-scheme:light dark;/);
   assert.doesNotMatch(initial,/<script/i);
-  assert.match(initial,/popovertarget="display-options"/);
-  assert.match(initial,/<div id="display-options" popover>/);
-  assert.match(initial,/name="language" value="vi"[^>]*aria-pressed="true">VI<\/button>/);
-  assert.match(initial,/name="theme" value="auto"[^>]*aria-pressed="true"><svg/);
+  assert.match(initial,/<div class="account">[^]*popovertarget="language-options"[^>]*>VI</);
+  const list=initial.match(/<form id="language-options" popover[^]*?<\/form>/)?.[0]??'';
+  assert.match(list,/name="language" value="vi"[^>]*aria-pressed="true">Tiếng Việt</);
+  assert.match(list,/value="en"[^>]*>English</);
+  assert.doesNotMatch(list,/name="theme"/);
+  assert.match(initial,/class="theme-action auto"[^]*name="theme" value="dark"[^]*name="theme" value="light"/);
+  assert.doesNotMatch(initial,/name="theme" value="auto"/);
   const back=await change({language:'en',next:'/orders'});
   assert.equal(back.headers.location,'/signed-out?next=%2Forders');
   assert.equal((await change({language:'en',next:'//evil.example'})).statusCode,400);
@@ -180,6 +183,8 @@ test('Portal preferences are isolated, allowlisted, script-free and protected on
   assert.match(english,/<html lang="en">/);
   assert.match(english,/You are signed out/);
   assert.match(english,/color-scheme:dark;/);
+  assert.match(english,/name="theme" value="light" aria-label="Switch to light mode"/);
+  assert.doesNotMatch(english,/name="theme" value="dark"/);
   assert.match(vietnamese,/Bạn đã đăng xuất/);
   for(const bad of [{theme:'red'},{language:'fr'},{language:'vi',theme:'light'},{theme:'light',returnTo:'//evil.example'}] as Record<string,string>[]){
     assert.equal((await change(bad)).statusCode,400);
@@ -192,6 +197,8 @@ test('Portal preferences are isolated, allowlisted, script-free and protected on
   const saved=String(light.headers['set-cookie']).split(';')[0];
   const catalog=await read(session+'; '+saved+'; __Host-portal-language=en','/catalog');
   assert.match(catalog,/color-scheme:light;/);
+  assert.match(catalog,/name="theme" value="dark" aria-label="Switch to dark mode"/);
+  assert.doesNotMatch(catalog,/name="theme" value="light"/);
   assert.match(catalog,/Catalog connection/);
   assert.match(catalog,/secret_catalog_column/);
 });
