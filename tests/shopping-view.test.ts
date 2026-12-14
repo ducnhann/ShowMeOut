@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { catalogGroups, renderShoppingPage, shoppingScript } from '../apps/demo-client/shopping-view.ts';
+import { catalogGroups, endedConversationPage, renderShoppingPage, shoppingScript, themeOf } from '../apps/demo-client/shopping-view.ts';
 import { platformPolicy } from '../packages/contracts/platform-policy.ts';
 import { catalogSearchResponseFixture as found, handoff } from '../packages/contracts/ucp/fixtures.ts';
 
@@ -233,10 +233,25 @@ test('a product with a shipped photograph shows it from this client, and says so
   assert.match(safe,/alt="Synthetic illustration of Leather belt"/);
 });
 
+test('the page follows the device until the shopper picks light or dark, and the pick is drawn by the server',()=>{
+  assert.equal(themeOf('a=1; __Host-smo_theme=dark'),'dark');assert.equal(themeOf('__Host-smo_theme=light; b=2'),'light');
+  for(const cookies of [undefined,'','__Host-smo_theme=auto','__Host-smo_theme=dark"><script>','x__Host-smo_theme=dark'])assert.equal(themeOf(cookies),'auto',String(cookies));
+  const page=(theme?:'light'|'dark')=>renderShoppingPage([],'csrf',false,true,undefined,undefined,theme);
+  assert.match(page(),/<html lang="en"><head>/);assert.match(page('dark'),/<html lang="en" data-theme="dark"><head>/);assert.match(page('light'),/<html lang="en" data-theme="light"><head>/);
+  assert.match(endedConversationPage('dark'),/<html lang="en" data-theme="dark">/);
+  const styles=/<style>([\s\S]*?)<\/style>/.exec(page())![1]!;
+  assert.match(styles,/:root\{color-scheme:light dark;/);assert.match(styles,/:root\[data-theme=dark\]\{color-scheme:dark\}/);
+  // A colour written outside the two-theme list would stay light in dark mode. Only the tile behind the photographs does that on purpose.
+  const rules=styles.slice(styles.indexOf('*{box-sizing'));
+  assert.deepEqual([...new Set(rules.match(/(?:background|color|border(?:-color)?):[^;}]*(?:#[0-9a-f]{3,6}|\bwhite\b)/g))],['background:#f2f2ef']);
+  for(const to of ['dark','light'])assert.match(page(),new RegExp('<button type="button" class="theme-button" data-theme-to="'+to+'" aria-label="Switch to '+to+' mode"'));
+  assert.match(shoppingScript,/__Host-smo_theme='\+theme\+'; Path=\/; Secure; SameSite=Lax/);
+});
+
 test('the composer shows focus on its rounded box, and the send arrow is centred by layout rather than by text baseline',()=>{
   const page=renderShoppingPage([],'csrf',false,true);
   const styles=page.slice(page.indexOf('<style>'),page.indexOf('</style>'));
-  assert.match(styles,/\.composer-box:focus-within\{border-color:#566e40;box-shadow:[^}]+\}/);
+  assert.match(styles,/\.composer-box:focus-within\{border-color:var\(--focus\);box-shadow:[^}]+\}/);
   assert.match(styles,/\.composer-box textarea:focus-visible\{outline:none\}/);
   const button=/\.send-button\{[^}]*\}/.exec(styles)?.[0];
   assert(button,'the send button is styled');
@@ -251,7 +266,7 @@ test('the composer shows focus on its rounded box, and the send arrow is centred
   assert.match(styles,/#chat-status\.working span\.pulse\{animation:fade/);
   assert(!styles.includes('@keyframes slide'));assert.doesNotMatch(shoppingScript,/className='bar'/);
   // Keyboard users still see where focus is: the box itself, not a square outline inside it.
-  assert.match(styles,/:focus-visible\{outline:3px solid #566e40/);
+  assert.match(styles,/:focus-visible\{outline:3px solid var\(--focus\)/);
 });
 
 test('a sent message shows at once with a replying indicator; a failure takes both back and returns the text',()=>{
@@ -285,7 +300,7 @@ test('the composer has a Category button whose popup lists the shop categories; 
   // An empty result while a filter is on explains itself and offers the whole shop in one click.
   assert.match(shoppingScript,/function showFilterMiss\(\)\{/);
   assert.match(shoppingScript,/Nothing matched in /);assert.match(shoppingScript,/Search all categories/);
-  // The header carries the cart button only, and no developer links.
+  // The header carries the theme switch and the cart button, and no developer links.
   const header=/<header>[\s\S]*?<\/header>/.exec(page)?.[0];
   assert(header,'the page has a header');
   assert(!header.includes('/search?q=tee')&&!header.includes('Shopping &amp; recovery')&&!header.includes('Shopping & recovery'),header);
