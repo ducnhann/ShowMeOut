@@ -319,6 +319,7 @@ nhan approved this direction on 2026-12-14. A new shop follows one ordered flow 
 #### P1-14 — Stepper and Vietnamese text
 
 - **Depends on:** P1-13. New `apps/retailer-portal/onboarding-view.ts` and `apps/retailer-portal/i18n/vi.ts`. Vietnamese is the default. Text goes through keys so that P2-08 can add English.
+- Replace the `onboardingSteps` entry that sends shop operators to `/channels`, a page they cannot open.
 - Wrap P1-07 as step 4 and the store policies as step 5, with shipping and returns required. Translate the onboarding pages and the Overview. The other pages follow in P2-07.
 
 #### P1-15 — Readiness check and quality score
@@ -329,19 +330,20 @@ nhan approved this direction on 2026-12-14. A new shop follows one ordered flow 
 
 #### P1-16 — "Xem thử như AI"
 
-- **Depends on:** P1-10. `POST /admin/agent-preview {query}` uses the same search function as the MCP tool, limited to the operator's own shop. No LLM call. Products waiting for review appear with the label "Chưa hiển thị với AI — chờ duyệt". An expired price shows as in P1-10. Rate limited.
+- **Depends on:** P1-10. `POST /admin/agent-preview {query}` uses the same search function as the MCP tool, limited to the operator's own shop. No LLM call and no external request; the page works without scripts. Products waiting for review appear with the label "Chưa hiển thị với AI — chờ duyệt". An expired price shows as in P1-10. Rate limited.
 - Two views: the product card, and the structured data the AI receives.
 - **Tests:** no other shop's products, no expired price. **STOP** if `packages/contracts/ucp/**` would have to change.
 
 #### P1-17 — Go-live gate
 
-- **Depends on:** P1-12, P1-15. The API refuses to turn a channel on while a blocker remains. A confirmation names how many products become discoverable. Shop states: not ready, ready, live, paused. New shops start with channels off. After go-live the home page is the Overview.
+- **Depends on:** P1-12, P1-15. The AI channel switches are one shared row for the whole platform, and a shop operator cannot open them. So this task adds a **go-live state per shop** (a new migration with the next free number), and `VISIBLE_OFFER` also requires the offer's shop to be live. Every shop that exists when the migration runs is recorded as live. Only shops registered later start as not live. The shared channel switches stay with the super admin.
+- The API refuses to take a shop live while a blocker remains. A confirmation names how many products become discoverable. Shop states: not ready, ready, live, paused. New shops start not live. After go-live the home page is the Overview.
 - **STOP** before changing the channel default or state of a shop that already runs. Existing demo shops keep their state.
 
 #### P1-18 — "Duyệt tất cả sản phẩm đạt chuẩn"
 
-- **Depends on:** the rules of P1-15. The super admin keeps reviewing by hand and gets one button for products that meet the standard: waiting for review, every live variant valid as in B3, and no W4 hit.
-- It shows the shop and the exact number first, then approves only that reviewed set. A changed set must be reviewed again. Hidden and removed products are never touched. Each decision is in the audit log.
+- **Depends on:** P1-15, built first in batch N. Both use the same rule function in `packages/contracts/readiness.ts`, so the standard is defined once. The super admin keeps reviewing by hand and gets one button for products that meet the standard: waiting for review, every live variant valid as in B3, and no W4 hit.
+- It shows the shop and the exact number first, then approves only that reviewed set. A long list is cut at a fixed size: the button then names the number it approves and says more remain. A changed set must be reviewed again. Hidden and removed products are never touched. Each decision is in the audit log.
 
 #### P1-19 — Sidebar before approval
 
@@ -394,6 +396,8 @@ nhan approved this direction on 2026-12-14. A new shop follows one ordered flow 
 - **P2-09** Light / dark mode toggle. Follows the device setting until the user chooses. Check contrast in both modes.
 - The Portal runs no scripts, so both toggles are small forms that store a preference cookie and work without JavaScript.
 
+---
+
 ## Phase 3 — Haravan pilot (first platform connector)
 
 **Goal:** a Haravan shop enters its shop address and a private app token; the catalog stays fresh within the documented call limit; ShowMeOut never writes catalog data to Haravan.
@@ -445,7 +449,7 @@ nhan approved this direction on 2026-12-14. A new shop follows one ordered flow 
 ### P3-02 — Haravan contracts and source kind
 
 - `packages/contracts/haravan.ts` + tests: product list and count, with the fields above. Loose objects for unknown extra fields. **Adjust to P3-00 samples.**
-- Migration `021-haravan-source.sql` adds `haravan` to the allowed kinds of `catalog_sources` (idempotent; applied migrations stay unchanged). `kiotviet` stays allowed and unused until P4-03. Secret: `{token}`. Public config: `{shopOrigin, sizeOptionNames, colorOptionNames}`.
+- Migration `<next free number>-haravan-source.sql` adds `haravan` to the allowed kinds of `catalog_sources` (idempotent; applied migrations stay unchanged). `kiotviet` stays allowed and unused until P4-03. Secret: `{token}`. Public config: `{shopOrigin, sizeOptionNames, colorOptionNames}`.
 
 ### P3-03 — HTTP client with endpoint allow-list
 
@@ -476,7 +480,7 @@ nhan approved this direction on 2026-12-14. A new shop follows one ordered flow 
 
 ### P3-07 — Webhook receiver (conditional)
 
-- **Depends on:** P3-00 answers on the Client Secret and topics. Migration `022-source-webhooks.sql` (`source_webhooks(source_id, external_id, token_hash, events, created_at)`), `apps/api/hooks-haravan.ts`.
+- **Depends on:** P3-00 answers on the Client Secret and topics. Migration `<next free number>-source-webhooks.sql` (`source_webhooks(source_id, external_id, token_hash, events, created_at)`), `apps/api/hooks-haravan.ts`.
 - Enable only when the `X-Haravan-Hmacsha256` signature can be verified and nhan accepts the extra `wh_api` scope. Otherwise record polling-only operation and test that path. Subscribe on connect and remove on disconnect. Check the signature over the raw body in constant time, use the payload only as a trigger, apply per-source limits and 30 s debounce. Return within Haravan's 5 s limit. Never log secrets.
 
 ### P3-08 — Runbook and pilot support
@@ -574,7 +578,7 @@ schema.org URL revalidation · Google Sheets · outbound sync agent · CSV plus 
 
 ## Changelog
 
-- **Revision 2.5 (2026-12-14)** — nhan approved guided onboarding: P1-12 to P1-17, P1-18 (approve all products that meet the standard; manual review stays), P1-19 (sidebar before approval) and P2-07 to P2-09 (Vietnamese, then English / Vietnamese and light / dark toggles).
+- **Revision 2.5 (2026-12-14)** — nhan approved guided onboarding: P1-12 to P1-17, P1-18 (approve all products that meet the standard; manual review stays), P1-19 (sidebar before approval) and P2-07 to P2-09 (Vietnamese, then English / Vietnamese and light / dark toggles). Follow-up the same day: go-live is a state per shop, existing shops stay live, and migrations take the next free number.
 - **Revision 2.4 (2026-12-14)** — nhan approved replacing KiotViet with Haravan as the first platform connector, because KiotViet's Public API needs the Cao cấp plan. Shopify development store as fallback. Added P3-09 (KiotViet fake server) and P4-03 (real KiotViet connector). Migration 021 adds the Haravan source kind, webhooks move to 022. Phases 0–2 are unchanged.
 - **Revision 2.3 (2026-12-13)** — Target scope and staged demos. Added atomic source replacement, source-specific row revision, first activation, recovery, bound CSV confirmation, unknown-time rules, feed trust, reversible KiotViet suspension and pagination safeguards.
 - **Revision 2.2 (2026-12-13)** — Course project, free public demo and KiotViet test account. Milestone D supersedes R.
