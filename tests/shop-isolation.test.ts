@@ -131,7 +131,7 @@ test('the portal gives a shop operator its own reduced workspace: no shared sett
     assert.equal((await get('/imports')).statusCode, 200, 'a shop reads its own import history');
     // Store policies: the shop sees the marketplace text, labelled as such, until it saves its own.
     const policies = await get('/policies');
-    assert.equal(policies.statusCode, 200, policies.body); assert.match(policies.body, /no policies of its own yet/);
+    assert.equal(policies.statusCode, 200, policies.body); assert.match(policies.body, /Shop chưa có chính sách riêng/);
     const saved = await app.inject({ method: 'POST', url: '/actions/store-policies', headers: { host: 'operator.example', cookie, origin: 'https://operator.example', 'content-type': 'application/x-www-form-urlencoded' },
       payload: new URLSearchParams({ csrf: 'csrf-fixture', expectedRevision: '3', shipping: 'Ships in 2 days', returns: '7 days', contact: 'a@shop.example' }).toString() });
     assert.equal(saved.headers.location, '/policies#store-policies', saved.body);

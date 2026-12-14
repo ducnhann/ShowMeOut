@@ -52,15 +52,15 @@ pnpm dev:ucp-client:demo-tenant
 ### 1.2 Đăng nhập và duyệt quyền (phần OAuth)
 
 1. Mở `PORTAL_ORIGIN`, đăng nhập bằng Auth0.
-2. Nếu dùng tài khoản thứ hai: portal tự đưa tới trang **Portal access**, hiện "Register your shop". Điền tên shop, người liên hệ, email, số điện thoại → **Send registration** → trạng thái "Waiting for approval", không vào được gì khác.
-3. Đăng nhập bằng tài khoản super admin ở cửa sổ ẩn danh, vào **Portal access**: thấy hồ sơ shop. Có thể bấm **Reject** kèm lý do (shop thấy lý do, sửa và **Send again**), rồi bấm **Approve**.
-4. Quay lại tài khoản kia, refresh: trang hiện "Your shop is approved" và nút **Connect your catalog** dẫn vào Catalog connection.
+2. Nếu dùng tài khoản thứ hai: portal tự đưa tới trang **Portal access**, hiện "Đăng ký shop trên ShowMeOut". Điền tên shop, website, ngành hàng, người liên hệ, email, điện thoại, đồng ý điều khoản → **Gửi đăng ký** → "Đang chờ ShowMeOut duyệt", không vào được gì khác.
+3. Đăng nhập bằng tài khoản super admin ở cửa sổ ẩn danh, vào **Portal access**: thấy hồ sơ shop. Có thể bấm **Reject** kèm lý do (shop thấy lý do, sửa và **Gửi lại**), rồi bấm **Approve**.
+4. Quay lại tài khoản kia, refresh: trang hiện "Shop đã được duyệt" và nút **Kết nối sản phẩm** dẫn vào Catalog connection.
 
 > **Nói gì**: "Auth0 chỉ trả lời *người này là ai*. Còn *được làm gì* do hệ thống của mình quyết định, lưu trong bảng `operators`. Nhờ vậy thêm retailer mới không cần vào Auth0 Dashboard, và thu hồi quyền có hiệu lực ngay ở request kế tiếp."
 
-### 1.3 Getting started
+### 1.3 Các bước bắt đầu
 
-Trang Overview có mục **Getting started** với 5 bước, bước đang tới được tô đậm. Chỉ vào đó làm dàn ý cho phần còn lại.
+Trang Overview có mục **Bắt đầu** với 5 bước, bước đang tới được tô đậm. Chỉ vào đó làm dàn ý cho phần còn lại.
 
 ### 1.4 Kết nối nguồn catalog
 
@@ -100,7 +100,7 @@ Mở `CLIENT_ORIGIN`:
 
 ### 1.9 Quay lại portal xem kết quả
 
-Trang **Orders** và mục Sales trên Overview: đơn vừa tạo, kèm kênh (`web_agent`) và shop. Getting started lúc này đủ 5 dấu tích.
+Trang **Orders** và mục Sales trên Overview: đơn vừa tạo, kèm kênh (`web_agent`) và shop. Mục Bắt đầu lúc này đủ 5 dấu tích.
 
 ---
 

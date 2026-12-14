@@ -1,3 +1,5 @@
+import { restrictedIndustries } from '../../packages/contracts/shop-profile.ts';
+import { vi } from './i18n/vi.ts';
 import type { z } from 'zod';
 import type { AuditSchema, PlatformProductsSchema, PlatformSellersSchema, QualitySchema } from '../../apps/api/platform-admin.ts';
 import type { ShopListSchema } from '../../apps/api/shops.ts';
@@ -35,8 +37,15 @@ function registrationsView(data: ShopList | undefined, csrf: string, error?: str
     `<form method="post" action="/actions/shop-decide">${csrf}<input type="hidden" name="sellerId" value="${escape(id)}"><button name="state" value="active" class="primary">Approve</button></form>` +
     `<form method="post" action="/actions/shop-decide">${csrf}<input type="hidden" name="sellerId" value="${escape(id)}"><input type="hidden" name="state" value="rejected">` +
     `<input name="reason" required maxlength="300" aria-label="Reason for rejecting ${escape(name)}" placeholder="Reason (the shop sees it)"><button class="danger">Reject</button></form>`;
+  const p = vi.platform, a = vi.access;
+  const profile = (shop: ShopList['shops'][number]) => {
+    const facts = [shop.website && `${p.website}: <a href="https://${escape(shop.website)}" rel="noreferrer noopener" target="_blank">${escape(shop.website)}</a>`,
+      shop.industry && `${p.industry}: ${a.industries[shop.industry]}${restrictedIndustries.includes(shop.industry) ? ` <span class="badge">${p.restricted}</span>` : ''}`,
+      shop.catalogSize && `${p.size}: ${a.sizes[shop.catalogSize]}`, shop.taxCode && `${p.tax}: ${escape(shop.taxCode)}`].filter(Boolean);
+    return facts.length ? `<br><span lang="vi">${facts.join('<br>')}</span>` : '';
+  };
   const row = (shop: ShopList['shops'][number], actions: boolean) => `<tr><td><strong>${escape(shop.name)}</strong><br><span class="mono">${escape(shop.sellerId)}</span></td>` +
-    `<td>${escape(shop.contactName)}<br><span class="muted">${escape(shop.email)} · ${escape(shop.phone)}</span></td><td>${utc(shop.requestedAt)}<br><span class="muted">terms ${escape(shop.termsVersion)}</span></td>` +
+    `<td>${escape(shop.contactName)}<br><span class="muted">${escape(shop.email)} · ${escape(shop.phone)}</span>${profile(shop)}</td><td>${utc(shop.requestedAt)}<br><span class="muted">terms ${escape(shop.termsVersion)}</span></td>` +
     `<td class="row-actions stack">${actions ? decide(shop.sellerId, shop.name) : `<span class="badge">Rejected</span>${shop.reason ? `<p class="muted">${escape(shop.reason)}</p>` : ''}`}</td></tr>`;
   const table = (rows: string, caption: string) => `<div class="table-scroll"><table class="wide"><caption>${caption}</caption><thead><tr><th>Shop</th><th>Contact</th><th>Sent</th><th>Decision</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   return `<section class="card" id="registrations"><div class="split"><h2>New shops</h2><span class="badge ${waiting.length ? '' : 'ok'}">${waiting.length ? waiting.length + (waiting.length === 1 ? ' waiting' : ' waiting') : 'None waiting'}</span></div>` +

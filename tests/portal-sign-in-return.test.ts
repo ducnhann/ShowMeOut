@@ -112,18 +112,27 @@ test('the registration form sends every shop detail, and a form that is not vali
     ? (sent.push(body), { status: 200, body: { access: null } }) : undefined);
   try {
     const cookie = await signIn();
-    const shop = { shopCode: 'saigon-street', shopName: 'Saigon Street Style', contactName: 'Lan Nguyen', email: 'owner@shop.example', phone: '0901 234 567' };
+    const shop = { shopCode: 'saigon-street', shopName: 'Saigon Street Style', contactName: 'Lan Nguyen', email: 'owner@shop.example', phone: '0901 234 567', website: 'shop.example', industry: 'fashion' };
     const ok = await post('access-request', cookie, { ...shop, acceptTerms: 'on' });
     assert.equal(ok.headers.location, '/access'); assert.deepEqual(sent, [{ ...shop, acceptTerms: true }]);
     // Without accepting the terms nothing is sent.
-    assert.equal((await post('access-request', cookie, shop)).headers.location, '/access?error=invalid_input#register'); assert.equal(sent.length, 1);
+    assert.equal((await post('access-request', cookie, shop)).statusCode, 400); assert.equal(sent.length, 1);
     const bad = await post('access-request', cookie, { ...shop, acceptTerms: 'on', email: 'not-an-email' });
-    assert.equal(bad.statusCode, 303); assert.equal(bad.headers.location, '/access?error=invalid_input#register'); assert.equal(sent.length, 1);
+    assert.equal(bad.statusCode, 400); assert.match(bad.body, /id="email-error"/); assert.match(bad.body, /value="not-an-email"/); assert.equal(sent.length, 1);
     const missing = await post('access-request', cookie, { shopName: 'X' });
-    assert.equal(missing.headers.location, '/access?error=invalid_input#register');
+    assert.equal(missing.statusCode, 400); assert.match(missing.body, /id="website-error"/);
     // A wrong CSRF token stays a plain refusal, never a friendly redirect.
     const forged = await app.inject({ method: 'POST', url: '/actions/access-request', headers: { host: 'operator.example', origin: 'https://operator.example',
       'content-type': 'application/x-www-form-urlencoded', cookie }, payload: new URLSearchParams({ csrf: 'wrong', ...shop, acceptTerms: 'on' }).toString() });
     assert.equal(forged.statusCode, 403);
+  } finally { await app.close(); }
+});
+
+test('a registration keeps what was typed when the middleware cannot be reached', async () => {
+  const { app, signIn, post } = await portal(pathname => { if (pathname.startsWith('/admin/access')) throw new Error('connect ECONNREFUSED'); return undefined; });
+  try {
+    const sent = await post('access-request', await signIn(), { shopName: 'Saigon Street Style', contactName: 'Lan', email: 'owner@shop.example', phone: '0901 234 567', website: 'shop.example', industry: 'fashion', acceptTerms: 'on' });
+    assert.equal(sent.statusCode, 400); assert.match(sent.body, /value="Saigon Street Style"/); assert.match(sent.body, /Hãy thử lại sau ít phút/);
+    assert.doesNotMatch(sent.body, /ECONNREFUSED/);
   } finally { await app.close(); }
 });

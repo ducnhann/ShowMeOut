@@ -84,7 +84,7 @@ test('admin store policies need a bound operator with read or write scope and re
     const missing=await put(f.token);assert.equal(missing.status,409);assert.deepEqual(await missing.json(),{error:'store_policies_not_configured'});
     const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!;
     const page=await f.portal!.inject({url:'/policies',headers:{host:'operator.example',cookie}});
-    assert.equal(page.statusCode,200);assert.match(page.body,/Retailer store policies not configured/);assert(!page.body.includes('Save store policies'));
+    assert.equal(page.statusCode,200);assert.match(page.body,/Chưa thiết lập nơi lưu chính sách/);assert(!page.body.includes('Lưu chính sách'));
     assert.match(page.body,/<a href="\/policies" aria-current="page">Store policies<\/a>/);
   }finally{await f.close();}
 });
@@ -102,7 +102,7 @@ test('operator edits store policies in the portal with CSRF, revision and escapi
 
     const headers={host:'operator.example'},login=await f.portal!.inject({url:'/login',headers}),cookie=String(login.headers['set-cookie']).split(';')[0]!;
     const page=await f.portal!.inject({url:'/policies',headers:{...headers,cookie}});
-    assert.equal(page.statusCode,200);assert.match(page.body,/Save store policies/);assert.match(page.body,/Revision 2/);assert.match(page.body,/name="expectedRevision" value="2"/);
+    assert.equal(page.statusCode,200);assert.match(page.body,/Lưu chính sách/);assert.match(page.body,/Bản 2</);assert.match(page.body,/name="expectedRevision" value="2"/);
     assert(!page.body.includes('<script>alert'));assert(page.body.includes('&lt;script&gt;alert(1)&lt;/script&gt; &quot;quoted&quot; &amp; &#39;single&#39;'));
     assert(!page.body.includes('</textarea><img'));assert(page.body.includes('value="&lt;/textarea&gt;&lt;img src=x&gt;"'));
     for(const secret of [f.checkoutProof,f.token,f.sourceToken])assert(!page.body.includes(secret));
@@ -113,10 +113,10 @@ test('operator edits store policies in the portal with CSRF, revision and escapi
     assert.equal((await form(valid,'forged')).statusCode,403);
     assert.equal((await form({...valid,source:'https://evil.example'})).statusCode,400);
     assert.equal((await form({...valid,question10:'Q',answer10:'A'})).statusCode,400);
-    const half=await form({...valid,question2:'Only a question'});assert.equal(half.statusCode,400);assert.match(half.body,/Reload store policies/);
+    const half=await form({...valid,question2:'Only a question'});assert.equal(half.statusCode,400);assert.match(half.body,/Tải lại chính sách/);
     assert.equal((await form({...valid,contact:'x'.repeat(501)})).statusCode,400);
     const ok=await form(valid);assert.equal(ok.statusCode,302);assert.equal(ok.headers.location,'/policies#store-policies');
-    const conflict=await form(valid);assert.equal(conflict.statusCode,409);assert.match(conflict.body,/store_policies_conflict/);assert.match(conflict.body,/this response does not confirm a save/);
+    const conflict=await form(valid);assert.equal(conflict.statusCode,409);assert.match(conflict.body,/store_policies_conflict/);assert.match(conflict.body,/trang này không xác nhận là đã lưu/);
     const stored=await(await fetch(f.checkoutOrigin+'/commerce/store-policies',{headers:{authorization:'Bearer '+f.checkoutProof}})).json() as any;
     assert.deepEqual(stored,{revision:3,shipping:'Delivery in 2–4 days.\nFee set by each seller.',returns:longText,contact:'support@demo-shop.example',faq:[{question:'Do you deliver to my door?',answer:'Yes, nationwide.'},{question:'Can I change the size?',answer:'Within 7 days.'}]});
 

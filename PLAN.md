@@ -391,7 +391,7 @@ nhan approved this direction on 2026-12-14. A new shop follows one ordered flow 
 
 ### Portal language and theme (added in revision 2.5, after the onboarding tasks)
 
-- **P2-07** Vietnamese for the remaining Portal pages: imports, orders, operations, platform. Depends on P1-14.
+- **P2-07** Vietnamese for the remaining Portal pages: the sidebar, catalog connection, imports, orders, checkout, channels, staff access, operations, platform. Depends on P1-14.
 - **P2-08** English / Vietnamese toggle. Adds `i18n/en.ts` with the same keys; a test fails on a missing key. Vietnamese stays the default.
 - **P2-09** Light / dark mode toggle. Follows the device setting until the user chooses. Check contrast in both modes.
 - The Portal runs no scripts, so both toggles are small forms that store a preference cookie and work without JavaScript.

@@ -116,7 +116,7 @@ test('each confirmed order keeps its shop: orders filter by shop and sales add u
     const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!,headers={host:'operator.example',cookie};
     const page=await f.portal!.inject({url:'/orders?days=30&seller=street-style',headers});assert.equal(page.statusCode,200,page.body);
     assert.match(page.body,/<option value="street-style" selected>Street Style Shop<\/option>/);assert.match(page.body,/<td>Street Style Shop<\/td><\/tr>/);assert(!page.body.includes(rows[1][0].id));
-    const overview=await f.portal!.inject({url:'/',headers});assert.match(overview.body,/<caption>Orders by shop<\/caption>/);
+    const overview=await f.portal!.inject({url:'/',headers});assert.match(overview.body,/<caption>Đơn theo shop<\/caption>/);
   }finally{await f.close();}
 });
 
@@ -148,6 +148,6 @@ test('failed checkouts are counted by confirmed reason and channel, explained on
     const page=await f.portal!.inject({url:'/orders',headers});assert.equal(page.statusCode,200,page.body);
     assert.match(page.body,/2 checkouts were refused in this window/);
     assert.match(page.body,/<td class="mono">revision_conflict<\/td><td>The cart changed in another tab or request before checkout\.<\/td><td>Claude \/ MCP<\/td><td>2<\/td>/);
-    const overview=await f.portal!.inject({url:'/',headers});assert.match(overview.body,/2 failed checkouts in the last 7 days\. <a href="\/orders">See why checkouts failed/);
+    const overview=await f.portal!.inject({url:'/',headers});assert.match(overview.body,/2 lần thanh toán không thành công trong 7 ngày qua\. <a href="\/orders">Xem lý do/);
   }finally{await f.close();}
 });

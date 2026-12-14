@@ -2,6 +2,7 @@ import {z} from 'zod';
 import type {Readiness} from '../../packages/contracts/readiness.ts';
 import {stepOf} from '../../packages/contracts/readiness.ts';
 import type {ReviewSetSchema,ShopReadinessSchema} from '../api/readiness.ts';
+import {acceptTermsView} from './onboarding-view.ts';
 import {fill,vi} from './i18n/vi.ts';
 
 const escape=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
@@ -9,7 +10,7 @@ const money=(value:number)=>value.toLocaleString('vi-VN')+' ₫';
 // Only what the cards show. The whole answer is printed below them as the AI gets it.
 export const AgentPreviewSchema=z.object({waiting:z.array(z.string()).max(1000),items:z.array(z.looseObject({id:z.string(),title:z.string(),priceMinor:z.number().nullable(),availability:z.enum(['in_stock','out_of_stock','unknown']),
   retailerUrl:z.string(),imageUrl:z.string().optional(),options:z.object({size:z.string().optional(),color:z.string().optional()}).optional()})).max(1000)});
-export type ReadinessData={readiness?:Readiness;query?:string;preview?:z.infer<typeof AgentPreviewSchema>;error?:string;examples?:string[]};
+export type ReadinessData={readiness?:Readiness;query?:string;preview?:z.infer<typeof AgentPreviewSchema>;error?:string;termsError?:string;examples?:string[]};
 // A code from the address bar may be any word, "constructor" too.
 const message=(errors:Record<string,string>,code:string,otherwise:string)=>Object.hasOwn(errors,code)?errors[code]:otherwise;
 const link=(url:string,text:string)=>/^https:\/\//i.test(url)?`<a href="${escape(url)}" rel="noreferrer noopener" target="_blank">${text}</a>`:'';
@@ -17,12 +18,12 @@ const link=(url:string,text:string)=>/^https:\/\//i.test(url)?`<a href="${escape
 const t=vi.readiness;
 const fixes:Partial<Record<Readiness['blockers'][number]|Readiness['warnings'][number]['code'],string>>={not_approved:'/access',no_source:'/catalog',policies_missing:'/policies',no_approved_product:'/imports',prices_hidden:'/catalog',
   other_website:'/readiness/issues.csv',details_missing:'/readiness/issues.csv',restricted_words:'/readiness/issues.csv'};
-export function readinessView({readiness:r,query,preview,error,examples=[]}:ReadinessData,csrf:string){
+export function readinessView({readiness:r,query,preview,error,termsError,examples=[]}:ReadinessData,csrf:string){
   const fix=(code:keyof typeof fixes)=>fixes[code]?` <a href="${fixes[code]}">${t.fix}</a>`:'';
   const heading=`<div class="heading"><div><p class="eyebrow">${t.eyebrow}</p><h1>${escape(t.title)}</h1><p class="muted">${t.lead}</p></div><a class="refresh" href="/readiness">${t.refresh}</a></div>`;
   const checks=!r?`<section class="card"><p role="status">${t.unavailable}</p></section>`:
     `<section class="card" id="blockers"><div class="split"><h2>${t.blockersTitle}</h2><span class="badge ${r.blockers.length||r.unchecked.length?'':'ok'}">${r.blockers.length?r.blockers.length+' '+t.left:r.unchecked.length?'?':'✓'}</span></div>${
-      r.blockers.length?`<ul>${r.blockers.map(code=>`<li>${t.blockers[code]}${code==='no_approved_product'&&r.counts.waitingProducts?' '+t.waitingNow:fix(code)}</li>`).join('')}</ul>`:r.unchecked.length?'':`<p role="status">${t.ready}</p>`}${r.unchecked.length?`<p class="notice" role="status">${t.unchecked}</p>`:''}${
+      r.blockers.length?`<ul>${r.blockers.map(code=>`<li>${t.blockers[code]}${code==='terms_outdated'?acceptTermsView(csrf,termsError):code==='no_approved_product'&&r.counts.waitingProducts?' '+t.waitingNow:fix(code)}</li>`).join('')}</ul>`:r.unchecked.length?'':`<p role="status">${t.ready}</p>`}${r.unchecked.length?`<p class="notice" role="status">${t.unchecked}</p>`:''}${
       r.warnings.length?`<h3>${t.warningsTitle}</h3><ul>${r.warnings.map(({code,count})=>`<li>${fill(t.warnings[code],{n:count})}${fix(code)}</li>`).join('')}</ul>`:''}</section>
     <section class="card" id="score"><h2>${t.scoreTitle}</h2>${r.score===null||r.band===null?`<p role="status">${t.noScore}</p>`:
       `<div class="metric-grid"><div><p class="muted">${t.average}</p><p class="metric">${r.score}/100</p><p><span class="badge ${r.band==='good'?'ok':''}">${t.bands[r.band]}</span></p></div>${

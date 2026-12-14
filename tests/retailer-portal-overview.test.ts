@@ -36,7 +36,7 @@ test('signed-in Overview loads through the production middleware transport, with
     login:{issuer:'https://identity.example/',clientId:'portal-fixture',clientSecret:'TEST_ONLY_CLIENT_SECRET',audience:'https://fixture.example/mcp'},registerLogin:sessionLogin(fixture.token)});
   try{
     const cookie=await signIn(portal),headers={host:'operator.example',cookie};
-    for(const [route,title] of [['/','Overview'],['/?days=30','Overview'],['/catalog','Catalog connection'],['/checkout','Checkout requirements'],['/channels','AI channels'],['/?days=90','Overview']] as const){
+    for(const [route,title] of [['/','Tổng quan'],['/?days=30','Tổng quan'],['/catalog','Catalog connection'],['/checkout','Checkout requirements'],['/channels','AI channels'],['/?days=90','Tổng quan']] as const){
       const response=await portal.inject({url:route,headers});
       assert.equal(response.statusCode,200,`${route}: ${response.body}`);
       assert(!response.body.includes('portal_request_failed'));
@@ -45,7 +45,7 @@ test('signed-in Overview loads through the production middleware transport, with
     const overview=(await portal.inject({url:'/?days=30',headers})).body;
     assert.match(overview,/<option value="30" selected>/);assert.match(overview,/id="needs-attention"/);
     // A fresh scope starts with both channels closed (migration007), so that is reported from real data.
-    assert.match(overview,/No AI channel is enabled\.[^<]*<a href="\/channels">/);assert.match(overview,/None enabled/);
+    assert.match(overview,/Chưa bật kênh AI nào\.[^<]*<a href="\/channels">/);assert.match(overview,/Chưa bật kênh nào/);
     assert(!overview.includes(fixture.token));
   }finally{await portal.close();mock.restoreAll();syncBuiltinESMExports();await fixture.close();}
 });
@@ -75,24 +75,24 @@ test('Overview fetches channels and sales and lists only real problems, each lin
     assert.equal(problems.statusCode,200,problems.body);
     assert(calls.includes('/admin/channels')&&calls.includes('/admin/sales?days=30'));
     const attention=problems.body.slice(problems.body.indexOf('id="needs-attention"'));
-    assert.match(attention,/Catalog source is unavailable\.[^<]*<a href="\/catalog">/);
+    assert.match(attention,/Không kết nối được nguồn sản phẩm\.[^<]*<a href="\/catalog">/);
     // Only the dead job newer than the latest succeeded import counts.
-    assert.match(attention,/1 import job stopped after exhausting retries since the last successful import\.[^<]*<a href="\/imports">/);
-    assert.match(attention,/2 records quarantined in the last import\.[^<]*<a href="\/imports">/);
-    assert.match(attention,/3 uncertain checkout requests in the last 30 days\.[^<]*<a href="\/orders">/);
-    assert.match(attention,/No AI channel is enabled\.[^<]*<a href="\/channels">/);
-    assert(!attention.includes('Nothing needs attention'));
-    assert.match(problems.body,/10 accepted · 2 quarantined/);assert.match(problems.body,/2026-10-20 09:00 UTC/);
+    assert.match(attention,/1 lần nhập đã dừng sau nhiều lần thử, kể từ lần nhập thành công gần nhất\.[^<]*<a href="\/imports">/);
+    assert.match(attention,/2 dòng lỗi trong lần nhập gần nhất\.[^<]*<a href="\/imports">/);
+    assert.match(attention,/3 yêu cầu thanh toán chưa rõ kết quả trong 30 ngày qua\.[^<]*<a href="\/orders">/);
+    assert.match(attention,/Chưa bật kênh AI nào\.[^<]*<a href="\/channels">/);
+    assert(!attention.includes('Không có việc gì cần xử lý'));
+    assert.match(problems.body,/10 phân loại đã nhận · 2 dòng lỗi/);assert.match(problems.body,/2026-10-20 09:00 UTC/);
     // The existing sales section stays, after the summary.
-    assert(problems.body.indexOf('id="needs-attention"')<problems.body.indexOf('ShowMeOut-confirmed orders'));assert.match(problems.body,/Uncertain checkout requests<\/p><p class="metric">3</);
+    assert(problems.body.indexOf('id="needs-attention"')<problems.body.indexOf('Đơn hàng qua ShowMeOut'));assert.match(problems.body,/Yêu cầu thanh toán chưa rõ kết quả<\/p><p class="metric">3</);
     for(const secret of ['overview-token','secret-client'])assert(!problems.body.includes(secret));
     state='healthy';
     const healthy=(await app.inject({url:'/',headers})).body;
-    assert.match(healthy,/Nothing needs attention\./);
-    // Nothing is flagged for attention; the Getting started list below may still link to orders.
+    assert.match(healthy,/Không có việc gì cần xử lý\./);
+    // Nothing is flagged for attention; the list of first steps below may still link to orders.
     const attentionCard=healthy.slice(healthy.indexOf('id="needs-attention"'));
     assert(!attentionCard.includes('<a href="/orders">'));
-    assert.match(healthy,/Claude \/ MCP<\/p>/);assert.match(healthy,/1 of 2 on/);assert.match(healthy,/12 source rows · revision 4/);
+    assert.match(healthy,/Claude \/ MCP<\/p>/);assert.match(healthy,/Đang bật 1\/2/);assert.match(healthy,/12 dòng dữ liệu · bản 4/);
     assert(calls.includes('/admin/sales?days=7'));
   }finally{await app.close();}
 });
@@ -105,13 +105,13 @@ test('Getting started walks a new retailer from source to first order, marking o
   const importing=onboardingSteps({state:'connected',total:12},{imports:[{accepted:10,quarantined:0,created_at:'2026-10-20T09:00:00.000Z'}],jobs:[]},
     {revision:2,channels:{claude:false,web_agent:false}},{currency:'VND',synthetic:true,days:7,from:'',to:'',orderCount:0,orderAmountMinor:0,pendingCount:0,failedCheckoutCount:0,byChannel:[],bySeller:[]} as never);
   assert.deepEqual(importing.map(step=>step.state),['done','done','done','now','later']);
-  assert.match(importing[2]!.detail,/10 products accepted/);
+  assert.match(importing[2]!.detail,/nhận 10 phân loại/);
   // A fact the middleware did not report is unknown, never "done", and does not make a later step look like the next one.
   const blind=onboardingSteps({state:'connected'});
   assert.deepEqual(blind.map(step=>step.state),['done','unknown','unknown','unknown','unknown']);
   const page=portalPage('/',undefined,{},{state:'connected',fields:[],total:12,revision:4},{...acceptedCatalogStatus},[],undefined,undefined,
     {policy:{revision:1,channels:{claude:true,web_agent:true}}} as never);
-  assert.match(page,/<h2>Getting started<\/h2>/);assert.match(page,/Turn on an AI channel/);assert.match(page,/Take the first order/);
+  assert.match(page,/<h2>Bắt đầu<\/h2>/);assert.match(page,/Bật một kênh AI/);assert.match(page,/Nhận đơn đầu tiên/);
   // The old one-line onboarding card is gone, so the demo follows one list.
   assert(!page.includes('Preview → Approve mapping'));
 });
@@ -121,5 +121,5 @@ test('Overview summary escapes values and adds nothing for data it was not given
   assert.deepEqual(overviewAttention({state:'not_configured'}).map(item=>item.href),['/catalog']);
   const html=portalPage('/',undefined,{},{state:'connected',fields:[],total:'<b>1</b>' as unknown as number,revision:1},{...acceptedCatalogStatus,imports:[{...acceptedCatalogStatus.imports[0]!,created_at:'<script>x</script>'}]});
   assert(!html.includes('<script>x')&&html.includes('&lt;script&gt;x')&&html.includes('&lt;b&gt;1'));
-  assert.match(html,/Status unavailable/);assert.match(html,/2 records quarantined in the last import/);assert(!html.includes('No AI channel is enabled'));
+  assert.match(html,/Chưa đọc được/);assert.match(html,/2 dòng lỗi trong lần nhập gần nhất/);assert(!html.includes('Chưa bật kênh AI nào'));
 });

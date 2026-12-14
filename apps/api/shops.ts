@@ -4,7 +4,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { Scope } from '../../packages/contracts/catalog.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
-import { platformPolicyVersion } from '../../packages/contracts/platform-policy.ts';
+import { industries, numberedCode, shopCodeFrom, ShopCodeSchema, ShopRegistrationSchema, shopSizes, shopTermsVersion } from '../../packages/contracts/shop-profile.ts';
 import type { Principal } from './auth.ts';
 import { briefLocks, scoped } from './db.ts';
 import { operatorAccess } from './operators.ts';
@@ -13,13 +13,11 @@ import {sourceHealth,SourceHealthSchema,type Registry} from './catalog-sources.t
 // "Become a seller": someone signed in registers a new shop on ShowMeOut. The shop and its first operator wait for the ShowMeOut
 // super admin, who approves (the shop becomes active and its owner an operator of that shop only) or rejects with a reason the
 // owner sees. A rejected registration can be corrected and sent again. Shops already in the retailer feed need no registration.
-export const ShopCodeSchema = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{2,39}$/);
-export const ShopRegistrationSchema = z.object({ shopCode: ShopCodeSchema, shopName: z.string().trim().min(2).max(120),
-  contactName: z.string().trim().min(2).max(100), email: z.string().trim().email().max(254), phone: z.string().trim().regex(/^\+?[0-9 .()-]{7,20}$/),
-  acceptTerms: z.literal(true) }).strict();
 export const ShopSchema = z.object({ sellerId: z.string(), name: z.string(), contactName: z.string(), email: z.string(), phone: z.string(),
   state: z.enum(['pending', 'active', 'rejected']), reason: z.string().nullable(), owner: z.string(), termsVersion: z.string(),
-  requestedAt: z.string().datetime(), decidedAt: z.string().datetime().nullable() }).strict();
+  requestedAt: z.string().datetime(), decidedAt: z.string().datetime().nullable(),
+  // Empty for shops registered before the form asked for them.
+  website: z.string().nullable(), industry: z.enum(industries).nullable(), catalogSize: z.enum(shopSizes).nullable(), taxCode: z.string().nullable() }).strict();
 export type Shop = z.infer<typeof ShopSchema>;
 export const ShopListSchema = z.object({ shops: z.array(ShopSchema.extend({health:SourceHealthSchema.optional()})).max(200) }).strict();
 export const ShopDecisionSchema = z.object({ sellerId: ShopCodeSchema, state: z.enum(['active', 'rejected']), reason: z.string().trim().min(1).max(300).optional() }).strict()
@@ -27,7 +25,8 @@ export const ShopDecisionSchema = z.object({ sellerId: ShopCodeSchema, state: z.
 
 const shop = (row: Record<string, any>): Shop => ShopSchema.parse({ sellerId: row.seller_id, name: row.name, contactName: row.contact_name, email: row.email,
   phone: row.phone, state: row.state, reason: row.reason ?? null, owner: row.owner_subject, termsVersion: row.terms_version,
-  requestedAt: new Date(row.requested_at).toISOString(), decidedAt: row.decided_at ? new Date(row.decided_at).toISOString() : null });
+  requestedAt: new Date(row.requested_at).toISOString(), decidedAt: row.decided_at ? new Date(row.decided_at).toISOString() : null,
+  website: row.website ?? null, industry: row.industry ?? null, catalogSize: row.catalog_size ?? null, taxCode: row.tax_code ?? null });
 const actorHash = (label: string) => createHash('sha256').update(label).digest('hex');
 
 export async function registerShop(pool: Pool, scope: Scope, subject: string, input: unknown) {
@@ -37,21 +36,29 @@ export async function registerShop(pool: Pool, scope: Scope, subject: string, in
   if (standing && standing.state !== 'rejected' && !(standing.state === 'pending' && !standing.sellerId)) throw new AppError('already_registered', 409);
   return scoped(pool, scope, async db => {
     await briefLocks(db);
+    // One registration at a time, so that two shops of the same name get two codes.
+    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`shop-registration:${scope.tenant}:${scope.environment}`]);
     const mine = (await db.query('SELECT seller_id,state FROM shops WHERE owner_subject=$1 FOR UPDATE', [subject])).rows[0];
     if (mine && mine.state !== 'rejected') throw new AppError('already_registered', 409);
     // A code is a shop's identity everywhere (search, orders, policies): it cannot be one a shop in the feed or another registration uses.
-    const taken = (await db.query(`SELECT 1 FROM shops WHERE seller_id=$1 AND owner_subject<>$2
-      UNION ALL SELECT 1 FROM variants WHERE item->'seller'->>'id'=$1 LIMIT 1`, [form.shopCode, subject])).rowCount;
-    if (taken) throw new AppError('shop_code_taken', 409);
-    if (mine) await db.query('UPDATE shops SET seller_id=$2,name=$3,contact_name=$4,email=$5,phone=$6,state=\'pending\',reason=NULL,terms_version=$7,requested_at=now(),decided_at=NULL WHERE owner_subject=$1',
-      [subject, form.shopCode, form.shopName, form.contactName, form.email, form.phone, platformPolicyVersion]);
-    else await db.query(`INSERT INTO shops(tenant_id,environment,seller_id,name,contact_name,email,phone,owner_subject,terms_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [scope.tenant, scope.environment, form.shopCode, form.shopName, form.contactName, form.email, form.phone, subject, platformPolicyVersion]);
+    const taken = async (code: string) => Boolean((await db.query(`SELECT 1 FROM shops WHERE seller_id=$1 AND owner_subject<>$2
+      UNION ALL SELECT 1 FROM variants WHERE item->'seller'->>'id'=$1 LIMIT 1`, [code, subject])).rowCount);
+    // A code the owner chose is theirs to change; one made from the name takes the next free number.
+    let code = form.shopCode ?? shopCodeFrom(form.shopName);
+    if (form.shopCode) { if (await taken(code)) throw new AppError('shop_code_taken', 409); }
+    else for (let n = 2; await taken(code); n++) { if (n > 50) throw new AppError('shop_code_taken', 409); code = numberedCode(shopCodeFrom(form.shopName), n); }
+    const values = [subject, code, form.shopName, form.contactName, form.email, form.phone, shopTermsVersion, form.website ?? null, form.industry ?? null, form.catalogSize ?? null, form.taxCode ?? null];
+    if (mine) await db.query('UPDATE shops SET seller_id=$2,name=$3,contact_name=$4,email=$5,phone=$6,state=\'pending\',reason=NULL,terms_version=$7,terms_accepted_at=now(),website=$8,industry=$9,catalog_size=$10,tax_code=$11,requested_at=now(),decided_at=NULL WHERE owner_subject=$1', values);
+    else await db.query(`INSERT INTO shops(owner_subject,seller_id,name,contact_name,email,phone,terms_version,website,industry,catalog_size,tax_code,tenant_id,environment,terms_accepted_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,now())`, [...values, scope.tenant, scope.environment]);
     // The owner waits as an operator of that shop only; their standing shows the same details on the access page.
-    await db.query(`INSERT INTO operators(tenant_id,environment,subject,email,shop_name,contact_name,phone,seller_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+    // A decision made since the check above stands: an approval or a revocation is never turned back into waiting.
+    const asked = await db.query(`INSERT INTO operators(tenant_id,environment,subject,email,shop_name,contact_name,phone,seller_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
       ON CONFLICT(tenant_id,environment,subject) DO UPDATE SET email=excluded.email,shop_name=excluded.shop_name,contact_name=excluded.contact_name,phone=excluded.phone,
-        seller_id=excluded.seller_id,state='pending',requested_at=now(),decided_at=NULL,decided_by=NULL,decision_reason=NULL`,
-    [scope.tenant, scope.environment, subject, form.email, form.shopName, form.contactName, form.phone, form.shopCode]);
+        seller_id=excluded.seller_id,state='pending',requested_at=now(),decided_at=NULL,decided_by=NULL,decision_reason=NULL
+      WHERE operators.state='rejected' OR (operators.state='pending' AND operators.seller_id IS NULL)`,
+    [scope.tenant, scope.environment, subject, form.email, form.shopName, form.contactName, form.phone, code]);
+    if (!asked.rowCount) throw new AppError('already_registered', 409);
     return shop((await db.query('SELECT * FROM shops WHERE owner_subject=$1', [subject])).rows[0]);
   });
 }
@@ -95,10 +102,25 @@ export async function joinShop(pool: Pool, scope: Scope, subject: string, input:
   return scoped(pool, scope, async db => {
     await briefLocks(db);
     if (!(await db.query("SELECT 1 FROM shops WHERE seller_id=$1 AND state='active'", [form.joinShop])).rowCount) throw new AppError('shop_not_active', 409);
-    await db.query(`INSERT INTO operators(tenant_id,environment,subject,email,contact_name,seller_id) VALUES($1,$2,$3,$4,$5,$6)
+    const asked = await db.query(`INSERT INTO operators(tenant_id,environment,subject,email,contact_name,seller_id) VALUES($1,$2,$3,$4,$5,$6)
       ON CONFLICT(tenant_id,environment,subject) DO UPDATE SET email=excluded.email,contact_name=excluded.contact_name,seller_id=excluded.seller_id,
-        shop_name=NULL,phone=NULL,state='pending',requested_at=now(),decided_at=NULL,decided_by=NULL,decision_reason=NULL`,
+        shop_name=NULL,phone=NULL,state='pending',requested_at=now(),decided_at=NULL,decided_by=NULL,decision_reason=NULL WHERE operators.state='rejected'`,
     [scope.tenant, scope.environment, subject, form.email, form.contactName, form.joinShop]);
+    if (!asked.rowCount) throw new AppError('already_registered', 409);
+  });
+}
+// What the signed-in person registered, for their own page.
+export async function ownShop(pool: Pool, scope: Scope, subject: string) {
+  return scoped(pool, scope, async db => { const row = (await db.query('SELECT * FROM shops WHERE owner_subject=$1', [subject])).rows[0]; return row ? shop(row) : undefined; });
+}
+// The owner accepts a new version of the terms. The version comes from the page they read, so a change in between is not accepted unseen.
+export async function acceptShopTerms(pool: Pool, scope: Scope, sellerId: string, subject: string, input: unknown) {
+  const { version } = z.strictObject({ version: z.string().max(40) }).parse(input);
+  if (version !== shopTermsVersion) throw new AppError('terms_changed', 409);
+  return scoped(pool, scope, async db => {
+    if (!(await db.query("UPDATE shops SET terms_version=$3,terms_accepted_at=now() WHERE seller_id=$1 AND owner_subject=$2 AND state='active'", [sellerId, subject, version])).rowCount)
+      throw new AppError('shop_owner_required', 403);
+    return { version };
   });
 }
 // Only the person who registered the shop decides its staff.

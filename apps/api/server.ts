@@ -13,7 +13,7 @@ import { approveMapping, catalogCategories, catalogImageOrigins, getCatalogItem,
 import { scoped } from './db.ts';
 import { enqueueImport } from '../worker/jobs.ts';
 import type { Principal } from './auth.ts';
-import { joinShop, registerShop, registerShops, shopOwner } from './shops.ts';
+import { acceptShopTerms, joinShop, ownShop, registerShop, registerShops, shopOwner } from './shops.ts';
 import { admitted, kindOf } from './admin-gate.ts';
 import { decideOperator, listOperators, operatorAccess, operatorHistory, requestAccess, RegistrationSchema, seedOperators, type Access } from './operators.ts';
 import { registerUcp, type UcpConfig } from './ucp.ts';
@@ -320,12 +320,15 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     const principal = adminPrincipal(request);
     z.object({}).strict().parse(request.query);
     const standing = access.get(request);
-    return { subject: principal.subject, access: standing ?? null };
+    // Someone may have registered a shop, been refused, and work for another shop now: only the shop they stand for belongs here.
+    const own = standing?.sellerId ? await ownShop(pool, config.scope, principal.subject) : undefined;
+    const registration = own?.sellerId === standing?.sellerId ? own : undefined;
+    return { subject: principal.subject, access: standing ?? null, ...(registration ? { registration } : {}) };
   });
   app.post('/admin/access/request', async request => {
     const principal = adminPrincipal(request);
     // A registration that names a shop code registers a new shop ("Become a seller"); the older form only asks for access.
-    const body = request.body && typeof request.body === 'object' && 'shopCode' in request.body ? request.body : undefined;
+    const body = request.body && typeof request.body === 'object' && ('shopCode' in request.body || 'acceptTerms' in request.body) ? request.body : undefined;
     if (body) { await registerShop(pool, config.scope, principal.subject, body); return { access: await operatorAccess(pool, config.scope, principal.subject) }; }
     // Joining an active shop as staff: the shop's owner approves it under Portal access.
     if (request.body && typeof request.body === 'object' && 'joinShop' in request.body) {
@@ -341,6 +344,11 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     if (!(await shopOwner(pool, config.scope, shop, principal.subject))) throw new AppError('shop_owner_required', 403);
     return shop;
   };
+  app.post('/admin/shop-terms', async request => {
+    const shop = shopOf(request);
+    if (!shop) throw new AppError('shop_scope_forbidden', 403);
+    return acceptShopTerms(pool, config.scope, shop, adminPrincipal(request).subject, request.body);
+  });
   app.get('/admin/operators', async request => {
     const shop = await staffScope(request);
     z.object({}).strict().parse(request.query);

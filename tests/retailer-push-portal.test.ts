@@ -41,7 +41,7 @@ test('a shop creates, revokes and uses a push key from the Portal, approves the 
   await f.worker();
   const live=await page('/catalog');
   assert.match(live,/Push API<\/strong> · active/);assert(!/Shop chưa có nguồn sản phẩm/.test(live));
-  assert.match(await page('/'),/Generation 1/);
+  assert.match(await page('/'),/Phiên bản 1/);
 
   const blocked=await f.push({revision:101,mode:'partial'},f.rows(101));
   await f.push({revision:102,mode:'partial'},f.rows(102));

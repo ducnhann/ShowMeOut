@@ -14,19 +14,20 @@ test('the workspace fills the window beside the sidebar instead of stopping at a
 });
 
 for(const route of ['/','/catalog']){
+  const notReady=route==='/'?/Nguồn dữ liệu chưa sẵn sàng/:/The provisioned source is not ready/;
   test(route+' unavailable source retains truthful prior import history',()=>{
     const html=portalPage(route,undefined,{},{state:'unavailable',fields:[]},acceptedCatalogStatus);
-    assert.match(html,/>unavailable</);assert.match(html,/The provisioned source is not ready/);
-    assert.match(html,/Generation 1/);assert.match(html,/1 accepted · 2 quarantined in last import/);
+    assert.match(html,route==='/'?/>chưa kết nối được</:/>unavailable</);assert.match(html,notReady);
+    assert.match(html,/Phiên bản 1</);assert.match(html,/1 phân loại đã nhận · 2 dòng lỗi/);
     assert(!html.includes('No import has been reported as successful.'));
-    assert(!html.includes('No catalog has been accepted yet.'));
+    assert(!html.includes('Chưa nhận sản phẩm nào.'));
   });
   test(route+' initial unavailable source leaves empty history with the accepted-catalog section',()=>{
     for(const state of ['unavailable','not_configured']){
       const html=portalPage(route,undefined,{},{state,fields:[]},emptyCatalogStatus);
-      assert.match(html,/The provisioned source is not ready/);assert.match(html,/No catalog has been accepted yet\./);
+      assert.match(html,notReady);assert.match(html,/Chưa nhận sản phẩm nào\./);
       assert(!html.includes('No import has been reported as successful.'));
-      assert(!html.includes('Generation 1'));
+      assert(!html.includes('Phiên bản 1'));
     }
   });
 }

@@ -80,7 +80,7 @@ Thông báo:
 ## Bước 4 và 5
 
 - Bước 4 mở trang Catalog connection hiện có (P1-07). Sau lần nhập đầu hiện: "{n} phân loại đã nhận · {m} dòng lỗi".
-- Bước 5 mở trang Store policies. Giao hàng và Đổi trả là bắt buộc để lên kênh AI. Giải thích: "AI dùng nội dung này để trả lời khách về giao hàng và đổi trả."
+- Bước 5 mở trang Store policies. Giao hàng và Đổi trả là bắt buộc để lên kênh AI. Giải thích đúng với hệ thống hiện tại: khách đọc nội dung này trên trang thanh toán của shop; trong khung chat, AI trả lời theo điều khoản chung của ShowMeOut. (Câu cũ ghi AI dùng nội dung này để trả lời khách là sai, đã bỏ ở batch O.)
 
 ## Bước 6: Kiểm tra và xem thử
 

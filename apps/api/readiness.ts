@@ -5,7 +5,7 @@ import {z} from 'zod';
 import type {CatalogItem,Scope} from '../../packages/contracts/catalog.ts';
 import {toCsv} from '../../packages/contracts/catalog-file.ts';
 import {AppError} from '../../packages/contracts/errors.ts';
-import {platformPolicyVersion} from '../../packages/contracts/platform-policy.ts';
+import {shopTermsVersion} from '../../packages/contracts/shop-profile.ts';
 import {assess,issueCodes,meetsStandard,ReadinessSchema,type Readiness,type ReadinessOffer} from '../../packages/contracts/readiness.ts';
 import type {Principal} from './auth.ts';
 import {searchCatalog,shopSourcePrefix} from './catalog.ts';
@@ -47,11 +47,11 @@ function examples(offers:ReadinessOffer[]){
 // Policies live with the retailer service. When they cannot be read in time, the rest of the answer still stands.
 export async function shopReadiness(pool:Pool,scope:Scope,seller:string,policies?:Pick<Policies,'readSeller'>,known?:States){
   const [facts,own]=await Promise.all([scoped(pool,scope,async db=>{
-    const shop=(await db.query(`SELECT s.state='active' AND coalesce(b.state,'active')='active' AS approved,s.terms_version,
+    const shop=(await db.query(`SELECT s.state='active' AND coalesce(b.state,'active')='active' AS approved,s.terms_version,s.website,
         EXISTS(SELECT FROM catalog_sources c WHERE c.seller_id=s.seller_id AND c.authoritative AND c.state='active' AND c.last_success_at IS NOT NULL) AS imported
       FROM shops s LEFT JOIN seller_states b ON b.seller_id=s.seller_id WHERE s.seller_id=$1`,[seller])).rows[0];
     if(!shop)throw new AppError('shop_not_found',404);
-    return {approved:shop.approved as boolean,imported:shop.imported as boolean,termsAccepted:shop.terms_version===platformPolicyVersion,offers:await offersOf(db,seller,true,known)};
+    return {approved:shop.approved as boolean,imported:shop.imported as boolean,termsAccepted:shop.terms_version===shopTermsVersion,...(shop.website?{website:shop.website as string}:{}),offers:await offersOf(db,seller,true,known)};
   }),policies?.readSeller(seller).catch(()=>undefined)]);
   // The platform's general text does not say what this shop promises.
   const text=own&&(own.own?own.policies:{shipping:'',returns:''});

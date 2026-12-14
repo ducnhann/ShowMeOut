@@ -10,15 +10,17 @@ const page = (access: Parameters<typeof portalPage>[14]) =>
 
 test('an operator who is not approved sees their own standing and one way to register a shop, never the workspace', () => {
   const fresh = page({ subject: 'auth0|new', self: null });
-  assert.match(fresh, /<h1>Become a seller<\/h1>/); assert.match(fresh, /action="\/actions\/access-request"/);
-  assert.match(fresh, /auth0\|new/); assert.match(fresh, /You have not registered a shop yet\./);
-  for (const name of ['shopName', 'shopCode', 'contactName', 'email', 'phone']) assert.match(fresh, new RegExp('<input name="' + name + '" required'));
-  assert.match(fresh, /<li aria-current="step" class="on">2 Register your shop<\/li>/);
+  assert.match(fresh, /<h1>Đăng ký shop trên ShowMeOut<\/h1>/); assert.match(fresh, /action="\/actions\/access-request"/);
+  assert(!fresh.includes('auth0|new'), 'the sign-in id means nothing to a person');
+  assert.match(fresh, /<h2>Thông tin shop<\/h2>/); assert(!fresh.includes('Thông tin đã gửi'), 'nothing was sent yet');
+  for (const name of ['shopName', 'website', 'contactName', 'email', 'phone']) assert.match(fresh, new RegExp('<input name="' + name + '" required'));
+  assert.match(fresh, /<input name="shopCode" aria-describedby/, 'the code may be left empty');
+  assert.match(fresh, /<li class="on" aria-current="step">2 Thông tin shop/);
   const pending = page({ subject: 'auth0|new', self: row('auth0|new', 'operator', 'pending', 'new@retailer.example') });
-  assert.match(pending, /<h1>Waiting for approval<\/h1>/); assert.match(pending, /new@retailer\.example/);
+  assert.match(pending, /<h1>Đang chờ ShowMeOut duyệt<\/h1>/); assert.match(pending, /new@retailer\.example/);
   assert(!pending.includes('action="/actions/access-request"'), 'asking twice is not offered');
   const revoked = page({ subject: 'auth0|new', self: row('auth0|new', 'operator', 'revoked') });
-  assert.match(revoked, /<h1>Access revoked<\/h1>/); assert.match(revoked, /ask them directly/);
+  assert.match(revoked, /<h1>Quyền truy cập đã bị thu hồi<\/h1>/); assert.match(revoked, /liên hệ ShowMeOut/);
   assert(!revoked.includes('action="/actions/access-request"'), 'a revocation cannot be undone by registering again');
   // An approved operator who is not a super admin sees the same page about themselves, not the list.
   const approved = page({ subject: 'auth0|new', self: row('auth0|new', 'operator', 'approved') });
@@ -79,15 +81,15 @@ const shopRow = (state: 'pending' | 'approved' | 'rejected', reason?: string) =>
 test('a new shop registers with its details, sees a rejection reason and can fix it, and once approved is sent to connect its catalog', () => {
   const pending = page({ subject: 'auth0|shop', self: shopRow('pending') });
   assert.match(pending, /Saigon Street Style/); assert.match(pending, /Lan Nguyen/); assert.match(pending, /0901 234 567/);
-  assert.match(pending, /<li aria-current="step" class="on">3 Approval by ShowMeOut<\/li>/);
+  assert.match(pending, /<li class="on" aria-current="step">3 Chờ duyệt/);
   assert(!pending.includes('action="/actions/access-request"'));
   const rejected = page({ subject: 'auth0|shop', self: shopRow('rejected', 'Phone number does not answer') });
-  assert.match(rejected, /<h1>Registration rejected<\/h1>/); assert.match(rejected, /<strong>Reason:<\/strong> Phone number does not answer/);
-  assert.match(rejected, /Fix and send again/); assert.match(rejected, /name="shopName" required[^>]*value="Saigon Street Style"/);
+  assert.match(rejected, /<h1>Đăng ký bị từ chối<\/h1>/); assert.match(rejected, /<strong>Lý do:<\/strong> Phone number does not answer/);
+  assert.match(rejected, /Sửa và gửi lại/); assert.match(rejected, /name="shopName" required[^>]*value="Saigon Street Style"/);
   const approved = page({ subject: 'auth0|shop', self: shopRow('approved') });
-  assert.match(approved, /<h1>Your shop is approved<\/h1>/); assert.match(approved, /<a class="button" href="\/catalog">Connect your catalog<\/a>/);
-  const failed = page({ subject: 'auth0|new', self: null, error: 'invalid_input' });
-  assert.match(failed, /role="alert"[^>]*>Check the fields/);
+  assert.match(approved, /<h1>Shop đã được duyệt<\/h1>/); assert.match(approved, /<a class="button" href="\/catalog">Kết nối sản phẩm<\/a>/);
+  const failed = page({ subject: 'auth0|new', self: null, error: 'invalid_input', problems: ['phone'], values: { shopName: 'Typed already', phone: '1' } });
+  assert.match(failed, /role="alert"[^>]*>Chưa gửi được/); assert.match(failed, /id="phone-error"/); assert.match(failed, /value="Typed already"/);
 });
 
 test('the super admin sees each new shop\'s details and rejects only with a reason', () => {

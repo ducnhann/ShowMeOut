@@ -40,7 +40,7 @@ pnpm dev:live:demo-tenant:reset
 
 ## Luồng demo
 
-1. Mở `PORTAL_ORIGIN` và đăng nhập bằng tài khoản Auth0 operator. Trang Overview có mục **Getting started** liệt kê đủ 5 bước dưới đây và đánh dấu bước đang tới.
+1. Mở `PORTAL_ORIGIN` và đăng nhập bằng tài khoản Auth0 operator. Trang Overview có mục **Bắt đầu** liệt kê đủ 5 bước dưới đây và đánh dấu bước đang tới.
 2. Trang Catalog: xem nguồn catalog đã kết nối và bấm Preview để xem dữ liệu nguồn.
 3. Chỉnh mapping, Preview lại, bấm Approve.
 4. Bấm Import. Vài giây sau, trang Catalog hiện số sản phẩm đã nhận và số bị quarantine.

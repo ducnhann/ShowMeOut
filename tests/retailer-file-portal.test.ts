@@ -54,7 +54,7 @@ test('a new shop answers two questions, uploads a file, reviews it and imports i
   const advised=await f.page('/catalog?system=kiotviet&frequency=often');
   await keep('advice',advised);
   assert.match(advised,/id="recommendation"/);assert.match(advised,/người mua thường sẽ thấy “Xem giá tại cửa hàng”/);
-  assert.match(await f.page('/'),/has no catalog source connected yet/);
+  assert.match(await f.page('/'),/chưa kết nối nguồn sản phẩm/);
   const template=await f.page('/catalog/file/template.csv');
   assert.equal(template,await readFile(new URL('../docs/templates/catalog-template.csv',import.meta.url),'utf8'));
 

@@ -19,7 +19,7 @@ Chưa đăng nhập (kể cả sau khi bấm Sign out, hay mở `/logout`): khô
 
 | Trang | Dùng để |
 | --- | --- |
-| **Overview** | Tình trạng chung, Getting started, việc cần xử lý, doanh số |
+| **Overview** | Tình trạng chung, các bước bắt đầu, việc cần xử lý, doanh số |
 | **Catalog connection** | Kết nối nguồn, map trường, preview, duyệt mapping, chạy import |
 | **Import history** | Lịch sử import, job, bản ghi bị cách ly |
 | **Orders** | Danh sách đơn đã xác nhận, lọc theo kênh/shop/trạng thái |
@@ -49,13 +49,15 @@ Mỗi retailer gọi category theo cách riêng ("Áo", "Shirts & Tops", "giay_d
 
 ## 1. Overview
 
-Ba ô trạng thái ở trên cùng: **Catalog source**, **Last import**, **AI channels**.
+Trang này viết bằng tiếng Việt. Tài khoản của một shop thấy thanh 7 bước, đơn hàng và lần nhập gần nhất. Các mục dưới đây là của retailer chính.
 
-**Getting started**: 5 bước từ kết nối nguồn tới đơn hàng đầu tiên. Dấu ✓ là xong, mũi tên là bước đang tới, vòng tròn rỗng là chưa đến lượt, dấu hỏi nghĩa là hệ thống chưa đọc được trạng thái đó (không phải lỗi, thường do backend tạm thời không trả lời).
+Ba ô trạng thái ở trên cùng: **Nguồn sản phẩm**, **Lần nhập gần nhất**, **Kênh AI**.
 
-**Needs attention**: chỉ hiện vấn đề có thật — nguồn mất kết nối, job import chết, bản ghi bị cách ly, checkout thất bại, chưa bật kênh nào. Không có gì thì ghi "Nothing needs attention".
+**Bắt đầu**: 5 bước từ kết nối nguồn tới đơn hàng đầu tiên. Dấu ✓ là xong, mũi tên là bước đang tới, vòng tròn rỗng là chưa đến lượt, dấu hỏi nghĩa là hệ thống chưa đọc được trạng thái đó (không phải lỗi, thường do backend tạm thời không trả lời).
 
-**Sales**: doanh số tổng hợp theo kênh và theo shop trong 7/30/90 ngày. Đây là đơn **ShowMeOut quan sát được**, không phải báo cáo tài chính của cửa hàng.
+**Cần xử lý**: chỉ hiện vấn đề có thật — nguồn mất kết nối, job import chết, bản ghi bị cách ly, checkout thất bại, chưa bật kênh nào. Không có gì thì ghi "Không có việc gì cần xử lý".
+
+**Đơn hàng qua ShowMeOut**: doanh số tổng hợp theo kênh và theo shop trong 7/30/90 ngày. Đây là đơn **ShowMeOut quan sát được**, không phải báo cáo tài chính của cửa hàng.
 
 ---
 
@@ -192,13 +194,15 @@ Văn bản này hiện ở **trang checkout của shop**, trước khi khách x�
 
 Trang duy nhất mà người **chưa được duyệt** cũng mở được.
 
-- **Become a seller**: trang đăng xuất có link "Become a seller". Shop mới đăng nhập, điền tên shop, **mã shop** (3 đến 40 ký tự a-z, 0-9, dấu gạch), người liên hệ, email, SĐT và tick đồng ý điều khoản ShowMeOut. Mã shop không được trùng shop đã có trong feed hay shop đã đăng ký.
+- **Become a seller**: trang đăng xuất có link "Become a seller". Shop mới đăng nhập rồi điền form **Đăng ký shop trên ShowMeOut**: tên shop, website (HTTPS), ngành hàng, người liên hệ, email, điện thoại và đồng ý [điều khoản cho shop](PORTAL_ONBOARDING.md). **Mã shop** (3 đến 40 ký tự a-z, 0-9, dấu gạch) để trống thì hệ thống tạo từ tên shop. Số sản phẩm và mã số thuế không bắt buộc. Điều khoản đọc được ở `/terms` mà không cần đăng nhập.
 - Super admin duyệt shop mới ở tab **Retailers**, mục **New shops**: Approve hoặc Reject kèm lý do. Approve làm shop thành *active* và chủ shop thành operator của riêng shop đó (phần chỉ thấy dữ liệu shop mình làm ở bước sau). Ở Portal access, hàng của chủ shop đang chờ chỉ có link "Decide under Retailers".
-- - **Đăng ký shop mới** đi theo 4 bước, hiện ngay trên trang: 1 Sign in → 2 Register your shop → 3 Approval by ShowMeOut → 4 Connect your catalog.
-- Người mới đăng nhập → điền form **Register your shop** (tên shop, người liên hệ, email, số điện thoại, đều bắt buộc) → trạng thái *Waiting for approval*. Form thiếu hoặc sai sẽ quay lại đúng form kèm lý do.
+- **Thanh 7 bước** hiện ngay trên trang: 1 Tài khoản → 2 Thông tin shop → 3 Chờ duyệt → 4 Kết nối sản phẩm → 5 Chính sách → 6 Kiểm tra & xem thử → 7 Bật kênh AI. Sau khi được duyệt, thanh này có ở Overview, Catalog connection, Store policies và Kiểm tra & xem thử.
+- Form thiếu hoặc sai thì hiện lại ngay, giữ nguyên những gì đã gõ và ghi lỗi cạnh từng ô. Gửi xong, trang hiện *Đang chờ ShowMeOut duyệt*, thông tin đã gửi và file CSV mẫu để chuẩn bị.
+- **Nhân viên của shop đã có**: mở mục "Xin tham gia bằng mã shop" ở cuối trang. Chủ shop duyệt.
 - **Super admin** thấy bảng tất cả mọi người: subject Auth0, thông tin shop, email, vai trò, trạng thái, thời điểm gửi, kèm nút **Approve** / **Reject** (bắt buộc ghi lý do) cho hồ sơ đang chờ và **Revoke** cho người đã được duyệt.
-- Shop bị **Reject** thấy lý do, sửa form rồi **Send again**: hồ sơ quay lại hàng chờ. Người bị **Revoke** thì gửi lại không có tác dụng.
-- Được duyệt → trang hiện **Connect your catalog**, dẫn thẳng vào Catalog connection (Preview, Approve, Import, Status).
+- Shop bị **Reject** thấy lý do, sửa form rồi **Gửi lại**: hồ sơ quay lại hàng chờ. Người bị **Revoke** thì gửi lại không có tác dụng.
+- Được duyệt → trang hiện **Kết nối sản phẩm**, dẫn thẳng vào Catalog connection.
+- Khi điều khoản có bản mới, chủ shop đồng ý lại ở trang Kiểm tra & xem thử. Nhân viên không đồng ý thay được.
 - Không ai tự duyệt chính mình (hàng của bạn không có nút).
 - **Revoke** có hiệu lực ngay ở request kế tiếp, không cần khởi động lại.
 - Mọi quyết định được ghi vào **Decision history**, người quyết định lưu dưới dạng mã băm 8 ký tự.
