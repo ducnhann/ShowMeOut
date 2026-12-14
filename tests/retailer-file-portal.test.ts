@@ -48,9 +48,18 @@ test('a new shop answers two questions, uploads a file, reviews it and imports i
   const f=await portalFixture(t);
   const first=await f.page('/catalog');
   await keep('connect',first);
-  assert.match(first,/Bạn đang quản lý sản phẩm ở đâu\?/);assert.match(first,/Tích hợp cho lập trình viên/);assert(!first.includes('id="recommendation"'));
+  assert.match(first,/Bạn đang quản lý sản phẩm ở đâu\?/);assert.match(first,/Sản phẩm của bạn đang ở đâu/);
+  for(const method of ['csv','feed','adapter','push','help'])assert(first.includes('href="/catalog?method='+method+'"'));
+  assert.doesNotMatch(first,/action="\/actions\/(file-upload|feed-connect|adapter-connect|push-key|onboarding-request)"/);
+  const upload=await f.page('/catalog?method=csv');
+  await keep('upload',upload);
+  assert.match(upload,/name="returnTo" value="\/catalog\?method=csv"/);
+  assert.match(upload,/aria-current="step">2\. Kết nối/);
+  assert.match(upload,/href="\/catalog\?method=choose"/);
+  assert.doesNotMatch(upload,/feed-connect|adapter-connect|push-key/);
+  assert(!first.includes('id="recommendation"'));
   // The export time is never filled in for the shop.
-  assert.match(first,/<input type="datetime-local" name="exportedAt">/);
+  assert.match(upload,/<input type="datetime-local" name="exportedAt">/);
   const advised=await f.page('/catalog?system=kiotviet&frequency=often');
   await keep('advice',advised);
   assert.match(advised,/id="recommendation"/);assert.match(advised,/người mua thường sẽ thấy “Xem giá tại cửa hàng”/);
@@ -76,9 +85,12 @@ test('a new shop answers two questions, uploads a file, reviews it and imports i
   assert.equal((await f.sql('SELECT count(*)::int AS n FROM ingest_snapshots'))[0]!.n,0);
 
   const sent=await f.uploadForm(rows,{exportedAt:at});
-  assert.equal(sent.headers.location,'/catalog#catalog-file');
+  assert.equal(sent.headers.location,'/catalog?method=csv');
   const preview=await f.page('/catalog');
   await keep('preview',preview);
+  assert.match(preview,/aria-current="step">3\. Kiểm tra/);
+  assert.doesNotMatch(preview,/adapter-connect|feed-connect|push-key/);
+  assert.doesNotMatch(await f.page('/catalog?method=choose'),/action="\/actions\/file-confirm"/);
   assert.match(preview,/File đang chờ xác nhận/);assert.match(preview,/&lt;img src=x&gt;/);assert(!preview.includes('<img src=x>'));
   assert.match(preview,/Giá phải là số đồng nguyên/);
   const id=hidden(preview,'id')!,previewId=hidden(preview,'previewId')!;
@@ -86,10 +98,13 @@ test('a new shop answers two questions, uploads a file, reviews it and imports i
   assert.deepEqual(parseCsv(errors).rows.map(r=>r.cells.slice(0,2)),[['3','Giá bán (VND)']]);
   // Not accepting the columns keeps the file where it is.
   assert.equal((await f.send('file-confirm',{id,previewId})).headers.location,'/catalog?error=mapping_not_approved#catalog-file');
-  assert.equal((await f.send('file-confirm',{id,previewId,approve:'on'})).headers.location,'/catalog#catalog-file');
+  assert.equal((await f.send('file-confirm',{id,previewId,approve:'on'})).headers.location,'/catalog?method=csv');
   assert.match(await f.page('/catalog'),/đang chờ nhập/);
   await f.worker();
   const live=await f.page('/catalog');
+  await keep('result',live);
+  assert.match(live,/class="button" href="\/readiness"/);
+  assert.match(live,/aria-current="step">4\. Kết quả/);
   assert.match(live,/File gần nhất đã được nhập/);assert.match(live,/<strong>CSV<\/strong> · đang hoạt động/);assert(!live.includes('Nguồn đã cấu hình chưa sẵn sàng'));assert(!live.includes('Shop chưa có nguồn sản phẩm'));
 });
 
@@ -103,7 +118,7 @@ test('columns, removals and repeated files are each confirmed on their own',asyn
   const id=/name="id" value="([0-9a-f-]{36})"/.exec(choose)![1]!;
   const columns={ma_san_pham:'ma_san_pham',ma_bien_the:'SKU',ten:'ten',gia_ban:'gia_ban',ton_kho:'ton_kho',url:'url',anh:'anh',ten_san_pham:'',danh_muc:'',kich_co:'',mau:'',inStock:'con_hang',outOfStock:'tam_het'};
   assert.equal((await f.send('file-columns',{id,...columns,ten:'x'})).headers.location,'/catalog?error=missing_columns#catalog-file');
-  assert.equal((await f.send('file-columns',{id,...columns})).headers.location,'/catalog#catalog-file');
+  assert.equal((await f.send('file-columns',{id,...columns})).headers.location,'/catalog?method=csv');
   const accept=async(extra:Record<string,string>)=>{const page=await f.page('/catalog');return {page,res:await f.send('file-confirm',{id:hidden(page,'id')!,previewId:hidden(page,'previewId')!,...extra})}};
   await accept({approve:'on'});await f.worker();
   const header=(rows:Cells[])=>f.csv(rows).replace('ma_bien_the','SKU');
@@ -125,8 +140,8 @@ test('columns, removals and repeated files are each confirmed on their own',asyn
   const blocked=await f.page('/catalog');
   assert.match(blocked,/Đã thử nhập ba lần/);assert(!blocked.includes('id="blocked-upload"'));
   const stuck=/name="id" value="([0-9a-f-]{36})"/.exec(blocked.slice(blocked.indexOf('file-skip')))![1]!;
-  assert.equal((await f.send('file-skip',{id:stuck,reason:'thử lại sau',confirm:'on'})).headers.location,'/catalog#catalog-file');
-  assert.match(await f.page('/catalog'),/đã bị bỏ qua/);
+  assert.equal((await f.send('file-skip',{id:stuck,reason:'thử lại sau',confirm:'on'})).headers.location,'/catalog?method=csv');
+  assert.match(await f.page('/catalog?method=csv'),/đã bị bỏ qua/);
 });
 
 test('a long error list is one request, and empty spreadsheet rows are not errors',async t=>{
@@ -142,8 +157,9 @@ test('a long error list is one request, and empty spreadsheet rows are not error
 
 test('a shop asks for help and only the super admin sees and moves every request',async t=>{
   const f=await portalFixture(t);
+  assert.match(await f.page('/catalog?method=help'),/action="\/actions\/onboarding-request"/);
   const ask={system:'sapo',catalogSize:'100_1000',contact:'0901234567',note:'<b>Gọi</b> buổi chiều'};
-  assert.equal((await f.send('onboarding-request',ask)).headers.location,'/catalog#onboarding');
+  assert.equal((await f.send('onboarding-request',ask)).headers.location,'/catalog?method=help');
   await f.send('onboarding-request',{...ask,contact:'shop@example.com'});
   const own=await f.call(f.owner,'onboarding-requests');
   assert.equal(own.requests.length,1);assert.equal(own.requests[0].contact,'shop@example.com');
@@ -171,7 +187,7 @@ test('a shop asks for help and only the super admin sees and moves every request
     await f.sql("UPDATE onboarding_requests SET status='done'");
     const [,sent]=await Promise.all([f.api!.inject({method:'PUT',url:'/admin/platform/onboarding-requests',headers:{host:new URL(f.apiOrigin).host,authorization:'Bearer '+f.boss},payload:{id:own.requests[0].id,status:'new'}}),
       f.send('onboarding-request',ask)]);
-    assert.equal(sent.headers.location,'/catalog#onboarding');
+    assert.equal(sent.headers.location,'/catalog?method=help');
     assert.equal((await f.sql("SELECT FROM onboarding_requests WHERE status<>'done' AND seller_id=$1",[f.seller])).length,1);
   }
   // The longest notes of a full list still fit what the Portal reads.

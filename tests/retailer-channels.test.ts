@@ -114,19 +114,19 @@ test('007 is idempotent, preserves migrated baseline, defaults future scopes off
   }finally{await admin.end();await f.close();}
 });
 
-test('the super admin reads and saves the AI channels from the platform workspace',{timeout:120000},async()=>{
+test('the super admin has no channel page and cannot submit old channel forms',{timeout:120000},async()=>{
   const f=await portalFixture('https://operator.example',undefined,{superAdminSubjects:['operator']});
   try{
     const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!+'; __Host-portal-language=en';
-    // The retailer page still sends the super admin to the platform; the platform has its own AI channels tab.
-    assert.equal((await f.portal!.inject({url:'/channels',headers:{host:'operator.example',cookie}})).headers.location,'/platform');
-    const page=await f.portal!.inject({url:'/platform/channels',headers:{host:'operator.example',cookie}});assert.equal(page.statusCode,200);
-    assert.match(page.body,/<h1>AI channels<\/h1>/);assert.match(page.body,/Claude \/ MCP/);assert.match(page.body,/Web agent \/ UCP/);assert.match(page.body,/data-channel-status="web_agent"/);
-    assert.match(page.body,/<a href="\/platform\/channels" aria-current="page">AI channels<\/a>/);assert.match(page.body,/<button>Save channels<\/button>/);
-    const revision=(await f.apiCall('/admin/channels')).body.revision;
+    const headers={host:'operator.example',cookie};
+    for(const url of ['/channels','/platform/channels'])assert.equal((await f.portal!.inject({url,headers})).headers.location,'/platform');
+    const page=await f.portal!.inject({url:'/platform',headers});
+    assert.equal(page.statusCode,200);
+    assert.doesNotMatch(page.body,/href="\/platform\/channels"|action="\/actions\/channels"|>AI channels</);
+    const before=(await f.apiCall('/admin/channels')).body,revision=before.revision;
     const save=await f.portal!.inject({method:'POST',url:'/actions/channels',headers:{host:'operator.example',cookie,origin:'https://operator.example','content-type':'application/x-www-form-urlencoded'},payload:`csrf=${f.csrf}&expectedRevision=${revision}&returnTo=%2Fplatform%2Fchannels&claude=on&web_agent=on`});
-    assert.equal(save.statusCode,302);assert.equal(save.headers.location,'/platform/channels#channel-settings');
-    assert.deepEqual((await f.apiCall('/admin/channels')).body.channels,{claude:true,web_agent:true});
+    assert.equal(save.statusCode,303);assert.equal(save.headers.location,'/platform');
+    assert.deepEqual((await f.apiCall('/admin/channels')).body,before);
     // Other retailer actions stay the retailer's.
     const checkout=await f.portal!.inject({method:'POST',url:'/actions/checkout-policy',headers:{host:'operator.example',cookie,origin:'https://operator.example','content-type':'application/x-www-form-urlencoded'},payload:`csrf=${f.csrf}`});
     assert.equal(checkout.headers.location,'/platform');

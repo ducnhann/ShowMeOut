@@ -175,7 +175,7 @@ test('only a JSON feed that proves its total may remove products',async t=>{
 
 test('the Portal connects a feed, explains each refusal and keeps the credential to itself',async t=>{
   const f=await feedFixture(t),portal=f.portalFor(f.owner),fields={url,mode:'partial',observedColumn:'',refreshSeconds:'3600',authorization:'Bearer portal-secret-9'};
-  assert.match(await portal.page('/catalog?system=export&frequency=often'),/id="recommendation"[\s\S]*?href="#feed"/);
+  assert.match(await portal.page('/catalog?system=export&frequency=often'),/id="recommendation"[\s\S]*?href="\/catalog\?method=feed"/);
   const to=async(action:string,body:Record<string,string>)=>(await portal.send(action,body)).headers.location as string;
   f.feed.answer=async()=>{throw Object.assign(new Error('x'),{code:'ENOTFOUND'})};
   assert.equal(await to('feed-connect',fields),'/catalog?feed=unreachable#feed');
@@ -184,24 +184,26 @@ test('the Portal connects a feed, explains each refusal and keeps the credential
   assert.equal(await to('feed-connect',{...fields,url:'https://127.0.0.1/a.csv'}),'/catalog?feed=invalid_input#feed');
 
   f.serve(f.csv([f.row(1),f.row(2,{gia_ban:'x'})]).replace('ten,','name,'));
-  assert.equal(await to('feed-connect',{...fields,authorization:''}),'/catalog#feed');
+  assert.equal(await to('feed-connect',{...fields,authorization:''}),'/catalog?method=feed');
   assert.equal(f.feed.requests.at(-1)!.authorization,'Bearer portal-secret-9');
   let page=await portal.page('/catalog');
   assert.match(page,/id="feed-preview"[\s\S]*Chọn cột trong file/);assert.doesNotMatch(page,/portal-secret-9/);
   const {file,source:file_source}=await f.call(f.owner,'catalog-feed'),back={id:file.id,back:'feed'};
   const columns=Object.fromEntries(['ma_san_pham','ma_bien_the','gia_ban','ton_kho','url','anh'].map(k=>[k,k]));
   const all={...Object.fromEntries(['ten_san_pham','danh_muc','kich_co','mau'].map(k=>[k,''])),...columns,ten:'name',inStock:'con_hang',outOfStock:'tam_het'};
-  assert.equal(await to('file-columns',{...back,...all}),'/catalog#feed');
+  assert.equal(await to('file-columns',{...back,...all}),'/catalog?method=feed');
   page=await portal.page('/catalog');
   assert.match(page,/Dòng lỗi<\/p><p class="metric">1</);
   const previewId=/name="previewId" value="([^"]+)"/.exec(page)![1]!;
   assert.equal(await to('file-confirm',{...back,previewId}),'/catalog?feed=mapping_not_approved#feed');
-  assert.equal(await to('file-confirm',{...back,previewId,approve:'on'}),'/catalog#feed');
+  assert.equal(await to('file-confirm',{...back,previewId,approve:'on'}),'/catalog?method=feed');
   await f.worker();
   page=await portal.page('/catalog');
+  assert.match(page,/Nguồn đang dùng[\s\S]*href="\/catalog\?method=feed"/);
+  page=await portal.page('/catalog?method=feed');
   assert.match(page,/ShowMeOut đang tự đọc file này/);assert.match(page,/ít nhất 45 phút/);
   // The running feed takes another schedule, not another way of reading or another address.
-  assert.equal(await to('feed-connect',{...fields,authorization:'',refreshSeconds:'900'}),'/catalog#feed');
+  assert.equal(await to('feed-connect',{...fields,authorization:'',refreshSeconds:'900'}),'/catalog?method=feed');
   assert.equal((await f.call(f.owner,'catalog-feed')).source.refreshSeconds,900);
   assert.equal(await to('feed-connect',{...fields,mode:'full_snapshot'}),'/catalog?feed=activation_required#feed');
   await f.check(409);

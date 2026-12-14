@@ -194,6 +194,9 @@ test('Portal preferences are isolated, allowlisted, script-free and protected on
   assert.equal((await change({theme:'light',returnTo:'/catalog'},session)).statusCode,403);
   const light=await change({theme:'light',returnTo:'/catalog',csrf:'csrf-fixture'},session);
   assert.equal(light.headers.location,'/catalog');
+  const stay=(returnTo:string)=>change({language:'en',returnTo,csrf:'csrf-fixture'},session);
+  assert.equal((await stay('/catalog?method=feed')).headers.location,'/catalog?method=feed');
+  for(const invalid of ['/catalog?method=unknown','/catalog?method=feed&next=//evil.example'])assert.equal((await stay(invalid)).statusCode,400);
   const saved=String(light.headers['set-cookie']).split(';')[0];
   const catalog=await read(session+'; '+saved+'; __Host-portal-language=en','/catalog');
   assert.match(catalog,/color-scheme:light;/);

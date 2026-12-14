@@ -7,8 +7,7 @@ const escape=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'
 const labels=()=>([['claude','Claude / MCP',ui().controlsExposureThroughThePublicMCP],['web_agent','Web agent / UCP',ui().controlsDiscoveryAndNewActionsThrough]] as const);
 const onOff=(value:boolean)=>value?ui().on:ui().off;
 
-// The retailer reads it at /channels; the ShowMeOut super admin, who switches the platform's AI channels on and off, at /platform/channels.
-export function channelsView(data:ChannelsPageData|undefined,csrf:string,page='/channels'){
+export function channelsView(data:ChannelsPageData|undefined,csrf:string){
   const channels=data?.policy;
   // One card per channel: state, on/off switch and the setup checklist. Passing checks fold away; a failing check keeps the list open.
   const card=([key,label,description]:ReturnType<typeof labels>[number])=>{
@@ -18,8 +17,8 @@ export function channelsView(data:ChannelsPageData|undefined,csrf:string,page='/
     return `<article class="channel"><div class="split"><label class="toggle"><input type="checkbox" name="${key}" ${channels?.channels[key]?'checked':''}><span><strong>${label}</strong></span></label>${result?`<span class="badge ${result.state==='active'||result.state==='ready'?'ok':''}" data-channel-status="${key}">${result.label}</span>`:''}</div><p class="muted">${description}</p>${checks}</article>`;
   };
   const history=!data?'':data.history===undefined?`<p role="status">${ui().changeHistoryCouldNotBeLoaded}</p>`:!data.history.length?`<p>${ui().noChannelChangesHaveBeenSaved}</p>`:`<div class="table-scroll"><table><caption>${ui().recentSavedChangesNewestFirst}</caption><thead><tr><th>${ui().revision}</th><th>Claude / MCP</th><th>Web agent / UCP</th><th>${ui().changedAt}</th><th>${ui().operator}</th></tr></thead><tbody>${data.history.map(row=>`<tr><td>${escape(row.revision)}</td><td>${onOff(row.channels.claude)}</td><td>${onOff(row.channels.web_agent)}</td><td>${escape(row.changedAt)}</td><td class="mono">${escape(row.actor.slice(0,8))}</td></tr>`).join('')}</tbody></table></div><p class="muted">${ui().operatorShowsTheFirst8Characters}</p>`;
-  return `<div class="heading"><div><p class="eyebrow">${ui().distribution}</p><h1>${ui().aiChannels}</h1><p class="muted">${ui().chooseWhereShoppersCanDiscoverProducts}</p></div><a class="refresh" href="${page}">${ui().refreshSettings}</a></div>`
-    +`<section class="card" id="channel-settings" tabindex="-1"><div class="split"><h2>${ui().channels}</h2><span class="badge ok">${ui().revision} ${channels?.revision??''}</span></div><p class="muted">${ui().readySetupChecksPassChannelOff}</p><form method="post" action="/actions/channels">${csrf}<input type="hidden" name="returnTo" value="${page}"><input type="hidden" name="expectedRevision" value="${channels?.revision??''}">${labels().map(card).join('')}<p class="notice">${ui().disablingAChannelHidesDiscoveryAnd}</p><button>${ui().saveChannels}</button></form></section>`
+  return `<div class="heading"><div><p class="eyebrow">${ui().distribution}</p><h1>${ui().aiChannels}</h1><p class="muted">${ui().chooseWhereShoppersCanDiscoverProducts}</p></div><a class="refresh" href="/channels">${ui().refreshSettings}</a></div>`
+    +`<section class="card" id="channel-settings" tabindex="-1"><div class="split"><h2>${ui().channels}</h2><span class="badge ok">${ui().revision} ${channels?.revision??''}</span></div><p class="muted">${ui().readySetupChecksPassChannelOff}</p><form method="post" action="/actions/channels">${csrf}<input type="hidden" name="returnTo" value="/channels"><input type="hidden" name="expectedRevision" value="${channels?.revision??''}">${labels().map(card).join('')}<p class="notice">${ui().disablingAChannelHidesDiscoveryAnd}</p><button>${ui().saveChannels}</button></form></section>`
     +(data?`<section class="card" id="channel-history"><details><summary>${ui().changeHistory}</summary>${history}</details></section>`:'')
     +`<p class="muted"><label class="toggle"><input type="checkbox" disabled>${ui().otherAIPlatformsComingSoon}</label></p>`;
 }

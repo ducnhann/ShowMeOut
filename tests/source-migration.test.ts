@@ -234,8 +234,17 @@ test('a pushed catalog is compared like any other, and discarding it leaves noth
 test('the Portal leads from a new adapter to the comparison and the confirmation, and back',async t=>{
   const f=await migration(t),portal=f.portalFor(f.owner);
   const to=async(action:string,fields:Record<string,string>)=>(await portal.send(action,fields)).headers.location as string;
-  assert.match(await portal.page('/catalog'),/Đổi sang adapter khác[\s\S]*Đổi sang đường dẫn file/);
-  assert.equal(await to('adapter-connect',{origin:'https://new.example',token:'fresh-secret'}),'/catalog#adapter');
+  const live=await portal.page('/catalog');
+  assert.match(live,/href="\/catalog\?method=choose">Đổi nguồn sản phẩm/);
+  assert.doesNotMatch(live,/action="\/actions\/adapter-connect"/);
+  const choices=await portal.page('/catalog?method=choose');
+  for(const method of ['adapter','feed']) {
+    assert(choices.includes('href="/catalog?method='+method+'"'));
+    const setup=await portal.page('/catalog?method='+method);
+    assert(setup.includes('action="/actions/'+method+'-connect"'));
+    if(method==='feed')assert.match(setup,/type="hidden" name="mode" value="full_snapshot"/);
+  }
+  assert.equal(await to('adapter-connect',{origin:'https://new.example',token:'fresh-secret'}),'/catalog?method=fields');
   let page=await portal.page('/catalog');
   assert.match(page,/Nguồn sản phẩm mới, chưa sử dụng/);assert.match(page,/so sánh với catalog hiện tại/);
   const {sourceId,mappingId}=await f.prepare();
@@ -254,8 +263,8 @@ test('the Portal leads from a new adapter to the comparison and the confirmation
   assert.equal(await to('switch-confirm',{sourceId,previewId:field('previewId'),removals:'2'}),'/catalog?switch=confirmed#switch');
   assert.match(await portal.page('/catalog?switch=confirmed'),/Bạn đã xác nhận đổi nguồn/);
   await f.worker();assert.equal((await f.incumbent()).id,sourceId);
-  assert.equal(await to('adapter-connect',{origin:'https://third.example',token:'x'}),'/catalog#adapter');
-  assert.equal(await to('switch-cancel',{sourceId:(await f.call(f.owner,path)).source.id}),'/catalog#connect');
+  assert.equal(await to('adapter-connect',{origin:'https://third.example',token:'x'}),'/catalog?method=fields');
+  assert.equal(await to('switch-cancel',{sourceId:(await f.call(f.owner,path)).source.id}),'/catalog');
   assert.equal((await f.call(f.owner,path)).source,null);
   // A shop's form is not a super admin's.
   assert.equal((await f.portalFor(f.boss).send('switch-cancel',{sourceId})).headers.location,'/platform');

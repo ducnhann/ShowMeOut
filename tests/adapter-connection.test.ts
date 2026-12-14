@@ -68,7 +68,7 @@ test('a shop connects its first adapter itself, and the source in use is never e
   // From the Portal: refused data comes back as a sentence, a working address opens the field form.
   const sent=async(fields:Record<string,string>)=>(await portal.send('adapter-connect',fields)).headers.location;
   assert.equal(await sent({origin:'https://127.0.0.1',token:'x'}),'/catalog?adapter=invalid_input#adapter');
-  assert.equal(await sent({origin:'https://two.example',token:''}),'/catalog#adapter');
+  assert.equal(await sent({origin:'https://two.example',token:''}),'/catalog?method=fields');
   const page=await portal.page('/catalog');
   assert.match(page,/Đã đọc được dữ liệu từ adapter/);assert.match(page,/action="\/actions\/preview"/);
   assert(!page.includes('good'));
@@ -130,7 +130,7 @@ test('a database set up from the example files reaches the catalog with sizes, c
     assert.equal(res.statusCode,200,res.body);return res.json();
   });
   const portal=f.portalFor(f.owner);
-  assert.equal((await portal.send('adapter-connect',{origin:'https://catalog.shop.example',token})).headers.location,'/catalog#adapter');
+  assert.equal((await portal.send('adapter-connect',{origin:'https://catalog.shop.example',token})).headers.location,'/catalog?method=fields');
   // Every field of the form is chosen already. The shop only confirms.
   const form=await portal.page('/catalog'),chosen:Record<string,string>={inStock:'con_hang',outOfStock:'tam_het'};
   for(const [,name,options] of form.matchAll(/<select (?:required )?name="(\w+)">(.*?)<\/select>/gs)){
@@ -138,8 +138,23 @@ test('a database set up from the example files reaches the catalog with sizes, c
     if(['productId','variantId','title','price','currency','availability','url','imageUrl','sourceRevision','productTitle','category','size','color'].includes(name!))chosen[name!]=value!;
   }
   assert.equal(Object.values(chosen).filter(Boolean).length,15,JSON.stringify(chosen));
-  for(const [action,fields] of [['preview',chosen],['approve',{}],['import',{}]] as const)
-    assert.match(String((await portal.send(action,fields)).headers.location),/^\/catalog#/,action);
+  const failed=await portal.send('preview',{bad:'field'});
+  assert.equal(failed.statusCode,400);
+  assert.match(failed.body,/id="action-error"/);
+  assert.match(failed.body,/action="\/actions\/preview"/);
+  for(const [action,fields] of [['preview',chosen],['approve',{}],['import',{}]] as const){
+    assert.equal((await portal.send(action,fields)).headers.location,'/catalog?method=review',action);
+    const screen=await portal.page('/catalog?method=review');
+    assert.doesNotMatch(screen,/action="\/actions\/preview"/);
+    if(action==='preview'){
+      assert.match(screen,/action="\/actions\/approve"/);
+      assert.doesNotMatch(screen,/action="\/actions\/import"/);
+      assert.match(await portal.page('/catalog?method=fields'),/action="\/actions\/preview"/);
+    }else if(action==='approve'){
+      assert.match(screen,/action="\/actions\/import"/);
+      assert.doesNotMatch(screen,/action="\/actions\/approve"/);
+    }else assert.match(screen,/id="import"/);
+  }
   await f.worker();
   const items=async()=>(await f.sql("SELECT item FROM variants WHERE tombstone_revision IS NULL AND source_id LIKE '%:ao-%' ORDER BY source_id")).map(r=>r.item);
   const [large,medium]=await items();

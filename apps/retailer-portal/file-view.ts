@@ -1,4 +1,4 @@
-import {ui,language} from './i18n/preferences.ts';
+import {ui,language,messages} from './i18n/preferences.ts';
 import {z} from 'zod';
 import {cancelForm} from './switch-view.ts';
 import {FileColumnsSchema,fileFields,templateColumns,type FileField} from '../../packages/contracts/catalog-file.ts';
@@ -82,7 +82,7 @@ function review({file,preview}:FileData,csrf:string,feed=false){
       return `<label>${fieldNames()[field]}${extra?` ${ui().optional}`:''}<select ${extra?'':'required '}name="${field}"><option value="">${extra?ui().none:ui().chooseColumn}</option>${f.headers.filter(Boolean).map(h=>`<option value="${escape(h)}" ${saved.columns[field]===h?'selected':''}>${escape(h)}</option>`).join('')}</select></label>`};
     const columns=`<form method="post" action="/actions/file-columns">${csrf}${id}<div class="fields">${fileFields.map(select).join('')}
       <label>${ui().inStockLabelInFile}<input required name="inStock" maxlength="80" value="${escape(saved.inStock)}"></label><label>${ui().outOfStockLabelInFile}<input required name="outOfStock" maxlength="80" value="${escape(saved.outOfStock)}"></label></div><p><button>${ui().saveColumnsAndPreview}</button></p></form>`;
-    const start=`<article id="${feed?'feed':'file'}-preview" tabindex="-1"><h3>${ui().fileAwaitingConfirmation}</h3>${facts}`;
+    const start=`<article id="${feed?'feed':'file'}-preview" tabindex="-1"><p role="status">${ui().fileAwaitingConfirmation}</p>${facts}`;
     if(!f.columns||!preview)return start+(f.columns?'':`<p>${ui().matchEachFieldToAColumn}</p>`)+errorTable(f.errors,f.errorCount)+(f.fixedColumns?'':columns)+'</article>';
     const c=preview.counts,names={new:ui().newProducts,updated:ui().changed,unchanged:ui().unchanged,removed:ui().removed};
     const download=(list:string,text:string)=>`<p><a href="/catalog/file/${f.id}/${list}.csv">${text}</a></p>`;
@@ -104,16 +104,25 @@ function review({file,preview}:FileData,csrf:string,feed=false){
 const isOpen=(file:FileData['file'])=>!!file&&['staged','previewed'].includes(file.state),isBusy=(file:FileData['file'])=>!!file&&['queued','blocked'].includes(file.state);
 const style=(id:string)=>`<style>#${id} .confirm{display:flex;gap:8px;align-items:flex-start;margin:12px 0;font-weight:400;font-size:15px}#${id} .confirm input{flex:none;width:auto;min-height:0;margin:5px 0 0;padding:0}#${id} th{white-space:nowrap}#${id} legend{font-weight:600;font-size:13px;margin-top:14px}#${id} form>label:not(.confirm){margin-top:12px}</style>`;
 
-export function fileView(data:FileData,csrf:string){
+export function fileStep({file,preview}:FileData){
+  if(isBusy(file))return file?.state==='blocked'?'blocked':'waiting';
+  if(isOpen(file))return preview?'confirm':'mapping';
+  return 'setup';
+}
+function fileTitle(data:FileData,setup:string){
+  const step=fileStep(data);
+  return step==='setup'?setup:messages().wizard[step];
+}
+export function fileView(data:FileData,csrf:string,replaces=false){
   const {file,error,unavailable}=data,open=isOpen(file),busy=isBusy(file);
   const upload=`<form method="post" action="/actions/file-upload" enctype="multipart/form-data">${csrf}<label>${ui().csvFileUpTo10MB}<input required type="file" name="file" accept=".csv,text/csv"></label>
-    <fieldset><legend>${ui().importMethod}</legend><label class="confirm"><input type="radio" name="mode" value="partial" checked> <span>${modes().partial}</span></label><label class="confirm"><input type="radio" name="mode" value="full_snapshot"> <span>${modes().full_snapshot}</span></label></fieldset>
+    <fieldset><legend>${ui().importMethod}</legend>${replaces?`<input type="hidden" name="mode" value="full_snapshot"><p class="notice">${ui().thisFileWillReplaceYourCurrent} ${modes().full_snapshot}</p>`:`<label class="confirm"><input type="radio" name="mode" value="partial" checked> <span>${modes().partial}</span></label><label class="confirm"><input type="radio" name="mode" value="full_snapshot"> <span>${modes().full_snapshot}</span></label>`}</fieldset>
     <label>${ui().exportTimeVietnamTime}<input type="datetime-local" name="exportedAt"></label><label class="confirm"><input type="checkbox" name="unknown" value="on"> <span>${ui().iDonTKnowTheExport}</span></label>
     <p class="muted">${ui().pricesAndStockAreShownFor}</p><button>${ui().uploadAndCheck}</button></form>`;
   const body=unavailable?`<p role="status">${ui().fileStatusUnavailableReloadThePage}</p>`:
     review(data,csrf)+(busy?'':open?`<details><summary>${ui().replaceThisFile}</summary>${upload}</details>`:upload);
   return `${style('catalog-file')}
-  <section class="card" id="catalog-file" lang="${language()}" tabindex="-1"><h2>${ui().uploadACSV}</h2>${error?`<p class="alert" role="alert">${message(error)}</p>`:''}<p>${ui().saveAsCSVUTF8In} <a href="/catalog/file/template.csv">${ui().template}</a>${ui().nothingIsImportedUntilYouConfirm}</p>${body}</section>`;
+  <section class="card" id="catalog-file" lang="${language()}" tabindex="-1"><h2>${fileTitle(data,ui().uploadACSV)}</h2>${error?`<p class="alert" role="alert">${message(error)}</p>`:''}${open||busy?'':`<p>${ui().saveAsCSVUTF8In} <a href="/catalog/file/template.csv">${ui().template}</a>${ui().nothingIsImportedUntilYouConfirm}</p>`}${body}</section>`;
 }
 
 const intervals=()=>({900:ui().step15Minutes,1800:ui().step30Minutes,3600:ui().step1Hour,21600:ui().step6Hours,86400:ui().step1Day});
@@ -132,8 +141,7 @@ export function feedView(data:FeedData,csrf:string){
   const form=running?`<form method="post" action="/actions/feed-connect">${csrf}${fixed}<div class="fields">${schedule}${secret(source.hasSecret)}</div><p><button>${ui().saveChanges}</button></p></form><details><summary>${ui().switchToAnotherURL}</summary>${connect(null,true)}</details>`:connect(source,replaces);
   const status=running?`<p role="status">${source.state==='active'?ui().showmeoutIsReadingThisFileAutomatically:ui().feedPaused} <a href="/imports#sync-runs">${ui().viewSyncHistory}</a></p><p class="mono">${escape(source.url)}</p>`:
     source&&!error&&!file?`<p class="notice" role="status">${ui().urlSavedButNotTestedSelect}</p>`:'';
-  const start=replaces&&!source&&!error?`<details><summary>${ui().switchToAFeedURL}</summary>${form}</details>`:form;
-  const body=unavailable?`<p role="status">${ui().feedStatusUnavailableReloadThePage}</p>`:status+review(data,csrf,true)+(busy?'':isOpen(file)?`<details><summary>${ui().editURLOrReadAgain}</summary>${form}</details>`:start)+(replaces&&source&&!busy?cancelForm(source.id,csrf):'');
-  return `${style('feed')}<section class="card" id="feed" lang="${language()}" tabindex="-1"><h2>${ui().scheduledFeed}</h2>${error?`<p class="alert" role="alert">${message(error)}</p>`:''}<p>${ui().ifYourSoftwareExportsProductsTo}</p>
-  <p class="notice">${ui().pricesAndStockAppearFor15}</p>${body}</section>`;
+  const body=unavailable?`<p role="status">${ui().feedStatusUnavailableReloadThePage}</p>`:status+review(data,csrf,true)+(busy?'':isOpen(file)?`<details><summary>${ui().editURLOrReadAgain}</summary>${form}</details>`:form)+(replaces&&source&&!busy?cancelForm(source.id,csrf):'');
+  return `${style('feed')}<section class="card" id="feed" lang="${language()}" tabindex="-1"><h2>${fileTitle(data,ui().scheduledFeed)}</h2>${error?`<p class="alert" role="alert">${message(error)}</p>`:''}${isOpen(file)||busy?'':`<p>${ui().ifYourSoftwareExportsProductsTo}</p>
+  <p class="notice">${ui().pricesAndStockAppearFor15}</p>`}${body}</section>`;
 }

@@ -15,7 +15,8 @@ test('a shop creates, revokes and uses a push key from the Portal, approves the 
   const {page,send}=f.portalFor(f.owner);
   const empty=await page('/catalog');
   assert.match(empty,/id="connect"/);
-  assert.match(empty,/id="push-api"/);
+  assert.match(empty,/href="\/catalog\?method=push"/);
+  assert.doesNotMatch(empty,/id="push-api"/);
   assert(!empty.includes(f.key));
   const issued=await send('push-key',{label:'<b>Second</b>'});
   assert.equal(issued.statusCode,200);
@@ -24,20 +25,21 @@ test('a shop creates, revokes and uses a push key from the Portal, approves the 
   assert.equal(issued.headers['cache-control'],'no-store');
   await keep('issued',issued.body.replace(key,'smo_ing_'+'0'.repeat(36)+'_'+'x'.repeat(43)));
   assert.equal((await f.open({revision:1},'first',key)).status,201);
-  const listed=await page('/catalog');
+  const listed=await page('/catalog?method=push');
   assert(!listed.includes(key));assert.match(listed,/&lt;b&gt;Second/);
   const keyId=key.split('_')[2]!;
   assert.equal((await send('push-revoke',{id:keyId},'wrong')).statusCode,403);
   assert.equal((await send('push-revoke',{id:keyId})).statusCode,302);
   assert.equal((await f.open({revision:2},'second',key)).status,401);
-  assert.match(await page('/catalog'),/Đã thu hồi 20/);
+  assert.match(await page('/catalog?method=push'),/Đã thu hồi 20/);
 
   const id=await f.push({revision:100},f.rows(100,(row,i)=>i?{...row,gia_ban:'1.5'}:row));
   const waiting=await page('/catalog');
   await keep('waiting',waiting);
   assert.match(waiting,/Duyệt cách ghép cột chuẩn và nhập/);assert.match(waiting,/&lt;script&gt;alert/);assert.match(waiting,/Dòng lỗi/);
   assert(!waiting.includes('<script>'));
-  assert.equal((await send('push-approve',{id})).headers.location,'/catalog#push-api');
+  assert.equal((await send('push-approve',{id})).headers.location,'/catalog?method=push');
+  assert.match(await page('/catalog?method=push'),/Dữ liệu đã được gửi để xử lý/);
   await f.worker();
   const live=await page('/catalog');
   assert.match(live,/Push API<\/strong> · đang hoạt động/);assert(!/Shop chưa có nguồn sản phẩm/.test(live));

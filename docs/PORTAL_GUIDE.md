@@ -63,7 +63,18 @@ Ba ô trạng thái ở trên cùng: **Nguồn sản phẩm**, **Lần nhập g�
 
 ---
 
-## 2. Catalog connection — bốn bước
+## 2. Kết nối danh mục
+
+Trong bước 4 **Kết nối sản phẩm**, vào **Kết nối danh mục** (`/catalog`). Thanh tiến độ bên dưới tiêu đề cho biết bạn đang ở đâu trong lần kết nối này.
+
+1. **Chọn nguồn**. Chọn **File Excel hoặc CSV** để tải từng lần, **Đường dẫn tự cập nhật** để đọc [file theo lịch](FEED_SETUP.md), **Cơ sở dữ liệu riêng** cho PostgreSQL qua adapter hoặc **Push API** để hệ thống của shop chủ động gửi dữ liệu.
+2. **Kết nối**. Điền thông tin cho phương thức đã chọn. **Chọn cách khác** đưa bạn về danh sách nguồn. Nếu chưa chắc, mở **Chưa biết chọn cách nào?** và trả lời hai câu hỏi để xem gợi ý. Với KiotViet, có thể xuất CSV trong khi chờ kết nối trực tiếp.
+3. **Kiểm tra**. Ghép cột nếu cần, xem trước sản phẩm và xử lý các dòng lỗi. Kiểm tra số sản phẩm bị gỡ trước khi xác nhận thay toàn bộ danh mục.
+4. **Kết quả**. Khi dữ liệu đang chờ xử lý, bấm **Kiểm tra lại**. Khi nguồn hoạt động, xem **Nguồn đang dùng**, lịch sử nhập và bước tiếp theo của shop. Bạn có thể cập nhật hoặc đổi nguồn từ đây.
+
+Mở lại `/catalog` để tiếp tục công việc đang chờ. Nếu cần trợ giúp, chọn **Nhờ ShowMeOut hỗ trợ** để gửi thông tin liên hệ và theo dõi yêu cầu. Mỗi shop có một yêu cầu đang mở, gửi lại sẽ cập nhật yêu cầu đó. Super admin xử lý tại **Retailers → Connection help requests**. Hệ thống không gửi email.
+
+### Nguồn dữ liệu và trạng thái đồng bộ
 
 Hệ thống không bao giờ giữ mật khẩu database của retailer. Cửa hàng dựng một **nguồn đọc-chỉ** (một view SQL + một adapter HTTP); portal chỉ thấy tên cột và dữ liệu đã kiểm tra.
 
@@ -87,24 +98,20 @@ Vào **Import history → Catalog sync** để xem lần đồng bộ thành cô
 
 Khi nguồn chuyển sang Failing, Expired hoặc Prices out of date, mọi trang của shop hiện một thông báo cho tới khi trạng thái thay đổi, và worker ghi một dòng log `catalog_source_alert`. Hệ thống không gửi email.
 
-**Bước 1 — Select source fields**: chọn cột nguồn cho từng trường chuẩn (mã sản phẩm, mã biến thể, tên, giá, tiền tệ, tồn kho, URL, ảnh, revision) và hai giá trị cho biết còn hàng / hết hàng. Tên chung của sản phẩm, danh mục, size và màu là tùy chọn. Bấm **Preview mapping**.
+### Các thao tác nhập qua adapter
 
-**Bước 2 — Review preview**: hiện tối đa 20 dòng mẫu đã kiểm tra, kèm số dòng hỏng. Nếu giá không phải số nguyên VND, hoặc URL không phải HTTPS, dòng đó bị đánh dấu không hợp lệ. Bấm **Approve mapping** → mapping được lưu **bất biến**, có mã riêng.
+**Chọn cột dữ liệu nguồn**: chọn cột nguồn cho từng trường chuẩn (mã sản phẩm, mã biến thể, tên, giá, tiền tệ, tồn kho, URL, ảnh, revision) và hai giá trị cho biết còn hàng / hết hàng. Tên chung của sản phẩm, danh mục, size và màu là tùy chọn. Bấm **Preview mapping**.
 
-**Bước 3 — Start import**: tạo job cho worker. Nút này chỉ xếp hàng; worker mới là bên thực sự import.
+**Xem trước và xác nhận**: hiện tối đa 20 dòng mẫu đã kiểm tra, kèm số dòng hỏng. Nếu giá không phải số nguyên VND, hoặc URL không phải HTTPS, dòng đó bị đánh dấu không hợp lệ. Bấm **Approve mapping** → mapping được lưu **bất biến**, có mã riêng.
 
-**Bước 4 — Import and quarantine status**: trạng thái job (`pending` → `running` → `succeeded`, hoặc `dead` khi hết lượt thử) và danh sách bản ghi bị cách ly kèm lý do.
+**Start import**: tạo job cho worker. Nút này chỉ xếp hàng; worker mới là bên thực sự import.
 
-### Chọn cách kết nối
-
-Shop chưa có nguồn sản phẩm thấy phần **Kết nối catalog của bạn**. Trả lời hai câu hỏi (đang quản lý sản phẩm ở đâu, giá và tồn kho thay đổi thường xuyên thế nào) để xem cách phù hợp. **Xem tất cả cách kết nối** liệt kê mọi cách. KiotViet ghi **Sắp có** cho tới khi làm xong. Nối đường dẫn file tự cập nhật: [FEED_SETUP.md](FEED_SETUP.md).
-
-**ShowMeOut hỗ trợ kết nối** gửi hệ thống đang dùng, số lượng sản phẩm, liên hệ và ghi chú cho super admin. Mỗi shop có một yêu cầu đang mở, gửi lại là sửa yêu cầu đó. Super admin xem và đổi trạng thái tại **Retailers → Connection help requests**. Hệ thống không gửi email.
+**Lịch sử nhập**: trạng thái job (`pending` → `running` → `succeeded`, hoặc `dead` khi hết lượt thử) và danh sách bản ghi bị cách ly kèm lý do.
 
 ### Kết nối database qua adapter
 
 1. Cài adapter ở phía shop theo [ADAPTER_SETUP.md](ADAPTER_SETUP.md). Mật khẩu database chỉ nằm ở đó, không nhập vào Portal.
-2. Tại **Catalog connection → Kết nối database qua adapter**, nhập địa chỉ HTTPS của adapter và mã truy cập (`CATALOG_ADAPTER_TOKEN`). Bấm **Lưu và kiểm tra kết nối**. Mã được mã hóa khi lưu và không hiện lại.
+2. Tại **Kết nối danh mục → Cơ sở dữ liệu riêng**, nhập địa chỉ HTTPS của adapter và mã truy cập (`CATALOG_ADAPTER_TOKEN`). Bấm **Lưu và kiểm tra kết nối**. Mã được mã hóa khi lưu và không hiện lại.
 3. Nếu kiểm tra lỗi, Portal nêu một nguyên nhân: sai mã, không kết nối được, quá thời gian, dữ liệu không đúng định dạng, hoặc thiếu cột. Mỗi shop kiểm tra tối đa 6 lần mỗi phút.
 4. Khi đã đọc được dữ liệu, làm tiếp bốn bước chọn cột, xem trước, duyệt và nhập ở trên.
 
@@ -112,7 +119,7 @@ Shop chưa có nguồn sản phẩm thấy phần **Kết nối catalog của b�
 
 ### Đổi nguồn sản phẩm
 
-Shop tự đổi nguồn được. Nguồn đang dùng vẫn chạy cho tới khi shop xác nhận.
+Tại **Nguồn đang dùng**, chọn **Đổi nguồn sản phẩm**. Nguồn đang dùng vẫn chạy cho tới khi shop xác nhận.
 
 1. Nhập nguồn mới: adapter khác, đường dẫn file JSON, file CSV ở chế độ **Thay toàn bộ catalog**, hoặc Push API.
 2. Duyệt cột của nguồn mới. Với adapter, bấm **Compare with the current catalog**. Với Push API, bấm **Approve standard mapping and import** rồi **Compare with the current catalog**. Với file và feed, bản xem trước chính là phần so sánh.
@@ -140,7 +147,7 @@ Shop đang dùng nguồn khác phải chọn **Thay toàn bộ catalog**, không
 
 ### Push API (cho lập trình viên)
 
-Cuối trang **Catalog connection** của shop có phần **Push API**. Hệ thống của shop tự gửi sản phẩm lên theo [tài liệu Push API](INGESTION_API.md).
+Tại **Kết nối danh mục**, chọn **Push API**. Hệ thống của shop tự gửi sản phẩm lên theo [tài liệu Push API](INGESTION_API.md).
 
 1. Đặt tên và bấm **Create key**. Khóa chỉ hiện **một lần**. Mất khóa thì **Revoke** rồi tạo khóa mới.
 2. Hệ thống gửi catalog đầy đủ lần đầu. Phần này hiện tối đa 10 dòng đầu, dòng hỏng được đánh dấu. Bấm **Approve standard mapping and import** để import, hoặc **Discard this upload** để bỏ và gửi lại bản đúng.
@@ -152,6 +159,8 @@ Cuối trang **Catalog connection** của shop có phần **Push API**. Hệ th�
 ---
 
 ## 3. AI channels
+
+Tab này chỉ có trong không gian retailer dùng chung. Portal của super admin không có mục cấu hình kênh. Đường dẫn cũ `/platform/channels` chuyển về `/platform`. Chủ shop quản lý việc hiển thị của riêng shop ở bước 7.
 
 Hai kênh, tắt/bật độc lập:
 
@@ -204,7 +213,7 @@ Trang duy nhất mà người **chưa được duyệt** cũng mở được.
 - **Super admin** thấy bảng tất cả mọi người: subject Auth0, thông tin shop, email, vai trò, trạng thái, thời điểm gửi, kèm nút **Approve** / **Reject** (bắt buộc ghi lý do) cho hồ sơ đang chờ và **Revoke** cho người đã được duyệt.
 - Shop bị **Reject** thấy lý do, sửa form rồi **Gửi lại**: hồ sơ quay lại hàng chờ. Người bị **Revoke** thì gửi lại không có tác dụng.
 - Được duyệt → trang hiện **Kết nối sản phẩm**, dẫn thẳng vào Catalog connection.
-- **Bật kênh AI** (bước 7, ở cuối trang Kiểm tra & xem thử): khi không còn việc bắt buộc, shop xác nhận số sản phẩm rồi bấm **Hiển thị shop với AI**. Trước đó khách không tìm thấy sản phẩm nào của shop. **Tạm dừng** có tác dụng ngay. Việc bắt buộc mới phát sinh không tự tắt shop đang hiển thị, nhưng shop đã tạm dừng thì phải làm xong mới bật lại được. Shop đang hoạt động trước khi có nút này vẫn hiển thị như cũ. Super admin thấy trạng thái ở bảng Mức sẵn sàng của shop. Công tắc kênh chung vẫn do super admin giữ.
+- **Bật kênh AI** (bước 7, ở cuối trang Kiểm tra & xem thử): khi không còn việc bắt buộc, shop xác nhận số sản phẩm rồi bấm **Hiển thị shop với AI**. Trước đó khách không tìm thấy sản phẩm nào của shop. **Tạm dừng** có tác dụng ngay. Việc bắt buộc mới phát sinh không tự tắt shop đang hiển thị, nhưng shop đã tạm dừng thì phải làm xong mới bật lại được. Shop đang hoạt động trước khi có nút này vẫn hiển thị như cũ. Super admin thấy trạng thái ở bảng Mức sẵn sàng của shop.
 - Khi điều khoản có bản mới, chủ shop đồng ý lại ở trang Kiểm tra & xem thử. Nhân viên không đồng ý thay được.
 - Không ai tự duyệt chính mình (hàng của bạn không có nút).
 - **Revoke** có hiệu lực ngay ở request kế tiếp, không cần khởi động lại.

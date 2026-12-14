@@ -1,5 +1,4 @@
 import {ChannelHistorySchema,ChannelPolicySchema,SalesSchema} from '../../packages/contracts/retailer-settings.ts';
-import type {ChannelsPageData} from './channels-view.ts';
 import Fastify,{type FastifyReply,type FastifyRequest} from 'fastify';
 import {OwnReadinessSchema,ReadinessIssuesSchema,ReviewSetSchema,ShopReadinessSchema} from '../api/readiness.ts';
 import {AgentPreviewSchema,type ReadinessData} from './readiness-view.ts';
@@ -24,7 +23,7 @@ import {ShopListSchema,ShopSchema} from '../api/shops.ts';
 import {healthStates,SourceHealthSchema} from '../api/catalog-sources.ts';
 import {RunErrorsSchema,SyncHealthSchema,SyncRunsSchema} from '../api/sync-runs.ts';
 import {readFile} from 'node:fs/promises';
-import {AdapterSchema,WizardQuery} from './connect-view.ts';
+import {AdapterSchema,WizardMethod,WizardQuery} from './connect-view.ts';
 import {CatalogFeedSchema,CatalogFileSchema,exportTime,fieldNames,fileErrors,FilePreviewSchema,FileRowsSchema,type FeedData,type FileData} from './file-view.ts';
 import {catalogSizes,onboardingStates,onboardingSystems,OnboardingList} from '../api/onboarding.ts';
 import {fileFields,fileLimits,toCsv,type FileField} from '../../packages/contracts/catalog-file.ts';
@@ -68,8 +67,8 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     if(request.headers.host!==origin.host||request.headers.origin&&request.headers.origin!==origin.origin||request.method==='POST'&&request.headers.origin!==origin.origin)throw new AppError('origin_denied',403);
   });
   app.addHook('onRequest',(request,_reply,done)=>withPreferences(request.headers.cookie,done));
-  const returnTo=z.enum(['/','/access','/catalog','/imports','/orders','/channels','/checkout','/policies','/readiness','/terms','/signed-out',
-    '/platform','/platform/orders','/platform/catalog','/platform/health','/platform/channels','/platform/audit']);
+  const returnTo=z.union([z.enum(['/','/access','/catalog','/imports','/orders','/channels','/checkout','/policies','/readiness','/terms','/signed-out',
+    '/platform','/platform/orders','/platform/catalog','/platform/health','/platform/audit']),z.templateLiteral(['/catalog?method=',WizardMethod])]);
   const next=z.string().refine(value=>safeNext(value)===value).optional();
   const preference=z.union([
     z.strictObject({csrf:z.string(),returnTo,next,language:z.enum(languages)}),
@@ -155,7 +154,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   // The registered shop an approved operator works for: their workspace is that shop's alone (admin-gate.ts in the API).
   const shopOf=async(token:string)=>{const standing=await standingOf(token);return standing?.role==='operator'?standing.sellerId??undefined:undefined;};
   // The ShowMeOut super admin's own pages. A retailer operator who opens one is sent to their own workspace.
-  for(const route of ['/platform','/platform/catalog','/platform/orders','/platform/health','/platform/channels','/platform/audit'])app.get(route,async(request,reply)=>{
+  for(const route of ['/platform','/platform/catalog','/platform/orders','/platform/health','/platform/audit'])app.get(route,async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
     if(!session)return reply.redirect(hadSession(request)?signInAgain(returnFor(request.url)):'/signed-out');
     if(await roleOf(session.accessToken)!=='super_admin')return reply.redirect('/');
@@ -186,17 +185,10 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       platform.connection=connectionView(source,status);
     }
     if(route==='/platform/audit')platform.audit=await optional('/admin/platform/audit',AuditSchema);
-    // Whether Claude (MCP) and the web agent (UCP) may reach the catalog is a platform switch, so the super admin sees and saves it here.
-    let channels:ChannelsPageData|undefined;
-    if(route==='/platform/channels'){
-      const source=await optional('/admin/source',sourceSchema),status=await optional('/admin/imports',statusSchema);
-      channels={policy:ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels')),history:(await optional('/admin/channels/history',ChannelHistorySchema))?.history,
-        readiness:{catalogActivated:!!status?.catalog?.activated_at,sourceState:source?.state??'unavailable',checkoutState:(await optional('/admin/checkout-policy',z.object({state:z.enum(['connected','not_configured'])})))?.state,
-          commerceControls:(await optional('/admin/commerce-controls',z.object({controls:z.array(z.object({capability:z.enum(['cart','checkout']),writesEnabled:z.boolean()})).max(10)})))?.controls}};
-    }
-    return reply.type('text/html').send(portalPage(route,session,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,channels,undefined,undefined,orders,undefined,operations,undefined,platform));
+    return reply.type('text/html').send(portalPage(route,session,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,orders,undefined,operations,undefined,platform));
   });
   // Retailer tabs that used to exist: Operations now belongs to the platform.
+  app.get('/platform/channels',async(_request,reply)=>reply.redirect('/platform'));
   app.get('/operations',async(_request,reply)=>reply.redirect('/platform/health'));
   for(const route of ['/','/catalog','/imports','/orders','/checkout','/channels','/policies'])app.get(route,async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
@@ -207,10 +199,16 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const shop=standing?.role==='operator'?standing.sellerId??undefined:undefined;
     // A shop's workspace: overview, its catalog, its orders and its store policies. Settings shared by every shop are not theirs.
     if(shop&&!['/','/catalog','/imports','/orders','/policies'].includes(route))return reply.redirect('/');
-    // Every page verifies backend operator authorization.
-    const source=shop&&route==='/imports'?{state:'unavailable',fields:[]}:sourceSchema.parse(await call(session.accessToken,'/admin/source'));
+    const {system,frequency,method:selected,error:fileError,adapter:adapterError,feed:feedError,switch:switchError,...rest}=route==='/catalog'?z.looseObject({error:z.string().regex(/^[a-z_]{1,80}$/).optional(),adapter:z.string().regex(/^[a-z_]{1,80}$/).optional(),feed:z.string().regex(/^[a-z_]{1,80}$/).optional(),switch:z.string().regex(/^[a-z_]{1,80}$/).optional()}).extend(WizardQuery.shape).parse(request.query):request.query as Record<string,undefined>;
+    const method=selected??(adapterError?'adapter':feedError?'feed':fileError?'csv':system||frequency?'choose':undefined);
+    const wizard={...(method?{method}:{}),...(system?{system}:{}),...(frequency?{frequency}:{})};
+    const query=z.object({days:z.enum(['7','30','90']).optional(),...(route==='/orders'?{channel:z.enum(['','claude','web_agent','unknown']).optional(),status:z.enum(['','placed','canceled']).optional(),seller:z.string().regex(/^(|unknown|[a-z0-9][a-z0-9_-]{0,63})$/).optional()}:{})}).strict().parse(route==='/catalog'?rest:request.query);
+    const catalog=shop&&route==='/catalog';
+    const readAdapter=!method||method==='fields'||method==='review'||method==='adapter';
+    // Avoid contacting the shop's adapter while configuring an unrelated source.
+    const source=shop&&(route==='/imports'||catalog&&!readAdapter)?{state:'unavailable',fields:[]}:sourceSchema.parse(await call(session.accessToken,'/admin/source'));
     const status=statusSchema.parse(await call(session.accessToken,'/admin/imports'));
-    const mappings=z.object({mappings:z.array(z.object({id:z.string().uuid(),definition:MappingSchema,approved_at:z.string()})).max(20)}).parse(await call(session.accessToken,'/admin/mappings'));
+    const mappings=catalog?{mappings:[]}:z.object({mappings:z.array(z.object({id:z.string().uuid(),definition:MappingSchema,approved_at:z.string()})).max(20)}).parse(await call(session.accessToken,'/admin/mappings'));
     const policy=route==='/checkout'?z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policy:CheckoutPolicySchema}),z.object({state:z.literal('not_configured')})]).parse(await call(session.accessToken,'/admin/checkout-policy')):undefined;
     const storePolicies=route==='/policies'?storePoliciesSchema.parse(await call(session.accessToken,'/admin/store-policies')):undefined;
     const optional=async<T>(path:string,schema:z.ZodType<T>):Promise<T|undefined>=>{try{return schema.parse(await call(session.accessToken,path));}catch{return undefined;}};
@@ -218,17 +216,26 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const channels=!shop&&(route==='/channels'||route==='/')?{policy:ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels')),history:(await optional('/admin/channels/history',ChannelHistorySchema))?.history,
       readiness:{catalogActivated:!!status.catalog?.activated_at,sourceState:source.state,checkoutState:(await optional('/admin/checkout-policy',z.object({state:z.enum(['connected','not_configured'])})))?.state,
         commerceControls:(await optional('/admin/commerce-controls',z.object({controls:z.array(z.object({capability:z.enum(['cart','checkout']),writesEnabled:z.boolean()})).max(10)})))?.controls}}:undefined;
-    const {system,frequency,error:fileError,adapter:adapterError,feed:feedError,switch:switchError,...rest}=route==='/catalog'?z.looseObject({error:z.string().regex(/^[a-z_]{1,80}$/).optional(),adapter:z.string().regex(/^[a-z_]{1,80}$/).optional(),feed:z.string().regex(/^[a-z_]{1,80}$/).optional(),switch:z.string().regex(/^[a-z_]{1,80}$/).optional()}).extend(WizardQuery.shape).parse(request.query):request.query as Record<string,undefined>;
-    const wizard={...(system?{system}:{}),...(frequency?{frequency}:{})};
-    const query=z.object({days:z.enum(['7','30','90']).optional(),...(route==='/orders'?{channel:z.enum(['','claude','web_agent','unknown']).optional(),status:z.enum(['','placed','canceled']).optional(),seller:z.string().regex(/^(|unknown|[a-z0-9][a-z0-9_-]{0,63})$/).optional()}:{})}).strict().parse(route==='/catalog'?rest:request.query);
     const sales=route==='/'?SalesSchema.parse(await call(session.accessToken,'/admin/sales?days='+(query.days??'7'))):undefined;
     const orders=route==='/orders'?ordersSchema.parse(await call(session.accessToken,'/admin/orders?'+new URLSearchParams(Object.entries({days:query.days??'7',channel:query.channel,status:query.status,seller:query.seller}).filter((entry):entry is [string,string]=>Boolean(entry[1]))))):undefined;
     const health=shop?await optional('/admin/source-health',SourceHealthSchema):undefined;
     const sync=shop&&route==='/imports'?await optional('/admin/sync-runs',SyncRunsSchema):undefined;
-    const adapter=shop&&route==='/catalog'?await optional('/admin/catalog-source',AdapterSchema):undefined;
-    const connect=shop&&route==='/catalog'?{answers:wizard,...(adapter?{adapter:{...adapter,...(adapterError?{error:adapterError}:{}),...(switchError?{switchError}:{})}}:{}),requests:(await optional('/admin/onboarding-requests',OnboardingList))?.requests,file:{...await fileData(session.accessToken),...(fileError?{error:fileError}:{})},feed:{...await feedData(session.accessToken),...(feedError?{error:feedError}:{})}}:undefined;
-    const push:PushData|undefined=shop&&route==='/catalog'?{keys:(await optional('/admin/ingestion-keys',IngestionKeysSchema))?.keys,
-      snapshots:(await optional('/admin/ingest-snapshots',IngestSnapshotsSchema))?.snapshots}:undefined;
+    // On a direct visit, resume unfinished work. Each subsequent screen reads just its own settings.
+    let connect:PlatformPageData['connect'],push:PushData|undefined;
+    if(catalog){
+      const [adapter,help,file,feed,keys,snapshots]=await Promise.all([
+        readAdapter?optional('/admin/catalog-source',AdapterSchema):undefined,
+        !method||method==='help'?optional('/admin/onboarding-requests',OnboardingList):undefined,
+        !method||method==='csv'?fileData(session.accessToken):undefined,
+        !method||method==='feed'?feedData(session.accessToken):undefined,
+        method==='push'?optional('/admin/ingestion-keys',IngestionKeysSchema):undefined,
+        !method||method==='push'?optional('/admin/ingest-snapshots',IngestSnapshotsSchema):undefined
+      ]);
+      connect={answers:wizard,requests:help?.requests,file:{...file,...(fileError?{error:fileError}:{})},
+        feed:feed&&{...feed,...(feedError?{error:feedError}:{})},
+        adapter:adapter&&{...adapter,...(adapterError?{error:adapterError}:{}),...(switchError?{switchError}:{})}};
+      push={keys:keys?.keys,snapshots:snapshots?.snapshots};
+    }
     const steps=shop&&['/','/catalog','/policies'].includes(route)?await within(1500,optional('/admin/readiness',OwnReadinessSchema)).then(readiness=>({readiness,live:readiness?.visibility.state==='live'})):undefined;
     return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy,channels,sales,undefined,orders,storePolicies,undefined,undefined,{role:'operator',...(shop?{shop,health,push,connect,sync,...(steps?{steps}:{})}:{})}));
   });
@@ -327,7 +334,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       let csv:string;
       try{csv=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())}catch{throw new AppError('file_encoding')}
       await call(session.accessToken,'/admin/catalog-file?'+new URLSearchParams({mode,exported_at:exportedAt}),'POST',csv);
-      return reply.redirect('/catalog#catalog-file',303);
+      return reply.redirect('/catalog?method=csv',303);
     }finally{busy.delete(session.owner)}
   });
   // Store policy text is longer than other form fields; URL-encoded Vietnamese text takes up to nine bytes per character.
@@ -338,28 +345,27 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     if(busy.has(session.owner))throw new AppError('action_in_progress',409);
     busy.add(session.owner);
     try{
-      let channelsBySuperAdmin=false;
       const platformAction=action==='review-approve'||action==='seller-state'||action==='product-state'||action==='shop-decide'||action==='onboarding-state';
       // Each role acts only on its own side: shop and product decisions are the super admin's, catalog, checkout, channels and
       // policies the retailer's. Asking for or deciding portal access is open to both, as before.
+      const standing=action==='access-request'||action==='access-decide'?undefined:await standingOf(session.accessToken);
+      const shop=standing?.role==='operator'?standing.sellerId:undefined;
       if(action!=='access-request'&&action!=='access-decide'){
-        const role=await roleOf(session.accessToken);
+        const role=standing?.role;
         if(platformAction&&role!=='super_admin')throw new AppError('super_admin_required',403);
-        // AI channels are the one retailer setting the super admin also switches, from Platform › AI channels.
-        if(action==='channels'&&role==='super_admin'){channelsBySuperAdmin=true;}
-        if(!platformAction&&!['accept-terms','shop-visibility','store-policies','preview','approve','import'].includes(action)&&!/^(push|file|onboarding|adapter|feed|switch)-/.test(action)&&await shopOf(session.accessToken))throw new AppError('shop_scope_forbidden',403);
-        if(!platformAction&&!channelsBySuperAdmin&&role==='super_admin')throw new AppError('retailer_action_only',403);
+        if(!platformAction&&!['accept-terms','shop-visibility','store-policies','preview','approve','import'].includes(action)&&!/^(push|file|onboarding|adapter|feed|switch)-/.test(action)&&shop)throw new AppError('shop_scope_forbidden',403);
+        if(!platformAction&&role==='super_admin')throw new AppError('retailer_action_only',403);
       }
       if(action==='channels'){
-        if(Object.keys(body).some(key=>!['csrf','expectedRevision','claude','web_agent','returnTo'].includes(key))||(body.returnTo!==undefined&&!['/channels','/platform/channels'].includes(body.returnTo))||['claude','web_agent'].some(key=>body[key]!==undefined&&body[key]!=='on'))throw new AppError('invalid_input');
+        if(Object.keys(body).some(key=>!['csrf','expectedRevision','claude','web_agent','returnTo'].includes(key))||(body.returnTo!==undefined&&body.returnTo!=='/channels')||['claude','web_agent'].some(key=>body[key]!==undefined&&body[key]!=='on'))throw new AppError('invalid_input');
         ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels','PUT',{expectedRevision:Number(body.expectedRevision),channels:{claude:body.claude==='on',web_agent:body.web_agent==='on'}}));
-        return reply.redirect((channelsBySuperAdmin?'/platform/channels':'/channels')+'#channel-settings');
+        return reply.redirect('/channels#channel-settings');
       }
       if(action==='push-key'){
         const {label}=z.object({csrf:z.string(),label:z.string().trim().min(1).max(80)}).strict().parse(body);
         const {key}=z.object({key:z.string()}).parse(await call(session.accessToken,'/admin/ingestion-keys','POST',{label}));
         return reply.type('text/html').send(portalPage('/catalog',session,{},{state:'unavailable',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,
-          {role:'operator',shop:await shopOf(session.accessToken),issuedKey:key}));
+          {role:'operator',shop:shop??undefined,issuedKey:key}));
       }
       if(action==='adapter-connect'){
         const {origin,token}=z.object({csrf:z.string(),origin:z.string().trim().min(1).max(200),token:z.string().trim().max(512)}).strict().parse(body);
@@ -367,7 +373,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
         // Fields chosen for another address do not apply to this one, whatever the check says.
         save(session.owner,{});
         const result=z.object({ok:z.boolean(),errorCode:z.string().regex(/^[a-z_]{1,80}$/).optional()}).parse(await call(session.accessToken,'/admin/catalog-source/test','POST',{}));
-        return reply.redirect(result.ok?'/catalog#adapter':`/catalog?adapter=${result.errorCode??'invalid_snapshot'}#adapter`);
+        return reply.redirect(result.ok?'/catalog?method=fields':`/catalog?adapter=${result.errorCode??'invalid_snapshot'}#adapter`);
       }
       if(action==='switch-compare'||action==='push-compare'){
         const form=z.object({csrf:z.string(),...(action==='push-compare'?{id:z.uuid()}:{mappingId:z.uuid()})}).strict().parse(body) as Record<string,string>;
@@ -387,23 +393,23 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
         const {sourceId}=z.object({csrf:z.string(),sourceId:z.uuid()}).strict().parse(body);
         await call(session.accessToken,'/admin/catalog-source/cancel','POST',{sourceId});
         save(session.owner,{});
-        return reply.redirect('/catalog#connect');
+        return reply.redirect('/catalog');
       }
       if(action==='feed-connect'){
         const {csrf:_,refreshSeconds,authorization,observedColumn,...rest}=z.object({csrf:z.string(),url:z.string().trim().min(1).max(2048),mode:z.enum(['partial','full_snapshot']),observedColumn:z.string().trim().max(200).default(''),
           refreshSeconds:z.string().regex(/^\d{3,5}$/),authorization:z.string().trim().max(512).default('')}).strict().parse(body);
         const saved=z.object({state:z.string()}).parse(await call(session.accessToken,'/admin/catalog-feed','PUT',{...rest,refreshSeconds:Number(refreshSeconds),...(observedColumn?{observedColumn}:{}),...(authorization?{authorization}:{})}));
-        if(saved.state!=='draft')return reply.redirect('/catalog#feed');
+        if(saved.state!=='draft')return reply.redirect('/catalog?method=feed');
         const result=z.object({ok:z.boolean(),errorCode:z.string().regex(/^[a-z_]{1,80}$/).optional()}).parse(await call(session.accessToken,'/admin/catalog-feed/check','POST',{}));
-        return reply.redirect(result.ok?'/catalog#feed':`/catalog?feed=${result.errorCode??'invalid_snapshot'}#feed`);
+        return reply.redirect(result.ok?'/catalog?method=feed':`/catalog?feed=${result.errorCode??'invalid_snapshot'}#feed`);
       }
       // The review forms of a feed's first file are the CSV ones, and return to the feed.
-      const reviewed=body.back==='feed'&&action.startsWith('file-')?'/catalog#feed':'/catalog#catalog-file';
-      if(reviewed==='/catalog#feed')delete body.back;
+      const reviewed=body.back==='feed'&&action.startsWith('file-')?'/catalog?method=feed':'/catalog?method=csv';
+      if(reviewed==='/catalog?method=feed')delete body.back;
       if(action==='onboarding-request'){
         const {csrf:_,...input}=z.object({csrf:z.string(),system:z.enum(onboardingSystems),catalogSize:z.enum(catalogSizes),contact:z.string().trim().min(3).max(200),note:z.string().trim().max(1000).default('')}).strict().parse(body);
         await call(session.accessToken,'/admin/onboarding-requests','POST',input);
-        return reply.redirect('/catalog#onboarding');
+        return reply.redirect('/catalog?method=help');
       }
       if(action==='onboarding-state'){
         const {csrf:_,...input}=z.object({csrf:z.string(),id:z.uuid(),status:z.enum(onboardingStates)}).strict().parse(body);
@@ -426,7 +432,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
         const form=z.object({csrf:z.string(),id:z.uuid(),...(skip?{reason:z.string().trim().min(1).max(200),confirm:z.literal('on')}:{})}).strict().parse(body);
         await call(session.accessToken,action==='push-revoke'?`/admin/ingestion-keys/${form.id}/revoke`:`/admin/ingest-snapshots/${form.id}/${action.slice(5)}`,'POST',
           skip?{reason:body.reason!.trim(),confirm:true}:{});
-        return reply.redirect(action.startsWith('file-')?reviewed:actionReturn[action]!);
+        return reply.redirect(action.startsWith('file-')?reviewed:'/catalog?method=push');
       }
       if(action==='seller-state'){
         const form=z.object({csrf:z.string(),sellerId:z.string().regex(/^[a-z0-9-]{1,40}$/),state:z.enum(['active','suspended','locked']),reason:z.string().trim().min(1).max(300)}).strict().parse(body);
@@ -513,7 +519,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
         save(session.owner,{mapping});
         const result=previewSchema.parse(await call(session.accessToken,'/admin/source/preview','POST',{mapping}));
         save(session.owner,{mapping,preview:result});
-        return reply.redirect('/catalog#preview');
+        return reply.redirect(shop?'/catalog?method=review':'/catalog#preview');
       }else{
         z.object({csrf:z.string()}).strict().parse(body);
         if(!state.mapping||!state.preview)throw new AppError('preview_required',409);
@@ -521,14 +527,14 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
           if(state.preview.total>0&&!state.preview.rows.some(row=>row.item))throw new AppError('valid_preview_required',409);
           const approved=z.object({id:z.string().uuid()}).parse(await call(session.accessToken,'/admin/mappings','POST',state.mapping));
           save(session.owner,{...state,approvedId:approved.id,jobId:undefined});
-          return reply.redirect('/catalog#approval');
+          return reply.redirect(shop?'/catalog?method=review':'/catalog#approval');
         }else{
           if(!state.approvedId)throw new AppError('approval_required',409);
           const approved=z.object({id:z.string().uuid(),definition:MappingSchema}).parse(await call(session.accessToken,'/admin/mappings/'+state.approvedId));
           if(approved.id!==state.approvedId||JSON.stringify(approved.definition)!==JSON.stringify(state.mapping))throw new AppError('mapping_not_found',404);
           const job=z.object({id:z.string().uuid()}).parse(await call(session.accessToken,'/admin/imports','POST',{mappingId:state.approvedId}));
           save(session.owner,{...state,jobId:job.id});
-          return reply.redirect('/catalog#import');
+          return reply.redirect(shop?'/catalog?method=review':'/catalog#import');
         }
       }
     }finally{busy.delete(session.owner);}
@@ -571,7 +577,10 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       const source=await attempt('/admin/source',sourceSchema)??{state:'unavailable',fields:[]};
       const imports=await attempt('/admin/imports',statusSchema);
       const mappings=await attempt('/admin/mappings',z.object({mappings:z.array(z.object({id:z.string().uuid(),definition:MappingSchema,approved_at:z.string()})).max(20)}));
-      return reply.code(status).type('text/html').send(portalPage('/catalog',session,load(session.owner),source,imports,mappings?.mappings??[],code,undefined,undefined,undefined,failedAction));
+      const shop=await shopOf(session.accessToken).catch(()=>undefined);
+      const adapter=shop?await attempt('/admin/catalog-source',AdapterSchema):undefined;
+      const connect:PlatformPageData['connect']=shop?{answers:{method:failedAction==='preview'?'fields':'review'},file:{},adapter}:undefined;
+      return reply.code(status).type('text/html').send(portalPage('/catalog',session,load(session.owner),source,imports,mappings?.mappings??[],code,undefined,undefined,undefined,failedAction,undefined,undefined,undefined,undefined,{shop,connect}));
     }
     reply.code(status).type('text/html').send(portalPage(request.url==='/actions/checkout-policy'?'/checkout':request.url==='/actions/channels'?'/channels':request.url==='/actions/store-policies'?'/policies':'/error',undefined,{},{state:'unavailable',fields:[]},undefined,[],code));
   });
