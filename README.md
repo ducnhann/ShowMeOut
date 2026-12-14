@@ -25,6 +25,21 @@ R1–R4, corrected whole-MVP review, Gemini continuation/privacy and UI3 are acc
 
 New tenant/environment scopes start with MCP and UCP disabled. An authorized operator explicitly enables them at `/channels`; migration007 preserves existing scopes enabled. Channel disable blocks discovery and new dispatch while retaining owned reads, cancellation and lookup recovery. The overview shows only ShowMeOut-confirmed synthetic orders, with no payment collected, UTC 7/30/90-day windows and uncertain checkout requests separate. Missing provenance is explicit Unknown.
 
+## One-terminal development
+
+With Node 22.14–24, pnpm 11, installed dependencies and the [configured HTTPS origins](docs/UCP_CLIENT_SETUP.md) in `.env`, choose one command.
+
+| Command | Starts |
+| --- | --- |
+| `pnpm dev` | Web agent and live stack using existing tunnels |
+| `pnpm dev:full` | Four public ngrok tunnels, web agent and live stack |
+| `pnpm dev:tenant` | [Separate demo tenant](docs/DEMO_TENANT.md) using existing tunnels |
+| `pnpm dev:tenant --tunnels` | Separate demo tenant with four public ngrok tunnels |
+
+The agent listens on 3200 before the API validates the public UCP profile. The live stack starts PostgreSQL, the retailer (3101 with commerce), API (3100), worker and configured Portal (3201). Press Ctrl+C once and wait for shutdown before switching modes. Saved data survives restarts. The individual `dev:live` and `dev:ucp-client` commands remain available.
+
+Tunnel mode needs ngrok v3, commerce and Portal credentials. Use only demo data. It publishes the four services on the HTTPS origins in `.env` and stops only its own agents. Set `NGROK_CONFIG_DIR` to the directory containing `mcp-domain.yml`, `retailer-tunnel.yml`, `demo-ucp-client.yml` and `retailer-portal.yml`. On Windows the default is `%LOCALAPPDATA%\Packages\ngrok.ngrok_1g87z0zv29zzc\LocalCache\Local\ngrok`. If those domains are already online locally, use `pnpm dev`.
+
 ## Account-free local demo
 
 Use Node 22.14–24 and pnpm 11.19.0:

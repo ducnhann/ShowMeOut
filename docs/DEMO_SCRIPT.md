@@ -8,7 +8,7 @@ Hai retailer **không chạy cùng lúc** (dùng chung cổng 3100/3101/3201 và
 
 ## 0. Chuẩn bị trước buổi demo
 
-**Bốn tunnel ngrok** phải bật trước, trỏ đúng cổng (tên miền lấy từ `.env`):
+Dùng `pnpm dev:tenant --tunnels` để mở bốn tunnel ngrok và khởi động demo trong cùng terminal. Nếu tunnel đã chạy sẵn, dùng `pnpm dev:tenant`. Kiểm tra [cấu hình ngrok](../README.md#one-terminal-development) và các cổng sau.
 
 | Biến trong `.env` | Trỏ tới | Là gì |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ Hai retailer **không chạy cùng lúc** (dùng chung cổng 3100/3101/3201 và
 | `CLIENT_ORIGIN` | 127.0.0.1:3200 | Web agent (trang mua sắm) |
 | `RETAILER_HOSTED_ORIGIN` | 127.0.0.1:3101 | Trang checkout của retailer |
 
-Kiểm tra nhanh trước khi bắt đầu:
+Sau khi khởi động ở bước 1.1, kiểm tra nhanh bằng trình duyệt hoặc curl.
 
 ```bash
 curl -s https://slicing-curry-viewpoint.ngrok-free.dev/health
@@ -38,14 +38,10 @@ Phải ra `{"status":"ok",...}`. Nếu lỗi, stack chưa chạy hoặc tunnel c
 ### 1.1 Khởi động stack của retailer mới
 
 ```bash
-pnpm dev:live:demo-tenant
+pnpm dev:tenant --tunnels
 ```
 
-Dòng đầu tiên in ra tenant id và `catalog starts empty`. Cửa sổ thứ hai:
-
-```bash
-pnpm dev:ucp-client:demo-tenant
-```
+Nếu có sẵn tunnel, bỏ `--tunnels`. Kiểm tra mã tenant và dòng `catalog starts empty` trước khi tiếp tục.
 
 > **Nói gì**: "Đây là một retailer hoàn toàn mới: mã tenant riêng, database riêng, catalog trống, chưa bật kênh AI nào."
 
@@ -106,14 +102,10 @@ Trang **Orders** và mục Sales trên Overview: đơn vừa tạo, kèm kênh (
 
 ## Phần 2 — Retailer đang hoạt động (3-4 phút)
 
-Dừng stack demo (Ctrl+C cả hai cửa sổ), rồi:
+Nhấn Ctrl+C một lần và chờ stack demo dừng. Dùng `pnpm dev` nếu tunnel chạy riêng. Nếu cần mở cả tunnel, chạy
 
 ```bash
-pnpm dev:live
-```
-
-```bash
-pnpm dev:ucp-client
+pnpm dev:full
 ```
 
 Retailer này đã có catalog đầy đủ, kênh đã bật, có lịch sử đơn hàng.

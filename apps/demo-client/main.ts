@@ -209,14 +209,20 @@ app.setErrorHandler((error, request, reply) => {
 return app;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+export async function startDemoClient() {
   const { CLIENT_ORIGIN, BUSINESS_PROFILE_URL } = process.env;
   guestIdleMinutes(); // A bad GUEST_IDLE_MINUTES fails at startup, not on every guest request.
   if (!CLIENT_ORIGIN || !BUSINESS_PROFILE_URL) throw new Error('Demo client HTTPS origins are required');
   const enabled = process.env.UCP_COMMERCE_DEMO === 'enabled';
   const app = await demoClient({ origin: CLIENT_ORIGIN.trim(), businessProfileUrl: BUSINESS_PROFILE_URL.trim(),
     guestShopping: enabled, journalPath: process.env.CLIENT_JOURNAL_PATH?.trim() || undefined });
-  await app.listen({ host: '127.0.0.1', port: 3200 });
+  try { await app.listen({ host: '127.0.0.1', port: 3200 }); }
+  catch (error) { await app.close(); throw error; }
+  return app;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const app = await startDemoClient();
   console.log('ShowMeOut UCP demo client listening on loopback:3200');
   for (const signal of ['SIGINT','SIGTERM'] as const) process.once(signal, () => { void app.close(); });
 }

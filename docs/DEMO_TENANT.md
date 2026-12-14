@@ -11,26 +11,19 @@ Một retailer hoàn toàn mới để demo từ đầu: TENANT_ID riêng, datab
 
 ## Chuẩn bị (một lần)
 
-1. Copy `.env.demo-tenant.example` thành `.env.demo-tenant` (file này bị git bỏ qua) và điền một UUID mới vào `TENANT_ID`. Trên máy Nhím, file này đã được tạo sẵn với một UUID mới.
+1. Copy `.env.demo-tenant.example` thành `.env.demo-tenant` (file này bị git bỏ qua) và điền một UUID mới vào `TENANT_ID`.
 2. Đăng nhập operator: đặt `AUTH_SUPER_ADMIN_SUBJECTS` trong `.env` (hoặc `.env.demo-tenant`) là tài khoản Auth0 của bạn. Tài khoản đó được tạo sẵn ở trạng thái đã duyệt và có quyền duyệt người khác.
 3. Thêm người dùng mới mà không cần vào Auth0 Dashboard: họ đăng nhập portal bằng tài khoản Auth0 của họ, portal đưa tới trang **Portal access** để gửi yêu cầu, super admin mở trang đó bấm Approve. Thu hồi bằng Revoke, có hiệu lực ngay ở request kế tiếp. Lưu ý: tài khoản Auth0 mới chỉ tự đăng ký được nếu connection trong Auth0 đang bật Sign up; nếu tắt, phải tạo user trong Auth0 Dashboard trước (chỉ bước tạo tài khoản, còn quyền thì duyệt trong portal).
 
 ## Khởi động
 
-1. Dừng stack chính (`pnpm dev:live`) và web agent nếu đang chạy (Ctrl+C).
-2. Bật các tunnel ngrok như thường lệ (API 3100, retailer 3101, portal 3201, web agent 3200).
-3. Chạy stack của tenant demo:
+Dừng môi trường chính bằng Ctrl+C và chờ terminal trở lại dấu nhắc. Nếu bốn tunnel đã chạy, dùng một lệnh cho cả web agent và stack demo.
 
 ```bash
-pnpm dev:live:demo-tenant
+pnpm dev:tenant
 ```
 
-   Dòng đầu tiên in ra `Retailer tenant <uuid> ... catalog starts empty`, dùng để kiểm tra đang chạy đúng tenant.
-4. Web agent (cửa sổ khác), dùng journal riêng nên không lẫn hội thoại cũ:
-
-```bash
-pnpm dev:ucp-client:demo-tenant
-```
+Nếu muốn mở luôn bốn tunnel ngrok công khai, dùng `pnpm dev:tenant --tunnels`. Xem [cấu hình ngrok](../README.md#one-terminal-development). Kiểm tra mã tenant trong dòng `Retailer tenant`. Web agent dùng journal riêng. Nhấn Ctrl+C một lần để dừng toàn bộ dịch vụ do lệnh vừa mở.
 
 Muốn làm lại demo từ đầu (xoá toàn bộ dữ liệu của tenant demo, không đụng tới stack chính):
 
@@ -48,4 +41,4 @@ pnpm dev:live:demo-tenant:reset
 6. Mở web agent, tìm sản phẩm, thêm vào giỏ, checkout trên trang của retailer.
 7. Quay lại portal và xem đơn hàng ở trang Orders và Sales.
 
-Sau khi demo xong, dừng stack demo và chạy lại `pnpm dev:live` để quay về retailer chính. Dữ liệu của cả hai được giữ riêng.
+Sau khi demo xong, dừng stack demo và chạy `pnpm dev` với các tunnel có sẵn hoặc `pnpm dev:full` để mở lại cả tunnel và retailer chính. Dữ liệu của cả hai được giữ riêng.
