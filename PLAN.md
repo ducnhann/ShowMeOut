@@ -2,11 +2,13 @@
 
 > **Phạm vi Target (VI)** — Một shop mới có thể tự kết nối catalog, kiểm tra thay đổi, import, theo dõi đồng bộ và đưa sản phẩm đã duyệt lên MCP/UCP. Demo công khai bằng môi trường `demo`, tối đa 10.000 biến thể mỗi shop. Năm phương thức gồm PostgreSQL adapter, CSV, Push API, scheduled feed và Haravan. Webhook chỉ triển khai khi xác minh được cơ chế bảo vệ. Production vẫn khóa.
 
-Owner: nhan · Proposed coder: Astra 6.3 · Revision 2.4, 2026-12-14. [Dispatch and resume guide](docs/jarvis/CATALOG_HANDOFF.md).
+Owner: nhan · Proposed coder: Astra 6.3 · Revision 2.5, 2026-12-14. [Dispatch and resume guide](docs/jarvis/CATALOG_HANDOFF.md).
 
 **Target order** — Phase 0 → Phase 1 → Demo v1 → Phase 2 → Demo v2 → Phase 3 → Demo v3. D-01 through D-05 prepare v1. Repeat the D-04 smoke checks for each release. A blocked external demo remains BLOCKED while Jarvis may dispatch independent local work. Phase 4, Phase 5 and S belong to a future thesis backlog and require a new decision.
 
 **Target acceptance** — Demonstrate all five methods with one shop each, including one Haravan development store (or the Shopify fallback). For each, record the source, first import, update, moderation and MCP/UCP discovery evidence. Demonstrate stale price suppression, partial CSV safety, failed import recovery and a public HTTPS smoke test. Distinguish live, fixture and blocked evidence. A fixture cannot satisfy the live platform check.
+
+**Added evidence (revision 2.5)** — Record the seven onboarding steps and the "Xem thử như AI" screen. A new shop goes from sign-in to "ready" in < 20 min without help, not counting the wait for approval, and the checklist names the right reason when a policy is left empty. The public smoke test includes the onboarding page and `GET /admin/readiness`.
 
 **Project context (decided by nhan, 2026-12-13):** this is a university course project that may grow into a graduation thesis. It will not run as a real commercial service, but it must be deployed publicly for demos. Prefer free tools and services everywhere; the `production` environment stays locked.
 
@@ -292,6 +294,59 @@ After commercial TTL, MCP/UCP output shows no price and `availability: 'unknown'
 
 - One 500-row fixture via adapter pull, Push API and CSV → identical business fields per variant (title, price, availability, URLs, options, category); revision and timestamps excluded; identical quarantine results.
 
+### Guided onboarding (P1-12 to P1-19, added in revision 2.5)
+
+nhan approved this direction on 2026-12-14. A new shop follows one ordered flow in Vietnamese: `Tài khoản › Thông tin shop › Chờ duyệt › Kết nối sản phẩm › Chính sách › Kiểm tra & xem thử › Bật kênh AI`. It reuses the existing pages and adds a readiness check, an AI preview and a go-live gate. Step states come from real data. No separate progress flag is stored.
+
+**Blockers** (all must pass before a channel can be turned on): B1 the shop is approved. B2 an active catalog source with at least one successful import. B3 at least one valid and approved product (name, HTTPS image, price > 0, HTTPS URL). B4 shipping and return policies are filled in. B5 the current terms version is accepted.
+
+**Warnings** (never block): W1 many prices hidden as stale. W2 product URLs outside the shop's declared domain. W3 missing category, size or colour. W4 words from a restricted product group. W5 products still waiting for review.
+
+**Quality score** per variant, 100 points: HTTPS image 20, price > 0 and not expired 20, clear name 15 (at least 10 characters, not all capitals, not just a code), HTTPS URL on the shop's domain 15, known availability 10, category 10, size or colour when the product has several variants 10. The shop score is the average: good ≥ 80, needs work 50–79, weak < 50. The score is advice and never blocks.
+
+#### P1-12 — Onboarding UX specification
+
+- New `docs/PORTAL_ONBOARDING.md`: the seven steps, Vietnamese wording, the rules above, the list of industries and restricted groups, a draft of the terms for AI channels, and wireframes.
+- No STOP: on 2026-12-14 nhan approved the proposal and asked Claude to continue without waiting for a review. Record the wording and terms as a draft that nhan may change at any time.
+
+#### P1-13 — Shop registration (steps 1–3)
+
+- **Depends on:** P1-12. A new migration with the next free number adds the shop profile: website, industry, size, optional tax code, accepted terms version and time.
+- Show the account's name and email instead of the Auth0 subject. Suggest the shop code from the name and report a taken code. Prefill the email. Link the terms beside the checkbox. Joining an existing shop becomes a secondary link below registration. The waiting page offers the sample CSV and the data guide. No import before approval.
+- The Portal runs no scripts (CSP), so suggestions and checks happen on the server after a submit.
+- **Tests:** taken code, terms not accepted, RLS.
+
+#### P1-14 — Stepper and Vietnamese text
+
+- **Depends on:** P1-13. New `apps/retailer-portal/onboarding-view.ts` and `apps/retailer-portal/i18n/vi.ts`. Vietnamese is the default. Text goes through keys so that P2-08 can add English.
+- Wrap P1-07 as step 4 and the store policies as step 5, with shipping and returns required. Translate the onboarding pages and the Overview. The other pages follow in P2-07.
+
+#### P1-15 — Readiness check and quality score
+
+- **Depends on:** P0-10, P1-06. `GET /admin/readiness` returns `{blockers, warnings, score, band, topIssues, counts}`. `GET /admin/readiness/issues.csv` lists the products to fix, protected against formula injection as in P1-06.
+- Rules and the restricted word list live in `packages/contracts/readiness.ts` with table tests. Compute from the current catalog, with no new table. Cache in memory for at most 60 s if needed. Until P1-13 ships, B5 uses the terms acceptance already stored at registration and W2 reports that no website is declared.
+- The super admin's shop list shows the current step, score, number of blockers and go-live state.
+
+#### P1-16 — "Xem thử như AI"
+
+- **Depends on:** P1-10. `POST /admin/agent-preview {query}` uses the same search function as the MCP tool, limited to the operator's own shop. No LLM call. Products waiting for review appear with the label "Chưa hiển thị với AI — chờ duyệt". An expired price shows as in P1-10. Rate limited.
+- Two views: the product card, and the structured data the AI receives.
+- **Tests:** no other shop's products, no expired price. **STOP** if `packages/contracts/ucp/**` would have to change.
+
+#### P1-17 — Go-live gate
+
+- **Depends on:** P1-12, P1-15. The API refuses to turn a channel on while a blocker remains. A confirmation names how many products become discoverable. Shop states: not ready, ready, live, paused. New shops start with channels off. After go-live the home page is the Overview.
+- **STOP** before changing the channel default or state of a shop that already runs. Existing demo shops keep their state.
+
+#### P1-18 — "Duyệt tất cả sản phẩm đạt chuẩn"
+
+- **Depends on:** the rules of P1-15. The super admin keeps reviewing by hand and gets one button for products that meet the standard: waiting for review, every live variant valid as in B3, and no W4 hit.
+- It shows the shop and the exact number first, then approves only that reviewed set. A changed set must be reviewed again. Hidden and removed products are never touched. Each decision is in the audit log.
+
+#### P1-19 — Sidebar before approval
+
+- An operator whose shop is not approved yet (new, waiting, rejected or revoked) sees only **Portal access** in the sidebar. The API already refuses the other pages; this only removes dead links. Approved operators and the super admin keep their tabs.
+
 **Phase 1 exit:** a new shop uploads the 5,000-row template, sees an accurate preview, confirms, and reaches "waiting for super admin review" in < 15 min without help; a 50-row partial upload changes only those 50 rows; adapter onboarding works by following `ADAPTER_SETUP.md`; P1-03 ordering tests pass.
 
 ---
@@ -331,6 +386,13 @@ After commercial TTL, MCP/UCP output shows no price and `availability: 'unknown'
 **Phase 2 exit:** a feed with an unchanged timestamp never renews freshness; stopping a source flips health to `failing` and raises one banner; a source migration shows the comparison and changes nothing until confirmed.
 
 ---
+
+### Portal language and theme (added in revision 2.5, after the onboarding tasks)
+
+- **P2-07** Vietnamese for the remaining Portal pages: imports, orders, operations, platform. Depends on P1-14.
+- **P2-08** English / Vietnamese toggle. Adds `i18n/en.ts` with the same keys; a test fails on a missing key. Vietnamese stays the default.
+- **P2-09** Light / dark mode toggle. Follows the device setting until the user chooses. Check contrast in both modes.
+- The Portal runs no scripts, so both toggles are small forms that store a preference cookie and work without JavaScript.
 
 ## Phase 3 — Haravan pilot (first platform connector)
 
@@ -428,7 +490,7 @@ After commercial TTL, MCP/UCP output shows no price and `availability: 'unknown'
 
 **Phase 3 exit** — One Haravan development store (or the Shopify fallback) connects in < 10 min. Separately demonstrate first sync of 5,000 fixture items in < 15 min and healthy 5-min cycles up to 10,000 variants within the documented call limit including retries. Verify changes, expiry, access restrictions and polling fallback. Record actual live counts and webhook capability separately. P3-09 tests pass.
 
-**Batches.** For Phase 3 this replaces the KiotViet wording in the [dispatch guide](docs/jarvis/CATALOG_HANDOFF.md): J = P3-00 (STOP), K = P3-01–05 and P3-09, L = P3-06–08 with Demo v3.
+**Batches.** For Phase 3 this replaces the KiotViet wording in the [dispatch guide](docs/jarvis/CATALOG_HANDOFF.md): J = P3-00 (STOP), K = P3-01–05 and P3-09, L = P3-06–08 with Demo v3. Between I and J, revision 2.5 adds M = P1-19 and P1-12, N = P1-15, P1-16 and P1-18, O = P1-13 and P1-14, P = P1-17 (running shops keep their state), Q = P2-07 to P2-09. P3-09 may run at any time.
 
 ---
 
@@ -512,6 +574,7 @@ schema.org URL revalidation · Google Sheets · outbound sync agent · CSV plus 
 
 ## Changelog
 
+- **Revision 2.5 (2026-12-14)** — nhan approved guided onboarding: P1-12 to P1-17, P1-18 (approve all products that meet the standard; manual review stays), P1-19 (sidebar before approval) and P2-07 to P2-09 (Vietnamese, then English / Vietnamese and light / dark toggles).
 - **Revision 2.4 (2026-12-14)** — nhan approved replacing KiotViet with Haravan as the first platform connector, because KiotViet's Public API needs the Cao cấp plan. Shopify development store as fallback. Added P3-09 (KiotViet fake server) and P4-03 (real KiotViet connector). Migration 021 adds the Haravan source kind, webhooks move to 022. Phases 0–2 are unchanged.
 - **Revision 2.3 (2026-12-13)** — Target scope and staged demos. Added atomic source replacement, source-specific row revision, first activation, recovery, bound CSV confirmation, unknown-time rules, feed trust, reversible KiotViet suspension and pagination safeguards.
 - **Revision 2.2 (2026-12-13)** — Course project, free public demo and KiotViet test account. Milestone D supersedes R.
