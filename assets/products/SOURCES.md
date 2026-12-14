@@ -49,8 +49,8 @@ example `shirt-02-white`), add that key to `productPhotoKeys` in `packages/contr
 | `crop-01-white.jpg` | CC0 1.0 | Photo `8fe3b9f7-d5ac-4414-be69-042ad7a7d0aa` | Contributors of the Clothing dataset (Alexey Grigorev) | cut out, colour changed | https://github.com/alexeygrigorev/clothing-dataset |
 | `dress-01-floral.jpg` | CC0 1.0 | Photo `9fdf4d40-5e5c-445a-ada6-bd87925609ca` | Contributors of the Clothing dataset (Alexey Grigorev) | cut out | https://github.com/alexeygrigorev/clothing-dataset |
 | `dress-02-white.jpg` | CC0 1.0 | Photo `5e982004-dc73-41b7-a784-ba316570fc1e` | Contributors of the Clothing dataset (Alexey Grigorev) | cut out | https://github.com/alexeygrigorev/clothing-dataset |
-| `dress-03-black.jpg` | CC0 1.0 | Photo `b769e3fb-d74b-4695-9d86-afcc5f533f75` | Contributors of the Clothing dataset (Alexey Grigorev) | cut out, colour changed | https://github.com/alexeygrigorev/clothing-dataset |
-| `dress-03-burgundy.jpg` | CC0 1.0 | Photo `b769e3fb-d74b-4695-9d86-afcc5f533f75` | Contributors of the Clothing dataset (Alexey Grigorev) | cut out | https://github.com/alexeygrigorev/clothing-dataset |
+| `dress-03-black.jpg` | CC0 1.0 | Photo `9d92e0e2-f5ae-45da-9c03-e782de380e88` | Contributors of the Clothing dataset (Alexey Grigorev) | cut out, colour changed | https://github.com/alexeygrigorev/clothing-dataset |
+| `dress-03-burgundy.jpg` | CC0 1.0 | Photo `9d92e0e2-f5ae-45da-9c03-e782de380e88` | Contributors of the Clothing dataset (Alexey Grigorev) | cut out, colour changed | https://github.com/alexeygrigorev/clothing-dataset |
 | `dress-04-floral.jpg` | CC0 1.0 | Photo `babf31fc-abbe-42d2-9e78-794e8052949e` | Contributors of the Clothing dataset (Alexey Grigorev) | cut out | https://github.com/alexeygrigorev/clothing-dataset |
 | `dress-04-white.jpg` | CC0 1.0 | Photo `82b68a78-d10f-4e21-b869-73d7a4ddd095` | Contributors of the Clothing dataset (Alexey Grigorev) | cut out | https://github.com/alexeygrigorev/clothing-dataset |
 | `dress-05-black.jpg` | CC0 1.0 | Gold sequined dress with matching hat and purse | Unidentified | cut out, colour changed | https://nmaahc.si.edu/object/nmaahc_2007.3.793abc |
@@ -133,7 +133,7 @@ example `shirt-02-white`), add that key to `productPhotoKeys` in `packages/contr
 | `skirt-03-beige.jpg` | CC0 1.0 | Photo `16dae877-412a-489e-8935-4bd08db2fa23` | Contributors of the Clothing dataset (Alexey Grigorev) | cut out | https://github.com/alexeygrigorev/clothing-dataset |
 | `skirt-03-black.jpg` | CC0 1.0 | Photo `0558b2c5-be00-49de-b27f-8c88114ac36f` | Contributors of the Clothing dataset (Alexey Grigorev) | cut out, colour changed | https://github.com/alexeygrigorev/clothing-dataset |
 | `skirt-04-blue.jpg` | CC0 1.0 | Photo `0da586b0-bbfb-44fd-a629-12aee2b1d430` | Contributors of the Clothing dataset (Alexey Grigorev) | cut out | https://github.com/alexeygrigorev/clothing-dataset |
-| `skirt-04-navy.jpg` | CC0 1.0 | Photo `0da586b0-bbfb-44fd-a629-12aee2b1d430` | Contributors of the Clothing dataset (Alexey Grigorev) | cut out, colour changed | https://github.com/alexeygrigorev/clothing-dataset |
+| `skirt-04-navy.jpg` | CC0 1.0 | Photo `f443ff4d-4d7f-47d9-9288-61f2594343d7` | Contributors of the Clothing dataset (Alexey Grigorev) | cut out, colour changed | https://github.com/alexeygrigorev/clothing-dataset |
 | `socks-01-white.jpg` | CC BY 4.0 | Image `61-r94dd2aL` of listing B08CZSXJQZ | Amazon.com | resized on a grey background | https://amazon-berkeley-objects.s3.amazonaws.com/index.html |
 | `socks-02-black.jpg` | CC BY 4.0 | Image `51s-w39SBnL` of listing B08CZ5H3C2 | Amazon.com | resized on a grey background | https://amazon-berkeley-objects.s3.amazonaws.com/index.html |
 | `socks-03-black.jpg` | CC BY 4.0 | Image `71C9mcBLVaL` of listing B076P2PC6T | Amazon.com | resized on a grey background | https://amazon-berkeley-objects.s3.amazonaws.com/index.html |

@@ -11,7 +11,7 @@ const products:Product[]=[
   {code:'ao-hoodie',name:'Áo hoodie nỉ',category:'Áo khoác',price:419000,image:'hoodie-02-black',colour:'Đen',sizes:['M','L']},
   {code:'ao-khoac-jean',name:'Áo khoác jean',category:'Áo khoác',price:549000,image:'jacket-02-denim-blue',colour:'Xanh denim',sizes:['M','L']},
   {code:'giay-the-thao',name:'Giày thể thao',category:'Giày',price:690000,image:'shoes-01-white',colour:'Trắng',sizes:['40','41','42']},
-  {code:'tui-da',name:'Túi da đeo chéo',category:'Túi',price:459000,image:'bag-01-brown',colour:'Nâu',sizes:['Một cỡ']},
+  {code:'tui-da',name:'Túi da đeo chéo',category:'Túi',price:459000,image:'bag-05-tan',colour:'Nâu',sizes:['Một cỡ']},
 ];
 export function demoProducts(shop:string,imageOrigin:string){
   const origin=new URL(imageOrigin).origin;
