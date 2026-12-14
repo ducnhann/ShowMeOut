@@ -11,13 +11,13 @@ export const accountName=(account?:string)=>!account||account.includes('|')?vi.a
 
 // Where a shop stands in the seven steps. Worked out from what is true now, on every page. See docs/PORTAL_ONBOARDING.md.
 export type StepState='done'|'todo'|'fix'|'later'|'unknown';
-export function stepStates(access:'none'|'pending'|'rejected'|'revoked'|'approved',readiness?:Readiness):StepState[]{
+export function stepStates(access:'none'|'pending'|'rejected'|'revoked'|'approved',readiness?:Readiness,live=false):StepState[]{
   const state:(StepState|'open')[]=access==='none'?['done','open','open','open','open','open','open']:access==='pending'?['done','done','open','open','open','open','open']:
     access==='rejected'?['done','fix','open','open','open','open','open']:access==='revoked'?['done','done','fix','open','open','open','open']:
     !readiness?['done','done','done','unknown','unknown','unknown','unknown']:
     ['done','done',readiness.blockers.includes('not_approved')?'fix':'done',readiness.blockers.includes('no_source')?'open':'done',
       readiness.unchecked.includes('policies')?'unknown':readiness.blockers.includes('policies_missing')?'open':'done',
-      readiness.blockers.length?'open':readiness.unchecked.length?'unknown':'done',readiness.unchecked.length?'later':'open'];
+      readiness.blockers.length?'open':readiness.unchecked.length?'unknown':'done',live?'done':readiness.unchecked.length?'later':'open'];
   // One step asks for attention. Work already done further on keeps its mark.
   let next=!state.includes('fix');
   return state.map(s=>{
@@ -27,7 +27,7 @@ export function stepStates(access:'none'|'pending'|'rejected'|'revoked'|'approve
     return 'todo';
   });
 }
-const links=[undefined,undefined,undefined,'/catalog','/policies','/readiness',undefined];
+const links=[undefined,undefined,undefined,'/catalog','/policies','/readiness','/readiness#visibility'];
 const marks:Record<StepState,string>={done:'✓',todo:'●',fix:'!',later:'○',unknown:'?'};
 export function stepsView(states:StepState[],approved=false){
   return `<ol class="steps" lang="vi" aria-label="${vi.stepsTitle}">${states.map((state,n)=>{

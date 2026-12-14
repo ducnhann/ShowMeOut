@@ -48,7 +48,7 @@ export async function registerShop(pool: Pool, scope: Scope, subject: string, in
     if (form.shopCode) { if (await taken(code)) throw new AppError('shop_code_taken', 409); }
     else for (let n = 2; await taken(code); n++) { if (n > 50) throw new AppError('shop_code_taken', 409); code = numberedCode(shopCodeFrom(form.shopName), n); }
     const values = [subject, code, form.shopName, form.contactName, form.email, form.phone, shopTermsVersion, form.website ?? null, form.industry ?? null, form.catalogSize ?? null, form.taxCode ?? null];
-    if (mine) await db.query('UPDATE shops SET seller_id=$2,name=$3,contact_name=$4,email=$5,phone=$6,state=\'pending\',reason=NULL,terms_version=$7,terms_accepted_at=now(),website=$8,industry=$9,catalog_size=$10,tax_code=$11,requested_at=now(),decided_at=NULL WHERE owner_subject=$1', values);
+    if (mine) await db.query('UPDATE shops SET seller_id=$2,name=$3,contact_name=$4,email=$5,phone=$6,state=\'pending\',reason=NULL,terms_version=$7,terms_accepted_at=now(),website=$8,industry=$9,catalog_size=$10,tax_code=$11,requested_at=now(),decided_at=NULL,visibility=\'not_live\',visibility_changed_at=NULL WHERE owner_subject=$1', values);
     else await db.query(`INSERT INTO shops(owner_subject,seller_id,name,contact_name,email,phone,terms_version,website,industry,catalog_size,tax_code,tenant_id,environment,terms_accepted_at)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,now())`, [...values, scope.tenant, scope.environment]);
     // The owner waits as an operator of that shop only; their standing shows the same details on the access page.

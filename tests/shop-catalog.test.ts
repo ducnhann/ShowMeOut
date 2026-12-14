@@ -60,6 +60,8 @@ test('a shop imports its own catalog: only its offers change, they carry its nam
     assert(!(await sellersIn()).includes('shop-a'));
     const productA = ofA.find(row => row.product.startsWith('p1'))!.product;
     assert.equal((await api(tokens.boss, '/admin/platform/products', 'PUT', { productId: productA, state: 'visible', reason: 'Reviewed' })).status, 200);
+    assert(!(await sellersIn()).includes('shop-a'), 'reviewed, but the shop has not turned itself on');
+    await scoped(f.pool, f.scope, db => db.query("UPDATE shops SET visibility='live' WHERE seller_id='shop-a'"));
     assert((await sellersIn()).includes('shop-a'));
 
     // Another shared import leaves shop A alone, and a second shop A import leaves the shared feed alone.

@@ -202,6 +202,7 @@ Trang duy nhất mà người **chưa được duyệt** cũng mở được.
 - **Super admin** thấy bảng tất cả mọi người: subject Auth0, thông tin shop, email, vai trò, trạng thái, thời điểm gửi, kèm nút **Approve** / **Reject** (bắt buộc ghi lý do) cho hồ sơ đang chờ và **Revoke** cho người đã được duyệt.
 - Shop bị **Reject** thấy lý do, sửa form rồi **Gửi lại**: hồ sơ quay lại hàng chờ. Người bị **Revoke** thì gửi lại không có tác dụng.
 - Được duyệt → trang hiện **Kết nối sản phẩm**, dẫn thẳng vào Catalog connection.
+- **Bật kênh AI** (bước 7, ở cuối trang Kiểm tra & xem thử): khi không còn việc bắt buộc, shop xác nhận số sản phẩm rồi bấm **Hiển thị shop với AI**. Trước đó khách không tìm thấy sản phẩm nào của shop. **Tạm dừng** có tác dụng ngay. Việc bắt buộc mới phát sinh không tự tắt shop đang hiển thị, nhưng shop đã tạm dừng thì phải làm xong mới bật lại được. Shop đang hoạt động trước khi có nút này vẫn hiển thị như cũ. Super admin thấy trạng thái ở bảng Mức sẵn sàng của shop. Công tắc kênh chung vẫn do super admin giữ.
 - Khi điều khoản có bản mới, chủ shop đồng ý lại ở trang Kiểm tra & xem thử. Nhân viên không đồng ý thay được.
 - Không ai tự duyệt chính mình (hàng của bạn không có nút).
 - **Revoke** có hiệu lực ngay ở request kế tiếp, không cần khởi động lại.

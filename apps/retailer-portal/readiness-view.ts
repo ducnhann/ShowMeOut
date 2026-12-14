@@ -1,8 +1,8 @@
 import {z} from 'zod';
 import type {Readiness} from '../../packages/contracts/readiness.ts';
 import {stepOf} from '../../packages/contracts/readiness.ts';
-import type {ReviewSetSchema,ShopReadinessSchema} from '../api/readiness.ts';
-import {acceptTermsView} from './onboarding-view.ts';
+import type {OwnReadinessSchema,ReviewSetSchema,ShopReadinessSchema} from '../api/readiness.ts';
+import {acceptTermsView,vnTime} from './onboarding-view.ts';
 import {fill,vi} from './i18n/vi.ts';
 
 const escape=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
@@ -10,7 +10,7 @@ const money=(value:number)=>value.toLocaleString('vi-VN')+' ₫';
 // Only what the cards show. The whole answer is printed below them as the AI gets it.
 export const AgentPreviewSchema=z.object({waiting:z.array(z.string()).max(1000),items:z.array(z.looseObject({id:z.string(),title:z.string(),priceMinor:z.number().nullable(),availability:z.enum(['in_stock','out_of_stock','unknown']),
   retailerUrl:z.string(),imageUrl:z.string().optional(),options:z.object({size:z.string().optional(),color:z.string().optional()}).optional()})).max(1000)});
-export type ReadinessData={readiness?:Readiness;query?:string;preview?:z.infer<typeof AgentPreviewSchema>;error?:string;termsError?:string;examples?:string[]};
+export type ReadinessData={readiness?:Readiness;query?:string;preview?:z.infer<typeof AgentPreviewSchema>;error?:string;termsError?:string;examples?:string[];visibility?:z.infer<typeof OwnReadinessSchema>['visibility'];visibilityError?:string};
 // A code from the address bar may be any word, "constructor" too.
 const message=(errors:Record<string,string>,code:string,otherwise:string)=>Object.hasOwn(errors,code)?errors[code]:otherwise;
 const link=(url:string,text:string)=>/^https:\/\//i.test(url)?`<a href="${escape(url)}" rel="noreferrer noopener" target="_blank">${text}</a>`:'';
@@ -18,7 +18,19 @@ const link=(url:string,text:string)=>/^https:\/\//i.test(url)?`<a href="${escape
 const t=vi.readiness;
 const fixes:Partial<Record<Readiness['blockers'][number]|Readiness['warnings'][number]['code'],string>>={not_approved:'/access',no_source:'/catalog',policies_missing:'/policies',no_approved_product:'/imports',prices_hidden:'/catalog',
   other_website:'/readiness/issues.csv',details_missing:'/readiness/issues.csv',restricted_words:'/readiness/issues.csv'};
-export function readinessView({readiness:r,query,preview,error,termsError,examples=[]}:ReadinessData,csrf:string){
+// The shop's own switch. The number in the confirmation is what the API checks again before it turns the shop on.
+function visibilityView(r:Readiness,{state,changedAt,channels}:NonNullable<ReadinessData['visibility']>,csrf:string,error?:string){
+  const v=vi.visibility,ready=!r.blockers.length&&!r.unchecked.length,live=state==='live',closed=r.blockers.includes('not_approved');
+  const text=live?closed?v.liveButClosed:!r.counts.approvedProducts?v.liveButEmpty:r.blockers.length?v.liveButBlocked:v.live:(state==='paused'?v.paused+' ':ready?v.ready:'')+(ready?'':r.blockers.length?v.notReady:v.unchecked);
+  const form=(body:string)=>`<form method="post" action="/actions/shop-visibility">${csrf}${body}</form>`;
+  return `<section class="card" id="visibility"><div class="split"><h2>${v.title}</h2><span class="badge ${live&&!closed&&r.counts.approvedProducts?'ok':''}">${live?closed||!r.counts.approvedProducts?v.states.on:v.states.live:state==='paused'?v.states.paused:ready?v.states.ready:v.states.not_ready}</span></div>${
+    error?`<p class="alert" role="alert">${message(v.errors,error,v.failed)}</p>`:''}<p role="status">${text}${changedAt?` ${fill(v.since,{time:vnTime(changedAt)})}`:''}</p>${
+    (['claude','web_agent'] as const).filter(channel=>!channels[channel]).map(channel=>`<p class="notice">${fill(v.channelOff,{channel:vi.overview.channels[channel]})}</p>`).join('')}${
+    live?form(`<input type="hidden" name="state" value="paused"><p class="muted">${v.pauseAbout}</p><button class="secondary">${v.pause}</button>`):
+    ready?form(`<input type="hidden" name="state" value="live"><input type="hidden" name="products" value="${r.counts.approvedProducts}"><label class="toggle"><input type="checkbox" name="seen" required> <span>${fill(v.confirm,{n:r.counts.approvedProducts})}</span></label><p><button>${state==='paused'?v.resume:v.turnOn}</button></p>`):
+    `<p><button disabled>${state==='paused'?v.resume:v.turnOn}</button></p>`}</section>`;
+}
+export function readinessView({readiness:r,query,preview,error,termsError,examples=[],visibility,visibilityError}:ReadinessData,csrf:string){
   const fix=(code:keyof typeof fixes)=>fixes[code]?` <a href="${fixes[code]}">${t.fix}</a>`:'';
   const heading=`<div class="heading"><div><p class="eyebrow">${t.eyebrow}</p><h1>${escape(t.title)}</h1><p class="muted">${t.lead}</p></div><a class="refresh" href="/readiness">${t.refresh}</a></div>`;
   const checks=!r?`<section class="card"><p role="status">${t.unavailable}</p></section>`:
@@ -29,6 +41,7 @@ export function readinessView({readiness:r,query,preview,error,termsError,exampl
       `<div class="metric-grid"><div><p class="muted">${t.average}</p><p class="metric">${r.score}/100</p><p><span class="badge ${r.band==='good'?'ok':''}">${t.bands[r.band]}</span></p></div>${
       ([[t.products,r.counts.products],[t.approved,r.counts.approvedProducts],[t.waiting,r.counts.waitingProducts]] as const).map(([name,n])=>`<div><p class="muted">${name}</p><p class="metric">${n}</p></div>`).join('')}</div>${
       r.topIssues.length?`<h3>${t.common}</h3><ul>${r.topIssues.map(({code,count})=>`<li>${t.issues[code]}: ${count}</li>`).join('')}</ul><p><a href="/readiness/issues.csv">${t.csv}</a></p>`:''}`}<p class="muted">${t.scoreNote}</p></section>`;
+  const shown=r&&visibility?visibilityView(r,visibility,csrf,visibilityError):'';
   const card=(item:NonNullable<typeof preview>['items'][number])=>`<article><div class="split"><strong>${escape(item.title)}</strong><span>${item.priceMinor===null?t.priceAtShop:money(item.priceMinor)}</span></div>
     <p class="muted">${[item.options?.size,item.options?.color].filter(Boolean).map(escape).concat(t[item.availability]).join(' · ')} ${link(item.imageUrl??'',t.image)} ${link(item.retailerUrl,t.open)}</p>${
     preview!.waiting.includes(item.id)?`<p><span class="badge">${t.notShown}</span></p>`:''}</article>`;
@@ -37,7 +50,7 @@ export function readinessView({readiness:r,query,preview,error,termsError,exampl
     `<h3>${t.cards} · ${fill(t.found,{n:preview.items.length})}</h3>${preview.items.map(card).join('')}<details><summary>${t.data}</summary><pre class="mono" style="white-space:pre-wrap">${escape(JSON.stringify(preview.items,null,2))}</pre></details>`;
   return `<div lang="vi" class="readiness">${heading}${checks}<section class="card" id="preview"><h2>${t.previewTitle}</h2><p class="muted">${t.previewNote}</p>
     <form class="window-form" method="post" action="/readiness#preview">${csrf}<label style="flex:1">${t.query}<input name="query" required maxlength="200" placeholder="${t.example}" value="${escape(query)}"></label><button>${t.search}</button></form>${
-    examples.length?`<p class="muted">${t.tryOne} ${examples.map(e=>form(e,e)).join(' ')}</p>`:''}${result}</section></div>`;
+    examples.length?`<p class="muted">${t.tryOne} ${examples.map(e=>form(e,e)).join(' ')}</p>`:''}${result}</section>${shown}</div>`;
 }
 
 const p=vi.platform;
@@ -57,6 +70,6 @@ export function reviewView({set,error,approved}:ReviewData,csrf:string){
 }
 export function shopReadinessView(data?:z.infer<typeof ShopReadinessSchema>){
   return `<section class="card" id="readiness" lang="vi"><h2>${p.readinessTitle}</h2>${!data?`<p role="status">${p.unavailable}</p>`:!data.shops.length?`<p role="status">${p.noShops}</p>`:
-    `<div class="table-scroll"><table><thead><tr><th>${p.shop}</th><th>${p.step}</th><th>${p.score}</th><th>${p.blockers}</th></tr></thead><tbody>${data.shops.map(({sellerId,name,readiness:r})=>
-    `<tr><th scope="row">${escape(name)}<br><span class="mono">${escape(sellerId)}</span></th>${r?`<td>${stepOf(r)} · ${escape(vi.steps[stepOf(r)-1])}</td><td>${r.score===null||r.band===null?'—':`${r.score} · ${t.bands[r.band]}`}</td><td>${r.blockers.length}${r.unchecked.length?' · '+p.uncheckedPolicies:''}</td>`:`<td colspan="3">${p.unread}</td>`}</tr>`).join('')}</tbody></table></div>`}</section>`;
+    `<div class="table-scroll"><table><thead><tr><th>${p.shop}</th><th>${p.step}</th><th>${p.score}</th><th>${p.blockers}</th><th>${p.visibility}</th></tr></thead><tbody>${data.shops.map(({sellerId,name,visibility,readiness:r})=>
+    `<tr><th scope="row">${escape(name)}<br><span class="mono">${escape(sellerId)}</span></th>${r?`<td>${stepOf(r)} · ${escape(vi.steps[stepOf(r)-1])}</td><td>${r.score===null||r.band===null?'—':`${r.score} · ${t.bands[r.band]}`}</td><td>${r.blockers.length}${r.unchecked.length?' · '+p.uncheckedPolicies:''}</td>`:`<td colspan="3">${p.unread}</td>`}<td>${p.visibilities[visibility]}</td></tr>`).join('')}</tbody></table></div>`}</section>`;
 }

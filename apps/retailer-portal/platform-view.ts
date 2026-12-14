@@ -108,7 +108,7 @@ export function moderationView(data: ModerationData, csrf: string, review = '') 
 }
 
 export function auditView(data: Audit | undefined) {
-  const top = heading('ShowMeOut platform', 'Audit log', 'Every decision a super admin made: shops, products and portal access, newest first.', '/platform/audit');
+  const top = heading('ShowMeOut platform', 'Audit log', 'Decisions about shops, products, catalog sources and portal access, newest first. A shop turning itself on or pausing is listed too.', '/platform/audit');
   if (!data) return top + unavailable('The audit log');
   const kind = { seller: 'Shop', product: 'Product', access: 'Portal access', source: 'Catalog source' } as const;
   return top + `<section class="card" id="audit">${data.events.length ? `<div class="table-scroll"><table><caption>Last ${data.events.length} decisions</caption><thead><tr><th>When</th><th>What</th><th>Target</th><th>Decision</th><th>Reason</th><th>By</th></tr></thead><tbody>` +

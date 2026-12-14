@@ -130,7 +130,7 @@ test('the declared website is compared with product links, and new terms are acc
 
 test('an approved shop sees the same step bar on its setup pages, and it follows what the shop does',{timeout:240000},async t=>{
   const f=await fileFixture(t);
-  await f.sql('UPDATE shops SET terms_version=$2 WHERE seller_id=$1',[f.seller,shopTermsVersion]);
+  await f.sql('UPDATE shops SET terms_version=$2,visibility=\'not_live\' WHERE seller_id=$1',[f.seller,shopTermsVersion]);
   const shop=f.portalFor(f.owner);
   const bar=async(path:string)=>{const html=await shop.page(path);return [...(/<ol class="steps"[\s\S]*?<\/ol>/.exec(html)?.[0]??'').matchAll(/<li class="(done|on|)"/g)].map(m=>m[1]||'-').join(' ')};
   for(const path of ['/','/catalog','/policies','/readiness'])assert.equal(await bar(path),'done done done on - - -',path);

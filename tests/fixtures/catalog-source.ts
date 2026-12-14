@@ -45,6 +45,8 @@ export async function shopFixture(t:TestContext,project:(row:typeof retailerItem
   const seller='my-fashion-store',route='platform/shops/'+seller+'/catalog-source';
   await call(owner,'access/request','POST',{shopCode:seller,shopName:'Fashion Store',contactName:'Owner',email:'owner@example.com',phone:'0901234567',acceptTerms:true});
   await call(boss,'platform/shops','PUT',{sellerId:seller,state:'active'});
+  // Setup only: most tests are about a shop that is already shown. The switch itself is tested in shop-visibility.test.ts.
+  await scoped(f.pool,f.scope,db=>db.query("UPDATE shops SET visibility='live' WHERE seller_id=$1",[seller]));
   const registry=registryResolver(f.pool,f.scope,keys);
   const worker=()=>runSourceJob(f.pool,f.scope,{registry,read,readFeed:feedRead});
   const sql=(text:string,args:unknown[]=[])=>scoped(f.pool,f.scope,async db=>(await db.query(text,args)).rows);

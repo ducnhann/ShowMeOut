@@ -336,7 +336,7 @@ nhan approved this direction on 2026-12-14. A new shop follows one ordered flow 
 
 #### P1-17 — Go-live gate
 
-- **Depends on:** P1-12, P1-15. The AI channel switches are one shared row for the whole platform, and a shop operator cannot open them. So this task adds a **go-live state per shop** (a new migration with the next free number), and `VISIBLE_OFFER` also requires the offer's shop to be live. Every shop that exists when the migration runs is recorded as live. Only shops registered later start as not live. The shared channel switches stay with the super admin.
+- **Depends on:** P1-12, P1-15. The AI channel switches are one shared row for the whole platform, and a shop operator cannot open them. So this task adds a **go-live state per shop** (a new migration with the next free number), and `VISIBLE_OFFER` also requires the offer's shop to be live. Every shop that is already running (active) when the migration runs is recorded as live. Shops still waiting, refused or registered later start as not live. The shared channel switches stay with the super admin.
 - The API refuses to take a shop live while a blocker remains. A confirmation names how many products become discoverable. Shop states: not ready, ready, live, paused. New shops start not live. After go-live the home page is the Overview.
 - **STOP** before changing the channel default or state of a shop that already runs. Existing demo shops keep their state.
 

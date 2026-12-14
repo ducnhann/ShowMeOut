@@ -118,6 +118,8 @@ test('the demo shops connect through an adapter, a file and the Push API, and a 
 
   await f.sql("UPDATE product_moderation SET state='visible'");
   const polos=async()=>(await searchCatalog(f.pool,f.scope,'áo polo',50)).map(v=>[v.retailerVariantId,v.priceMinor]).sort();
+  assert.deepEqual((await polos()).map(([id])=>id),['pos-ao-polo-L@'+f.seller,'pos-ao-polo-M@'+f.seller],'the two new shops have not turned themselves on');
+  await f.sql("UPDATE shops SET visibility='live'");
   assert.deepEqual(await polos(),[['csv-ao-polo-L@csv-shop',259000],['csv-ao-polo-M@csv-shop',259000],['pos-ao-polo-L@'+f.seller,259000],
     ['pos-ao-polo-M@'+f.seller,199000],['push-ao-polo-L@push-shop',259000],['push-ao-polo-M@push-shop',189000]]);
   await f.sql("UPDATE variants SET commercial_expires_at=now()");

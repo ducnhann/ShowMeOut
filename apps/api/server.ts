@@ -64,6 +64,7 @@ const mcpInstructions = (commerce: boolean) => 'ShowMeOut searches the catalog o
 import {reviewPull} from './source-approval.ts';
 import {compareSnapshot} from './platform-sources.ts';
 import {registerReadiness} from './readiness.ts';
+import {registerShopVisibility} from './shop-visibility.ts';
 import {fetchSnapshot} from './retailer.ts';
 import {currentGeneration} from './catalog.ts';
 import {registryResolver,staticResolver} from './catalog-sources.ts';
@@ -222,6 +223,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   registerCatalogFile(app,pool,config.scope,shopOperator);
   registerSyncRuns(app,pool,config.scope,shopOperator,superAdminPrincipal);
   registerReadiness(app,pool,config.scope,shopOperator,superAdminPrincipal,config.storePolicies);
+  registerShopVisibility(app,pool,config.scope,shopOperator,config.storePolicies);
   registerOnboarding(app,pool,config.scope,shopOperator,r=>superAdminPrincipal(r).subject);
   app.get('/health', async () => ({ status: 'ok', release: 'catalog-slice', mcpAuth: 'none', commerce: config.commerce ? 'demo_enabled' : 'blocked', ucpCommerce: config.ucpCommerce ? 'demo_enabled' : 'blocked' }));
   app.get('/ready', async () => { await pool.query('SELECT 1'); return { status: 'ready' }; });

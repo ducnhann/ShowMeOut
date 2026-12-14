@@ -2,7 +2,7 @@
 export const vi={
   readiness:{
     title:'Kiểm tra & xem thử',eyebrow:'Shop của bạn',lead:'Xem shop còn thiếu gì trước khi hiển thị với AI, và thử tìm sản phẩm như AI.',refresh:'Tải lại',unavailable:'Chưa kiểm tra được. Hãy tải lại trang sau ít phút.',
-    blockersTitle:'Việc bắt buộc',ready:'Shop đã đủ điều kiện hiển thị với AI.',unchecked:'Chưa kiểm tra được chính sách của shop. Hãy tải lại trang sau ít phút.',left:'việc còn lại',fix:'Sửa',
+    blockersTitle:'Việc bắt buộc',ready:'Không còn việc bắt buộc nào.',unchecked:'Chưa kiểm tra được chính sách của shop. Hãy tải lại trang sau ít phút.',left:'việc còn lại',fix:'Sửa',
     blockers:{not_approved:'Shop chưa được ShowMeOut duyệt, hoặc đang bị tạm khóa.',no_source:'Chưa có nguồn sản phẩm đang chạy với một lần nhập thành công.',
       no_approved_product:'Chưa có sản phẩm hợp lệ nào được duyệt. Sản phẩm cần có tên, ảnh HTTPS, giá lớn hơn 0 và đường dẫn HTTPS.',
       policies_missing:'Chưa điền chính sách Giao hàng hoặc Đổi trả của shop.',terms_outdated:'Chưa đồng ý bản điều khoản hiện tại của ShowMeOut.'},
@@ -79,10 +79,21 @@ export const vi={
     failed:'Yêu cầu chưa hoàn tất',failedAbout:'Hãy tải lại chính sách trước khi lưu lần nữa. Nội dung có thể đã thay đổi; trang này không xác nhận là đã lưu.',reload:'Tải lại chính sách',signIn:'Đăng nhập',
     missingTitle:'Chưa thiết lập nơi lưu chính sách',missing:'Hãy nhờ người quản trị hệ thống thiết lập địa chỉ và token của hệ thống bán hàng, rồi tải lại. Chưa có chính sách nào được lưu.'
   },
+  visibility:{
+    title:'Hiển thị shop với AI',states:{not_ready:'Chưa sẵn sàng',ready:'Sẵn sàng',live:'Đang hiển thị với AI',on:'Đã bật',paused:'Tạm dừng'},since:'Từ {time} (giờ Việt Nam).',
+    notReady:'Hoàn thành các việc bắt buộc ở trên, rồi bật hiển thị tại đây.',unchecked:'Chưa đọc được chính sách của shop nên chưa bật được. Hãy tải lại trang sau ít phút.',
+    ready:'Khách chưa tìm được sản phẩm của shop qua AI cho tới khi bạn bật.',paused:'Khách không tìm được sản phẩm của shop qua AI. Đơn đã đặt không thay đổi.',live:'Khách tìm được sản phẩm đã duyệt của shop qua các kênh đang mở.',
+    liveButClosed:'Shop đã bật, nhưng ShowMeOut đang khóa shop nên khách không tìm được sản phẩm.',liveButEmpty:'Shop đã bật, nhưng chưa có sản phẩm nào được duyệt để khách tìm thấy.',
+    liveButBlocked:'Shop vẫn đang hiển thị. Hãy làm các việc bắt buộc ở trên: nếu tạm dừng, shop chỉ bật lại được khi đã xong các việc đó.',
+    confirm:'Tôi hiểu: {n} sản phẩm sẽ được AI tìm thấy.',turnOn:'Hiển thị shop với AI',resume:'Hiển thị lại',pause:'Tạm dừng',pauseAbout:'Tạm dừng có tác dụng ngay với tìm kiếm và trang sản phẩm. Nội dung AI đã trả lời trước đó không thu hồi được.',
+    channelOff:'ShowMeOut đang tắt kênh này cho mọi shop: {channel}.',
+    errors:{shop_not_ready:'Còn việc bắt buộc chưa xong nên chưa bật được.',shop_unchecked:'Chưa đọc được chính sách của shop nên chưa bật được. Hãy thử lại sau ít phút.',product_count_changed:'Số sản phẩm vừa thay đổi. Hãy xem lại số mới rồi xác nhận.',
+      shop_not_live:'Shop chưa hiển thị nên không cần tạm dừng.'} as Record<string,string>,failed:'Chưa đổi được. Hãy tải lại trang rồi thử lại.'
+  },
   stepsTitle:'Các bước đưa shop lên kênh AI',stepStates:{done:'xong',todo:'cần làm',fix:'cần sửa',later:'chưa tới',unknown:'chưa kiểm tra được'},
   steps:['Tài khoản','Thông tin shop','Chờ duyệt','Kết nối sản phẩm','Chính sách','Kiểm tra & xem thử','Bật kênh AI'],
   platform:{
-    readinessTitle:'Mức sẵn sàng của shop',shop:'Shop',step:'Bước hiện tại',score:'Điểm',blockers:'Mục chặn',unread:'Chưa đọc được',uncheckedPolicies:'chưa đọc được chính sách',noShops:'Chưa có shop nào đang hoạt động.',unavailable:'Chưa tải được mức sẵn sàng. Hãy tải lại trang.',
+    readinessTitle:'Mức sẵn sàng của shop',shop:'Shop',step:'Bước hiện tại',score:'Điểm',blockers:'Mục chặn',visibility:'Hiển thị với AI',visibilities:{not_live:'Chưa bật',live:'Đang hiển thị',paused:'Shop tạm dừng'},unread:'Chưa đọc được',uncheckedPolicies:'chưa đọc được chính sách',noShops:'Chưa có shop nào đang hoạt động.',unavailable:'Chưa tải được mức sẵn sàng. Hãy tải lại trang.',
     website:'Website',industry:'Ngành hàng',size:'Số sản phẩm',tax:'Mã số thuế',restricted:'nhóm hạn chế',
     reviewTitle:'Duyệt tất cả sản phẩm đạt chuẩn',reviewLead:'Đạt chuẩn: đang chờ duyệt, mọi phân loại có tên, ảnh HTTPS, giá lớn hơn 0, đường dẫn HTTPS, và không có từ thuộc nhóm hạn chế. Sản phẩm khác, và sản phẩm có hơn 100 phân loại, vẫn duyệt từng cái ở bảng bên dưới. Giá là giá lúc bạn mở danh sách.',
     reviewNone:'Không có shop nào đang chờ duyệt sản phẩm.',reviewUnavailable:'Chưa tải được danh sách chờ duyệt.',choose:'Chọn shop',view:'Xem danh sách',waitingOf:'{m} trên {n} sản phẩm chờ duyệt đạt chuẩn.',
