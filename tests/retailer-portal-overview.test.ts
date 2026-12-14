@@ -36,7 +36,7 @@ test('signed-in Overview loads through the production middleware transport, with
     login:{issuer:'https://identity.example/',clientId:'portal-fixture',clientSecret:'TEST_ONLY_CLIENT_SECRET',audience:'https://fixture.example/mcp'},registerLogin:sessionLogin(fixture.token)});
   try{
     const cookie=await signIn(portal),headers={host:'operator.example',cookie};
-    for(const [route,title] of [['/','Tổng quan'],['/?days=30','Tổng quan'],['/catalog','Catalog connection'],['/checkout','Checkout requirements'],['/channels','AI channels'],['/?days=90','Tổng quan']] as const){
+    for(const [route,title] of [['/','Tổng quan'],['/?days=30','Tổng quan'],['/catalog','Kết nối danh mục'],['/checkout','Yêu cầu thanh toán'],['/channels','Kênh AI'],['/?days=90','Tổng quan']] as const){
       const response=await portal.inject({url:route,headers});
       assert.equal(response.statusCode,200,`${route}: ${response.body}`);
       assert(!response.body.includes('portal_request_failed'));
@@ -113,7 +113,7 @@ test('Getting started walks a new retailer from source to first order, marking o
     {policy:{revision:1,channels:{claude:true,web_agent:true}}} as never);
   assert.match(page,/<h2>Bắt đầu<\/h2>/);assert.match(page,/Bật một kênh AI/);assert.match(page,/Nhận đơn đầu tiên/);
   // The old one-line onboarding card is gone, so the demo follows one list.
-  assert(!page.includes('Preview → Approve mapping'));
+  assert(!page.includes('Preview → Duyệt cách ghép cột'));
 });
 
 test('Overview summary escapes values and adds nothing for data it was not given',()=>{

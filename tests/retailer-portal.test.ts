@@ -35,7 +35,7 @@ test('portal keeps tokens private, separates cookies and enforces session, Origi
     const headers={host:'operator.example'};
     assert.equal((await app.inject({url:'/catalog',headers})).statusCode,302);
     const login=await app.inject({url:'/login',headers});
-    const cookie=String(login.headers['set-cookie']).split(';')[0]!;
+    const cookie=String(login.headers['set-cookie']).split(';')[0]!+'; __Host-portal-language=en';
     assert.equal((await app.inject({url:'/catalog',headers:{...headers,cookie:cookie.replace('__Host-smo_operator','__Host-smo_ucp')}})).statusCode,302);
     assert.match(String(login.headers['set-cookie']),/Secure; HttpOnly/);
     const page=await app.inject({url:'/catalog',headers:{...headers,cookie}});
@@ -56,8 +56,8 @@ test('signed-in operator can navigate Overview, Catalog, Checkout and AI channel
   const fixture=await portalFixture();
   try{
     const login=await fixture.portal!.inject({url:'/login',headers:{host:'operator.example'}});
-    const cookie=String(login.headers['set-cookie']).split(';')[0]!;
-    for(const [route,title] of [['/','Tổng quan'],['/catalog','Catalog connection'],['/checkout','Checkout requirements'],['/channels','AI channels'],['/','Tổng quan']] as const){
+    const cookie=String(login.headers['set-cookie']).split(';')[0]!+'; __Host-portal-language=en';
+    for(const [route,title] of [['/','Overview'],['/catalog','Catalog connection'],['/checkout','Checkout requirements'],['/channels','AI channels'],['/','Overview']] as const){
       const response=await fixture.portal!.inject({url:route,headers:{host:'operator.example',cookie}});
       assert.equal(response.statusCode,200,`${route}: ${response.body}`);
       assert.match(response.body,new RegExp(`<h1[^>]*>${title}</h1>`));
@@ -89,7 +89,7 @@ test('wire-bounded 100-row preview reaches explicit approval and real worker imp
       });
       const get=(route:string,cookie?:string)=>send(route,cookie);
       const login=await get('/login');assert.equal(login.status,302,await login.text());
-      const cookie=login.headers.get('set-cookie')!.split(';')[0]!;
+      const cookie=login.headers.get('set-cookie')!.split(';')[0]!+'; __Host-portal-language=en';
       const action=(name:string,body:Record<string,string>={})=>send('/actions/'+name,cookie,new URLSearchParams({csrf:fixture.csrf,...body}));
       assert.equal((await action('preview',{...englishMapping.fields,...englishMapping.availabilityValues})).status,302);
       {const page=await(await get('/catalog',cookie)).text();assert.match(page,/100 of 100 rows previewed/);assert.match(page,/Showing first 20 of 100 previewed rows/);assert.match(page,/0 invalid preview rows/);
@@ -136,7 +136,7 @@ test('review preview renders at most 20 rows while approval and counts use every
       }});
     try{
       const headers={host:'operator.example',origin:'https://operator.example','content-type':'application/x-www-form-urlencoded'};
-      const cookie=String((await app.inject({url:'/login',headers:{host:'operator.example'}})).headers['set-cookie']).split(';')[0]!;
+      const cookie=String((await app.inject({url:'/login',headers:{host:'operator.example'}})).headers['set-cookie']).split(';')[0]!+'; __Host-portal-language=en';
       const fields=Object.fromEntries([...Object.keys(englishMapping.fields),'inStock','outOfStock'].map(k=>[k,'a']));
       const post=(name:string,form:Record<string,string>)=>app.inject({method:'POST',url:'/actions/'+name,headers:{...headers,cookie},payload:new URLSearchParams({csrf:'csrf-fixture',...form}).toString()});
       assert.equal((await post('preview',{...fields,inStock:'x',outOfStock:'y'})).statusCode,302);
@@ -187,7 +187,7 @@ test('Catalog actions redirect to section anchors and failures re-render the cat
     }});
   try{
     const headers={host:'operator.example',origin:'https://operator.example','content-type':'application/x-www-form-urlencoded'};
-    const cookie=String((await app.inject({url:'/login',headers:{host:'operator.example'}})).headers['set-cookie']).split(';')[0]!;
+    const cookie=String((await app.inject({url:'/login',headers:{host:'operator.example'}})).headers['set-cookie']).split(';')[0]!+'; __Host-portal-language=en';
     const fields=Object.fromEntries([...Object.keys(englishMapping.fields),'inStock','outOfStock'].map(k=>[k,'a']));
     const post=(name:string,form:Record<string,string>={})=>app.inject({method:'POST',url:'/actions/'+name,headers:{...headers,cookie},payload:new URLSearchParams({csrf:'csrf-fixture',...form}).toString()});
     const failed=async(response:Awaited<ReturnType<typeof post>>,status:number)=>{
@@ -241,7 +241,7 @@ test('real HTTP adapter/API and PostgreSQL worker: preview, approval, pending, a
   const fixture=await portalFixture();const {portal,apiCall,scope,pool}=fixture;
   try{
     const headers={host:'operator.example'};
-    const login=await portal.inject({url:'/login',headers});const cookie=String(login.headers['set-cookie']).split(';')[0]!;
+    const login=await portal.inject({url:'/login',headers});const cookie=String(login.headers['set-cookie']).split(';')[0]!+'; __Host-portal-language=en';
     const page=()=>portal.inject({url:'/catalog',headers:{...headers,cookie}});
     const action=(name:string,body:Record<string,string>={})=>portal.inject({method:'POST',url:'/actions/'+name,headers:{...headers,cookie,origin:'https://operator.example','content-type':'application/x-www-form-urlencoded'},payload:new URLSearchParams({csrf:fixture.csrf,...body}).toString()});
     assert.equal((await page()).statusCode,200);
@@ -272,7 +272,7 @@ test('real HTTP adapter/API and PostgreSQL worker: preview, approval, pending, a
     await fixture.worker();
     const status=(await apiCall('/admin/imports')).body;assert.equal(status.jobs[0].state,'succeeded');assert.equal(status.imports[0].accepted,1);assert.equal(status.imports[0].quarantined,1);assert.equal(status.catalog.generation,1);
     assert.equal((await searchCatalog(pool,scope,'Shirt')).length,1);
-    html=(await page()).body;assert.match(html,/worker confirmed import/);assert.match(html,/Quarantined records/);assert.match(html,/Phiên bản 1</);
+    html=(await page()).body;assert.match(html,/worker confirmed import/);assert.match(html,/Quarantined records/);assert.match(html,/Generation 1</);
     for(const secret of [fixture.token,fixture.sourceToken,'PRIVATE_DB_SENTINEL','TEST_ONLY_CLIENT_SECRET','postgres://'])assert(!html.includes(secret));
     const foreign={tenant:randomUUID(),environment:'test' as const};const foreignId=await approveMapping(pool,foreign,englishMapping,'foreign');
     assert.equal((await apiCall('/admin/mappings/'+foreignId)).status,404);
@@ -281,7 +281,7 @@ test('real HTTP adapter/API and PostgreSQL worker: preview, approval, pending, a
     assert.equal((await apiCall('/admin/imports/'+jobId,undefined,fixture.foreignToken)).status,403);
     // Observe each retained worker state and prove errors do not replace accepted data.
     await scoped(pool,scope,db=>db.query("UPDATE jobs SET state='running',attempts=2 WHERE id=$1",[jobId]));assert.match((await page()).body,/>running</);
-    await scoped(pool,scope,db=>db.query("UPDATE jobs SET state='dead',error_code='incomplete_snapshot' WHERE id=$1",[jobId]));html=(await page()).body;assert.match(html,/>dead</);assert.match(html,/incomplete_snapshot/);assert.match(html,/Phiên bản 1</);
+    await scoped(pool,scope,db=>db.query("UPDATE jobs SET state='dead',error_code='incomplete_snapshot' WHERE id=$1",[jobId]));html=(await page()).body;assert.match(html,/>dead</);assert.match(html,/incomplete_snapshot/);assert.match(html,/Generation 1</);
     // A real worker failure on a broken publisher leaves the committed generation intact.
     assert.equal((await action('import')).statusCode,302);
     await fixture.admin.query('DELETE FROM portal_revision');

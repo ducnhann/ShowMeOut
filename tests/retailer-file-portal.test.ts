@@ -90,7 +90,7 @@ test('a new shop answers two questions, uploads a file, reviews it and imports i
   assert.match(await f.page('/catalog'),/đang chờ nhập/);
   await f.worker();
   const live=await f.page('/catalog');
-  assert.match(live,/File gần nhất đã được nhập/);assert.match(live,/<strong>CSV<\/strong> · active/);assert(!live.includes('Shop chưa có nguồn sản phẩm'));
+  assert.match(live,/File gần nhất đã được nhập/);assert.match(live,/<strong>CSV<\/strong> · đang hoạt động/);assert(!live.includes('Nguồn đã cấu hình chưa sẵn sàng'));assert(!live.includes('Shop chưa có nguồn sản phẩm'));
 });
 
 test('columns, removals and repeated files are each confirmed on their own',async t=>{
@@ -158,7 +158,7 @@ test('a shop asks for help and only the super admin sees and moves every request
 
   const boss=f.portalFor(f.boss),list=await boss.page('/platform');
   await keep('requests',list);
-  assert.match(list,/Connection help requests/);assert.match(list,/&lt;b&gt;Gọi/);assert.match(list,/shop@example\.com/);
+  assert.match(list,/Yêu cầu hỗ trợ kết nối/);assert.match(list,/&lt;b&gt;Gọi/);assert.match(list,/shop@example\.com/);
   assert.equal((await boss.send('onboarding-state',{id:own.requests[0].id,status:'in_progress'})).headers.location,'/platform#onboarding-requests');
   assert.match(await f.page('/catalog'),/đang được ShowMeOut xử lý/);
   await boss.send('onboarding-state',{id:own.requests[0].id,status:'done'});
@@ -177,5 +177,5 @@ test('a shop asks for help and only the super admin sees and moves every request
   // The longest notes of a full list still fit what the Portal reads.
   await f.sql(`INSERT INTO onboarding_requests(tenant_id,environment,seller_id,system,catalog_size,contact,note,created_by,status)
     SELECT tenant_id,environment,seller_id,system,catalog_size,repeat('ệ',200),repeat('ệ',1000),created_by,'done' FROM onboarding_requests,generate_series(1,50) LIMIT 60`);
-  assert.match(await boss.page('/platform'),/Showing 30 requests/);
+  assert.match(await boss.page('/platform'),/Đang hiển thị 30 yêu cầu/);
 });

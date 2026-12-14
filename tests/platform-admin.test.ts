@@ -141,7 +141,7 @@ test('super admin suspends shops and hides products from every discovery read, w
 
 test('signed out, the portal shows no tab and no workspace, only the way to sign in', () => {
   const html = portalPage('/signed-out', undefined, {}, { state: 'unavailable', fields: [] });
-  assert.match(html, /You are signed out/); assert.match(html, /<a class="button" href="\/login">Sign in<\/a>/);
+  assert.match(html, /Bạn đã đăng xuất/); assert.match(html, /<a class="button" href="\/login">Đăng nhập<\/a>/);
   assert.doesNotMatch(html, /<nav/); assert.doesNotMatch(html, /href="\/(catalog|orders|checkout|channels|policies|access|platform)/);
 });
 
@@ -154,5 +154,5 @@ test('retailer operators and the super admin see different tabs', () => {
   const admin = page('super_admin', '/platform');
   for (const tab of ['/platform', '/platform/catalog', '/platform/orders', '/platform/health', '/platform/audit', '/access']) assert(admin.includes(`href="${tab}"`), tab);
   for (const tab of ['/catalog', '/imports', '/checkout', '/channels', '/policies']) assert(!admin.includes(`href="${tab}"`), tab);
-  assert.match(admin, /SUPER ADMIN/); assert.match(admin, /Retailers could not be loaded/);
+  assert.match(admin, /QUẢN TRỊ HỆ THỐNG/); assert.match(admin, /Nhà bán hàng không tải được/);
 });

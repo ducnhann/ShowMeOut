@@ -26,7 +26,7 @@ test('new scopes start disabled and protected channel writes use an expected rev
     const save=()=>fetch('http://127.0.0.1:'+address.port+'/admin/channels',{method:'PUT',headers:{authorization:'Bearer '+f.token,'content-type':'application/json'},body:JSON.stringify({expectedRevision:1,channels:{claude:true,web_agent:true}})});
     assert.equal((await save()).status,200);assert.equal((await save()).status,409);
     assert.deepEqual((await f.apiCall('/admin/channels')).body.channels,{claude:true,web_agent:true});
-    const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!;
+    const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!+'; __Host-portal-language=en';
     const form={method:'POST' as const,url:'/actions/channels',headers:{host:'operator.example',cookie,origin:'https://operator.example','content-type':'application/x-www-form-urlencoded'},payload:'csrf='+f.csrf+'&expectedRevision=2&web_agent=on'};
     assert.equal((await f.portal!.inject({...form,payload:form.payload.replace(f.csrf,'forged')})).statusCode,403);
     assert.equal((await f.portal!.inject({...form,headers:{...form.headers,origin:'https://foreign.example'}})).statusCode,403);
@@ -117,7 +117,7 @@ test('007 is idempotent, preserves migrated baseline, defaults future scopes off
 test('the super admin reads and saves the AI channels from the platform workspace',{timeout:120000},async()=>{
   const f=await portalFixture('https://operator.example',undefined,{superAdminSubjects:['operator']});
   try{
-    const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!;
+    const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!+'; __Host-portal-language=en';
     // The retailer page still sends the super admin to the platform; the platform has its own AI channels tab.
     assert.equal((await f.portal!.inject({url:'/channels',headers:{host:'operator.example',cookie}})).headers.location,'/platform');
     const page=await f.portal!.inject({url:'/platform/channels',headers:{host:'operator.example',cookie}});assert.equal(page.statusCode,200);

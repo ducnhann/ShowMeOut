@@ -26,10 +26,10 @@ test('Become a seller: a new shop registers, the super admin rejects it with a r
     const retailers = await f.portal!.inject({ url: '/platform', headers });
     assert.equal(retailers.statusCode, 200, retailers.body);
     assert.match(retailers.body, /id="registrations"/); assert.match(retailers.body, /Saigon Street Style[\s\S]*?saigon-street[\s\S]*?Lan Nguyen/);
-    assert.match(retailers.body, /1 waiting/);
+    assert.match(retailers.body, /1 đang chờ/);
     // The owner is decided with the shop, not under Portal access.
     const access = await f.portal!.inject({ url: '/access', headers });
-    assert.match(access.body, /Decide under Retailers/);
+    assert.match(access.body, /Duyệt tại mục Nhà bán hàng/);
     const form = { host: 'operator.example', cookie, origin: 'https://operator.example', 'content-type': 'application/x-www-form-urlencoded' };
     const post = (action: string, fields: Record<string, string>) => f.portal!.inject({ method: 'POST', url: '/actions/' + action, headers: form, payload: new URLSearchParams({ csrf: f.csrf, ...fields }).toString() });
     assert.equal((await post('access-decide', { subject: 'foreign', state: 'approved' })).headers.location, '/access?error=decide_shop_in_retailers#waiting');

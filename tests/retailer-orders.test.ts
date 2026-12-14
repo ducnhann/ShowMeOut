@@ -1,3 +1,4 @@
+import {withPreferences} from '../apps/retailer-portal/i18n/preferences.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -11,7 +12,7 @@ import {retailerItems} from '../packages/contracts/retailer-fixture.ts';
 import {scoped} from '../apps/api/db.ts';
 import {approveMapping} from '../apps/api/catalog.ts';
 import {defaultMapping} from '../packages/contracts/catalog.ts';
-import {portalPage} from '../apps/retailer-portal/view.ts';
+import {portalPage as renderPortalPage} from '../apps/retailer-portal/view.ts';
 
 const order=(created_at:Date,total:number,status:'placed'|'canceled'='placed')=>({id:randomUUID(),checkoutId:randomUUID(),revision:1,status,currency:'VND' as const,total,created_at:created_at.toISOString()});
 
@@ -58,7 +59,7 @@ test('uncertain checkout requests list only dispatched unresolved checkout creat
     assert.equal((await orders(f.pool,f.scope,{channel:'web_agent'})).uncertain.length,0);assert.equal((await orders(f.pool,f.scope,{channel:'claude',status:'canceled'})).uncertain.length,1);
     const response=await f.apiCall('/admin/orders');assert.equal(response.status,200);const encoded=JSON.stringify(response.body);
     for(const secret of [issued.shoppingSession,owner.subject,cart.id,'continueUrl','request_hash'])assert(!encoded.includes(secret),secret);
-    const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!;
+    const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!+'; __Host-portal-language=en';
     const page=await f.portal!.inject({url:'/orders?days=7&channel=&status=',headers:{host:'operator.example',cookie}});assert.equal(page.statusCode,200,page.body);
     assert.match(page.body,new RegExp(`<td class="mono">${checkoutOp.id}</td><td>unknown outcome</td><td>Claude / MCP</td>`));
     assert.match(page.body,/Dispatched checkout creation without a known outcome; not an order or payment/);assert.match(page.body,/No ShowMeOut-confirmed orders match/);
@@ -72,10 +73,10 @@ test('Orders page fetches filtered orders through the middleware and validates t
   const f=await portalFixture();
   try{
     const placed=order(new Date(Date.now()-60000),150000);await scoped(f.pool,f.scope,db=>recordConfirmedOrder(db,f.scope,placed,'web_agent'));
-    const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!,headers={host:'operator.example',cookie};
+    const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!+'; __Host-portal-language=en',headers={host:'operator.example',cookie};
     const page=await f.portal!.inject({url:'/orders',headers});assert.equal(page.statusCode,200,page.body);
     assert.match(page.body,/<h1[^>]*>Orders<\/h1>/);assert.match(page.body,/Synthetic orders; no payment collected/);assert.match(page.body,/aria-current="page">Orders</);
-    assert.match(page.body,new RegExp(`<td class="mono">${placed.id}</td><td>placed</td><td>150,000 VND</td>`));assert.match(page.body,/Web agent \/ UCP/);
+    assert.match(page.body,new RegExp(`<td class="mono">${placed.id}</td><td>Placed</td><td>150,000 VND</td>`));assert.match(page.body,/Web agent \/ UCP/);
     assert.match(page.body,/No uncertain checkout requests in this window\./);assert(!page.body.includes('View at retailer'));
     assert(f.wireReads.some(read=>read.route==='/admin/orders'));
     const filtered=await f.portal!.inject({url:'/orders?days=30&channel=claude&status=placed',headers});assert.equal(filtered.statusCode,200);
@@ -91,7 +92,7 @@ test('Orders view shows formatted rows, truncation and empty states',()=>{
   const empty=portalPage('/orders',undefined,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,{...base,orders:[],uncertain:[]});
   assert.match(empty,/No ShowMeOut-confirmed orders match/);assert.match(empty,/No uncertain checkout requests in this window\./);assert.match(empty,/Orders recorded before shops were saved show an unknown shop/);
   const id=randomUUID(),full=portalPage('/orders',undefined,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,{...base,truncated:true,orders:[{order_id:id,status:'canceled',amount:1234567,currency:'VND',placed_at:'2026-10-15T11:59:00.000Z',channel:'unknown',seller_id:null,seller_name:null}],uncertain:[]});
-  assert.match(full,new RegExp(`<td class="mono">${id}</td><td>canceled</td><td>1,234,567 VND</td><td>2026-10-15 11:59 UTC</td><td>Unknown provenance</td><td>Unknown shop</td>`));assert.match(full,/Showing the newest 1 orders/);
+  assert.match(full,new RegExp(`<td class="mono">${id}</td><td>Canceled</td><td>1,234,567 VND</td><td>2026-10-15 11:59 UTC</td><td>Unknown provenance</td><td>Unknown shop</td>`));assert.match(full,/Showing the newest 1 orders/);
   assert.match(portalPage('/orders',undefined,{},{state:'connected',fields:[]}),/Order tracking is unavailable/);
 });
 
@@ -113,10 +114,10 @@ test('each confirmed order keeps its shop: orders filter by shop and sales add u
     const {sales}=await import('../apps/api/retailer-settings.ts');
     assert.deepEqual((await sales(f.pool,f.scope,7,now)).bySeller,[{sellerId:null,sellerName:null,orderCount:1,orderAmountMinor:400},{sellerId:'street-style',sellerName:'Street Style Shop',orderCount:1,orderAmountMinor:300},{sellerId:'depot-24h',sellerName:'Fashion Depot 24h',orderCount:1,orderAmountMinor:200}]);
     for(const bad of ['seller=Street','seller=../x'])assert.equal((await f.apiCall('/admin/orders?'+bad)).status,400,bad);
-    const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!,headers={host:'operator.example',cookie};
+    const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!+'; __Host-portal-language=en',headers={host:'operator.example',cookie};
     const page=await f.portal!.inject({url:'/orders?days=30&seller=street-style',headers});assert.equal(page.statusCode,200,page.body);
     assert.match(page.body,/<option value="street-style" selected>Street Style Shop<\/option>/);assert.match(page.body,/<td>Street Style Shop<\/td><\/tr>/);assert(!page.body.includes(rows[1][0].id));
-    const overview=await f.portal!.inject({url:'/',headers});assert.match(overview.body,/<caption>Đơn theo shop<\/caption>/);
+    const overview=await f.portal!.inject({url:'/',headers});assert.match(overview.body,/<caption>Orders by shop<\/caption>/);
   }finally{await f.close();}
 });
 
@@ -144,10 +145,12 @@ test('failed checkouts are counted by confirmed reason and channel, explained on
     assert.equal((await orders(f.pool,f.scope,{},at)).failedCheckouts[0]!.count,2);
     const response=await f.apiCall('/admin/orders');const encoded=JSON.stringify(response.body);
     for(const secret of [issued.shoppingSession,owner.subject,cart.id])assert(!encoded.includes(secret),secret);
-    const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!,headers={host:'operator.example',cookie};
+    const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!+'; __Host-portal-language=en',headers={host:'operator.example',cookie};
     const page=await f.portal!.inject({url:'/orders',headers});assert.equal(page.statusCode,200,page.body);
     assert.match(page.body,/2 checkouts were refused in this window/);
     assert.match(page.body,/<td class="mono">revision_conflict<\/td><td>The cart changed in another tab or request before checkout\.<\/td><td>Claude \/ MCP<\/td><td>2<\/td>/);
-    const overview=await f.portal!.inject({url:'/',headers});assert.match(overview.body,/2 lần thanh toán không thành công trong 7 ngày qua\. <a href="\/orders">Xem lý do/);
+    const overview=await f.portal!.inject({url:'/',headers});assert.match(overview.body,/2 failed checkouts in the last 7 days\. <a href="\/orders">View reasons/);
   }finally{await f.close();}
 });
+
+function portalPage(...args:Parameters<typeof renderPortalPage>){return withPreferences('__Host-portal-language=en',()=>renderPortalPage(...args))}

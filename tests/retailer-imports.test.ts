@@ -1,3 +1,4 @@
+import {withPreferences} from '../apps/retailer-portal/i18n/preferences.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -6,7 +7,7 @@ import {scoped} from '../apps/api/db.ts';
 import {activate,approveMapping} from '../apps/api/catalog.ts';
 import {defaultMapping} from '../packages/contracts/catalog.ts';
 import {retailerItems} from '../packages/contracts/retailer-fixture.ts';
-import {portalPage,type Status} from '../apps/retailer-portal/view.ts';
+import {portalPage as renderPortalPage,type Status} from '../apps/retailer-portal/view.ts';
 import {QUARANTINE_DISPLAY_LIMIT} from '../apps/retailer-portal/imports-view.ts';
 import {emptyCatalogStatus} from './fixtures/retailer-status.ts';
 
@@ -55,9 +56,11 @@ test('GET /admin/imports reports received, retry time and full reason counts; th
     assert.deepEqual(body.quarantineReasons,[{reason:'invalid_source_item',count:3}]);
     assert.deepEqual(body.quarantine.map((row:{source_id:string})=>row.source_id),['bad-0','bad-1','bad-2']);
     assert.equal(body.jobs[0].error_code,'older_snapshot');assert.equal(typeof body.jobs[0].available_at,'string');
-    const cookie=String((await f.portal!.inject({url:'/login',headers:{host:'operator.example'}})).headers['set-cookie']).split(';')[0]!;
+    const cookie=String((await f.portal!.inject({url:'/login',headers:{host:'operator.example'}})).headers['set-cookie']).split(';')[0]!+'; __Host-portal-language=en';
     const html=(await f.portal!.inject({url:'/imports',headers:{host:'operator.example',cookie}})).body;
     assert.match(html,/<span class="badge ok">Active<\/span>/);assert.match(html,/quarantined 3 of \d+ received rows/);
     assert.match(html,/<td class="mono">bad-2<\/td>/);assert.match(html,/older_snapshot<\/span><br><span class="muted">The source revision is older/);
   }finally{await f.close();}
 });
+
+function portalPage(...args:Parameters<typeof renderPortalPage>){return withPreferences('__Host-portal-language=en',()=>renderPortalPage(...args))}

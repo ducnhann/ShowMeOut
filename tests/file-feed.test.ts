@@ -209,7 +209,7 @@ test('the Portal connects a feed, explains each refusal and keeps the credential
   await f.call(f.owner,'mappings?sourceId='+file_source.id,'POST',defaultMapping,409);
   f.serve(f.csv([f.row(1),f.row(4)]).replace('ten,','name,'));
   assert.equal((await f.run()).outcome,'success');
-  assert.match(await portal.page('/imports'),/Scheduled feed/);
+  assert.match(await portal.page('/imports'),/File tự cập nhật/);
   const stored=JSON.stringify([await f.sql('SELECT config,feed FROM catalog_sources'),await f.sql('SELECT * FROM sync_runs'),await f.sql('SELECT file,history FROM ingest_snapshots'),await f.sql('SELECT reason FROM platform_events')]);
   assert.doesNotMatch(stored,/portal-secret/);
 });

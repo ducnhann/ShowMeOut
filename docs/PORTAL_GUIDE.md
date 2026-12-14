@@ -4,6 +4,8 @@ Portal là nơi nhân viên cửa hàng (gọi là **operator**) quản lý vi�
 
 Địa chỉ: giá trị `PORTAL_ORIGIN` trong `.env`. Đăng nhập bằng Auth0.
 
+Bấm ô **VI / EN** cạnh ShowMeOut để chọn ngôn ngữ. Chọn biểu tượng màn hình để theo thiết bị, mặt trời để dùng giao diện sáng hoặc mặt trăng để dùng giao diện tối. Mặc định Portal dùng tiếng Việt và theo giao diện thiết bị. Trình duyệt lưu từng lựa chọn trong cookie một năm, kể cả khi đăng xuất. Đổi tùy chọn sẽ tải lại trang, nên hãy lưu biểu mẫu và sao chép khóa Push API dùng một lần trước khi đổi.
+
 ---
 
 ## Hai vai trò, hai giao diện

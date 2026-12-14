@@ -16,7 +16,7 @@ const fakePortal=(remote:Parameters<typeof retailerPortal>[0]['remote'])=>retail
     journal.db.prepare('INSERT INTO sessions(id,owner,access_token,csrf,expires,account) VALUES(?,?,?,?,?,?)').run(createHash('sha256').update(raw).digest('hex'),'operator','private-token-sentinel','csrf-fixture',Date.now()+60000,'operator');
     return reply.header('set-cookie',`__Host-smo_operator=${raw}; Path=/; Secure; HttpOnly; SameSite=Lax`).redirect('/catalog');
   });},remote});
-const signIn=async(app:Awaited<ReturnType<typeof retailerPortal>>)=>String((await app.inject({url:'/login',headers:{host:'operator.example'}})).headers['set-cookie']).split(';')[0]!;
+const signIn=async(app:Awaited<ReturnType<typeof retailerPortal>>)=>String((await app.inject({url:'/login',headers:{host:'operator.example'}})).headers['set-cookie']).split(';')[0]!+'; __Host-portal-language=en';
 
 test('operations summary is an operator read with hashed actors and exact rate-limit rejections; the super admin\'s health page is read-only',{timeout:120000},async()=>{
   const f=await portalFixture('https://operator.example',undefined,{superAdminSubjects:['operator']});

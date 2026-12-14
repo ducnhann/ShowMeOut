@@ -24,7 +24,7 @@ test('an operator who is not approved sees their own standing and one way to reg
   assert(!revoked.includes('action="/actions/access-request"'), 'a revocation cannot be undone by registering again');
   // An approved operator who is not a super admin sees the same page about themselves, not the list.
   const approved = page({ subject: 'auth0|new', self: row('auth0|new', 'operator', 'approved') });
-  assert(!approved.includes('Who may use this workspace'));
+  assert(!approved.includes('Ai được dùng trang quản trị này'));
 });
 
 test('until a shop is approved, the sidebar offers Portal access and no other tab', () => {
@@ -37,17 +37,17 @@ test('the super admin page lists everyone, offers one decision per row and never
   const html = page({ subject: 'auth0|boss', self: row('auth0|boss', 'super_admin', 'approved'),
     operators: [row('auth0|boss', 'super_admin', 'approved'), row('auth0|new', 'operator', 'pending', 'new@retailer.example'), row('auth0|old', 'operator', 'approved')],
     history: [{ subject: 'auth0|old', state: 'approved', role: 'operator', actor: 'abc12345', changedAt: '2026-11-15T08:00:00.000Z' }] });
-  assert.match(html, /<h1>Who may use this workspace<\/h1>/); assert.match(html, /<span class="badge ">1 request<\/span>/);
-  assert.match(html, /auth0\|new[\s\S]*?new@retailer\.example[\s\S]*?Operator[\s\S]*?Waiting for approval/);
+  assert.match(html, /<h1>Ai được dùng trang quản trị này<\/h1>/); assert.match(html, /<span class="badge ">1 yêu cầu<\/span>/);
+  assert.match(html, /auth0\|new[\s\S]*?new@retailer\.example[\s\S]*?Nhân viên vận hành[\s\S]*?Chờ duyệt/);
   // Approve for the one waiting, Revoke for the one already in, nothing for the super admin's own row.
-  assert.equal((html.match(/value="approved"><button class="primary">Approve/g) ?? []).length, 1);
-  assert.equal((html.match(/value="revoked"><button class="danger">Revoke/g) ?? []).length, 1);
+  assert.equal((html.match(/value="approved"><button class="primary">Duyệt/g) ?? []).length, 1);
+  assert.equal((html.match(/value="revoked"><button class="danger">Thu hồi/g) ?? []).length, 1);
   const own = html.slice(html.indexOf('auth0|boss</td>'), html.indexOf('auth0|new'));
   assert(!own.includes('<button'), 'the super admin cannot decide their own access');
-  assert.match(html, /<span class="badge">you<\/span>/);
-  assert.match(html, /abc12345/); assert.match(html, /not an identity/);
+  assert.match(html, /<span class="badge">bạn<\/span>/);
+  assert.match(html, /abc12345/); assert.match(html, /bảo mật danh tính/);
   // The page is reachable from the workspace navigation.
-  assert.match(html, /<a href="\/access" aria-current="page">Portal access<\/a>/);
+  assert.match(html, /<a href="\/access" aria-current="page">Quyền truy cập Portal<\/a>/);
 });
 
 test('the portal shows the access page from the middleware and decides through it', { timeout: 180000 }, async () => {
@@ -60,7 +60,7 @@ test('the portal shows the access page from the middleware and decides through i
     await fetch(new URL('/admin/access/request', f.apiOrigin), { method: 'POST', headers: { authorization: 'Bearer ' + f.foreignToken, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'new@retailer.example' }) });
     const waiting = await f.portal!.inject({ url: '/access', headers });
     assert.equal(waiting.statusCode, 200, waiting.body);
-    assert.match(waiting.body, /Who may use this workspace/); assert.match(waiting.body, /new@retailer\.example/); assert.match(waiting.body, /1 request/);
+    assert.match(waiting.body, /Ai được dùng trang quản trị này/); assert.match(waiting.body, /new@retailer\.example/); assert.match(waiting.body, /1 yêu cầu/);
     for (const secret of [f.token, f.foreignToken]) assert(!waiting.body.includes(secret));
     const decide = (fields: Record<string, string>, csrf = f.csrf) => f.portal!.inject({ method: 'POST', url: '/actions/access-decide',
       headers: { ...headers, origin: 'https://operator.example', 'content-type': 'application/x-www-form-urlencoded' }, payload: new URLSearchParams({ csrf, ...fields }).toString() });
@@ -68,7 +68,7 @@ test('the portal shows the access page from the middleware and decides through i
     const approved = await decide({ subject: 'foreign', state: 'approved' });
     assert.equal(approved.statusCode, 302); assert.equal(approved.headers.location, '/access#waiting');
     const after = await f.portal!.inject({ url: '/access', headers });
-    assert.match(after.body, /None waiting/); assert.match(after.body, /Revoke/);
+    assert.match(after.body, /Không có yêu cầu đang chờ/); assert.match(after.body, /Thu hồi/);
     // That decision is what the middleware now reports for them.
     const theirs = await fetch(new URL('/admin/access', f.apiOrigin), { headers: { authorization: 'Bearer ' + f.foreignToken } });
     assert.equal(((await theirs.json()) as any).access.state, 'approved');
@@ -96,8 +96,8 @@ test('the super admin sees each new shop\'s details and rejects only with a reas
   const html = page({ subject: 'auth0|boss', self: row('auth0|boss', 'super_admin', 'approved'), operators: [row('auth0|boss', 'super_admin', 'approved'), shopRow('pending')],
     history: [{ subject: 'auth0|old', state: 'rejected', role: 'operator', actor: 'abc12345', changedAt: '2026-11-15T08:00:00.000Z', reason: 'Not a real shop' }] });
   assert.match(html, /<strong>Saigon Street Style<\/strong><br><span class="muted">Lan Nguyen<\/span><br><span class="muted">0901 234 567<\/span>/);
-  assert.match(html, /value="rejected"><input name="reason" required maxlength="300" aria-label="Reason for rejecting Saigon Street Style"/);
-  assert.match(html, /Rejected[\s\S]*?Not a real shop/);
+  assert.match(html, /value="rejected"><input name="reason" required maxlength="300" aria-label="Lý do từ chối Saigon Street Style"/);
+  assert.match(html, /Đã từ chối[\s\S]*?Not a real shop/);
 });
 
 test('registration through the portal: the super admin rejects with a reason, the shop sends it again, then it is approved', { timeout: 180000 }, async () => {
@@ -112,13 +112,13 @@ test('registration through the portal: the super admin rejects with a reason, th
     assert.equal((await register({ ...shop, phone: 'call me' })).status, 400);
     assert.equal((await register(shop)).status, 200);
     const waiting = await f.portal!.inject({ url: '/access', headers });
-    assert.match(waiting.body, /Saigon Street Style/); assert.match(waiting.body, /1 request/);
+    assert.match(waiting.body, /Saigon Street Style/); assert.match(waiting.body, /1 yêu cầu/);
     const decide = (fields: Record<string, string>) => f.portal!.inject({ method: 'POST', url: '/actions/access-decide',
       headers: { ...headers, origin: 'https://operator.example', 'content-type': 'application/x-www-form-urlencoded' }, payload: new URLSearchParams({ csrf: f.csrf, ...fields }).toString() });
     // A rejection without a reason goes back to the list and says why.
     const bare = await decide({ subject: 'foreign', state: 'rejected' });
     assert.equal(bare.headers.location, '/access?error=reason_required#waiting');
-    assert.match((await f.portal!.inject({ url: '/access?error=reason_required', headers })).body, /Write a reason/);
+    assert.match((await f.portal!.inject({ url: '/access?error=reason_required', headers })).body, /Ghi lý do/);
     assert.equal((await decide({ subject: 'foreign', state: 'rejected', reason: 'Phone number does not answer' })).headers.location, '/access#waiting');
     assert.deepEqual({ state: (await mine()).state, reason: (await mine()).reason }, { state: 'rejected', reason: 'Phone number does not answer' });
     // Fixed and sent again: back in the queue, the old reason gone.

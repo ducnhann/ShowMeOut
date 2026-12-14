@@ -3,7 +3,7 @@ import type {ChannelsPageData} from './channels-view.ts';
 import Fastify,{type FastifyReply,type FastifyRequest} from 'fastify';
 import {OwnReadinessSchema,ReadinessIssuesSchema,ReviewSetSchema,ShopReadinessSchema} from '../api/readiness.ts';
 import {AgentPreviewSchema,type ReadinessData} from './readiness-view.ts';
-import {vi} from './i18n/vi.ts';
+import {languages,themes,withPreferences,messages,ui} from './i18n/preferences.ts';
 import type {AccessPageData} from './access-view.ts';
 import {RegistrationFormSchema,registrationFields,ShopCodeSchema} from '../../packages/contracts/shop-profile.ts';
 import path from 'node:path';
@@ -66,6 +66,22 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       .header('content-security-policy',"default-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
       .header('strict-transport-security','max-age=31536000');
     if(request.headers.host!==origin.host||request.headers.origin&&request.headers.origin!==origin.origin||request.method==='POST'&&request.headers.origin!==origin.origin)throw new AppError('origin_denied',403);
+  });
+  app.addHook('onRequest',(request,_reply,done)=>withPreferences(request.headers.cookie,done));
+  const returnTo=z.enum(['/','/access','/catalog','/imports','/orders','/channels','/checkout','/policies','/readiness','/terms','/signed-out',
+    '/platform','/platform/orders','/platform/catalog','/platform/health','/platform/channels','/platform/audit']);
+  const next=z.string().refine(value=>safeNext(value)===value).optional();
+  const preference=z.union([
+    z.strictObject({csrf:z.string(),returnTo,next,language:z.enum(languages)}),
+    z.strictObject({csrf:z.string(),returnTo,next,theme:z.enum(themes)})
+  ]);
+  app.post('/preferences',async(request,reply)=>{
+    const form=preference.parse(request.body);
+    if(clientSession(journal,request,'operator')||!['/signed-out','/terms'].includes(form.returnTo))
+      requireClientSession(journal,request,form.csrf,'operator');
+    const destination=form.returnTo==='/signed-out'&&form.next?'/signed-out?next='+encodeURIComponent(form.next):form.returnTo;
+    const setting='language' in form?'language='+form.language:'theme='+form.theme;
+    return reply.header('set-cookie','__Host-portal-'+setting+'; Max-Age=31536000; Path=/; Secure; HttpOnly; SameSite=Lax').redirect(destination,303);
   });
   (options.registerLogin??registerClientLogin)(app,journal,{...options.login,origin:origin.origin,scopes:['catalog:read','catalog:write'],returnPath:'/catalog',namespace:'operator'});
   const remote=options.remote??((endpoint,token,method,body,maxBytes=262144)=>requestUcpJson(endpoint.href,method,{authorization:`Bearer ${token}`},body,maxBytes));
@@ -240,7 +256,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const session=clientSession(journal,request,'operator');
     if(!session)return reply.redirect('/signed-out');
     const {rows}=FileRowsSchema.parse(await call(session.accessToken,'/admin/catalog-source/removals','GET',undefined,8*1024*1024));
-    return reply.type('text/csv; charset=utf-8').header('content-disposition','attachment; filename="showmeout-bi-go.csv"').send(toCsv([['Mã phân loại bị gỡ'],...rows.map(id=>[String(id)])]));
+    return reply.type('text/csv; charset=utf-8').header('content-disposition','attachment; filename="showmeout-bi-go.csv"').send(toCsv([[ui().removedIds],...rows.map(id=>[String(id)])]));
   });
   // Asking for a preview changes nothing, so the answer is the page itself.
   const readinessPage=async(request:FastifyRequest,reply:FastifyReply)=>{
@@ -268,15 +284,16 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     if(!session)return reply.redirect('/signed-out');
     const {rows}=ReadinessIssuesSchema.parse(await call(session.accessToken,'/admin/readiness/issues','GET',undefined,8*1024*1024));
     return reply.type('text/csv; charset=utf-8').header('content-disposition','attachment; filename="showmeout-can-sua.csv"')
-      .send(toCsv([vi.readiness.csvHeader,...rows.map(r=>[r.id,r.title,r.score,r.issues.map(code=>vi.readiness.issues[code]).join('; ')])]));
+      .send(toCsv([messages().readiness.csvHeader,...rows.map(r=>[r.id,r.title,r.score,r.issues.map(code=>messages().readiness.issues[code]).join('; ')])]));
   });
   app.get('/imports/:id/quarantine.csv',async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
     if(!session)return reply.redirect('/signed-out');
     const {id}=z.object({id:z.uuid()}).parse(request.params);
+    const fields=fieldNames(),errors=fileErrors();
     const {rows}=RunErrorsSchema.parse(await call(session.accessToken,`/admin/sync-runs/${id}/quarantine`,'GET',undefined,4*1024*1024));
     return reply.type('text/csv; charset=utf-8').header('content-disposition','attachment; filename="showmeout-loi-dong-bo.csv"')
-      .send(toCsv([['Mã phân loại','Dòng','Cột','Lỗi'],...rows.map(r=>[r.id,r.row,fieldNames[r.field as FileField]??r.field,fileErrors[r.code]??r.code])]));
+      .send(toCsv([[messages().readiness.csvHeader[0],ui().row,ui().column,ui().error],...rows.map(r=>[r.id,r.row,fields[r.field as FileField]??r.field,errors[r.code]??r.code])]));
   });
   // Complete lists behind the preview, read page by page. A preview made meanwhile would mix two lists, so it stops instead.
   app.get('/catalog/file/:id/:list',async(request,reply)=>{
@@ -285,7 +302,8 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const {id,list}=z.object({id:z.uuid(),list:z.enum(['errors.csv','removals.csv']).transform(name=>name.slice(0,-4))}).parse(request.params);
     // 10,000 rows with an error in every column, or 10,000 of the longest IDs.
     const {rows}=FileRowsSchema.parse(await call(session.accessToken,`/admin/catalog-file/${id}/rows?list=${list}`,'GET',undefined,8*1024*1024));
-    const csv=toCsv(list==='errors'?[['Dòng','Cột','Lỗi'],...rows.map(r=>typeof r==='string'?[r]:[r.row,fieldNames[r.field as FileField]??'',fileErrors[r.code]??r.code])]:[['Mã phân loại bị gỡ'],...rows.map(r=>[String(r)])]);
+    const fields=fieldNames(),errors=fileErrors();
+    const csv=toCsv(list==='errors'?[[ui().row,ui().column,ui().error],...rows.map(r=>typeof r==='string'?[r]:[r.row,fields[r.field as FileField]??'',errors[r.code]??r.code])]:[[ui().removedIds],...rows.map(r=>[String(r)])]);
     return reply.type('text/csv; charset=utf-8').header('content-disposition',`attachment; filename="showmeout-${list==='errors'?'loi':'bi-go'}.csv"`).send(csv);
   });
   // The session is checked before the body is read. The form token is inside the body.

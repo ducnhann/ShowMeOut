@@ -42,15 +42,15 @@ test('an ended session goes to sign-in and comes back to the same page or form s
     // Never signed in (or signed out on purpose): the signed-out page, whose Sign in returns to where the operator was going.
     assert.equal((await app.inject({ url: '/orders', headers })).headers.location, '/signed-out');
     const out = (await app.inject({ url: '/signed-out?next=%2Forders', headers })).body;
-    assert.match(out, /href="\/login\?next=%2Forders">Sign in/);
-    assert.match((await app.inject({ url: '/signed-out?next=%2F%2Fevil.example', headers })).body, /href="\/login">Sign in/);
+    assert.match(out, /href="\/login\?next=%2Forders">Đăng nhập/);
+    assert.match((await app.inject({ url: '/signed-out?next=%2F%2Fevil.example', headers })).body, /href="\/login">Đăng nhập/);
     // A cookie whose session ran out: straight to sign-in, then back to the same page.
     assert.equal((await app.inject({ url: '/orders', headers: { ...headers, cookie: stale } })).headers.location, '/login?next=%2Forders');
     // A form sent after the session ran out returns to its step of Catalog connection, not to an error page.
     for (const [action, next] of [['preview', '/catalog'], ['approve', '/catalog#preview'], ['import', '/catalog#approval'], ['channels', '/channels#channel-settings']]) {
       const sent = await post(action!, stale);
       assert.equal(sent.statusCode, 303, action); assert.equal(sent.headers.location, '/login?next=' + encodeURIComponent(next!));
-      assert.doesNotMatch(sent.body, /Request could not finish/);
+      assert.doesNotMatch(sent.body, /Không hoàn tất được yêu cầu/);
     }
   } finally { await app.close(); }
 });
@@ -135,4 +135,63 @@ test('a registration keeps what was typed when the middleware cannot be reached'
     assert.equal(sent.statusCode, 400); assert.match(sent.body, /value="Saigon Street Style"/); assert.match(sent.body, /Hãy thử lại sau ít phút/);
     assert.doesNotMatch(sent.body, /ECONNREFUSED/);
   } finally { await app.close(); }
+});
+
+test('language packs have identical keys and placeholders',async()=>{
+  const {vi}=await import('../apps/retailer-portal/i18n/vi.ts');
+  const {en}=await import('../apps/retailer-portal/i18n/en.ts');
+  function shape(data:unknown):unknown{
+    if(typeof data==='string')return data.match(/\{\w+\}/g)?.sort()??[];
+    if(Array.isArray(data))return data.map(shape);
+    assert(data&&typeof data==='object');
+    return Object.fromEntries(Object.entries(data).map(([key,value])=>[key,shape(value)]));
+  }
+  assert.deepEqual(shape(en),shape(vi));
+});
+
+test('Portal preferences are isolated, allowlisted, script-free and protected on signed-in pages',async t=>{
+  const {app,signIn}=await portal(()=>undefined);
+  t.after(()=>app.close());
+  const host='operator.example',origin='https://'+host;
+  const read=async(cookie='',url='/signed-out')=>(await app.inject({url,headers:{host,cookie}})).body;
+  const change=(values:Record<string,string>,cookie='',from=origin)=>app.inject({method:'POST',url:'/preferences',
+    headers:{host,origin:from,cookie,'content-type':'application/x-www-form-urlencoded'},
+    payload:new URLSearchParams({csrf:'',returnTo:'/signed-out',...values}).toString()});
+  const initial=await read('__Host-portal-theme=invalid; __Host-portal-language=fr');
+  assert.match(initial,/<html lang="vi">/);
+  assert.match(initial,/Bạn đã đăng xuất/);
+  assert.match(initial,/color-scheme:light dark;/);
+  assert.doesNotMatch(initial,/<script/i);
+  assert.match(initial,/popovertarget="display-options"/);
+  assert.match(initial,/<div id="display-options" popover>/);
+  assert.match(initial,/name="language" value="vi"[^>]*aria-pressed="true">VI<\/button>/);
+  assert.match(initial,/name="theme" value="auto"[^>]*aria-pressed="true"><svg/);
+  const back=await change({language:'en',next:'/orders'});
+  assert.equal(back.headers.location,'/signed-out?next=%2Forders');
+  assert.equal((await change({language:'en',next:'//evil.example'})).statusCode,400);
+  const changed=await change({language:'en'});
+  assert.equal(changed.statusCode,303);
+  assert.equal(changed.headers.location,'/signed-out');
+  const cookie=String(changed.headers['set-cookie']);
+  assert.match(cookie,/^__Host-portal-language=en; Max-Age=31536000; Path=\/; Secure; HttpOnly; SameSite=Lax$/);
+  const dark=await change({theme:'dark'},cookie.split(';')[0]);
+  const both=cookie.split(';')[0]+'; '+String(dark.headers['set-cookie']).split(';')[0];
+  const [english,vietnamese]=await Promise.all([read(both),read()]);
+  assert.match(english,/<html lang="en">/);
+  assert.match(english,/You are signed out/);
+  assert.match(english,/color-scheme:dark;/);
+  assert.match(vietnamese,/Bạn đã đăng xuất/);
+  for(const bad of [{theme:'red'},{language:'fr'},{language:'vi',theme:'light'},{theme:'light',returnTo:'//evil.example'}] as Record<string,string>[]){
+    assert.equal((await change(bad)).statusCode,400);
+  }
+  assert.equal((await change({theme:'dark'},'','https://evil.example')).statusCode,403);
+  const session=await signIn();
+  assert.equal((await change({theme:'light',returnTo:'/catalog'},session)).statusCode,403);
+  const light=await change({theme:'light',returnTo:'/catalog',csrf:'csrf-fixture'},session);
+  assert.equal(light.headers.location,'/catalog');
+  const saved=String(light.headers['set-cookie']).split(';')[0];
+  const catalog=await read(session+'; '+saved+'; __Host-portal-language=en','/catalog');
+  assert.match(catalog,/color-scheme:light;/);
+  assert.match(catalog,/Catalog connection/);
+  assert.match(catalog,/secret_catalog_column/);
 });

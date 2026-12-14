@@ -76,6 +76,6 @@ test('Catalog moderation lists a shop product waiting for review with Approve an
   const { moderationView } = await import('../apps/retailer-portal/platform-view.ts');
   const html = moderationView({ query: { state: 'pending_review' }, products: { truncated: false, products: [{ productId: 'p1@shop-a', title: 'Cargo pants', category: 'bottoms',
     sourceCategory: null, sellers: ['Shop A'], offers: 2, state: 'pending_review', reason: 'New product from Shop A: waiting for review', changedAt: '2026-11-22T00:00:00.000Z' }] } }, '<input type="hidden" name="csrf" value="x">');
-  assert.match(html, /Waiting for review/); assert.match(html, /<option value="pending_review" selected>/);
-  assert.match(html, /value="visible" class="primary">Approve<\/button><button name="state" value="removed" class="danger">Reject/);
+  assert.match(html, /Chờ xét duyệt/); assert.match(html, /<option value="pending_review" selected>/);
+  assert.match(html, /value="visible" class="primary">Duyệt<\/button><button name="state" value="removed" class="danger">Từ chối/);
 });

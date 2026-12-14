@@ -93,11 +93,11 @@ test('operator portal saves only retailer policy over fixed authenticated HTTP w
   const f=await portalFixture('https://operator.example','https://retailer.example');
   try{
     const headers={host:'operator.example'},signed=await f.portal!.inject({url:'/login',headers}),session=String(signed.headers['set-cookie']).split(';')[0]!;
-    const page=await f.portal!.inject({url:'/checkout',headers:{...headers,cookie:session}});assert.equal(page.statusCode,200);assert(page.body.includes('Save checkout requirements'));
+    const page=await f.portal!.inject({url:'/checkout',headers:{...headers,cookie:session}});assert.equal(page.statusCode,200);assert(page.body.includes('Lưu yêu cầu thanh toán'));
     const save=(csrf=f.csrf,expectedRevision='1',extras:Record<string,string>={})=>f.portal!.inject({method:'POST',url:'/actions/checkout-policy',headers:{...headers,cookie:session,origin:'https://operator.example','content-type':'application/x-www-form-urlencoded'},payload:new URLSearchParams({csrf,expectedRevision,mode:'guest_allowed',...defaultCheckoutPolicy.fields,email:'required',deliveryNote:'optional',...extras}).toString()});
     assert.equal((await save('forged')).statusCode,403);assert.equal((await save(f.csrf,'1',{source:'https://evil.example'})).statusCode,400);
     assert.equal((await save()).statusCode,302);assert.equal((await save()).statusCode,409);
-    const after=await f.portal!.inject({url:'/checkout',headers:{...headers,cookie:session}});assert(after.body.includes('Revision 2'));
+    const after=await f.portal!.inject({url:'/checkout',headers:{...headers,cookie:session}});assert(after.body.includes('Phiên bản 2'));
     const remote=retailerJourney(f.checkoutOrigin!,f.checkoutProof),policy=await(await remote.call('/commerce/checkout-policy')).json() as any;assert.equal(policy.fields.email,'required');assert.equal(policy.revision,2);
     const addr=f.api!.server.address();assert(addr&&typeof addr!=='string');const apiOrigin='http://127.0.0.1:'+addr.port;
     for(const proof of [f.foreignToken,f.readToken]){

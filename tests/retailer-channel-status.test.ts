@@ -1,8 +1,9 @@
+import {withPreferences} from '../apps/retailer-portal/i18n/preferences.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {channelStatus,type ChannelReadiness} from '../apps/retailer-portal/channel-status.ts';
-import {channelsView} from '../apps/retailer-portal/channels-view.ts';
+import {channelStatus as renderChannelStatus,type ChannelReadiness} from '../apps/retailer-portal/channel-status.ts';
+import {channelsView as renderChannelsView} from '../apps/retailer-portal/channels-view.ts';
 import {portalFixture} from './fixtures/retailer-portal.ts';
 import {activate,approveMapping} from '../apps/api/catalog.ts';
 import {defaultMapping} from '../packages/contracts/catalog.ts';
@@ -48,7 +49,7 @@ test('history route is read-scoped, operator-bound and shows only a hash prefix;
     const get=(token:string)=>fetch(f.apiOrigin+'/admin/channels/history',{headers:{authorization:'Bearer '+token}});
     assert.deepEqual(await (await get(f.readToken)).json(),{history:[]});assert.equal((await get(f.foreignToken)).status,403);
     assert.equal((await fetch(f.apiOrigin+'/admin/channels/history?limit=500',{headers:{authorization:'Bearer '+f.token}})).status,400);
-    const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!;
+    const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!+'; __Host-portal-language=en';
     const page=async()=>{const response=await f.portal!.inject({url:'/channels',headers:{host:'operator.example',cookie}});assert.equal(response.statusCode,200,response.body);return response.body;};
     let html=await page();
     assert.match(html,/data-channel-status="claude">Not ready</);assert.match(html,/No catalog has been accepted yet/);assert.match(html,/No channel changes have been saved yet/);
@@ -63,3 +64,7 @@ test('history route is read-scoped, operator-bound and shows only a hash prefix;
     assert(html.includes(actor));assert(!html.includes(createHash('sha256').update('status-operator').digest('hex')));assert(!html.includes('status-operator'));
   }finally{await f.close();}
 });
+
+function channelsView(...args:Parameters<typeof renderChannelsView>){return withPreferences('__Host-portal-language=en',()=>renderChannelsView(...args))}
+
+function channelStatus(...args:Parameters<typeof renderChannelStatus>){return withPreferences('__Host-portal-language=en',()=>renderChannelStatus(...args))}

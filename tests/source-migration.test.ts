@@ -237,7 +237,7 @@ test('the Portal leads from a new adapter to the comparison and the confirmation
   assert.match(await portal.page('/catalog'),/Đổi sang adapter khác[\s\S]*Đổi sang đường dẫn file/);
   assert.equal(await to('adapter-connect',{origin:'https://new.example',token:'fresh-secret'}),'/catalog#adapter');
   let page=await portal.page('/catalog');
-  assert.match(page,/New catalog source, not in use yet/);assert.match(page,/so sánh với catalog hiện tại/);
+  assert.match(page,/Nguồn sản phẩm mới, chưa sử dụng/);assert.match(page,/so sánh với catalog hiện tại/);
   const {sourceId,mappingId}=await f.prepare();
   const field=(name:string)=>new RegExp(`name="${name}" value="([^"]+)"`).exec(page)![1]!;
   assert.equal(await to('switch-compare',{mappingId:randomUUID()}),'/catalog?switch=mapping_not_found#switch');

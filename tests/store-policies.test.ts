@@ -85,7 +85,7 @@ test('admin store policies need a bound operator with read or write scope and re
     const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!;
     const page=await f.portal!.inject({url:'/policies',headers:{host:'operator.example',cookie}});
     assert.equal(page.statusCode,200);assert.match(page.body,/Chưa thiết lập nơi lưu chính sách/);assert(!page.body.includes('Lưu chính sách'));
-    assert.match(page.body,/<a href="\/policies" aria-current="page">Store policies<\/a>/);
+    assert.match(page.body,/<a href="\/policies" aria-current="page">Chính sách cửa hàng<\/a>/);
   }finally{await f.close();}
 });
 
