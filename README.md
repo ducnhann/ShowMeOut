@@ -38,6 +38,10 @@ With Node 22.14–24, pnpm 11, installed dependencies and the [configured HTTPS 
 
 The agent listens on 3200 before the API validates the public UCP profile. The live stack starts PostgreSQL, the retailer (3101 with commerce), API (3100), worker and configured Portal (3201). Press Ctrl+C once and wait for shutdown before switching modes. Saved data survives restarts. The individual `dev:live` and `dev:ucp-client` commands remain available.
 
+For the built-in feed with `APP_ENVIRONMENT=demo` and `UCP_COMMERCE_DEMO=enabled`, both `pnpm dev:full` and `pnpm dev` import the sample catalog and enable Web Agent at each start. This setting applies to all visible offers in the tenant. Claude, dedicated feeds and empty onboarding tenants retain their settings. Wait for `[catalog] Web Agent search verified` and the final ready message. The launcher reads categories and searches via public UCP. Subsequent `/ready` requests check the channel and fresh visible sample offers locally. Chat also needs `GEMINI_API_KEY` and `GEMINI_MODEL`. Startup makes no Gemini call.
+
+To [demo a shop alongside the sample catalog](docs/DEMO_SCRIPT.md), connect the shop through the Portal while this stack runs. Keep the shared feed unchanged.
+
 Tunnel mode needs ngrok v3, commerce and Portal credentials. Use only demo data. It publishes the four services on the HTTPS origins in `.env` and stops only its own agents. Set `NGROK_CONFIG_DIR` to the directory containing `mcp-domain.yml`, `retailer-tunnel.yml`, `demo-ucp-client.yml` and `retailer-portal.yml`. On Windows the default is `%LOCALAPPDATA%\Packages\ngrok.ngrok_1g87z0zv29zzc\LocalCache\Local\ngrok`. If those domains are already online locally, use `pnpm dev`.
 
 ## Account-free local demo

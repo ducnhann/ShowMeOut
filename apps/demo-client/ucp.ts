@@ -69,3 +69,13 @@ export async function categoriesCall(config: { businessProfileUrl: string; platf
   if (response.status !== 200) throw new Error(`categories_failed:${response.status}`);
   return CatalogCategoriesSchema.parse(response.body);
 }
+
+// Only translate known catalog notices. Never render free-form service text in the page.
+export function catalogUnavailable(response: Record<string, unknown>) {
+  if (!Array.isArray(response.products) || response.products.length || !Array.isArray(response.messages)) return;
+  for (const message of response.messages) {
+    if (typeof message?.content !== 'string') continue;
+    if (message.content.startsWith('channel_disabled:')) return 'I can’t access the catalog right now. Please try again later.';
+    if (message.content.startsWith('catalog_snapshot_stale:')) return 'Current prices are unavailable. Please try again in a few minutes.';
+  }
+}

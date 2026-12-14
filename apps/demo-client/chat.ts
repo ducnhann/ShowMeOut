@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import type { Content, ModelReply } from './agent.ts';
-import { validateCatalogResponse } from './ucp.ts';
-import { catalogCall, categoriesCall, type ClientTransport } from './ucp.ts';
+import { validateCatalogResponse, catalogUnavailable, catalogCall, categoriesCall, type ClientTransport } from './ucp.ts';
 import type { FastifyInstance } from 'fastify';
 import type { CommerceJournal } from './journal.ts';
 import { requireGuestClientSession } from './guest.ts';
@@ -27,7 +26,7 @@ export const searchLabel = (text: string, categories?: readonly string[]) => cat
 // What the model is told when this client will not make a read it asked for. The read does not happen either way; the difference
 // is that the model can answer the shopper from the refusal instead of the turn ending in an error.
 export const REFUSALS = {
-  searched_and_found_nothing: 'This shop returned no products for the previous search, so no further search is possible in this turn. Tell the shopper this shop does not carry it, and suggest another kind of product or the Category button.',
+  searched_and_found_nothing: 'No products matched the previous search, so no further search is possible in this turn. Describe only the filters that were used. Never judge the shopper’s budget.',
   read_limit_reached: 'No more catalog reads are possible in this turn. Answer the shopper from what has already been read.',
   categories_not_listed: 'Categories must be names list_categories returned in this turn. Call list_categories first and choose among what it lists; never turn the shopper\'s own words into a category. Or search with words in query instead.',
   unknown_product: 'That product id is not in the results of this conversation, so it was not read. Answer from the products already returned, or search again for the product by name.',
@@ -81,6 +80,8 @@ function modelProduct(product: UcpProduct) {
     inStock: variants.some(variant => variant.availability?.available !== false) };
 }
 export function modelView(response: Record<string, unknown>): Record<string, unknown> {
+  const unavailable = catalogUnavailable(response);
+  if (unavailable) return { unavailable };
   const { ucp: _ucp, products, product, ...rest } = response;
   const view: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(rest)) if (key === 'messages') view[key] = value;
@@ -144,7 +145,7 @@ export async function runShoppingTurn(prompt: string, history: Content[],
   }
   contents.push({ role: 'user', parts: [{ text: pageCategories ? prompt + '\n\n(The shopper limited the page to these categories: ' + pageCategories.join(', ') + '. Searches are filtered to them.)' : prompt }] });
   const results: AgentTurnResult['results'] = [];
-  let calls = 0; let searchStopped = false;
+  let calls = 0; let searchStopped: string | undefined;
   for (let turn = 0; turn < 5; turn++) {
     const raw = await model(structuredClone(contents), requireRead && calls === 0);
     if (JSON.stringify(raw)?.length > 1_000_000) throw new Error('gemini_response_too_large');
@@ -156,6 +157,11 @@ export async function runShoppingTurn(prompt: string, history: Content[],
       const answer = content.parts.filter(part => part.thought !== true).map(part => part.text ?? '').join('').trim();
       if (requireRead && (!answer || !calls)) throw new Error('agent_did_not_answer_from_ucp');
       // A reply with no words at all (the model stopped on a limit) still ends the turn honestly; the cards it read stay on the page.
+      if (!answer && searchStopped && results.every(row => {
+        const products = (row.response as Record<string, unknown>).products;
+        return Array.isArray(products) && !products.length;
+      })) return { answer: searchStopped === REFUSALS.searched_and_found_nothing
+        ? 'No products matched your search. You can try different filters.' : searchStopped, calls, results };
       if (!answer) return { answer: calls ? 'Those are the products the shop returned. Ask again for anything you want narrowed down.'
         : 'I did not get an answer together for that. Ask again in a few words, or browse with the Category button.', calls, results };
       if (/<\/?[a-z][^>]*>/i.test(answer)) throw new Error('agent_html_not_allowed');
@@ -191,7 +197,7 @@ export async function runShoppingTurn(prompt: string, history: Content[],
       if (!path) throw new Error('unknown_agent_tool');
       // A read this client will not make is refused to the model, not thrown: it reads the refusal and answers the shopper
       // instead of the whole turn failing. The read itself still does not happen.
-      if (path === 'search' && searchStopped) { responses.push(refusal(call, REFUSALS.searched_and_found_nothing)); continue; }
+      if (path === 'search' && searchStopped) { responses.push(refusal(call, searchStopped)); continue; }
       if (path === 'search') {
         const requestedCategories = searchArgs.parse(call.args).categories;
         if (requestedCategories?.some(name => !listed.has(name.trim().toLowerCase()))) { responses.push(refusal(call, REFUSALS.categories_not_listed)); continue; }
@@ -213,7 +219,7 @@ export async function runShoppingTurn(prompt: string, history: Content[],
         if ('id' in body && !products.some(product => product.id === body.id || product.variants?.some(variant => variant.id === body.id))) {
           responses.push(refusal(call, REFUSALS.unknown_product)); refused = true; break;
         }
-        if (path === 'search' && products.length === 0) searchStopped = true;
+        if (path === 'search' && products.length === 0) searchStopped = catalogUnavailable(response) ?? searchStopped ?? REFUSALS.searched_and_found_nothing;
         results.push({ query: 'query' in body ? searchLabel(body.query, body.filters?.categories) : body.id, response });
         batch.push(response); calls++;
       }
@@ -288,7 +294,7 @@ export function registerShoppingChat(app: FastifyInstance, journal: CommerceJour
       const conversationId = body.conversationId ?? journal.createConversation(session.owner);
       journal.appendChat(session.owner, { role: 'user', text: 'Show me everything ' + label + '.' }, conversationId);
       journal.appendChat(session.owner, { role: 'model', text: products.length ? 'Showing ' + products.length + (products.length === 1 ? ' product ' : ' products ') + label + '. Open a card for sizes, colours and shops.'
-        : 'This shop has nothing ' + label + ' right now.', results: [{ query: label, response }] }, conversationId);
+        : catalogUnavailable(response) ?? 'No products matched ' + label + '.', results: [{ query: label, response }] }, conversationId);
       return { count: products.length, conversationId };
     } catch {
       return reply.code(502).send({ error: 'The catalog could not be read. Your shopping state is unchanged.' });

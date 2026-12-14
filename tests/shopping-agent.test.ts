@@ -147,7 +147,7 @@ test('empty hat search blocks later cap/synonym search and repeated query; the m
   assert.equal((await runShoppingTurn('Try caps', [], script(search({ query: 'cap' }), text()), async () => found)).calls, 1);
 });
 
-test('the refusal after an empty search reaches the model, so it can say the shop does not have it', async () => {
+test('the refusal after an empty search reaches the model, without ruling out products outside the filters', async () => {
   let seen: any;
   await runShoppingTurn('Hat', [], async contents => {
     const last = contents.at(-1)!.parts[0]!.functionResponse as any;
@@ -157,6 +157,29 @@ test('the refusal after an empty search reaches the model, so it can say the sho
   }, async () => empty);
   assert.equal(seen.refused, true);
   assert.match(seen.note, /no further search is possible in this turn/);
+  assert.doesNotMatch(seen.note, /does not carry/);
+});
+
+test('a silent model after a filtered search gets a factual fallback', async () => {
+  const result = await runShoppingTurn('Shoes under 500k', [], script(search({ query: 'shoes under 500k' }), text('')), async () => empty);
+  assert.match(result.answer, /No products matched/);
+  assert.doesNotMatch(result.answer, /budget|too low|does not carry/i);
+});
+
+test('a blocked catalog or expired price stays unavailable on a repeated search', async () => {
+  for (const [code, expected] of [['channel_disabled', /access the catalog/], ['catalog_snapshot_stale', /prices are unavailable/]] as const) {
+    let round = 0;
+    const turn = await runShoppingTurn('Shoes under 500k', [], async contents => {
+      if (++round === 1) return search({ query: 'shoes under 500k' });
+      const response = JSON.stringify(contents.at(-1));
+      assert.match(response, expected);
+      assert.doesNotMatch(response, /private diagnostic|No products matched/);
+      return round === 2 ? search({ query: 'shoes' }) : text('');
+    }, async () => ({ ...empty, messages: [{ type: 'info', content: code + ': private diagnostic' }] }));
+    assert.match(turn.answer, expected);
+    assert.equal(turn.calls, 1);
+    assert.equal(round, 3);
+  }
 });
 
 test('separate search invocation in the same model reply is blocked after empty', async () => {

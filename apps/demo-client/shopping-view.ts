@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { catalogUnavailable } from './ucp.ts';
 import type { AgentTurnResult } from './chat.ts';
 import type { ChatMessage } from './journal.ts';
 import { randomUUID } from 'node:crypto';
@@ -28,7 +29,7 @@ export function catalogGroups(results: AgentTurnResult['results']) {
   return results.map(row => {
     const response = row.response && typeof row.response === 'object' ? row.response as Record<string, unknown> : {};
     const values = Array.isArray(response.products) ? response.products : response.product ? [response.product] : [];
-    return { query: row.query, products: values.flatMap(value => {
+    return { query: row.query, unavailable: catalogUnavailable(response), products: values.flatMap(value => {
       const parsed = productSchema.safeParse(value);
       if (!parsed.success) return [];
       const product = parsed.data;
@@ -146,7 +147,7 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
   const cards = groups.map(group => '<section class="query-group"><h3>' + escape(group.query) + '</h3><div class="product-rail" tabindex="0" role="region" aria-label="Products for ' + escape(group.query) + '">' +
     (group.products.map(product => { const first = product.variants[0]; return '<article class="product-card"><img src="' + escape(first?.image ?? '/assets/product-placeholder.svg') +
       '" loading="lazy" alt="' + (first?.photo ? 'Photograph of ' : 'Synthetic illustration of ') + escape(product.title) + '"><div><h4>' + escape(product.title) + '</h4>' +
-      quickAdd(product, disabled) + '<button class="detail-button" data-open="detail-' + escape(product.id) + '">Other sizes and sellers</button></div></article>'; }).join('') || '<p class="empty">No products returned. Send a new message to search again.</p>') + '</div></section>').join('');
+      quickAdd(product, disabled) + '<button class="detail-button" data-open="detail-' + escape(product.id) + '">Other sizes and sellers</button></div></article>'; }).join('') || '<p class="empty">' + escape(group.unavailable ?? 'No products returned. Send a new message to search again.') + '</p>') + '</div></section>').join('');
   const details = products.map(product => productDetail(product, disabled)).join('');
   const empty = !messages.length;
   const off = !available || !csrf ? ' disabled' : '';

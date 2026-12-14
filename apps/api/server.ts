@@ -97,6 +97,7 @@ export type ApiConfig = {
   storePolicies?:ReturnType<typeof retailerStorePolicies>;
   commerce?: { retailer: RetailerCommerce; buyerSubject?: string };
   ucpCommerce?: { retailer: RetailerCommerce; buyerSubject?: string; clients?: string[] };
+  webCatalogReady?: () => Promise<boolean>;
   requestLog?: (entry: RequestLogEntry) => void;
   // Minutes between deletions of idle guest shopping while the server runs (default 15; 0 turns the timer off).
   guestCleanupMinutes?: number;
@@ -226,7 +227,12 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   registerShopVisibility(app,pool,config.scope,shopOperator,config.storePolicies);
   registerOnboarding(app,pool,config.scope,shopOperator,r=>superAdminPrincipal(r).subject);
   app.get('/health', async () => ({ status: 'ok', release: 'catalog-slice', mcpAuth: 'none', commerce: config.commerce ? 'demo_enabled' : 'blocked', ucpCommerce: config.ucpCommerce ? 'demo_enabled' : 'blocked' }));
-  app.get('/ready', async () => { await pool.query('SELECT 1'); return { status: 'ready' }; });
+  app.get('/ready', async (_request, reply) => {
+    if (config.webCatalogReady) {
+      if (!await config.webCatalogReady()) return reply.code(503).send({ status: 'catalog_not_ready' });
+    } else await pool.query('SELECT 1');
+    return { status: 'ready' };
+  });
   const metadata = () => ({ resource: `${origin.origin}/admin`, authorization_servers: [config.issuer],
     scopes_supported: ['catalog:read','catalog:write'], bearer_methods_supported: ['header'] });
   app.get('/.well-known/oauth-protected-resource/admin', metadata);

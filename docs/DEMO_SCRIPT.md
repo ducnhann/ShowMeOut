@@ -1,8 +1,17 @@
 # Kịch bản demo ShowMeOut
 
-Hướng dẫn chạy demo từ đầu tới cuối, dùng **hai retailer**: một retailer đã hoạt động sẵn và một retailer mới tinh để diễn lại toàn bộ hành trình onboarding. Mỗi bước ghi rõ bấm gì, màn hình hiện gì và nói gì.
+## Demo nhanh trong một phiên
 
-Hai retailer **không chạy cùng lúc** (dùng chung cổng 3100/3101/3201 và chung tunnel), nên kịch bản đi theo thứ tự: retailer mới trước, retailer sẵn có sau.
+1. Với cấu hình [demo local](../README.md#one-terminal-development), chạy `pnpm dev:full` một lần. Nếu bốn tunnel đã chạy riêng thì dùng `pnpm dev`. Giữ nguồn mẫu mặc định, `APP_ENVIRONMENT=demo` và `UCP_COMMERCE_DEMO=enabled`. Cấu hình `GEMINI_API_KEY` và `GEMINI_MODEL` cho chat.
+2. Chờ dòng `[catalog] Web Agent search verified` và thông báo hệ thống sẵn sàng. Launcher tự bật Web Agent cho toàn tenant, đọc danh mục và tìm thử qua UCP. `/health` cho biết API đang chạy. `/ready` trả 200 sau khi kiểm tra thành công và còn sản phẩm mẫu hiển thị với dữ liệu còn hạn. Bước này không gọi Gemini.
+3. Mở Web Agent và hỏi “Show me running shoes”. Thử thêm “Running shoes under 500k” để minh họa tìm theo giá. Với dữ liệu mẫu hiện tại, câu sau không có kết quả.
+4. Giữ nguyên phiên. Dùng tài khoản shop mới đăng ký ở **Become a seller**, rồi dùng tài khoản super admin duyệt shop. Chọn mã shop riêng và giữ nguyên nguồn chung trong `.env`.
+5. Trong **Connect products**, chọn kết nối database qua adapter. Dùng adapter HTTPS đã cấu hình quyền chỉ đọc trên các view PostgreSQL dành cho demo. Nhập URL và token của adapter, kiểm tra kết nối, xem trước dữ liệu, duyệt mapping rồi chạy import. Không công khai cổng PostgreSQL.
+6. Super admin duyệt sản phẩm trong **Catalog moderation**. Shop hoàn tất các điều kiện trên màn hình kiểm tra và bật hiển thị. Quay lại Web Agent, tìm sản phẩm đặc trưng của shop, rồi tìm lại giày mẫu. Cả hai nguồn cùng hoạt động mà không cần khởi động lại.
+
+## Tùy chọn demo tenant trống
+
+Các phần 1 và 2 bên dưới dành cho trường hợp muốn chuyển giữa hai tenant độc lập dùng chung cổng. Chỉ kịch bản này mới cần dừng stack để chuyển tenant. `pnpm dev:tenant` giữ nguyên cấu hình kênh của tenant trống.
 
 ---
 
@@ -78,7 +87,7 @@ Trang **Catalog connection**: trạng thái `connected`, hiện số dòng dữ 
 
 ### 1.7 Bật kênh AI
 
-Trang **AI channels**: ban đầu cả hai kênh đều **Off**. Bật `Web agent / UCP` (và `Claude / MCP` nếu muốn demo Claude), bấm Save.
+Với tenant trống, quản trị viên có quyền cần cấu hình `web_agent` qua API quản trị `/admin/channels` trước khi thử mua hàng. Portal super admin đã bỏ trang AI channels.
 
 > **Nói gì**: "Trước khi bật, sản phẩm không hiện ra ở bất kỳ kênh AI nào. Retailer tự quyết định bán ở đâu."
 
@@ -108,7 +117,7 @@ Nhấn Ctrl+C một lần và chờ stack demo dừng. Dùng `pnpm dev` nếu tu
 pnpm dev:full
 ```
 
-Retailer này đã có catalog đầy đủ, kênh đã bật, có lịch sử đơn hàng.
+Retailer này có catalog mẫu và Web Agent đã bật. Lịch sử đơn hàng phụ thuộc dữ liệu đã lưu.
 
 Dùng phần này để cho thấy:
 
@@ -207,7 +216,7 @@ Ngày, commit, và từng bước đã chạy thật: đăng ký, kết nối, c
 | `already running on port 3100` | Stack kia còn chạy | Ctrl+C cửa sổ cũ, đợi vài giây |
 | Portal báo "Waiting for approval" | Tài khoản chưa được duyệt | Super admin vào Portal access bấm Approve |
 | Web agent báo "Chat is unavailable" | Thiếu `GEMINI_API_KEY`/`GEMINI_MODEL` | Kiểm tra `.env`; vẫn duyệt sản phẩm và mua được bằng nút |
-| Tìm kiếm không ra gì | Kênh `web_agent` đang tắt | Trang AI channels bật lên |
+| Tìm kiếm không ra gì | Bộ lọc quá hẹp hoặc catalog chưa sẵn sàng | Kiểm tra `/ready` trên demo có dữ liệu mẫu, rồi thử tìm chỉ với tên sản phẩm |
 | Muốn diễn lại từ đầu | Dữ liệu demo cũ còn đó | `pnpm dev:live:demo-tenant:reset` (chỉ xoá dữ liệu retailer demo) |
 
 ---

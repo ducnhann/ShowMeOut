@@ -16,6 +16,7 @@ import { defaultMapping, MappingSchema, ScopeSchema } from '../packages/contract
 import { marketplaceRetailerItems } from '../packages/contracts/retailer-fixture.ts';
 import { retailerPortal } from '../apps/retailer-portal/server.ts';
 import { fetchUcpProfile } from '../packages/contracts/ucp/remote.ts';
+import { demoCatalogAvailable, enableDemoWebAgent, isSeededDemo, probeDemoCatalog } from './demo-readiness.ts';
 import { startShopDatabases,seedShopSources } from './shop-databases.ts';
 
 export async function runLive(signal?: AbortSignal) {
@@ -72,6 +73,10 @@ export async function runLive(signal?: AbortSignal) {
   // LIVE_EMPTY_CATALOG=1 starts a retailer that has no catalog yet: no mapping is approved and nothing is imported until the operator
   // does it in the portal (source preview, mapping, import, channels). The retailer's own source still holds its products.
   const emptyCatalog = process.env.LIVE_EMPTY_CATALOG === '1';
+  const seededDemo = !!signal && isSeededDemo(process.env);
+  const businessProfileUrl = process.env.BUSINESS_PROFILE_URL?.trim();
+  if (seededDemo && businessProfileUrl !== new URL('/.well-known/ucp', PUBLIC_ORIGIN).href)
+    throw new Error('BUSINESS_PROFILE_URL must point to PUBLIC_ORIGIN/.well-known/ucp for the demo');
   const dataRoot = liveDataRoot(process.env.LIVE_DATA_DIR, { emptyCatalog });
   console.log(`Retailer tenant ${scope.tenant} (${scope.environment}); ${emptyCatalog ? 'catalog starts empty, import it from the portal' : 'catalog imported at start'}; data in ${fresh ? 'a disposable database' : dataRoot}.`);
   signal?.throwIfAborted();
@@ -117,7 +122,13 @@ export async function runLive(signal?: AbortSignal) {
       const mapping = kept ?? (emptyCatalog ? undefined : await approveMapping(pool, scope, mappingDefinition, 'local-live-bootstrap'));
       if (mapping) {
         // Older shop jobs may have been superseded by the new demo endpoints.
-        await runJob(await enqueueImport(pool, scope, mapping));
+        const imported = await runJob(await enqueueImport(pool, scope, mapping));
+        if (seededDemo) {
+          if (!imported?.accepted) throw new Error('Demo catalog import did not activate any variants');
+          signal.throwIfAborted();
+          await enableDemoWebAgent(pool, scope);
+          console.log(`[catalog] Imported ${imported.accepted} variants · ${imported.quarantined} quarantined`);
+        }
       }
       // An empty-catalog stack follows the operator: the refresh uses the newest approved mapping (none yet: nothing to refresh).
       const latestMapping = async () => emptyCatalog
@@ -126,10 +137,12 @@ export async function runLive(signal?: AbortSignal) {
       const authenticate = authenticator({ issuer: AUTH_ISSUER, audience: AUTH_AUDIENCE,
         clients: AUTH_CLIENT_IDS.split(',').map(value => value.trim()).filter(Boolean) });
       const commerceRetailer = anyCommerce ? retailerOperations(retailerOrigin, retailerToken, true, hostedOrigin!) : undefined;
+      let verified = false;
       api = apiServer(pool, { origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, scope, sourceKeys, operatorSubjects, superAdminSubjects, authenticate, ucp, catalogSource:source, shopSources: shops?.sources, guestShopping: anyCommerce,
         checkoutPolicy:retailerCheckoutPolicy(retailerOrigin,retailerToken,true),storePolicies:retailerStorePolicies(retailerOrigin,retailerToken,true),
         commerce: commerceEnabled ? { retailer: commerceRetailer! } : undefined,
         ucpCommerce: ucpCommerceEnabled ? { retailer: commerceRetailer!, clients: [] } : undefined,
+        webCatalogReady: seededDemo ? async () => verified && demoCatalogAvailable(pool, scope) : undefined,
         requestLog: entry => console.log(JSON.stringify(signal ? { service: 'api', ...entry } : entry)) });
       signal?.throwIfAborted();
       await api.listen({ host: '127.0.0.1', port: 3100 });
@@ -147,6 +160,15 @@ export async function runLive(signal?: AbortSignal) {
           console.warn(`Retailer portal not started (${error instanceof Error ? error.message : 'unknown'}); run pnpm dev:retailer-portal separately or pass --no-portal.`);
         }
       } else console.log('Retailer portal not started: set PORTAL_ORIGIN, PORTAL_CLIENT_ID and PORTAL_CLIENT_SECRET (or run pnpm dev:retailer-portal).');
+      if (seededDemo) {
+        signal.throwIfAborted();
+        if (!await demoCatalogAvailable(pool, scope)) throw new Error('No fresh, visible mock offers for Web Agent');
+        const total = await probeDemoCatalog({ businessProfileUrl: businessProfileUrl!, platformProfileUrl: ucp!.platformProfileUrl });
+        verified = true;
+        console.log(`[catalog] Web Agent search verified · ${total} visible products`);
+        if (!process.env.GEMINI_API_KEY?.trim() || !process.env.GEMINI_MODEL?.trim())
+          console.warn('[agent] Chat unavailable. Configure GEMINI_API_KEY and GEMINI_MODEL to enable chat.');
+      }
       refresh = setInterval(async () => {
         if (refreshing) return;
         refreshing = true;

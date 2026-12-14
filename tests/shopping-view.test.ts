@@ -493,3 +493,10 @@ test('the first screen is the question, the composer and a few examples; the car
   // A cart that could not be read is said on the page too, because the drawer is closed.
   assert.match(renderShoppingPage([],'csrf',false,true,{unavailable:true}),/<p class="notice" role="status">Your cart could not be loaded/);
 });
+
+test('unavailable searches show a retry message without raw service text', () => {
+  const response = { products: [], messages: [{ content: 'channel_disabled: internal details' }] };
+  const page = renderShoppingPage([{ role: 'model', text: 'Try later.', results: [{ query: 'shirt', response }] }], 'csrf', false, true);
+  assert.match(page, /access the catalog right now/);
+  assert.doesNotMatch(page, /No products returned|internal details/);
+});
