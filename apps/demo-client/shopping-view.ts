@@ -66,8 +66,10 @@ const money = (value?: z.infer<typeof price>) => value ? value.amount.toLocaleSt
 const failureSteps = { profile: 'UCP profile', shopping_session: 'Shopping session', active_cart: 'Active cart', checkout: 'Checkout state', shopping_state: 'Shopping state' } as const;
 const failureCategories = { http_error: 'returned an HTTP error', invalid_response: 'returned an invalid response', invalid_profile: 'could not be negotiated', request_failed: 'request failed' } as const;
 export type ConversationList = { conversations: { id: string; title: string }[]; selected?: string };
-const onboarding = '<section class="onboarding" aria-label="Welcome"><span class="speaker">SMO</span><div class="message-body"><p><strong>Welcome to ShowMeOut.</strong> I am your synthetic shopping assistant. Ask for a product or category, for example “a blue shirt”, “running shoes under 500.000 VND”, or “a gift for my mother”, and I will search the catalog and show product cards you can open.</p>' +
-  '<ul><li>Nothing is bought or paid here: Add to cart puts an offer in the retailer cart, and you confirm each order on the shop\'s own page.</li><li>As a guest, your conversations and cart last until you close the browser or stay inactive for ' + guestIdleMinutes() + ' minutes. Use New chat to start another one.</li></ul></div></section>';
+// The first screen: one question and the composer under it. Everything else about the demo is one line below the composer.
+const onboarding = '<div class="onboarding"><p class="welcome-mark"><span>SMO</span>Welcome to ShowMeOut</p><h1>What are you looking for today?</h1>' +
+  '<p>Describe it in your own words. I search the shops and show what they have.</p></div>';
+const suggestions = ['A blue shirt', 'Running shoes under 500,000 VND', 'A dress for a party', 'A gift for my mother'];
 // A chat link from an ended guest session: one short line and one button to start over, in the shop's own look.
 export function endedConversationPage() {
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chat ended · ShowMeOut</title><style>' +
@@ -81,10 +83,10 @@ export function endedConversationPage() {
 }
 
 export function renderShoppingPage(messages: ChatMessage[], csrf: string | undefined, pending: boolean, available: boolean, state?: ShoppingState, history?: ConversationList) {
-  const sidebar = '<aside id="sidebar" class="sidebar"><details id="sidebar-box" open><summary>Conversations</summary>' +
+  const sidebar = '<aside id="sidebar" class="sidebar"><a class="brand" href="/"><span>SMO</span>ShowMeOut</a><details id="sidebar-box" open><summary>Conversations</summary><div class="sidebar-body">' +
     (csrf ? '<form class="new-chat" method="post" action="/conversations"><input type="hidden" name="csrf" value="' + escape(csrf) + '"><button type="submit">+ New chat</button></form>' : '') +
     '<nav aria-label="Saved conversations">' + (history?.conversations.length ? '<ul>' + history.conversations.map(item => '<li><a href="/?c=' + escape(item.id) + '"' + (item.id === history.selected ? ' aria-current="page"' : '') + '>' + escape(item.title || 'New chat') + '</a></li>').join('') + '</ul>' : '<p class="muted">No saved conversations yet.</p>') +
-    '</nav></details></aside>';
+    '</nav><p class="muted guest-note">Chats and cart are cleared after ' + guestIdleMinutes() + ' minutes without activity.</p></div></details></aside>';
   const disabled = pending || state?.unavailable || !csrf;
   const revision = responseRevision(state?.cart ?? {});
   const failureInfo = state?.failure;
@@ -97,45 +99,70 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
   const items = (state?.cart?.body.line_items ?? []) as any[];
   const count = items.reduce((sum: number, line: any) => sum + Number(line.quantity ?? 0), 0);
   const shopCount = sellerGroups(items).length;
-  // The cart is one card: a header with the item count, one block per shop, totals and actions, then the checkouts waiting for
-  // confirmation (one per shop, each with its own retailer page).
-  const commerce = '<section id="shopping-state" class="cart-card" aria-labelledby="cart-title" data-csrf="' + escape(csrf) + '" data-revision="' + escape(revision) + '">' +
-    '<div class="cart-head"><span class="cart-icon" aria-hidden="true">' + bagIcon + '</span><div class="cart-heading"><h2 id="cart-title">Your retailer cart</h2><p>' +
-    (count ? count + (count === 1 ? ' item' : ' items') + (shopCount > 1 ? ' from ' + shopCount + ' shops' : '') : 'No items yet') +
-    '</p></div>' + policyButton() + '<a class="cart-refresh" href="/">Refresh status</a></div>' +
-    (state?.summary ? '<p class="cart-note" role="status">' + escape(state.summary) + '</p>' : '') +
-    (shopCount > 1 ? '<p class="cart-note">Your cart has items from ' + shopCount + ' shops. Check out one shop on its own (the other shops stay in the cart), or all shops at once with one confirmation page per shop.</p>' : '') +
-    (state?.unavailable && failureInfo?.step === 'shopping_session' && status === 401 ? '<p class="cart-alert" role="alert">Your guest shopping session ended after ' +
+  const waiting = checkouts.filter(checkout => checkout.body.status === 'requires_escalation').length;
+  const sessionEnded = state?.unavailable && failureInfo?.step === 'shopping_session' && status === 401;
+  const images = new Map(catalogGroups(messages.flatMap(message => message.results ?? [])).flatMap(group => group.products).flatMap(product => product.variants).map(variant => [variant.id, variant.image]));
+  // The cart button always opens the drawer, also when the cart is empty. Its badge is the number of items; a dot says that an
+  // order still waits for the shopper (or that the cart needs a look), because the drawer that explains it is closed.
+  const attention = waiting > 0 || pending || Boolean(state?.unavailable);
+  const cartButton = '<button type="button" id="cart-button" class="cart-button" aria-expanded="false" aria-controls="cart-drawer" aria-label="Cart, ' +
+    (count ? count + (count === 1 ? ' item' : ' items') : 'empty') + (waiting ? ', ' + waiting + (waiting === 1 ? ' order' : ' orders') + ' waiting for your confirmation' : attention ? ', needs attention' : '') + '">' + bagIcon +
+    '<span class="cart-word">Cart</span>' + (count ? '<span class="cart-badge">' + count + '</span>' : '') + (attention ? '<span class="cart-dot"></span>' : '') + '</button>';
+  // The drawer: a header with the item count, the checkouts waiting for confirmation (one per shop, each with its own retailer page),
+  // then one block per shop with its items, the total and the checkout button.
+  const commerce = '<aside id="cart-drawer" class="cart-drawer" aria-label="Cart"><section id="shopping-state" class="cart-card" aria-labelledby="cart-title" data-csrf="' + escape(csrf) + '" data-revision="' + escape(revision) + '">' +
+    '<div class="cart-head"><div class="cart-heading"><h2 id="cart-title" tabindex="-1">Your cart</h2>' +
+    (count ? '<p>' + count + (count === 1 ? ' item' : ' items') + (shopCount > 1 ? ' from ' + shopCount + ' shops' : '') + '</p>' : '') +
+    '</div><button type="button" class="icon-button" data-cart-close aria-label="Close cart">' + closeIcon + '</button></div><div class="cart-scroll">' +
+    (state?.summary && !routineSummary(state.summary, checkouts) ? '<p class="cart-note" role="status">' + escape(state.summary) + '</p>' : '') +
+    (sessionEnded ? '<p class="cart-alert" role="alert">Your guest shopping session ended after ' +
       guestIdleMinutes() + ' minutes without activity, so its cart was cleared. Refresh the page to start a new session.</p>' :
       state?.unavailable ? '<p class="cart-alert" role="alert">Current shopping state is unavailable. Changes are disabled. Refresh to review confirmed state.' +
       (failure ? ' ' + escape(failure + failureStatus) + '.' : '') + '</p>' : '') +
-    (state?.cart && items.length ? shoppingResource(state.cart, 'cart', disabled) :
-      '<div class="cart-empty"><p><strong>Your cart is empty.</strong></p><p>Open a product card and press Add to cart on the offer you want.</p></div>') +
-    // After "Check out only <shop>", the page shows that shop's checkout alone (see the script): its page, or back to the cart or the shop.
+    // After "Check out only <shop>", the drawer shows that shop's checkout alone (see the script): its page, or back to the cart or the shop.
     '<div class="focus-bar" hidden><p class="focus-note"></p><div class="commerce-buttons"><button type="button" class="secondary" data-focus-cart>Back to cart</button><button type="button" class="link" data-focus-shop>Back to shop</button></div></div>' +
-    (checkouts.length ? '<div class="checkouts"><h3 class="split-note">' + (checkouts.length > 1 ? 'Your order is split into ' + checkouts.length +
-      ' parts, one confirmation page per shop. Confirm each page in turn.' : 'Checkout') + '</h3>' +
-      checkouts.map(checkout => shoppingResource(checkout, 'checkout', disabled)).join('') + grandTotal(checkouts) +
-      (items.length ? '<p class="remaining-note">The rest is still in your cart. <a class="remaining-cart" href="#cart-remaining">View remaining cart</a></p>' : '') + '</div>' : '') +
     '<p id="commerce-status" role="status" aria-live="polite">' + (pending ? 'Outcome pending. Recover the original request before another change.' : '') + '</p>' +
-    '<button id="recover-shopping" data-key="' + escape(state?.pending?.key) + '"' + (pending ? '' : ' hidden') + '>Recover original request</button></section>' + policyDialog;
+    '<button id="recover-shopping" class="primary" data-key="' + escape(state?.pending?.key) + '"' + (pending ? '' : ' hidden') + '>Recover original request</button>' +
+    (checkouts.length ? '<div class="checkouts">' + (checkouts.length > 1 ? '<h3 class="split-note">Your order is split into ' + checkouts.length +
+      ' parts, one confirmation page per shop. Confirm each page in turn.</h3>' : '') +
+      checkouts.map(checkout => shoppingResource(checkout, 'checkout', disabled, images)).join('') + grandTotal(checkouts) +
+      (items.length ? '<p class="remaining-note">The rest is still in your cart. <a class="remaining-cart" href="#cart-remaining">View remaining cart</a></p>' : '') + '</div>' : '') +
+    (shopCount > 1 ? '<p class="cart-note cart-split">Each shop confirms its own order. Check out one shop, or all of them at once.</p>' : '') +
+    (state?.cart && items.length ? shoppingResource(state.cart, 'cart', disabled, images) : checkouts.length || state?.unavailable ? '' :
+      '<div class="cart-empty"><span aria-hidden="true">' + bagIcon + '</span><p><strong>Your cart is empty</strong></p><p>Press Add to cart on a product and it shows up here.</p><button type="button" class="secondary" data-cart-close>Keep shopping</button></div>') +
+    '</div></section></aside><div id="cart-scrim" class="cart-scrim" data-cart-close></div>' + policyDialog;
   const latest = [...messages].reverse().find(message => message.results?.length)?.results ?? [];
   const groups = catalogGroups(latest);
   const products = [...new Map(groups.flatMap(group => group.products).map(product => [product.id, product])).values()];
   const cards = groups.map(group => '<section class="query-group"><h3>' + escape(group.query) + '</h3><div class="product-rail" tabindex="0" role="region" aria-label="Products for ' + escape(group.query) + '">' +
     (group.products.map(product => { const first = product.variants[0]; return '<article class="product-card"><img src="' + escape(first?.image ?? '/assets/product-placeholder.svg') +
-      '" loading="lazy" alt="' + (first?.photo ? 'Photograph of ' : 'Synthetic illustration of ') + escape(product.title) + '"><div><h4>' + escape(product.title) + '</h4><p class="muted">' + escape(money(first?.price)) +
-      '</p>' + quickAdd(product, disabled) + '<button class="detail-button" data-open="detail-' + escape(product.id) + '">Other sizes and sellers <span aria-hidden="true">↗</span></button></div></article>'; }).join('') || '<p class="empty">No products returned. Send a new message to search again.</p>') + '</div></section>').join('');
+      '" loading="lazy" alt="' + (first?.photo ? 'Photograph of ' : 'Synthetic illustration of ') + escape(product.title) + '"><div><h4>' + escape(product.title) + '</h4>' +
+      quickAdd(product, disabled) + '<button class="detail-button" data-open="detail-' + escape(product.id) + '">Other sizes and sellers</button></div></article>'; }).join('') || '<p class="empty">No products returned. Send a new message to search again.</p>') + '</div></section>').join('');
   const details = products.map(product => productDetail(product, disabled)).join('');
+  const empty = !messages.length;
+  const off = !available || !csrf ? ' disabled' : '';
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ShowMeOut · shopping assistant</title><style>' + shoppingStyles +
-    '</style><script src="/assets/shopping.js" defer></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="/"><span>SMO</span>ShowMeOut</a></header><div class="app-shell">' + sidebar + '<main id="content" tabindex="-1"><div id="chat-scroll" role="region" aria-label="Conversation and shopping results" tabindex="0"><div class="welcome"><p class="eyebrow">YOUR UCP SHOPPING ASSISTANT</p><h1>A little help finding<br>your next favourite.</h1><p class="muted">Tell me what you’re looking for. Explore returned catalog offers.</p></div><section id="transcript" aria-label="Conversation">' + (messages.length ? '' : onboarding) +
+    '</style><script src="/assets/shopping.js" defer></script></head><body><a class="skip" href="#content">Skip to content</a><div class="app-shell">' + sidebar + '<main id="content" tabindex="-1"' + (empty ? ' class="empty"' : '') + '><header>' + cartButton + '</header>' +
+    '<div id="chat-scroll" role="region" aria-label="Conversation and shopping results" tabindex="0"><div class="column">' + (empty ? onboarding : '<h1 class="sr">ShowMeOut shopping assistant</h1>') + '<section id="transcript" aria-label="Conversation">' +
     messages.map(message => '<article class="message ' + (message.role === 'user' ? 'user' : 'assistant') + '"><span class="speaker">' + (message.role === 'user' ? 'You' : 'SMO') +
       '</span><div class="message-body">' + (message.role === 'model' ? catalogActivity(message.results ?? []) : '') + '<p>' + escape(message.text) + '</p></div></article>').join('') + typingIndicator + '</section>' +
-    '<section id="shop-block" aria-label="Shopping results"' + (groups.length ? '' : ' hidden') + '><div class="shop-heading"><h2>From the catalog</h2><span>Synthetic offers</span></div><div id="shop-list">' + cards + '</div>' + details + '</section>' + commerce +
+    '<section id="shop-block" aria-label="Shopping results"' + (groups.length ? '' : ' hidden') + '><div id="shop-list">' + cards + '</div>' + details + '</section>' +
+    // The drawer is closed on arrival, so what blocks shopping is also said here.
     (pending ? '<p class="notice" role="status">A shopping request is pending. <a href="/shopping">Recover the original request</a>.</p>' : '') +
+    (sessionEnded ? '<p class="notice" role="status">You were away for a while, so your guest session and cart were cleared. <a href="/">Start again</a></p>' :
+      state?.unavailable ? '<p class="notice" role="status">Your cart could not be loaded, so adding products is paused. <a href="/">Try again</a></p>' : '') +
     (!available || !csrf ? '<p class="notice" role="status">Chat is unavailable. You can still <a href="/search?q=tee">browse products</a> and <a href="/shopping">use shopping & recovery</a>.</p>' : '') +
-    '</div><form id="composer" method="post" action="/chat"' + (history?.selected ? ' data-conversation="' + escape(history.selected) + '"' : '') + '><input type="hidden" name="csrf" value="' + escape(csrf) + '"><div class="composer-tools"><label for="prompt">What are you looking for?</label>' + categoryPicker(Boolean(csrf)) + '</div><div class="composer-box"><textarea id="prompt" name="prompt" maxlength="1000" rows="2" placeholder="A blue shirt and a pair of jeans…" required' + (!available || !csrf ? ' disabled' : '') +
-    '></textarea><button type="submit" aria-label="Send message"' + (!available || !csrf ? ' disabled' : '') + '>' + sendIcon + '</button></div><p id="chat-status" role="status" aria-live="polite"></p><small>Synthetic shopping. No payment collected.</small></form></main></div><footer>Powered by your independent UCP client</footer></body></html>';
+    '</div></div><form id="composer" method="post" action="/chat"' + (history?.selected ? ' data-conversation="' + escape(history.selected) + '"' : '') + '><input type="hidden" name="csrf" value="' + escape(csrf) + '"><label for="prompt" class="sr">What are you looking for?</label>' +
+    '<div class="composer-box"><textarea id="prompt" name="prompt" maxlength="1000" rows="1" placeholder="A blue shirt and a pair of jeans…" required' + off +
+    '></textarea><div class="composer-tools">' + categoryPicker(Boolean(csrf)) + '<button type="submit" class="send-button" aria-label="Send message"' + off + '>' + sendIcon + '</button></div></div><p id="chat-status" role="status" aria-live="polite"></p>' +
+    (empty ? '<div class="suggestions" role="group" aria-label="Try one of these">' + suggestions.map(text => '<button type="button" data-suggestion' + off + '>' + escape(text) + '</button>').join('') + '</div>' : '') +
+    '<p class="fine-print">Demo shop: no payment is taken. ' + policyButton() + '</p></form><div id="toast" class="toast" role="status" hidden><span></span><button type="button" class="link" data-cart-open>View cart</button></div></main>' + commerce + '</div></body></html>';
+}
+// What the drawer already shows needs no sentence about it: the items themselves, or the checkout card of the order.
+function routineSummary(summary: string, checkouts: NonNullable<ShoppingState['cart']>[]) {
+  return ['Added to the retailer cart.', 'Cart updated.', 'Cart canceled.'].includes(summary) ||
+    checkouts.length > 0 && /^(Checkout created;|Created a checkout for each)/.test(summary) ||
+    checkouts.some(checkout => checkout.body.status === 'completed') && summary === 'Order placed. No payment was collected.';
 }
 
 type Product = ReturnType<typeof catalogGroups>[number]['products'][number];
@@ -192,34 +219,39 @@ function productDetail(product: Product, disabled: boolean) {
     '<label class="quantity">Quantity <input name="quantity" type="number" min="1" max="20" value="1" required></label><div class="offers" role="list" aria-label="' + (multi ? 'Colour and size' : 'Size, colour and seller') + '">' + offers +
     '</div><p class="selection-status" role="status"></p></div>';
   return '<section class="product-detail" id="detail-' + escape(product.id) + '"' + (multi ? ' data-shops="' + shops.length + '" data-page="0"' : '') + ' hidden><button class="back" data-back>← Back to shop</button><div class="detail-layout"><img class="detail-image" src="' +
-    escape(product.variants[0]?.image ?? '/assets/product-placeholder.svg') + '" alt="' + (product.variants[0]?.photo ? 'Photograph of ' + escape(product.title) : 'Synthetic illustration') + '"><div><p class="eyebrow">SYNTHETIC CATALOG</p><h2>' + escape(product.title) + '</h2>' + shopStep + optionStep + '</div></div></section>';
+    escape(product.variants[0]?.image ?? '/assets/product-placeholder.svg') + '" alt="' + (product.variants[0]?.photo ? 'Photograph of ' + escape(product.title) : 'Synthetic illustration') + '"><div><h2>' + escape(product.title) + '</h2>' + shopStep + optionStep + '</div></div></section>';
 }
 // A product card adds its first offer that can be bought (quantity 1) in one click and says which offer that is; the detail
 // lists every other size, colour and seller, each with its own Add to cart.
 function quickAdd(product: ReturnType<typeof catalogGroups>[number]['products'][number], disabled: boolean) {
   const offer = product.variants.find(variant => variant.selectable);
-  if (!offer) return '<p class="muted quick-none">No offer can be added right now.</p>';
+  if (!offer) return '<p class="muted quick-none">Not available right now.</p>';
   const label = [offer.options.map(option => option.label).join(' / '), offer.seller].filter(Boolean).join(' · ');
-  return '<button class="add-button quick-add" data-variant="' + escape(offer.id) + '" data-title="' + escape(offer.title) + '" data-key="' + randomUUID() + '" aria-label="Add ' + escape(offer.title) + ' to cart"' +
-    (disabled ? ' disabled' : '') + '>Add to cart</button><small class="quick-offer">' + escape(label) + ' · ' + escape(money(offer.price)) + '</small>';
+  return '<p class="card-price">' + escape(money(offer.price)) + '</p><small class="quick-offer">' + escape(label) + '</small><button class="add-button quick-add" data-variant="' + escape(offer.id) + '" data-title="' + escape(offer.title) + '" data-key="' + randomUUID() + '" aria-label="Add ' + escape(offer.title) + ' to cart"' +
+    (disabled ? ' disabled' : '') + '>Add to cart</button>';
 }
 const statusLabels: Record<string, string> = { requires_escalation: 'Waiting for your confirmation', completed: 'Order placed', incomplete: 'Expired', canceled: 'Canceled' };
 const totalLabels: Record<string, string> = { subtotal: 'Subtotal', discount: 'Discount', total: 'Total' };
 // A drawn arrow, not the "↑" character: a glyph sits wherever its font puts it inside the line, so it never looks centred in a circle.
 const sendIcon = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>';
 const bagIcon ='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/></svg>';
-function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'cart'|'checkout', disabled: boolean) {
+const closeIcon = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const trashIcon = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>';
+function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'cart'|'checkout', disabled: boolean, images: Map<string, string>) {
   const body = resource.body;
   const cart = kind === 'cart';
   const editable = cart || body.status === 'requires_escalation';
   const amount = (value: number) => escape(money({amount:value,currency:body.currency}));
   const messages = (body.messages ?? []).map((message: any) => '<p class="cart-msg">' + escape(message.content) + '</p>').join('');
-  const line = (line: any) => '<div class="cart-line"><div class="line-info"><span class="line-title">' + escape(line.item.title) + '</span><span class="line-unit">' +
-    amount(line.item.price) + ' each</span></div>' +
-    (cart ? '<input class="line-qty" name="quantity_' + escape(line.item.id) + '" aria-label="Quantity for ' + escape(line.item.title) + '" type="number" min="0" max="20" value="' + line.quantity + '" required>' :
-      '<span class="line-qty-read">× ' + escape(line.quantity) + '</span>') +
-    '<span class="line-total">' + amount(line.item.price * line.quantity) + '</span>' +
-    (cart ? '<button type="button" class="line-remove" data-remove="' + escape(line.item.id) + '" aria-label="Remove ' + escape(line.item.title) + '">×</button>' : '') + '</div>';
+  // One product card per line: picture, name, unit price, a quantity stepper and Remove. A quantity change saves itself (see the script).
+  const line = (line: any) => { const image = images.get(line.item.id); return '<div class="cart-line"><img src="' + escape(image ?? '/assets/product-placeholder.svg') + '"' + (image ? '' : ' data-image-for="' + escape(line.item.id) + '"') + ' alt="" loading="lazy">' +
+    '<div class="line-info"><span class="line-title">' + escape(line.item.title) + '</span><span class="line-unit">' + amount(line.item.price) + ' each</span>' +
+    (cart ? '<span class="stepper"><button type="button" data-step="-1" aria-label="One less ' + escape(line.item.title) + '"' + (line.quantity <= 1 ? ' disabled' : '') + '>−</button>' +
+      '<input class="line-qty" name="quantity_' + escape(line.item.id) + '" aria-label="Quantity for ' + escape(line.item.title) + '" type="number" min="0" max="20" value="' + line.quantity + '" required>' +
+      '<button type="button" data-step="1" aria-label="One more ' + escape(line.item.title) + '"' + (line.quantity >= 20 ? ' disabled' : '') + '>+</button></span>' :
+      '<span class="line-qty-read">× ' + escape(line.quantity) + '</span>') + '</div>' +
+    '<div class="line-side"><span class="line-total">' + amount(line.item.price * line.quantity) + '</span>' +
+    (cart ? '<button type="button" class="line-remove" data-remove="' + escape(line.item.id) + '" aria-label="Remove ' + escape(line.item.title) + '">' + trashIcon + 'Remove</button>' : '') + '</div></div>'; };
   // The bill is split per shop (seller): one block per shop; with several shops in the cart each block has its own checkout.
   const shops = sellerGroups(body.line_items);
   const shop = shops.length === 1 && shops[0]!.name ? shops[0]!.name : undefined;
@@ -234,21 +266,24 @@ function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'c
   const totals = '<dl class="cart-totals">' + (body.totals ?? []).map((entry: any) => '<div class="total-' + escape(entry.type) + '"><dt>' + escape(totalLabels[entry.type] ?? entry.type) +
     '</dt><dd>' + amount(entry.amount) + '</dd></div>').join('') + '</dl>';
   const codes = escape((body.discounts?.codes ?? []).join(','));
-  // Every checkout offers the shop's shipping, returns and contact text (read from the retailer on demand, see the policy dialog).
   const head = cart ? '' : '<div class="checkout-head"><h4>Checkout' + (shop ? ' · ' + escape(shop) : '') + '</h4><span class="pill pill-' + escape(body.status) + '">' +
-    escape(statusLabels[body.status] ?? body.status) + '</span>' + policyButton() + '</div>';
+    escape(statusLabels[body.status] ?? body.status) + '</span></div>';
   const sellerId = !cart && shops.length === 1 ? shops[0]!.id : undefined;
   return '<article class="owned-resource ' + (cart ? 'cart-body" id="cart-remaining' : 'checkout-card"' + (sellerId ? ' data-seller="' + escape(sellerId) + '" data-shop="' + escape(shop ?? 'this shop') + '"' : '') +
     ' data-status="' + escape(body.status) + '" data-id="' + escape(body.id)) + '">' + head + messages +
-    '<form class="commerce-form" data-kind="' + kind + '" data-id="' + escape(body.id) + '" data-revision="' + escape(responseRevision(resource)) + '" data-key="' + randomUUID() + '"><fieldset' + (disabled || !editable ? ' disabled' : '') + '><legend class="sr">Retailer-confirmed items' + (cart && shop ? ' from ' + escape(shop) : '') + '</legend>' +
-    groups + totals +
-    (cart ? '<div class="voucher"><label for="codes-' + escape(body.id) + '">Voucher codes</label><div class="voucher-row"><input id="codes-' + escape(body.id) + '" name="codes" maxlength="400" value="' + codes + '" placeholder="SAVE10"><button type="button" class="link" data-clear-vouchers>Remove vouchers</button></div></div>' +
-      '<div class="commerce-buttons"><button class="secondary" name="action" value="update">Update quantities and vouchers</button><button class="link danger" name="action" value="cancel">Cancel cart</button>' +
-      (shops.length <= 1 ? '<button class="primary" name="action" value="checkout">Create checkout' + (total !== undefined ? ' · ' + amount(total) : '') + '</button>' :
-        shops.every(group => group.id) ? '<button class="primary" name="action" value="checkout_all">Check out all ' + shops.length + ' shops' + (total !== undefined ? ' · ' + amount(total) : '') + '</button>' : '') + '</div>' :
-      '<input type="hidden" name="codes" value="' + codes + '">' + (editable ? '<div class="commerce-buttons"><button class="link danger" name="action" value="cancel">Cancel checkout</button></div>' : '')) +
+    '<form class="commerce-form" id="form-' + escape(body.id) + '" data-kind="' + kind + '" data-id="' + escape(body.id) + '" data-revision="' + escape(responseRevision(resource)) + '" data-key="' + randomUUID() + '"><fieldset' + (disabled || !editable ? ' disabled' : '') + '><legend class="sr">Retailer-confirmed items' + (cart && shop ? ' from ' + escape(shop) : '') + '</legend>' +
+    groups +
+    (cart ? '<details class="voucher"' + (codes ? ' open' : '') + '><summary>Discount code</summary><div class="voucher-row"><input id="codes-' + escape(body.id) + '" name="codes" aria-label="Discount codes, separated by commas" maxlength="400" value="' + codes + '" placeholder="SAVE10"><button class="secondary" name="action" value="update">Apply</button>' +
+        (codes ? '<button type="button" class="link" data-clear-vouchers>Remove</button>' : '') + '</div></details>' +
+      '<button class="link danger empty-cart" name="action" value="cancel">Empty cart</button><div class="cart-pay">' + totals +
+      (shops.length <= 1 ? '<button class="primary" name="action" value="checkout">Check out' + (total !== undefined ? ' · ' + amount(total) : '') + '</button>' :
+        shops.every(group => group.id) ? '<button class="primary" name="action" value="checkout_all">Check out all ' + shops.length + ' shops' + (total !== undefined ? ' · ' + amount(total) : '') + '</button>' : '') +
+      '<p class="pay-note">Next: you confirm the order on the shop’s own page.</p></div>' :
+      totals + '<input type="hidden" name="codes" value="' + codes + '">') +
     '</fieldset></form>' +
-    (kind === 'checkout' && body.status === 'requires_escalation' && body.continue_url ? '<p class="handoff"><a href="/shopping/handoff/' + escape(body.id) + '" class="cta-link" target="_blank" rel="noopener noreferrer">Open ' + (shop ? escape(shop) + ' · ' : '') + 'retailer page to confirm purchase (new tab)</a><small>Close the retailer tab (Ctrl+W) to return here, then refresh retailer status.</small></p>' : '') +
+    (kind === 'checkout' && body.status === 'requires_escalation' && body.continue_url ? '<p class="handoff"><a href="/shopping/handoff/' + escape(body.id) + '" class="cta-link" target="_blank" rel="noopener noreferrer">Confirm on ' + (shop ? escape(shop) + '’s' : 'the shop’s') + ' page<span class="sr"> (new tab)</span> <span aria-hidden="true">↗</span></a><small>Opens in a new tab. Come back here after you confirm: the status updates by itself. <a href="/" data-check-status>Check now</a></small></p>' : '') +
+    // Cancelling belongs to the same form as its items, and sits after the page link because it is the rarer choice.
+    (!cart && editable ? '<button class="link danger" form="form-' + escape(body.id) + '" name="action" value="cancel"' + (disabled ? ' disabled' : '') + '>Cancel checkout</button>' : '') +
     (body.status === 'completed' && body.order ? '<p class="order-done" role="status">Order placed: ' + escape(body.order.id) + '. No payment was collected.</p>' : '') +
     '</article>';
 }
@@ -305,37 +340,51 @@ function sellerGroups(items: any[] = []) {
 }
 
 const shoppingStyles = `
-:root{color-scheme:light;--ink:#222624;--muted:#69716a;--line:#dce1d9;--paper:#f7f8f4;--yellow:#eeef79}*{box-sizing:border-box}
-body{margin:0;height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;background:var(--paper);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}
+:root{color-scheme:light;--ink:#222624;--muted:#626a63;--line:#dce1d9;--paper:#f7f8f4;--side:#eff1ea;--yellow:#eeef79;--column:1000px}*{box-sizing:border-box}
+body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:var(--paper);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}
 a{color:inherit}button,input,textarea{font:inherit}button{cursor:pointer}button:disabled,input:disabled{cursor:not-allowed;opacity:.5}
-:focus-visible{outline:3px solid #566e40;outline-offset:4px}header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px 5vw;border-bottom:1px solid var(--line)}
-.brand{white-space:nowrap;flex-shrink:0;display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:650}.brand span{background:var(--yellow);padding:6px 8px;font-size:12px;border-radius:6px}
-nav{display:flex;gap:20px;font-size:13px}header{flex:none}.app-shell{flex:1;min-height:0;display:flex}.sidebar{flex:none;width:250px;overflow-y:auto;border-right:1px solid var(--line);padding:14px 16px}.sidebar summary{cursor:pointer;font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:6px 0}.sidebar nav{display:block;font-size:inherit}.sidebar ul{list-style:none;margin:8px 0 0;padding:0}.sidebar li a{display:block;padding:8px 10px;border-radius:8px;font-size:13px;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sidebar li a:hover{background:#eceee6}.sidebar li a[aria-current=page]{background:var(--yellow);font-weight:600}.new-chat{margin:8px 0}.new-chat button{width:100%;text-align:left;background:var(--ink);color:white}.sidebar p{font-size:12px}.onboarding{margin:6px 0 18px;display:flex;gap:12px;align-items:flex-start;background:white;border:1px solid var(--line);border-radius:14px;padding:16px}.onboarding p{margin:0 0 10px}.onboarding ul{margin:0;padding-left:18px;font-size:13px;color:var(--muted)}main{flex:1;min-width:0;min-height:0;max-width:790px;margin:0 auto;padding:0 24px;display:flex;flex-direction:column}#chat-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;padding:40px 4px 8px 0}.welcome{padding:24px 0 32px}.eyebrow{font-size:11px;letter-spacing:.15em;font-weight:650;color:var(--muted)}
-h1{font-size:clamp(30px,5vw,46px);line-height:1.17;font-weight:500;letter-spacing:-.04em;margin:12px 0 18px}h2{font-weight:550;line-height:1.3}h3{font-size:13px;margin:20px 0 10px;font-weight:600}h4{font-size:15px;line-height:1.3;margin:0}
-.muted,small{color:var(--muted)}.message{margin:18px 0;display:flex;gap:12px;align-items:flex-start}.message-body{min-width:0;max-width:calc(100% - 44px)}.message p{margin:0;white-space:pre-wrap}.speaker{font-size:10px;flex:none;background:var(--yellow);padding:7px 4px;border-radius:50%;width:32px;text-align:center}
+:focus-visible{outline:3px solid #566e40;outline-offset:2px}#cart-title:focus,#content:focus{outline:none}
+.app-shell{height:100%;display:flex}.brand{white-space:nowrap;display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:650}.brand span,.welcome-mark span{background:var(--yellow);padding:6px 8px;font-size:12px;line-height:1.2;border-radius:6px;font-weight:650}
+.sidebar{flex:none;width:260px;overflow-y:auto;background:var(--side);border-right:1px solid var(--line);padding:18px 14px}.sidebar .brand{padding:0 8px 14px}.sidebar summary{display:none}.sidebar ul{list-style:none;margin:14px 0 0;padding:0}.sidebar li a{display:block;padding:8px 10px;border-radius:8px;font-size:14px;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sidebar li a:hover{background:#e3e6dc}.sidebar li a[aria-current=page]{background:#dde1d4;font-weight:600}.new-chat{margin:0}.new-chat button{width:100%;text-align:left;background:white}.new-chat button:hover{border-color:var(--ink)}.sidebar p{font-size:12px;padding:0 10px}.product-rail,.cart-scroll,#chat-scroll{scrollbar-width:thin;scrollbar-color:#c3c9bb transparent}
+main{position:relative;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}header{flex:none;display:flex;justify-content:flex-end;padding:14px 20px 8px}
+.column,#composer{width:min(100% - 40px,var(--column));margin:0 auto}#chat-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;scrollbar-gutter:stable both-edges;padding:8px 0}
+/* The first screen: the question and the composer stand together in the middle of the page. */
+main.empty{--column:760px;justify-content:center}main.empty header{position:absolute;top:0;right:0}main.empty #chat-scroll{flex:0 1 auto}main.empty #composer{margin-bottom:9vh}.onboarding{text-align:center;padding:8px 0 20px}.welcome-mark{display:inline-flex;align-items:center;gap:10px;margin:0;color:var(--muted);font-size:15px}.onboarding>p:last-child{margin:0;color:var(--muted)}main:not(.empty) .onboarding,main:not(.empty) .suggestions{display:none}
+h1{font-size:clamp(28px,3.4vw,42px);line-height:1.17;font-weight:500;letter-spacing:-.03em;margin:16px 0 10px;text-wrap:balance}h2{font-weight:550;line-height:1.3}h3{font-size:14px;margin:20px 0 10px;font-weight:600}h4{font-size:15px;line-height:1.3;margin:0}
+.muted,small{color:var(--muted)}.message{margin:18px 0;scroll-margin-top:12px;display:flex;gap:12px;align-items:flex-start}.message-body{min-width:0;max-width:min(100% - 44px,72ch)}.message p{margin:0;white-space:pre-wrap}.speaker{font-size:10px;flex:none;background:var(--yellow);padding:7px 4px;border-radius:50%;width:32px;text-align:center}
 .catalog-activity{margin-bottom:8px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:#f0f2eb;font-size:12px}.catalog-activity summary{cursor:pointer;padding:9px 0;color:var(--muted)}.activity-count{margin-left:8px;font-variant-numeric:tabular-nums}.catalog-activity ul{list-style:none;margin:0;padding:0 0 6px;max-height:12rem;overflow-y:auto}.activity-row{display:flex;flex-wrap:wrap;gap:4px 10px;padding:7px 0;border-top:1px solid var(--line);align-items:baseline}.activity-kind{font-weight:600;min-width:6.5em}.activity-label{flex:1;min-width:6em}.activity-result{color:var(--muted);white-space:nowrap}
-.user{justify-content:flex-end}.user .speaker{display:none}.user p{background:#e9ece4;padding:12px 18px;border-radius:18px 18px 3px 18px}.shop-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.shop-heading h2{font-size:18px;margin:8px 0}.shop-heading span{font-size:11px;color:var(--muted)}
-.product-rail{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 14px;scroll-padding-inline:16px;overscroll-behavior-x:contain}.product-card{flex:0 0 clamp(200px,60vw,240px);background:white;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:12px;min-width:0}.product-card img{width:100%;height:140px;object-fit:contain;flex:none;border-radius:6px}.product-card>div{min-width:0;display:flex;flex-direction:column;align-items:flex-start;flex:1}.product-card h4{min-height:2.6em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.product-card p{font-size:12px;margin:8px 0}.product-card .detail-button{margin-top:auto}
-button{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:white;color:var(--ink)}.detail-button{font-size:12px;padding:5px 8px}.back{margin:12px 0;border:0;background:transparent;padding:8px 0}.detail-layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:24px;background:white;padding:20px;border:1px solid var(--line);border-radius:14px}.detail-image{width:100%;max-height:280px;object-fit:contain}.product-detail h2{font-size:24px;margin:10px 0}.product-detail p{font-size:14px}
-.offers{min-width:0}.offer{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:#fbfcf9}.offer-info{flex:1;min-width:0}.offer strong{font-size:13px}.offer small{display:block;font-size:11px;margin-top:3px}.offer{cursor:pointer}.quick-add{background:var(--ink);color:white;border-color:var(--ink);font-size:13px;font-weight:600;margin-bottom:4px}.quick-offer{font-size:11px;margin-bottom:8px}.offer .add-button{flex:none;background:var(--ink);color:white;border-color:var(--ink);font-size:13px;font-weight:600}.quantity{display:flex;align-items:center;gap:12px;font-size:13px;margin:14px 0}.quantity input{width:65px;padding:5px;border:1px solid var(--line);border-radius:6px}.selection-status{color:#40532d;font-size:13px}
+.user{justify-content:flex-end}.user .speaker{display:none}.user p{background:#e9ece4;padding:12px 18px;border-radius:18px 18px 3px 18px}
+.product-rail{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 14px;scroll-padding-inline:16px;overscroll-behavior-x:contain}.product-card{flex:0 0 clamp(200px,60vw,232px);background:white;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:12px;min-width:0}.product-card img{width:100%;height:170px;object-fit:contain;flex:none;border-radius:6px}.product-card>div{min-width:0;display:flex;flex-direction:column;align-items:flex-start;flex:1}.product-card h4{min-height:2.6em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.product-card .card-price{font-size:16px;font-weight:650;margin:8px 0 2px}.product-card .quick-none{font-size:13px;margin:8px 0 auto}.product-card button{width:100%}
+button{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:white;color:var(--ink)}.detail-button{font-size:13px;padding:6px 8px;border-color:transparent;color:var(--muted)}.detail-button:hover{border-color:var(--line);color:var(--ink)}.back{margin:12px 0;border:0;background:transparent;padding:8px 0}.detail-layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:24px;background:white;padding:20px;border:1px solid var(--line);border-radius:14px}.detail-image{width:100%;max-height:280px;object-fit:contain}.product-detail h2{font-size:24px;margin:10px 0}.product-detail p{font-size:14px}
+.offers{min-width:0}.offer{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:#fbfcf9}.offer-info{flex:1;min-width:0}.offer strong{font-size:13px}.offer small{display:block;font-size:11px;margin-top:3px}.offer{cursor:pointer}.quick-add{background:var(--ink);color:white;border-color:var(--ink);font-size:14px;font-weight:600;margin:auto 0 4px}.quick-offer{font-size:12px;margin-bottom:12px}.offer .add-button{flex:none;background:var(--ink);color:white;border-color:var(--ink);font-size:13px;font-weight:600}.quantity{display:flex;align-items:center;gap:12px;font-size:13px;margin:14px 0}.quantity input{width:65px;padding:5px;border:1px solid var(--line);border-radius:6px}.selection-status{color:#40532d;font-size:13px}
 .step-title{font-size:15px;margin:4px 0 2px}.step-title:focus,.shop-bar strong:focus{outline:none}.shop-count{margin:0 0 10px}.shop-list{display:flex;flex-direction:column;gap:8px}.shop-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fbfcf9;cursor:pointer}.shop-row.off{opacity:.6;cursor:default}.shop-avatar{flex:none;width:34px;height:34px;border-radius:8px;background:var(--yellow);display:grid;place-items:center;font-weight:650}.shop-info{flex:1;min-width:0}.shop-info strong{display:block;font-size:14px}.shop-info small{display:block;font-size:11px;margin-top:2px}.shop-price{font-weight:650;font-size:14px;white-space:nowrap}.shop-choose{flex:none;background:var(--ink);color:white;border-color:var(--ink);font-size:13px;font-weight:600}
 .shop-bar{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--ink);border-radius:10px;background:#f0f3e7;margin:6px 0}.shop-bar>span{flex:1;min-width:0}.shop-range{text-align:center;margin:10px 0 0;font-size:12px}.pager{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:8px 0 4px}.pager button{min-width:36px;padding:6px 10px}.pager button.current{background:var(--ink);color:white;border-color:var(--ink)}.pager .gap{align-self:center;color:var(--muted)}
 .focus-bar{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--ink);border-radius:14px;background:#f0f3e7}.focus-note{margin:0;font-size:13px}#shopping-state.focus-one .cart-body,#shopping-state.focus-one .cart-note,#shopping-state.focus-one .split-note,#shopping-state.focus-one .grand-total,#shopping-state.focus-one .remaining-note,#shopping-state.focus-one .checkout-card:not(.focused){display:none}
-#composer{flex:none;margin:0;z-index:3;background:var(--paper);padding:10px 0 8px;border-top:1px solid var(--line)}#composer>label{font-size:12px;display:block;margin-bottom:8px}.composer-box{display:flex;gap:8px;align-items:flex-end;background:white;border:1px solid #cbd1c4;border-radius:16px;padding:12px}
+#composer{flex:none;padding:8px 0 10px;z-index:3}.composer-box{display:flex;flex-direction:column;gap:6px;background:white;border:1px solid #cbd1c4;border-radius:20px;padding:14px 12px 10px;box-shadow:0 2px 14px rgba(34,38,36,.06)}
 /* The whole rounded box is the focus ring: an outline around the bare textarea drew a square inside the rounded border. */
 .composer-box:focus-within{border-color:#566e40;box-shadow:0 0 0 3px rgba(86,110,64,.25)}.composer-box textarea:focus-visible{outline:none}
-.composer-box textarea{width:100%;min-width:0;resize:vertical;border:0;background:transparent;max-height:180px;padding:4px}
+.composer-box textarea{width:100%;min-width:0;resize:none;border:0;background:transparent;min-height:34px;max-height:180px;padding:4px 6px;field-sizing:content}
 /* Grid centring, not the text baseline, puts the arrow in the middle of the circle. */
-.composer-box button{display:grid;place-items:center;background:var(--ink);color:white;flex:none;width:36px;height:36px;padding:0;border-radius:50%;font-size:19px;line-height:1}#composer small{font-size:10px;display:block;margin-top:10px;text-align:center}#chat-status{font-size:13px;margin:8px 0}.notice{padding:12px;background:#eef0dc;font-size:13px;border-radius:8px}
-footer{flex:none;text-align:center;font-size:10px;color:var(--muted);padding:6px}.skip{position:absolute;left:-9999px}.skip:focus{left:12px;top:8px;background:white;padding:6px;z-index:5}[hidden]{display:none!important}
-#shopping-state{margin-top:25px}.cart-card{background:white;border:1px solid var(--line);border-radius:18px;box-shadow:0 1px 2px rgba(34,38,36,.05),0 8px 24px rgba(34,38,36,.06);padding:18px;display:flex;flex-direction:column;gap:14px}
-.cart-head{display:flex;align-items:center;gap:12px}.cart-icon{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--yellow);color:var(--ink)}.cart-heading{flex:1;min-width:0}.cart-heading h2{margin:0;font-size:17px}.cart-heading p{margin:0;font-size:12px;color:var(--muted)}#shopping-state a.cart-refresh{font-size:12px;white-space:nowrap}
-.cart-note{margin:0;padding:10px 12px;border-radius:10px;background:#f0f2eb;font-size:13px}.cart-alert{margin:0;padding:10px 12px;border-radius:10px;background:#fbeaea;color:#8a1c1c;font-size:13px}.cart-empty{padding:18px;border:1px dashed var(--line);border-radius:12px;text-align:center;font-size:13px;color:var(--muted)}.cart-empty p{margin:2px 0}.cart-empty strong{color:var(--ink)}
+.send-button{display:grid;place-items:center;background:var(--ink);color:white;flex:none;width:38px;height:38px;padding:0;border-radius:50%;line-height:1}#chat-status{font-size:13px;margin:8px 0}#chat-status:empty{display:none}.notice{padding:12px 14px;background:#eef0dc;font-size:14px;border-radius:10px}
+.suggestions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:16px 0 4px}.suggestions button{border-radius:999px;padding:7px 14px;font-size:14px;background:transparent}.suggestions button:hover:not(:disabled){background:white;border-color:var(--ink)}
+.fine-print{margin:8px 0 0;text-align:center;font-size:12px;color:var(--muted)}button.policy-button{font-size:12px;padding:0 2px;color:inherit}
+.skip{position:absolute;left:-9999px}.skip:focus{left:12px;top:8px;background:white;padding:6px;z-index:5}[hidden]{display:none!important}
+.cart-button{position:relative;display:flex;align-items:center;gap:8px;height:42px;padding:0 14px;border-radius:999px;font-size:14px;font-weight:600}.cart-button:hover,.cart-button[aria-expanded=true]{border-color:var(--ink)}.cart-badge{display:grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--ink);color:white;font-size:12px;line-height:1;font-variant-numeric:tabular-nums}.cart-dot{position:absolute;top:-1px;right:3px;width:12px;height:12px;border-radius:50%;background:#c2410c;border:2px solid var(--paper)}
+/* Wide screens: the drawer stands beside the chat, so shopping goes on while it is open. Below that it slides over the page. */
+.cart-drawer{flex:none;width:420px;margin-right:-420px;visibility:hidden;background:white;border-left:1px solid var(--line)}.cart-drawer.open{margin-right:0;visibility:visible}.cart-scrim{display:none}.app-shell{overflow:clip}
+.cart-card{height:100%;display:flex;flex-direction:column}.cart-head{flex:none;display:flex;align-items:center;gap:12px;padding:16px 16px 12px 20px;border-bottom:1px solid var(--line)}.cart-heading{flex:1;min-width:0}.cart-heading h2{margin:0;font-size:18px}.cart-heading p{margin:0;font-size:13px;color:var(--muted)}.icon-button{display:grid;place-items:center;width:38px;height:38px;padding:0;border-color:transparent;border-radius:50%}.icon-button:hover{background:var(--side)}
+.cart-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px 20px 0;display:flex;flex-direction:column;gap:14px}.cart-scroll::after{content:"";flex:none;height:1px}#commerce-status{margin:0;font-size:13px}#commerce-status:empty{display:none}
+.cart-note{margin:0;padding:10px 12px;border-radius:10px;background:#f0f2eb;font-size:13px}.cart-alert{margin:0;padding:10px 12px;border-radius:10px;background:#fbeaea;color:#8a1c1c;font-size:13px}.cart-empty{margin:auto;padding:0 12px 60px;text-align:center;font-size:14px;color:var(--muted)}.cart-empty>span{display:inline-grid;place-items:center;width:64px;height:64px;border-radius:50%;background:var(--side);margin-bottom:10px}.cart-empty svg{width:28px;height:28px}.cart-empty p{margin:2px 0}.cart-empty strong{color:var(--ink);font-size:16px}.cart-empty button{margin-top:16px}
+.toast{position:absolute;top:66px;right:20px;z-index:4;display:flex;align-items:center;gap:12px;max-width:min(360px,calc(100% - 40px));padding:10px 14px;border-radius:12px;background:var(--ink);color:white;font-size:14px;box-shadow:0 8px 24px rgba(34,38,36,.2)}.toast button{color:white;white-space:nowrap}
 .owned-resource{margin:0}.commerce-form fieldset{min-width:0;border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:12px}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-.shop-group{border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:#fbfcf9}.shop-head{display:flex;align-items:center;gap:10px;padding-bottom:6px;border-bottom:1px solid var(--line)}.shop-head h4{flex:1;margin:0;font-size:14px}.shop-mark{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:8px;background:var(--ink);color:white;font-size:12px;font-weight:650}.shop-subtotal{font-size:12px;color:var(--muted);white-space:nowrap}
-.cart-line{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;gap:10px;padding:10px 0;border-bottom:1px dashed var(--line)}.cart-line:last-of-type{border-bottom:0}.line-info{display:flex;flex-direction:column;min-width:0}.line-title{font-size:14px;font-weight:550}.line-unit{font-size:12px;color:var(--muted)}.line-qty{width:58px;padding:6px;border:1px solid var(--line);border-radius:8px;text-align:center}.line-qty-read{font-size:13px;color:var(--muted)}.line-total{font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}.line-remove{border:0;background:transparent;font-size:18px;line-height:1;padding:4px 6px;color:var(--muted)}.line-remove:hover{color:#8a1c1c}
-.shop-checkout{width:100%;margin-top:8px}.cart-totals{margin:0;padding:10px 0 0;border-top:1px solid var(--line)}.cart-totals div{display:flex;justify-content:space-between;padding:3px 0;font-size:13px;color:var(--muted)}.cart-totals dd{margin:0;font-variant-numeric:tabular-nums}.cart-totals .total-discount dd{color:#2f6b3a}.cart-totals .total-total{padding-top:6px;font-size:16px;color:var(--ink);font-weight:650}
-.voucher label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}.voucher-row{display:flex;gap:8px}.voucher-row input{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.shop-group{display:flex;flex-direction:column}.shop-head{display:flex;align-items:center;gap:10px;padding-bottom:4px}.shop-head h4{flex:1;margin:0;font-size:14px}.shop-mark{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:8px;background:var(--ink);color:white;font-size:12px;font-weight:650}.shop-subtotal{font-size:12px;color:var(--muted);white-space:nowrap}
+.cart-line{display:flex;gap:12px;padding:12px;margin-top:8px;border:1px solid var(--line);border-radius:12px}.cart-line img{flex:none;width:68px;height:76px;object-fit:contain;border-radius:8px;background:var(--paper)}.line-info{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px}.line-title{font-size:14px;font-weight:600;line-height:1.35}.line-unit,.line-qty-read{font-size:12px;color:var(--muted)}
+.stepper{display:inline-flex;align-items:center;margin-top:6px;border:1px solid var(--line);border-radius:8px}.stepper button{width:32px;height:32px;padding:0;border:0;background:transparent;font-size:17px;line-height:1}.stepper button:hover:not(:disabled){background:var(--side)}.line-qty{width:34px;height:32px;padding:0;border:0;background:transparent;text-align:center;font-size:14px;appearance:textfield;-moz-appearance:textfield}.line-qty::-webkit-inner-spin-button{appearance:none}
+.line-side{flex:none;display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between}.line-total{font-size:14px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}.line-remove{display:flex;align-items:center;gap:4px;height:32px;border:0;background:transparent;font-size:13px;padding:0 4px;color:var(--muted)}.line-remove:hover{color:#8a1c1c}
+/* The total and Check out stay in view however long the cart is. */
+.cart-pay{position:sticky;bottom:0;margin:0 -20px;padding:0 20px 14px;background:white;border-top:1px solid var(--line)}.cart-pay .cart-totals{border:0}.cart-pay .primary{width:100%;padding:13px;margin-top:8px}.pay-note{margin:8px 0 0;font-size:12px;color:var(--muted);text-align:center}.empty-cart{align-self:flex-start;padding:0}
+.commerce-form .shop-checkout{width:100%;margin-top:8px;background:white;color:var(--ink)}.commerce-form .shop-checkout:hover{background:var(--side)}.cart-totals{margin:0;padding:10px 0 0;border-top:1px solid var(--line)}.cart-totals div{display:flex;justify-content:space-between;padding:3px 0;font-size:13px;color:var(--muted)}.cart-totals dd{margin:0;font-variant-numeric:tabular-nums}.cart-totals .total-discount dd{color:#2f6b3a}.cart-totals .total-total{padding-top:6px;font-size:16px;color:var(--ink);font-weight:650}
+.voucher summary{cursor:pointer;font-size:13px;color:var(--muted)}.voucher-row{display:flex;gap:8px;margin-top:8px}.voucher-row input{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
 .commerce-buttons{display:flex;gap:8px;flex-wrap:wrap;align-items:center}button.primary{background:var(--ink);color:white;border-color:var(--ink);font-weight:600;padding:10px 14px}.commerce-buttons .primary{margin-left:auto}button.secondary{background:#f0f2eb}button.link{border:0;background:transparent;padding:6px 4px;text-decoration:underline;text-underline-offset:3px;font-size:13px}button.danger{color:#8a1c1c}
 .checkouts{display:flex;flex-direction:column;gap:12px}.checkouts>h3{margin:4px 0 0;font-size:13px;font-weight:600}.checkout-card{border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px}.checkout-head{display:flex;align-items:center;gap:10px}.checkout-head h4{flex:1;margin:0;font-size:14px}.pill{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;background:#eef0dc;white-space:nowrap}.pill-completed{background:#e3f1e6;color:#2f6b3a}.pill-incomplete,.pill-canceled{background:#f3e9e9;color:#8a1c1c}
 .cart-msg{margin:0;font-size:12px;color:var(--muted)}.remaining-note{margin:0;padding:10px 12px;border-radius:10px;background:#f0f2eb;font-size:13px}.grand-total{margin:0}.handoff{margin:0;display:flex;flex-direction:column;gap:6px}#shopping-state a.cta-link{display:block;text-align:center;background:var(--ink);color:white;text-decoration:none;font-weight:600;font-size:14px;padding:11px 14px;border-radius:10px}.handoff small{font-size:11px;text-align:center}.order-done{margin:0;padding:10px 12px;border-radius:10px;background:#e3f1e6;color:#2f6b3a;font-size:13px}
@@ -344,9 +393,8 @@ footer{flex:none;text-align:center;font-size:10px;color:var(--muted);padding:6px
 #chat-status.working{display:flex;align-items:center}
 @media(prefers-reduced-motion:no-preference){#chat-status.working span.pulse{animation:fade 1.4s ease-in-out infinite}@keyframes fade{0%,100%{opacity:.5}50%{opacity:1}}}
 @media(prefers-reduced-motion:no-preference){.typing-dots span{animation:blink 1.2s infinite}.typing-dots span:nth-child(2){animation-delay:.2s}.typing-dots span:nth-child(3){animation-delay:.4s}@keyframes blink{0%,60%,100%{opacity:.45;transform:none}30%{opacity:1;transform:translateY(-3px)}}}
-.composer-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}.composer-tools>label{margin:0;flex:1;min-width:10em}.category-tools{position:relative;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.category-button{font-size:12px;padding:5px 10px;border-radius:999px;background:#f1f2ec;border-color:#d7dbd0}.category-button[aria-expanded=true]{background:#e6e9df;border-color:#aeb6a4;color:var(--ink)}.category-chips:empty{display:none}.category-chips{display:inline-flex;align-items:center;gap:6px;font-size:12px;background:#eceee3;border:1px solid #d7dbd0;border-radius:999px;padding:3px 6px 3px 10px}.category-chips button{border:0;background:transparent;padding:0 4px;font-size:14px;line-height:1}
-.category-popup{position:absolute;right:0;bottom:calc(100% + 8px);z-index:4;width:min(320px,calc(100vw - 48px));background:var(--paper);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px rgba(34,38,36,.12);padding:14px}.category-title{margin:0 0 8px;font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}.category-list{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-bottom:12px}.category-option{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}.category-status{margin:8px 0 0;font-size:12px;color:var(--muted)}.category-status:empty{display:none}
-.policy-button{font-size:12px;white-space:nowrap}
+.composer-tools{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}.category-tools{position:relative;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.category-button{font-size:13px;padding:6px 12px;border-radius:999px;background:white}.category-button::after{content:"";display:inline-block;width:6px;height:6px;margin:0 1px 3px 8px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}.category-button:hover:not(:disabled),.category-button[aria-expanded=true]{background:var(--side);border-color:#aeb6a4}.category-chips:empty{display:none}.category-chips{display:inline-flex;align-items:center;gap:6px;font-size:13px;background:#eceee3;border:1px solid #d7dbd0;border-radius:999px;padding:4px 8px 4px 12px}.category-chips button{border:0;background:transparent;padding:0 4px;font-size:15px;line-height:1}
+.category-popup{position:absolute;left:0;bottom:calc(100% + 8px);z-index:4;width:min(320px,calc(100vw - 48px));background:var(--paper);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px rgba(34,38,36,.12);padding:14px}.category-title{margin:0 0 8px;font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}.category-list{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-bottom:12px}.category-option{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}.category-status{margin:8px 0 0;font-size:12px;color:var(--muted)}.category-status:empty{display:none}
 /* A sheet, not a dialog box: the shop's own words sit on paper, each fact behind the shop's mark, questions folded away. */
 .policy-sheet{width:min(560px,calc(100vw - 32px));max-height:min(85vh,720px);border:0;border-radius:20px;padding:0;color:var(--ink);background:var(--paper);box-shadow:0 18px 50px rgba(34,38,36,.22)}
 .policy-sheet::backdrop{background:rgba(34,38,36,.42)}
@@ -371,36 +419,63 @@ footer{flex:none;text-align:center;font-size:10px;color:var(--muted);padding:6px
 .policy-faq details[open] summary::after{content:'\\2212'}.policy-faq details p{margin:8px 0 2px;color:#4a514b}
 .policy-foot{margin:14px 0 0;font-size:12px;color:var(--muted);max-width:62ch}
 @media(max-width:600px){.policy-sheet{width:100%;max-width:100%;margin:auto 0 0;border-radius:20px 20px 0 0;max-height:88vh}.policy-head{border-radius:20px 20px 0 0}}
-@media(max-width:600px){.cart-card{padding:14px;border-radius:14px}.cart-line{grid-template-columns:minmax(0,1fr) auto auto}.line-total{grid-column:1/-1;justify-self:end;margin-top:-6px}.commerce-buttons .primary{margin-left:0;width:100%}}
-@media(max-width:800px){.app-shell{flex-direction:column}.sidebar nav{display:block}.sidebar{width:auto;border-right:0;border-bottom:1px solid var(--line);max-height:34vh;padding:4px 14px}}
-@media(max-width:600px){header{padding:16px;align-items:flex-start}.brand{font-size:14px}nav{gap:8px;font-size:11px;flex-wrap:wrap;justify-content:flex-end}main{padding:0 14px}#chat-scroll{padding-top:14px}.welcome{padding:8px 0}.detail-layout{grid-template-columns:1fr;padding:14px}.detail-image{height:160px}.product-card img{height:120px}.shop-heading span{max-width:80px;text-align:right}}
-@media(prefers-reduced-motion:no-preference){.message,.product-card{animation:arrive .2s ease-out}@keyframes arrive{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}}
+@media(min-width:1800px){:root{--column:1240px}body{font-size:17px}main.empty{--column:820px}.product-card{flex-basis:260px}.product-card img{height:200px}.cart-drawer{width:460px;margin-right:-460px}}
+@media(max-width:1199px){.cart-drawer{position:fixed;inset:0 0 0 auto;z-index:8;width:min(440px,100%);margin:0;transform:translateX(100%);box-shadow:0 0 40px rgba(34,38,36,.18)}.cart-drawer.open{transform:none}.cart-drawer.open+.cart-scrim{display:block;position:fixed;inset:0;z-index:7;background:rgba(34,38,36,.42)}}
+/* Small screens: brand, chats and cart share one bar on top; the chat list drops down from it. */
+@media(max-width:800px){.app-shell{flex-direction:column}.sidebar{width:auto;display:flex;align-items:center;gap:14px;height:58px;padding:0 76px 0 14px;overflow:visible;border:0;border-bottom:1px solid var(--line)}.sidebar .brand{padding:0}.sidebar details{margin-left:auto}.sidebar summary{display:block;cursor:pointer;font-size:14px;padding:8px}.sidebar-body{position:absolute;z-index:6;top:58px;left:0;right:0;max-height:60vh;overflow-y:auto;padding:14px;background:var(--side);border-bottom:1px solid var(--line);box-shadow:0 12px 24px rgba(34,38,36,.12)}main header,main.empty header{position:fixed;z-index:5;top:0;right:0;padding:8px 12px}.cart-word{display:none}.cart-button{padding:0 11px}.cart-badge{position:absolute;top:-5px;right:-5px}.cart-dot{right:auto;left:0}.column,#composer{width:calc(100% - 28px)}main.empty #composer{margin-bottom:4vh}.toast{top:10px;right:14px}}
+@media(max-width:600px){.detail-layout{grid-template-columns:1fr;padding:14px}.detail-image{height:160px}.product-card img{height:130px}}
+@media(prefers-reduced-motion:no-preference){.cart-drawer{transition:margin-right .24s ease,transform .24s ease,visibility .24s}.cart-drawer.open{transition:margin-right .24s ease,transform .24s ease,visibility 0s}.cart-drawer.instant{transition:none}.cart-badge.bump{animation:bump .4s ease}@keyframes bump{40%{transform:scale(1.35)}}}
 `;
 
 export const shoppingScript = `'use strict';
 const composer=document.getElementById('composer');
 const sidebarBox=document.getElementById('sidebar-box');if(sidebarBox&&typeof window!=='undefined'&&window.matchMedia&&window.matchMedia('(max-width:800px)').matches)sidebarBox.open=false;
-// After a reload the view goes back to what the shopper was doing: the cart after a cart change, otherwise the latest question
-// with its answer. The product rails and the cart sit below the transcript, so the very bottom would hide the answer.
-const chatScroll=document.getElementById('chat-scroll');const SCROLL='shopping-scroll';
-const toLatest=()=>{if(!chatScroll)return;let target=null;try{target=sessionStorage.getItem(SCROLL);}catch{}
- const node=target==='cart'?document.getElementById('shopping-state'):[...document.querySelectorAll('#transcript .message.user')].pop();
+// The cart drawer. Beside the chat on a wide screen; over the page on a smaller one, where the page behind it is switched off.
+const cartDrawer=document.getElementById('cart-drawer'),cartButton=document.getElementById('cart-button');
+const overlay=typeof window!=='undefined'&&window.matchMedia?window.matchMedia('(max-width:1199px)'):null;
+const cartOpen=()=>Boolean(cartDrawer?.classList.contains('open'));
+function settleCart(){const cover=cartOpen()&&Boolean(overlay?.matches);for(const id of ['content','sidebar']){const node=document.getElementById(id);if(node)node.inert=cover;}}
+function openCart(instant){if(!cartDrawer)return;cartDrawer.classList.toggle('instant',Boolean(instant));cartDrawer.classList.add('open');cartButton?.setAttribute('aria-expanded','true');hideToast();settleCart();document.getElementById('cart-title')?.focus({preventScroll:true});}
+function closeCart(focus=true){if(!cartOpen())return;cartDrawer.classList.remove('instant','open');cartButton?.setAttribute('aria-expanded','false');settleCart();if(focus)cartButton?.focus({preventScroll:true});}
+overlay?.addEventListener?.('change',settleCart);
+cartButton?.addEventListener('click',()=>{if(cartOpen())closeCart();else openCart();});
+// A short confirmation under the cart button, for a change made while the drawer is closed.
+const toast=document.getElementById('toast');let toastTimer;
+function hideToast(){if(toast)toast.hidden=true;}
+function showToast(text){if(!toast)return;toast.hidden=false;toast.querySelector('span').textContent=text;clearTimeout(toastTimer);toastTimer=setTimeout(hideToast,6000);}
+// Every change reloads the page. The reload returns to the same place: same scroll position, same product, and the drawer open
+// again when the change was made in it. Without a saved place (a new answer) the latest question is shown with its answer.
+const chatScroll=document.getElementById('chat-scroll');const SCROLL='shopping-scroll',PLACE='shopping-place',IMAGES='shopping-images';
+function keepPlace(note){try{sessionStorage.setItem(PLACE,JSON.stringify({top:chatScroll?.scrollTop??0,detail:document.querySelector('.product-detail:not([hidden])')?.id,note}));}catch{}}
+let place;try{place=JSON.parse(sessionStorage.getItem(PLACE)||'null');sessionStorage.removeItem(PLACE);}catch{}
+const toLatest=()=>{if(!chatScroll)return;
+ if(place){chatScroll.scrollTop=place.top;return;}
+ const node=[...document.querySelectorAll('#transcript .message.user')].pop();
  if(node&&node.scrollIntoView)node.scrollIntoView({block:'start'});else chatScroll.scrollTop=0;};
-if(chatScroll){toLatest();if(typeof window!=='undefined')window.addEventListener('load',()=>{toLatest();try{sessionStorage.removeItem(SCROLL);}catch{}});}
+if(chatScroll){
+ const detail=place?.detail&&document.getElementById(place.detail);if(detail){detail.hidden=false;document.getElementById('shop-list').hidden=true;}
+ toLatest();if(typeof window!=='undefined')window.addEventListener('load',toLatest);
+ let target=null;try{target=sessionStorage.getItem(SCROLL);sessionStorage.removeItem(SCROLL);}catch{}
+ if(target==='cart')openCart(true);else if(place?.note){showToast(place.note);document.querySelector('.cart-badge')?.classList.add('bump');}
+ // A cart line whose product was found in another chat has no picture on this page: use the one seen when it was added.
+ try{const seen=JSON.parse(sessionStorage.getItem(IMAGES)||'{}');document.querySelectorAll('[data-image-for]').forEach(img=>{const src=seen[img.dataset.imageFor];if(typeof src==='string'&&src.startsWith('/assets/'))img.src=src;});}catch{}
+}
 const status=document.getElementById('chat-status');
 let opener;
 const shop=document.getElementById('shopping-state');const commerceStatus=document.getElementById('commerce-status');const recover=document.getElementById('recover-shopping');let commerceBusy=false;let chatBusy=false;let original;
 try{const saved=JSON.parse(sessionStorage.getItem('shopping-request')||'null');if(saved?.csrf===shop?.dataset.csrf)original=saved.input;else sessionStorage.removeItem('shopping-request');}catch{}
-function blockChanges(){document.querySelectorAll('.add-button,.commerce-form button').forEach(button=>button.disabled=true);recover.hidden=false;}
-if(original||recover?.dataset.key){blockChanges();if(!commerceStatus.textContent)commerceStatus.textContent='A prior request needs recovery before another change.';}
+function blockChanges(){document.querySelectorAll('.add-button,.commerce-form button').forEach(button=>button.disabled=true);}
+if(original||recover?.dataset.key){blockChanges();recover.hidden=false;if(!commerceStatus.textContent)commerceStatus.textContent='A prior request needs recovery before another change.';}
 async function change(input,recovery=false){
- if(commerceBusy)return;commerceBusy=true;blockChanges();commerceStatus.textContent='Waiting for the retailer outcome…';
+ if(commerceBusy)return;commerceBusy=true;blockChanges();const adding=input.action==='add';
+ commerceStatus.textContent=adding?'Adding to your cart…':String(input.action).startsWith('checkout')?'Preparing your order…':'Updating your cart…';
  if(!recovery){original=input;try{sessionStorage.setItem('shopping-request',JSON.stringify({csrf:shop.dataset.csrf,input}));}catch{}}
  try{const response=await fetch(recovery?'/commerce/recover':'/commerce/action',{method:'POST',headers:{'content-type':'application/json','x-shopping-action':'json'},body:JSON.stringify({...input,csrf:shop.dataset.csrf})});const result=await response.json();
  commerceStatus.textContent=result.summary||'Request failed. Return to shop and review current state.';
- if(result.state==='confirmed'||result.state==='rejected'){try{sessionStorage.removeItem('shopping-request');sessionStorage.setItem(SCROLL,'cart');}catch{}original=null;window.location.reload();}
- else{commerceStatus.textContent=result.summary||'Outcome pending. Recover the original request before another change.';}
- }catch{commerceStatus.textContent='Connection interrupted. Outcome pending. Recover the original request before another change.';}
+ if(result.state==='confirmed'||result.state==='rejected'){const closed=adding&&!cartOpen();keepPlace(closed?result.state==='confirmed'?'Added to your cart':result.summary:undefined);
+  try{sessionStorage.removeItem('shopping-request');if(!closed)sessionStorage.setItem(SCROLL,'cart');}catch{}original=null;window.location.reload();}
+ else{commerceStatus.textContent=result.summary||'Outcome pending. Recover the original request before another change.';recover.hidden=false;openCart();}
+ }catch{commerceStatus.textContent='Connection interrupted. Outcome pending. Recover the original request before another change.';recover.hidden=false;openCart();}
  finally{commerceBusy=false;recover.disabled=false;}
 }
 recover?.addEventListener('click',()=>{if(original)change(original);else if(recover.dataset.key)change({key:recover.dataset.key},true);});
@@ -416,15 +491,22 @@ try{const focus=JSON.parse(sessionStorage.getItem(FOCUS)||'null');
 document.querySelectorAll('.commerce-form').forEach(form=>{
  try{const draft=JSON.parse(sessionStorage.getItem(DRAFT)||'null');if(draft?.csrf===shop?.dataset.csrf&&draft.cart===form.dataset.id){sessionStorage.removeItem(DRAFT);
   for(const [variantId,value] of Object.entries(draft.quantities||{})){const input=form.querySelector('[name="quantity_'+CSS.escape(variantId)+'"]');if(input&&input.value!==String(value)){input.value=String(value);form.dataset.dirty='true';const group=input.closest('.shop-group');if(group)group.dataset.dirty='true';}}
-  if(form.dataset.dirty)commerceStatus.textContent='Your unsaved quantity changes are kept. Update quantities and vouchers to save them.';}}catch{}
+  if(form.dataset.dirty)commerceStatus.textContent='Your unsaved quantity changes are kept. Press Enter in a quantity to save them.';}}catch{}
  // Enter in a quantity or voucher field saves the cart; it never checks out (the first submit button of a multi-shop cart is a shop's checkout).
  form.addEventListener('keydown',event=>{if(event.key!=='Enter'||!event.target.matches?.('input'))return;event.preventDefault();const update=form.querySelector('[value=update]');if(update)form.requestSubmit(update);});
+ // A changed quantity saves itself shortly after the last tap.
+ let saving;const saveSoon=()=>{clearTimeout(saving);saving=setTimeout(()=>{const update=form.querySelector('[value=update]');if(update&&!commerceBusy&&!original)form.requestSubmit(update);},700);};
+ form.addEventListener('change',event=>{if(event.target.matches?.('.line-qty'))saveSoon();});
+ form.querySelectorAll('[data-step]').forEach(button=>button.addEventListener('click',()=>{const input=button.parentElement.querySelector('.line-qty');const next=Math.min(20,Math.max(1,Number(input.value)+Number(button.dataset.step)));if(next===Number(input.value))return;
+  input.value=String(next);button.parentElement.querySelector('[data-step="-1"]').disabled=next<=1;button.parentElement.querySelector('[data-step="1"]').disabled=next>=20;input.dispatchEvent(new Event('input',{bubbles:true}));saveSoon();}));
  form.addEventListener('input',event=>{form.dataset.dirty='true';const group=event.target.closest?.('.shop-group');if(group)group.dataset.dirty='true';else if(event.target.name==='codes')form.dataset.codesDirty='true';});
  form.addEventListener('submit',event=>{event.preventDefault();if(commerceBusy||original||recover.dataset.key)return;const action=event.submitter?.value;if(!action||!form.reportValidity())return;
  const seller=action.startsWith('checkout:')?action.slice(9):undefined;
  const group=seller?[...form.querySelectorAll('.shop-group')].find(node=>node.dataset.seller===seller):undefined;
- if((action==='checkout'||action==='checkout_all')&&form.dataset.dirty){commerceStatus.textContent='Update quantities and vouchers before creating checkout.';return;}
- if(seller&&(group?.dataset.dirty||form.dataset.codesDirty)){commerceStatus.textContent='Update quantities and vouchers for '+(group?.dataset.shop||'this shop')+' before creating its checkout.';return;}
+ if((action==='checkout'||action==='checkout_all')&&form.dataset.dirty){commerceStatus.textContent='Saving your changes first. Then press Check out again.';form.requestSubmit(form.querySelector('[value=update]'));return;}
+ if(seller&&(group?.dataset.dirty||form.dataset.codesDirty)){commerceStatus.textContent='Saving your changes first. Then press Check out again.';form.requestSubmit(form.querySelector('[value=update]'));return;}
+ // Emptying the cart takes a second press, because it cannot be undone.
+ if(action==='cancel'&&form.dataset.kind==='cart'&&!event.submitter.dataset.sure){event.submitter.dataset.sure='true';event.submitter.textContent='Press again to remove everything';return;}
  // Checking out one shop shows that shop's checkout alone after the reload; checking out all shops lists every shop.
  try{if(seller)sessionStorage.setItem(FOCUS,JSON.stringify({csrf:shop.dataset.csrf,seller}));else if(action.startsWith('checkout'))sessionStorage.removeItem(FOCUS);}catch{}
  if(seller){const quantities={};form.querySelectorAll('.shop-group').forEach(node=>{if(node!==group&&node.dataset.dirty)node.querySelectorAll('[name^=quantity_]').forEach(input=>{quantities[input.name.slice(9)]=input.value;});});
@@ -435,7 +517,7 @@ document.querySelectorAll('.commerce-form').forEach(form=>{
  form.querySelector('[data-clear-vouchers]')?.addEventListener('click',()=>{form.querySelector('[name=codes]').value='';form.requestSubmit(form.querySelector('[value=update]'));});
 });
 // A checkout waiting for the shopper's confirmation on the retailer page is re-read every few seconds, and the page reloads once its
-// status has changed (order placed, expired or canceled), so "Refresh status" is not needed. Nothing is reloaded under the shopper's
+// status has changed (order placed, expired or canceled), so nothing has to be pressed. Nothing is reloaded under the shopper's
 // hands: not while a request runs, a chat message is being typed or sent, or quantities are edited; the check just waits for them.
 // It also checks the moment the shopper comes back to this tab from the retailer page, and gives up after about 15 minutes.
 const waitingCards=()=>[...document.querySelectorAll('.checkout-card[data-status="requires_escalation"]')];
@@ -447,7 +529,7 @@ if(shop&&waitingCards().length){
   try{const response=await fetch('/shopping/status',{headers:{accept:'application/json'}});if(!response.ok)return;
    const known=Object.fromEntries(((await response.json()).checkouts||[]).map(entry=>[entry.id,entry.status]));
    const changed=[...document.querySelectorAll('.checkout-card')].some(card=>known[card.dataset.id]&&known[card.dataset.id]!==card.dataset.status);
-   if(changed&&quiet()){try{sessionStorage.setItem(SCROLL,'cart');}catch{}window.location.reload();}
+   if(changed&&quiet()){keepPlace();try{sessionStorage.setItem(SCROLL,'cart');}catch{}window.location.reload();}
   }catch{}finally{checking=false;}
  };
  setInterval(check,4000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)check();});
@@ -495,7 +577,11 @@ document.addEventListener('click',event=>{
  // A tap anywhere on an offer row adds that offer, like its button.
  const row=event.target.closest?.('.offer');if(row&&!event.target.closest('button')){const add=row.querySelector('.add-button');if(add&&!add.disabled)add.click();return;}
  const shopRow=event.target.closest?.('.shop-row');if(shopRow&&!event.target.closest('button')){const choose=shopRow.querySelector('[data-shop-pick]');if(choose&&!choose.disabled)choose.click();return;}
+ if(event.target.closest?.('[data-cart-close]')){closeCart();return;}
+ if(event.target.closest?.('[data-check-status]')){keepPlace();try{sessionStorage.setItem(SCROLL,'cart');}catch{}return;}
  const button=event.target.closest('button');if(!button)return;
+ if(button.hasAttribute('data-cart-open')){openCart();return;}
+ if(button.hasAttribute('data-suggestion')){const prompt=document.getElementById('prompt');if(prompt&&composer){prompt.value=button.textContent;composer.requestSubmit();}return;}
  if(button.hasAttribute('data-policies')){openPolicies(button);return;}
  if(button.hasAttribute('data-policy-close')){closePolicies();return;}
  if(button.dataset.open){opener=button;document.getElementById('shop-list').hidden=true;document.querySelectorAll('.product-detail').forEach(node=>node.hidden=true);const panel=document.getElementById(button.dataset.open);panel.hidden=false;showShopStep(panel,'shops','',false);panel.querySelector('[data-back]').focus();}
@@ -504,11 +590,12 @@ document.addEventListener('click',event=>{
  if(button.dataset.pageTo!==undefined){const panel=button.closest('.product-detail');if(panel)showShopPage(panel,Number(button.dataset.pageTo),true);return;}
  if(button.hasAttribute('data-back')){document.querySelectorAll('.product-detail').forEach(node=>node.hidden=true);document.getElementById('shop-list').hidden=false;if(opener)opener.focus();}
  if(button.hasAttribute('data-focus-cart')){unfocus();document.getElementById('cart-remaining')?.scrollIntoView({block:'start'});}
- if(button.hasAttribute('data-focus-shop')){unfocus();document.querySelectorAll('.product-detail').forEach(node=>node.hidden=true);const list=document.getElementById('shop-list');if(list)list.hidden=false;document.getElementById('shop-block')?.scrollIntoView({block:'start'});}
+ if(button.hasAttribute('data-focus-shop')){unfocus();document.querySelectorAll('.product-detail').forEach(node=>node.hidden=true);const list=document.getElementById('shop-list');if(list)list.hidden=false;closeCart();document.getElementById('shop-block')?.scrollIntoView({block:'start'});}
  // Each offer has its own Add to cart: picking an offer adds it straight away, with the quantity chosen above.
  if(button.classList.contains('add-button')&&button.dataset.variant&&!button.disabled&&!commerceBusy&&!original&&!recover.dataset.key){const panel=button.closest('.product-detail');const qty=panel?.querySelector('[name=quantity]');const note=panel?.querySelector('.selection-status');
  if(qty&&!qty.checkValidity()){note.textContent='Choose a quantity from 1 to 20.';return;}
- const selection={variantId:button.dataset.variant,quantity:qty?Number(qty.value):1};document.dispatchEvent(new CustomEvent('shopping:selection',{detail:selection}));if(note)note.textContent='Adding '+selection.quantity+' × '+button.dataset.title+' to the cart…';else commerceStatus.textContent='Adding '+button.dataset.title+' to the cart…';
+ const selection={variantId:button.dataset.variant,quantity:qty?Number(qty.value):1};document.dispatchEvent(new CustomEvent('shopping:selection',{detail:selection}));if(note)note.textContent='Adding '+selection.quantity+' × '+button.dataset.title+' to the cart…';button.textContent='Adding…';
+ try{const picture=button.closest('.product-card')?.querySelector('img')||panel?.querySelector('.detail-image');const seen=JSON.parse(sessionStorage.getItem(IMAGES)||'{}');if(picture){seen[selection.variantId]=picture.getAttribute('src');sessionStorage.setItem(IMAGES,JSON.stringify(seen));}}catch{}
  change({action:'add',key:button.dataset.key,items:[selection],...(shop.dataset.revision?{expectedRevision:Number(shop.dataset.revision)}:{})});}
 });
 // The sent message and the "replying" bubble appear at once, before the server answers; the reload that follows replaces both with
@@ -533,14 +620,15 @@ function showTyping(text){
  return()=>{if(typing)typing.hidden=true;for(const node of added)node.remove();};
 }
 if(composer)composer.addEventListener('submit',async event=>{
- event.preventDefault();const send=composer.querySelector('button');if(send.disabled)return;const prompt=composer.querySelector('[name=prompt]');if(!prompt.reportValidity())return;
- send.disabled=true;chatBusy=true;busyStatus('Working on your message');
+ event.preventDefault();const send=composer.querySelector('.send-button');if(send.disabled)return;const prompt=composer.querySelector('[name=prompt]');if(!prompt.reportValidity())return;
+ const main=document.getElementById('content'),first=main?.classList.contains('empty');main?.classList.remove('empty');send.disabled=true;chatBusy=true;busyStatus('Working on your message');const undo=()=>{hideTyping();prompt.value=sent;if(first)main.classList.add('empty');};
  const sent=prompt.value;const hideTyping=showTyping(sent);prompt.value='';
  try{const response=await fetch('/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:sent,csrf:composer.querySelector('[name=csrf]').value,...(composer.dataset.conversation?{conversationId:composer.dataset.conversation}:{}),...(chosenCategories().length?{categories:chosenCategories()}:{})})});
- if(response.ok){try{sessionStorage.removeItem(SCROLL);}catch{}const saved=await response.json().catch(()=>({}));if(saved.conversationId&&!composer.dataset.conversation)window.location.assign('/?c='+encodeURIComponent(saved.conversationId));else window.location.reload();return;}const value=await response.json().catch(()=>({}));hideTyping();prompt.value=sent;plainStatus(value.error||'Chat could not finish. Direct shopping and recovery are still available.');}
- catch{hideTyping();prompt.value=sent;plainStatus('Connection interrupted. Direct shopping and recovery are still available.');}finally{send.disabled=false;chatBusy=false;}
+ if(response.ok){try{sessionStorage.removeItem(SCROLL);}catch{}const saved=await response.json().catch(()=>({}));if(saved.conversationId&&!composer.dataset.conversation)window.location.assign('/?c='+encodeURIComponent(saved.conversationId));else window.location.reload();return;}const value=await response.json().catch(()=>({}));undo();plainStatus(value.error||'Chat could not finish. Direct shopping and recovery are still available.');}
+ catch{undo();plainStatus('Connection interrupted. Direct shopping and recovery are still available.');}finally{send.disabled=false;chatBusy=false;}
 });
-document.getElementById('prompt')?.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();composer.requestSubmit();}});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!policyDialog?.open)closeCart();});
+document.getElementById('prompt')?.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();composer.requestSubmit();}});
 // Category picker: the chosen categories live in sessionStorage (per guest, keyed by the csrf) so they survive the reload that shows
 // the results and keep filtering later chat searches. Apply browses the categories at once; Clear drops the filter.
 const CATEGORIES='shopping-categories';const categoryButton=document.getElementById('category-button'),categoryPopup=document.getElementById('category-popup'),categoryChips=document.getElementById('category-chips');

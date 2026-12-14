@@ -22,18 +22,18 @@ test('a cart with several shops shows one section and one checkout per shop, and
   // Each checkout card names its shop, so the page can show one shop's checkout on its own; the focus bar waits hidden.
   assert.match(page,/<article class="owned-resource checkout-card" data-seller="street-style" data-shop="Street Style Shop" data-status="requires_escalation" data-id="[0-9a-f-]{36}">/);
   assert.match(page,/<div class="focus-bar" hidden>[\s\S]*data-focus-cart>Back to cart<\/button>[\s\S]*data-focus-shop>Back to shop<\/button>/);
-  // The cart is one card: header with the item count, totals, and the checkouts inside it.
+  // The cart is one drawer: header with the item count, the checkouts waiting for the shopper, then the items and the total.
   assert.match(page,/<section id="shopping-state" class="cart-card"/);assert.match(page,/3 items from 2 shops/);
   assert.match(page,/<span class="pill pill-requires_escalation">Waiting for your confirmation<\/span>/);
   assert.match(page,/Shop subtotal: 280,000 VND/);
   assert.match(page,/Your order is split into 2 parts, one confirmation page per shop\. Confirm each page in turn\./);
-  assert.match(page,/href="\/shopping\/handoff\/22222222-2222-4222-8222-222222222222"[^>]*>Open Street Style Shop · retailer page/);
-  assert.match(page,/href="\/shopping\/handoff\/33333333-3333-4333-8333-333333333333"[^>]*>Open Fashion Depot 24h · retailer page/);
+  assert.match(page,/href="\/shopping\/handoff\/22222222-2222-4222-8222-222222222222"[^>]*>Confirm on Street Style Shop’s page/);
+  assert.match(page,/href="\/shopping\/handoff\/33333333-3333-4333-8333-333333333333"[^>]*>Confirm on Fashion Depot 24h’s page/);
   // The client script turns checkout:<seller> into a checkout action for that seller.
   assert.match(shoppingScript,/action\.startsWith\('checkout:'\)/);
 });
 
-test('several shops: cart notices, one grand total, a bag badge and a way back to the shops still in the cart',()=>{
+test('several shops: cart notices, one grand total, a badge on the cart button and a way back to the shops still in the cart',()=>{
   const line=(id:string,seller:{id:string;name:string},price:number,quantity=1)=>({id,item:{id:'00000000-0000-4000-8000-00000000000'+id,title:'Item '+id,price},quantity,
     totals:[{type:'subtotal',amount:price*quantity},{type:'total',amount:price*quantity}],seller});
   const pho={id:'street-style',name:'Street Style Shop'},kho={id:'depot-24h',name:'Fashion Depot 24h'},official={id:'smo-official',name:'ShowMeOut Official'};
@@ -43,10 +43,10 @@ test('several shops: cart notices, one grand total, a bag badge and a way back t
     totals:[{type:'subtotal',amount:total},{type:'total',amount:total}]},etag:'"1"'});
   const render=(state:object)=>renderShoppingPage([],'csrf',false,true,state);
 
-  // A cart holding two shops explains the split; the header has no Cart button, the cart card says the count.
+  // A cart holding two shops explains the split; the cart button carries the number of items.
   const together=render({cart:cartOf(line('1',pho,140000,2),line('2',kho,165000))});
-  assert.match(together,/Your cart has items from 2 shops\. Check out one shop on its own \(the other shops stay in the cart\), or all shops at once with one confirmation page per shop\./);
-  assert.doesNotMatch(together,/cart-badge/); assert.match(together,/3 items from 2 shops/);
+  assert.match(together,/Each shop confirms its own order\. Check out one shop, or all of them at once\./);
+  assert.match(together,/<span class="cart-badge">3<\/span>/); assert.doesNotMatch(together,/class="cart-dot"/); assert.match(together,/3 items from 2 shops/);
   assert.doesNotMatch(together,/View remaining cart/); // Nothing was split off yet.
   assert.doesNotMatch(together,/Grand total/);
 
@@ -55,6 +55,8 @@ test('several shops: cart notices, one grand total, a bag badge and a way back t
   assert.equal((one.match(/\/shopping\/handoff\//g)??[]).length,1);
   assert.match(one,/The rest is still in your cart\./); assert.match(one,/<a class="remaining-cart" href="#cart-remaining">View remaining cart<\/a>/);
   assert.match(one,/<article class="owned-resource cart-body" id="cart-remaining">/);
+  // The drawer is closed on arrival, so the button itself says that an order still waits.
+  assert.match(one,/aria-label="Cart, 1 item, 1 order waiting for your confirmation"[\s\S]*?class="cart-dot"/);
   assert.doesNotMatch(one,/Your order is split into/); assert.doesNotMatch(one,/Grand total/);
 
   // Both shops checked out: one note and one grand total; nothing left in the cart to go back to.
@@ -108,14 +110,14 @@ test('hosted handoff preserves the shop with safe announced tab navigation', () 
   const page = renderShoppingPage([], 'csrf', false, true, {checkout:{body:handoff}});
   const link = page.match(/<a href="\/shopping\/handoff\/[^\"]+"[^>]*>/)?.[0];
   assert(link);assert.match(link,/target="_blank"/);assert.match(link,/rel="noopener noreferrer"/);
-  assert.match(page,/new tab/);assert.match(page,/Ctrl\+W/);assert.match(page,/then refresh retailer status/);
+  assert.match(page,/new tab/);assert.match(page,/the status updates by itself/);
   assert(!page.includes(handoff.continue_url));
 });
 
-test('the cart and every checkout open the ShowMeOut terms, written into the page with every heading in bold', () => {
+test('one button under the composer opens the ShowMeOut terms, written into the page with every heading in bold', () => {
   const page = renderShoppingPage([],'csrf',false,true,{checkout:{body:{...handoff,line_items:handoff.line_items.map((line:any)=>({...line,seller:{id:'street-style',name:'Street Style Shop'}}))}}});
-  assert.match(page,/<div class="cart-head">[\s\S]*?<button type="button" class="link policy-button" data-policies aria-haspopup="dialog">ShowMeOut terms<\/button>/);
-  assert.match(page,/<div class="checkout-head">[\s\S]*?ShowMeOut terms<\/button><\/div>/);
+  assert.match(page,/<p class="fine-print">Demo shop: no payment is taken\. <button type="button" class="link policy-button" data-policies aria-haspopup="dialog">ShowMeOut terms<\/button><\/p>/);
+  assert.equal((page.match(/data-policies/g)??[]).length,1);
   assert.equal((page.match(/<dialog id="policy-dialog"/g)??[]).length,1);
   // Every section of the terms is in the page, each heading bold, and the lead explains who is responsible for what.
   for(const section of platformPolicy)assert.match(page,new RegExp('<h3>'+section.title.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'<\/h3>'));
@@ -236,7 +238,7 @@ test('the composer shows focus on its rounded box, and the send arrow is centred
   const styles=page.slice(page.indexOf('<style>'),page.indexOf('</style>'));
   assert.match(styles,/\.composer-box:focus-within\{border-color:#566e40;box-shadow:[^}]+\}/);
   assert.match(styles,/\.composer-box textarea:focus-visible\{outline:none\}/);
-  const button=/\.composer-box button\{[^}]*\}/.exec(styles)?.[0];
+  const button=/\.send-button\{[^}]*\}/.exec(styles)?.[0];
   assert(button,'the send button is styled');
   assert.match(button,/display:grid;place-items:center/);assert.match(button,/line-height:1/);
   // A drawn arrow, not a text glyph: a glyph sits where its font puts it and never looks centred in a circle.
@@ -268,7 +270,7 @@ test('a sent message shows at once with a replying indicator; a failure takes bo
 
 test('the composer has a Category button whose popup lists the shop categories; Apply browses them and the filter rides on chat',()=>{
   const page=renderShoppingPage([],'csrf',false,true);
-  assert.match(page,/<form id="composer"[^>]*>[\s\S]*?<div class="composer-tools"><label for="prompt">What are you looking for\?<\/label><div class="category-tools"><button type="button" id="category-button" class="category-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="category-popup">Category<\/button>/);
+  assert.match(page,/<form id="composer"[^>]*>[\s\S]*?<label for="prompt" class="sr">What are you looking for\?<\/label>[\s\S]*?<div class="composer-tools"><div class="category-tools"><button type="button" id="category-button" class="category-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="category-popup">Category<\/button>/);
   assert.match(page,/<div id="category-popup" class="category-popup" role="dialog" aria-label="Choose categories" hidden>/);
   const boxes=page.match(/<input type="checkbox" name="category" value="([a-z]+)">/g)??[];
   assert.deepEqual(boxes.map(box=>/value="([a-z]+)"/.exec(box)![1]),['tops','bottoms','dresses','socks','shoes','accessories']);
@@ -283,11 +285,11 @@ test('the composer has a Category button whose popup lists the shop categories; 
   // An empty result while a filter is on explains itself and offers the whole shop in one click.
   assert.match(shoppingScript,/function showFilterMiss\(\)\{/);
   assert.match(shoppingScript,/Nothing matched in /);assert.match(shoppingScript,/Search all categories/);
-  // The header carries the brand only: no Cart button and no developer links.
+  // The header carries the cart button only, and no developer links.
   const header=/<header>[\s\S]*?<\/header>/.exec(page)?.[0];
   assert(header,'the page has a header');
   assert(!header.includes('/search?q=tee')&&!header.includes('Shopping &amp; recovery')&&!header.includes('Shopping & recovery'),header);
-  assert(!header.includes('cart-badge')&&!header.includes('>Cart'),header);assert.match(shoppingScript,/event\.key==='Escape'\)\{event\.stopPropagation\(\);toggleCategories\(false\)/);
+  assert.match(header,/<button type="button" id="cart-button"[^>]*aria-controls="cart-drawer" aria-label="Cart, empty">/);assert(!header.includes('cart-badge'),header);assert.match(shoppingScript,/event\.key==='Escape'\)\{event\.stopPropagation\(\);toggleCategories\(false\)/);
 });
 
 test('transcript and product rails live in one labelled scroll region; composer sits outside it',()=>{
@@ -433,4 +435,46 @@ test('the page buttons reach every shop, and choosing a shop shows only that sho
   press({shopPick:'Shop 3'});assert.deepEqual(offers.filter(offer=>!offer.hidden).map(offer=>offer.dataset.shop),['Shop 3']);
   // Reopening the product starts again at the shop list.
   press({},['data-back']);press({open:'detail-tote-1'});assert.equal(shopStep.hidden,false);assert.equal(optionStep.hidden,true);
+});
+
+test('the cart drawer: the button opens and closes it, a change made in it reopens it, an added product only confirms itself',async()=>{
+  const classes=(...start:string[])=>{const set=new Set(start);return {contains:(name:string)=>set.has(name),add:(...names:string[])=>names.forEach(name=>set.add(name)),remove:(...names:string[])=>names.forEach(name=>set.delete(name)),
+    toggle:(name:string,on:boolean)=>{if(on)set.add(name);else set.delete(name);}};};
+  const load=(stored:Map<string,string>,answer={state:'confirmed',summary:'Added to the retailer cart.'})=>{
+    const listeners=new Map<string,(event:any)=>void>(),reloads:number[]=[],span={textContent:''};let press=()=>{};
+    const drawer={classList:classes()},toast={hidden:true,querySelector:()=>span},content={inert:false,classList:classes()},recover={hidden:true,disabled:false,dataset:{},addEventListener:()=>{}};
+    const button={attrs:{} as Record<string,string>,setAttribute(name:string,value:string){this.attrs[name]=value;},addEventListener:(_:string,run:()=>void)=>{press=run;},focus:()=>{}};
+    const nodes:Record<string,unknown>={'cart-drawer':drawer,'cart-button':button,toast,content,'chat-scroll':{scrollTop:240},'shopping-state':{dataset:{csrf:'csrf'}},'commerce-status':{textContent:''},'recover-shopping':recover};
+    runInNewContext(shoppingScript,{document:{getElementById:(id:string)=>nodes[id]??null,querySelector:()=>null,querySelectorAll:()=>[],addEventListener:(name:string,run:(event:any)=>void)=>listeners.set(name,run),dispatchEvent:()=>{}},
+      window:{matchMedia:()=>({matches:true}),addEventListener:()=>{},location:{reload:()=>reloads.push(1)}},CustomEvent:class{},setTimeout:()=>0,clearTimeout:()=>{},
+      sessionStorage:{getItem:(key:string)=>stored.get(key)??null,setItem:(key:string,value:string)=>stored.set(key,value),removeItem:(key:string)=>stored.delete(key)},
+      fetch:async()=>({json:async()=>answer})});
+    const add={dataset:{variant:'v-1',title:'Blue shirt',key:'k-1'},disabled:false,textContent:'Add to cart',hasAttribute:()=>false,classList:classes('add-button'),closest:(selector:string)=>selector==='button'?add:null} as any;
+    return {drawer,button,toast,span,content,recover,reloads,press:()=>press(),key:(key:string)=>listeners.get('keydown')!({key}),add:async()=>{listeners.get('click')!({target:add});await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));}};
+  };
+  const stored=new Map<string,string>();
+  const page=load(stored);
+  assert(!page.drawer.classList.contains('open'));
+  page.press();assert(page.drawer.classList.contains('open'));assert.equal(page.button.attrs['aria-expanded'],'true');assert.equal(page.content.inert,true,'the page behind the drawer is switched off');
+  page.key('Escape');assert(!page.drawer.classList.contains('open'));assert.equal(page.content.inert,false);
+  // Adding from a product card keeps the shopper where they are: the reload shows a confirmation, not the drawer.
+  await page.add();assert.equal(page.reloads.length,1);assert.equal(stored.get('shopping-scroll'),undefined);
+  const after=load(stored);assert(!after.drawer.classList.contains('open'));assert.equal(after.toast.hidden,false);assert.equal(after.span.textContent,'Added to your cart');
+  // With the drawer open, the reload opens it again.
+  after.press();await after.add();assert.equal(stored.get('shopping-scroll'),'cart');
+  const again=load(stored);assert(again.drawer.classList.contains('open'));assert.equal(again.toast.hidden,true);
+  // An unknown outcome opens the drawer, because Recover is in it.
+  const unsure=load(new Map(),{state:'pending',summary:'Outcome pending.'});await unsure.add();
+  assert.equal(unsure.reloads.length,0);assert(unsure.drawer.classList.contains('open'));assert.equal(unsure.recover.hidden,false);
+});
+
+test('the first screen is the question, the composer and a few examples; the cart explains itself when it is empty',()=>{
+  const page=renderShoppingPage([],'csrf',false,true);
+  assert.match(page,/<main id="content" tabindex="-1" class="empty">/);assert.match(page,/<h1>What are you looking for today\?<\/h1>/);
+  assert((page.match(/<button type="button" data-suggestion>/g)??[]).length>=3);
+  assert.match(page,/Your cart is empty[\s\S]*Press Add to cart on a product/);assert.doesNotMatch(page,/<footer|Refresh status/);
+  const chat=renderShoppingPage([{role:'user',text:'hi'}],'csrf',false,true);
+  assert.doesNotMatch(chat,/class="empty"|data-suggestion>|class="onboarding"/);
+  // A cart that could not be read is said on the page too, because the drawer is closed.
+  assert.match(renderShoppingPage([],'csrf',false,true,{unavailable:true}),/<p class="notice" role="status">Your cart could not be loaded/);
 });
