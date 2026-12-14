@@ -85,7 +85,7 @@ test('one closed activity disclosure per assistant turn counts underlying search
   ],'csrf',false,true);
   const disclosures=[...page.matchAll(/<details class="catalog-activity"[^>]*>[\s\S]*?<\/details>/g)].map(match=>match[0]);
   assert.equal(disclosures.length,2);assert(disclosures.every(html=>!/<details[^>]*\bopen(?:\s|>|=)/.test(html)));
-  assert.match(disclosures[0]!,/4 reads/);assert.match(disclosures[1]!,/1 read</);
+  assert.match(disclosures[0]!,/4 lookups/);assert.match(disclosures[1]!,/1 lookup</);
   assert.equal((disclosures[0]!.match(/class="activity-row"/g)??[]).length,4);
   assert.match(disclosures[0]!,/Search/);assert.match(disclosures[0]!,/Product lookup/);assert.match(disclosures[0]!,/0 products/);
   assert.match(disclosures[0]!,/shirt &lt;img/);assert.match(disclosures[0]!,/Detail &lt;script&gt;label/);
