@@ -53,7 +53,7 @@ export function registerRetailerAdmin(app: FastifyInstance, pool: Pool, scope: S
   const cached=new Map<string,{snapshot:CompleteSnapshot;checkedAt:number}>();
   const pending=new Map<string,Promise<CompleteSnapshot>>();
   async function sourceFor(shop?:string,id?:string){
-    const record=shop&&registry?await registry.getSource(shop,id):undefined;
+    const record=shop&&registry?await registry.shopSource(shop,id):undefined;
     if(id&&!record)throw new AppError('source_not_found',404);
     const source=record?await registry!.resolveSource(record.id,shop!,record.configVersion)
       :await resolve.resolveSource(shop??'shared',shop??'');

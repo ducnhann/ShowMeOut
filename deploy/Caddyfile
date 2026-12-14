@@ -15,6 +15,11 @@
 	# Shoppers need the checkout pages and the pictures. The feed and the commerce API stay inside.
 	@inside path /catalog/* /commerce/*
 	respond @inside 404
+	# Plays the export file of the shop with a scheduled feed.
+	handle /demo-feed.json {
+		root * /srv/feed
+		file_server
+	}
 	reverse_proxy 127.0.0.1:3101
 }
 {$ADAPTER_ORIGIN} {

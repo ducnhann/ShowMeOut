@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {cancelForm} from './switch-view.ts';
 import {FileColumnsSchema,fileFields,templateColumns,type FileField} from '../../packages/contracts/catalog-file.ts';
 
 const escape=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
@@ -7,9 +8,9 @@ const fileSchema=z.object({id:z.uuid(),state:z.string().max(20),outcomeCode:z.st
   exportedAt:z.iso.datetime().nullable(),uploadedAt:z.iso.datetime(),total:z.number().int(),headers:z.array(z.string().max(200)).max(100),columns:FileColumnsSchema.nullable(),
   errorCount:z.number().int(),errors:z.array(errorSchema).max(50),mappingApproved:z.boolean(),fixedColumns:z.boolean()});
 export const CatalogFileSchema=z.object({file:fileSchema.nullable()});
-export const CatalogFeedSchema=z.object({replaceable:z.boolean(),source:z.object({id:z.uuid(),state:z.enum(['draft','active','paused','disabled']),url:z.string().max(2048),mode:z.enum(['partial','full_snapshot']),
+export const CatalogFeedSchema=z.object({replaces:z.boolean(),source:z.object({id:z.uuid(),state:z.enum(['draft','active','paused','disabled']),url:z.string().max(2048),mode:z.enum(['partial','full_snapshot']),
   observedColumn:z.string().max(200).nullable(),refreshSeconds:z.number().int(),hasSecret:z.boolean()}).nullable(),file:fileSchema.nullable()});
-export type FeedData=FileData&{replaceable?:boolean;source?:z.infer<typeof CatalogFeedSchema>['source']};
+export type FeedData=FileData&{replaces?:boolean;source?:z.infer<typeof CatalogFeedSchema>['source']};
 const example=z.object({id:z.string(),title:z.string(),price:z.number().nullable(),url:z.string().max(4096).optional(),was:z.number().nullable().optional()});
 const groups=['new','updated','unchanged','removed'] as const;
 export const FilePreviewSchema=z.object({previewId:z.uuid(),counts:z.object({rows:z.number(),valid:z.number(),existing:z.number(),new:z.number(),updated:z.number(),unchanged:z.number(),removed:z.number(),invalid:z.number()}),
@@ -42,7 +43,8 @@ export const fileErrors:Record<string,string>={
   invalid_source_json:'File JSON không đúng định dạng. Xem docs/FEED_SETUP.md.',incomplete_snapshot:'Số dòng trong file không khớp tổng số mà file khai báo.',observed_column_missing:'Không tìm thấy cột thời điểm xuất file đã nhập.',
   inconsistent_observation:'Cột thời điểm xuất file phải có cùng một giá trị ở mọi dòng.',invalid_observation:'Thời điểm xuất file phải có dạng 2026-12-14T08:30:00+07:00 và không nằm trong tương lai.',
   full_needs_total:'Chỉ file JSON có khai báo tổng số dòng mới được thay toàn bộ catalog. Với file CSV, hãy chọn cập nhật sản phẩm có trong file.',
-  replacement_required:'Shop đang dùng một nguồn khác. Liên hệ ShowMeOut để đổi nguồn.',source_not_configured:'Hãy lưu đường dẫn trước.',activation_required:'Feed đang chạy. Để đổi cách đọc file, hãy liên hệ ShowMeOut.',
+  source_not_configured:'Nguồn này không còn. Hãy nhập lại địa chỉ.',replacement_not_needed:'Shop chưa có nguồn nào để thay. Hãy nhập lần đầu như bình thường.',mapping_not_found:'Hãy chọn cột và xác nhận lại cho nguồn mới.',
+  missing_fields:'Dữ liệu của nguồn mới thiếu cột đã chọn.',approval_revoked:'Tài khoản của bạn không còn quyền xác nhận.',activation_required:'Feed đang chạy. Để đổi cách đọc file, hãy liên hệ ShowMeOut.',
   same_revision_conflict:'Nội dung file đã đổi nhưng thời điểm xuất vẫn như cũ.',
   replaced_by_upload:'Đã được thay bằng file mới hơn.',invalid_input:'Thông tin gửi lên không hợp lệ. Hãy kiểm tra lại.'};
 const message=(code:string)=>escape(fileErrors[code]??'Không xử lý được yêu cầu ('+code+').');
@@ -66,7 +68,7 @@ function review({file,preview}:FileData,csrf:string,feed=false){
 
   function decided(f:NonNullable<FileData['file']>,facts:string){
     const status=({queued:'File đã được xác nhận và đang chờ nhập. Tải lại trang để xem kết quả.',active:'File gần nhất đã được nhập. Sản phẩm mới còn chờ ShowMeOut duyệt trước khi người mua nhìn thấy.',
-      confirmed:'Bạn đã xác nhận file. Shop đang có nguồn khác, nên super admin của ShowMeOut sẽ so sánh và xác nhận việc thay thế. Catalog hiện tại vẫn hoạt động.',
+      confirmed:'File này được xác nhận theo cách cũ và chưa được nhập. Hãy tải lại file để so sánh và xác nhận.',
       rejected:'File gần nhất không được nhập. Catalog giữ nguyên.',skipped:'File gần nhất đã bị bỏ qua.',expired:'File gần nhất đã hết hạn.',blocked:'Đã thử nhập ba lần nhưng không thành công.'} as Record<string,string>)[f.state];
     if(feed&&f.state==='active')return '';
     const recover=f.state!=='blocked'?'':`<form method="post" action="/actions/file-retry">${csrf}${id}<button>Thử lại</button></form><details><summary>Bỏ qua file này</summary>${feed?'':'<p class="muted">File kế tiếp phải thay toàn bộ catalog.</p>'}
@@ -92,8 +94,8 @@ function review({file,preview}:FileData,csrf:string,feed=false){
       (f.mappingApproved?'':check('approve',f.fixedColumns?'Dữ liệu trên đúng với sản phẩm của shop':'Các cột đã chọn đúng với dữ liệu của shop'))+
       (f.mode==='full_snapshot'?check('removals',c.removed?`Tôi đồng ý gỡ ${c.removed} phân loại và hiểu rằng các mã đó không dùng lại được`:'Tôi hiểu file này thay toàn bộ catalog. Không có phân loại nào bị gỡ',String(c.removed)):'')+
       (preview.repeated?check('attest',`Nội dung giống hệt file đã nhập${preview.repeated.observedAt?' (xuất lúc '+time(preview.repeated.observedAt)+')':''}. Tôi xác nhận đây là lần xuất mới. ShowMeOut không tự kiểm tra được điều này`):'')+
-      `<button>${preview.replaces?'Xác nhận và gửi super admin duyệt':'Xác nhận nhập'}</button></form>`;
-    return start+numbers+lists+problems+confirm+(f.fixedColumns?'':`<details><summary>Sửa cột</summary>${columns}</details>`)+'</article>';
+      `<button>${preview.replaces?'Xác nhận đổi nguồn':'Xác nhận nhập'}</button></form>`;
+    return start+(preview.replaces?'<p class="notice">File này sẽ thay nguồn sản phẩm đang dùng. Nguồn đó vẫn chạy cho tới khi bạn xác nhận.</p>':'')+numbers+lists+problems+confirm+(f.fixedColumns?'':`<details><summary>Sửa cột</summary>${columns}</details>`)+'</article>';
   }
   const facts=file?`<p>${file.total} dòng · ${file.mode==='partial'?'Cập nhật theo file':'Thay toàn bộ catalog'} · ${file.exportedAt?'Xuất lúc '+time(file.exportedAt):'Không rõ thời điểm xuất'}</p>`:'';
   return !file?'':isOpen(file)?waiting(file,facts):decided(file,facts);
@@ -116,21 +118,21 @@ export function fileView(data:FileData,csrf:string){
 const intervals={900:'15 phút',1800:'30 phút',3600:'1 giờ',21600:'6 giờ',86400:'1 ngày'};
 // The address of a file the shop's software exports by itself. Once confirmed, ShowMeOut reads it on the chosen schedule.
 export function feedView(data:FeedData,csrf:string){
-  const {source,file,error,unavailable,replaceable}=data;
-  if(!unavailable&&!replaceable&&!source)return '';
+  const {source,file,error,unavailable,replaces}=data;
   const running=!!source&&source.state!=='draft',busy=isBusy(file);
   const refresh=source?.refreshSeconds??3600,known=refresh in intervals;
   const schedule=`<label>Đọc lại sau mỗi<select name="refreshSeconds">${known?'':`<option value="${refresh}" selected>${refresh} giây</option>`}${Object.entries(intervals).map(([value,name])=>`<option value="${value}" ${Number(value)===refresh?'selected':''}>${name}</option>`).join('')}</select></label>`;
-  const secret=`<label>Header Authorization (${source?.hasSecret?'để trống nếu không đổi':'không bắt buộc'})<input type="password" name="authorization" maxlength="512" autocomplete="off" placeholder="Bearer …"></label>`;
+  const secret=(saved?:boolean)=>`<label>Header Authorization (${saved?'để trống nếu không đổi':'không bắt buộc'})<input type="password" name="authorization" maxlength="512" autocomplete="off" placeholder="Bearer …"></label>`;
   const fixed=source?`<input type="hidden" name="url" value="${escape(source.url)}"><input type="hidden" name="mode" value="${source.mode}"><input type="hidden" name="observedColumn" value="${escape(source.observedColumn??'')}">`:'';
-  const form=running?`<form method="post" action="/actions/feed-connect">${csrf}${fixed}<div class="fields">${schedule}${secret}</div><p><button>Lưu thay đổi</button></p></form>`:
-    `<form method="post" action="/actions/feed-connect">${csrf}<label>Đường dẫn file CSV hoặc JSON<input required type="url" name="url" maxlength="2048" placeholder="https://shop-cua-ban.vn/export/san-pham.csv" value="${escape(source?.url)}"></label>
-    <fieldset><legend>Cách áp dụng</legend>${(['partial','full_snapshot'] as const).map(m=>`<label class="confirm"><input type="radio" name="mode" value="${m}" ${(source?.mode??'partial')===m?'checked':''}> <span>${modes[m]}${m==='full_snapshot'?' Chỉ dùng được với file JSON có khai báo tổng số dòng.':''}</span></label>`).join('')}</fieldset>
-    <div class="fields"><label>Cột ghi thời điểm xuất file trong CSV (không bắt buộc)<input name="observedColumn" maxlength="200" value="${escape(source?.observedColumn??'')}"></label>${schedule}${secret}</div>
+  const connect=(source:FeedData['source'],replaces?:boolean)=>`<form method="post" action="/actions/feed-connect">${csrf}<label>Đường dẫn file CSV hoặc JSON<input required type="url" name="url" maxlength="2048" placeholder="https://shop-cua-ban.vn/export/san-pham.csv" value="${escape(source?.url)}"></label>
+    ${replaces?'<input type="hidden" name="mode" value="full_snapshot"><input type="hidden" name="observedColumn" value=""><p class="notice">Để thay nguồn đang dùng, file phải là JSON có khai báo tổng số dòng và chứa toàn bộ catalog. File CSV tự cập nhật không thay được nguồn khác.</p>':`<fieldset><legend>Cách áp dụng</legend>${(['partial','full_snapshot'] as const).map(m=>`<label class="confirm"><input type="radio" name="mode" value="${m}" ${(source?.mode??'partial')===m?'checked':''}> <span>${modes[m]}${m==='full_snapshot'?' Chỉ dùng được với file JSON có khai báo tổng số dòng.':''}</span></label>`).join('')}</fieldset>`}
+    <div class="fields">${replaces?'':`<label>Cột ghi thời điểm xuất file trong CSV (không bắt buộc)<input name="observedColumn" maxlength="200" value="${escape(source?.observedColumn??'')}"></label>`}${schedule}${secret(source?.hasSecret)}</div>
     <p class="muted">Không đặt mật khẩu hoặc khóa trong đường dẫn. File phải tải được ngay, không qua trang đăng nhập hay chuyển hướng.</p><p><button>Lưu và đọc thử</button></p></form>`;
+  const form=running?`<form method="post" action="/actions/feed-connect">${csrf}${fixed}<div class="fields">${schedule}${secret(source.hasSecret)}</div><p><button>Lưu thay đổi</button></p></form><details><summary>Đổi sang đường dẫn khác</summary>${connect(null,true)}</details>`:connect(source,replaces);
   const status=running?`<p role="status">${source.state==='active'?'ShowMeOut đang tự đọc file này.':'Feed đang tạm dừng.'} <a href="/imports#sync-runs">Xem lịch sử đồng bộ</a></p><p class="mono">${escape(source.url)}</p>`:
     source&&!error&&!file?'<p class="notice" role="status">Đã lưu đường dẫn nhưng chưa đọc thử. Bấm “Lưu và đọc thử”.</p>':'';
-  const body=unavailable?'<p role="status">Chưa đọc được trạng thái feed. Hãy tải lại trang.</p>':status+review(data,csrf,true)+(busy?'':isOpen(file)?`<details><summary>Sửa đường dẫn hoặc đọc lại</summary>${form}</details>`:form);
+  const start=replaces&&!source&&!error?`<details><summary>Đổi sang đường dẫn file</summary>${form}</details>`:form;
+  const body=unavailable?'<p role="status">Chưa đọc được trạng thái feed. Hãy tải lại trang.</p>':status+review(data,csrf,true)+(busy?'':isOpen(file)?`<details><summary>Sửa đường dẫn hoặc đọc lại</summary>${form}</details>`:start)+(replaces&&source&&!busy?cancelForm(source.id,csrf):'');
   return `${style('feed')}<section class="card" id="feed" lang="vi" tabindex="-1"><h2>Đường dẫn file tự cập nhật</h2>${error?`<p class="alert" role="alert">${message(error)}</p>`:''}<p>Nếu phần mềm của bạn tự xuất sản phẩm ra một đường dẫn cố định, ShowMeOut sẽ đọc đường dẫn đó theo lịch. Lần đầu bạn xem trước rồi xác nhận.</p>
   <p class="notice">Giá và tồn kho chỉ hiện trong 15 phút kể từ thời điểm xuất file. Nếu file được đọc mỗi giờ, người mua sẽ thấy “Xem giá tại cửa hàng” ít nhất 45 phút trong mỗi giờ. File không ghi thời điểm xuất thì không cập nhật giá và tồn kho đang có.</p>${body}</section>`;
 }

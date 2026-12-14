@@ -1,11 +1,11 @@
 import type {FastifyInstance,FastifyRequest} from 'fastify';
-import type {Pool} from 'pg';
+import type {Pool,PoolClient} from 'pg';
 import {z} from 'zod';
 import {defaultMapping,MappingSchema,sourceIdentity,SourcePageSchema,type Scope,type Mapping} from '../../packages/contracts/catalog.ts';
 import {AppError} from '../../packages/contracts/errors.ts';
 import {briefLocks,scoped} from './db.ts';
 import {confirmSwitch,reviewPull} from './source-approval.ts';
-import {currentGeneration,preview,shopSourcePrefix,type CompleteSnapshot} from './catalog.ts';
+import {currentGeneration,preview,shopOfferId,shopSourcePrefix,type CompleteSnapshot} from './catalog.ts';
 import {SourceInput,sourceAudit,type Registry} from './catalog-sources.ts';
 import {readJson,fetchSnapshot} from './retailer.ts';
 import type {Principal} from './auth.ts';
@@ -14,10 +14,12 @@ const route='/admin/platform/shops/:shop/catalog-source';
 const params=z.strictObject({shop:z.string().regex(/^[a-z0-9][a-z0-9-]{2,39}$/)});
 const query=z.strictObject({sourceId:z.uuid().optional()});
 
-export async function compareSnapshot(pool:Pool,scope:Scope,seller:string,data:CompleteSnapshot,mapping:Mapping){
+export const compareSnapshot=(pool:Pool,scope:Scope,seller:string,data:CompleteSnapshot,mapping:Mapping)=>scoped(pool,scope,db=>compareRows(db,seller,data,mapping));
+export async function compareRows(db:PoolClient,seller:string,data:Pick<CompleteSnapshot,'items'|'revision'>,mapping:Mapping){
   const prefix=shopSourcePrefix(seller);
-  const current=await scoped(pool,scope,async db=>new Set((await db.query(
-    'SELECT source_id FROM variants WHERE starts_with(source_id,$1) AND tombstone_revision IS NULL',[prefix])).rows.map(row=>row.source_id as string)));
+  const known=new Map((await db.query("SELECT source_id,item->>'productId' AS product,tombstone_revision IS NOT NULL AS gone FROM variants WHERE starts_with(source_id,$1)",[prefix])).rows
+    .map(row=>[row.source_id as string,row as {product:string;gone:boolean}]));
+  const current=new Set([...known].filter(([,row])=>!row.gone).map(([id])=>id));
   const incoming=new Set<string>(),errors:{row:number;code:string}[]=[];
   let invalid=0,matched=0;
   // The whole snapshot is refused for these, while any other bad row is only quarantined.
@@ -31,15 +33,18 @@ export async function compareSnapshot(pool:Pool,scope:Scope,seller:string,data:C
       else {
         incoming.add(id);
         if(current.has(id))matched++;
+        const before=known.get(id);
+        if(row.item&&before?.gone)code='deleted_identifier';
+        else if(row.item&&before&&before.product!==shopOfferId(row.item.productId,seller))code='product_changed';
       }
     } catch {code='unidentifiable_record'}
     if(row.item && row.item.sourceRevision>data.revision)code='inconsistent_revision';
-    if(code&&['duplicate_variant','unidentifiable_record','inconsistent_revision'].includes(code))refusal??=code;
+    if(code&&['duplicate_variant','unidentifiable_record','inconsistent_revision','deleted_identifier','product_changed'].includes(code))refusal??=code;
     if(code){invalid++;if(errors.length<20)errors.push({row:i+1,code})}
   }
   const removals=[...current].filter(id=>!incoming.has(id)).map(id=>id.slice(prefix.length)).sort();
   if(invalid===rows.length)refusal??='no_valid_rows';
-  return {removals,refusal,ok:!invalid,valid:rows.length-invalid,invalid,errors,matched,only_in_current:current.size-matched,only_in_new:incoming.size-matched};
+  return {removals,refusal,ok:!invalid&&!refusal,valid:rows.length-invalid,invalid,errors,matched,only_in_current:current.size-matched,only_in_new:incoming.size-matched};
 }
 
 export function registerPlatformSources(app:FastifyInstance,pool:Pool,scope:Scope,superAdmin:(r:FastifyRequest)=>Principal,

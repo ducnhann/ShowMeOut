@@ -87,9 +87,8 @@ export async function compareFile(db:PoolClient,locked:Locked,s:Staged){
   if(s.observed_at&&last.some(time=>source.kind==='file_upload'?s.observed_at.getTime()<=time:s.observed_at.getTime()<time))blockers.push('older_observation');
   if(!s.observed_at&&repeats.length)blockers.push('undated_replay');
   if(!full&&await missingBaseline(db,source.id))blockers.push('full_baseline_required');
-  // Only a whole uploaded file can be compared and switched to by a super admin.
-  if(incumbent&&incumbent.id!==source.id&&source.kind==='file_feed')blockers.push('replacement_required');
-  else if(incumbent&&incumbent.id!==source.id){
+  // Only a whole catalog without a bad row can take the place of another source.
+  if(incumbent&&incumbent.id!==source.id){
     if(!full)blockers.push('full_file_required_to_replace');
     if(invalidRows)blockers.push('invalid_replacement');
   }
@@ -248,16 +247,15 @@ export function registerCatalogFile(app:FastifyInstance,pool:Pool,scope:Scope,op
     const highest=(await db.query('SELECT max(revision) AS n FROM ingest_snapshots WHERE source_id=$1',[source.id])).rows[0].n;
     // Orders this source's files. It says nothing about how fresh they are.
     const revision=Math.max(Number(source.last_revision??0),Number(highest??0))+1;
-    const replaces=!!incumbent&&incumbent.id!==source.id,state=replaces?'confirmed':'queued';
-    if(!replaces){
-      const approval=pin(scope,seller,{id:s.id,sourceId:source.id,version:source.config_version,mappingId,generation:catalog.generation,actor,
-        mode:incumbent?'update':'first',snapshot:fileSnapshot(s,result.items,revision,s.file.feed&&{...s.file.feed,rows:result.rows,observedAt:s.observed_at?.toISOString()??null,reading:reading(source.config)}),incumbent:incumbent?.id??null,
-        incumbentVersion:incumbent?.config_version??null,removals:result.removals});
-      validateApproval(scope,locked,approval);
-      await queueApproval(db,scope,seller,approval);
-    }
-    await db.query('UPDATE ingest_snapshots SET state=$2,outcome_code=$3,revision=$4,history=history||$5::jsonb WHERE id=$1',
-      [s.id,state,replaces?'awaiting_switch':null,revision,event(actor,'confirm',{removals:result.removals.length,...(result.repeated?{attestedNewExport:true}:{})})]);
-    return {state};
+    // The preview was the comparison: the shop has just agreed to its exact removals (P2-05).
+    const mode=!incumbent?'first':incumbent.id===source.id?'update':'switch';
+    const approval=pin(scope,seller,{id:s.id,sourceId:source.id,version:source.config_version,mappingId,generation:catalog.generation,actor,
+      mode,...(mode==='switch'?{role:'operator' as const}:{}),snapshot:fileSnapshot(s,result.items,revision,s.file.feed&&{...s.file.feed,rows:result.rows,observedAt:s.observed_at?.toISOString()??null,reading:reading(source.config)}),incumbent:incumbent?.id??null,
+      incumbentVersion:incumbent?.config_version??null,removals:result.removals});
+    validateApproval(scope,locked,approval);
+    await queueApproval(db,scope,seller,approval);
+    await db.query("UPDATE ingest_snapshots SET state='queued',outcome_code=NULL,revision=$2,history=history||$3::jsonb WHERE id=$1",
+      [s.id,revision,event(actor,'confirm',{removals:result.removals.length,...(result.repeated?{attestedNewExport:true}:{})})]);
+    return {state:'queued'};
   }));
 }

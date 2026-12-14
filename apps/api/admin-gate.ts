@@ -18,9 +18,11 @@ export const ADMIN_ROUTES: Record<string, Kind[]> = {
   'GET /admin/ingest-snapshots':['shop'], 'POST /admin/ingest-snapshots/:id/approve':['shop'],
   'POST /admin/ingest-snapshots/:id/retry':['shop'], 'POST /admin/ingest-snapshots/:id/skip':['shop'],
   'POST /admin/platform/shops/:shop/ingest-snapshots/:id/verify':PLATFORM,
-  // A shop's first adapter. Replacing a source in use is the super admin's.
+  // A shop's own adapter, and replacing its source in use after an exact comparison.
   'GET /admin/catalog-source':['shop'], 'PUT /admin/catalog-source':['shop'],
   'POST /admin/catalog-source/test':['shop'], 'POST /admin/catalog-source/verify':['shop'],
+  'POST /admin/catalog-source/compare':['shop'], 'GET /admin/catalog-source/removals':['shop'],
+  'POST /admin/catalog-source/confirm':['shop'], 'POST /admin/catalog-source/cancel':['shop'], 'POST /admin/ingest-snapshots/:id/verify':['shop'],
   'GET /admin/catalog-feed':['shop'], 'PUT /admin/catalog-feed':['shop'], 'POST /admin/catalog-feed/check':['shop'],
   'GET /admin/onboarding-requests':['shop'], 'POST /admin/onboarding-requests':['shop'],
   'GET /admin/platform/onboarding-requests':PLATFORM, 'PUT /admin/platform/onboarding-requests':PLATFORM,

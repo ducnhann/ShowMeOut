@@ -104,7 +104,20 @@ Shop chưa có nguồn sản phẩm thấy phần **Kết nối catalog của b�
 3. Nếu kiểm tra lỗi, Portal nêu một nguyên nhân: sai mã, không kết nối được, quá thời gian, dữ liệu không đúng định dạng, hoặc thiếu cột. Mỗi shop kiểm tra tối đa 6 lần mỗi phút.
 4. Khi đã đọc được dữ liệu, làm tiếp bốn bước chọn cột, xem trước, duyệt và nhập ở trên.
 
-Đổi sang địa chỉ khác tạo một nguồn nháp mới và phải nhập lại mã. Shop đang có nguồn hoạt động không tự thay được, super admin thực hiện việc thay nguồn.
+Đổi sang địa chỉ khác tạo một nguồn nháp mới và phải nhập lại mã. Nếu quay lại một địa chỉ đã từng dùng, hệ thống nhớ dữ liệu nào của nó đã được nhập và không nhận bản cũ hơn.
+
+### Đổi nguồn sản phẩm
+
+Shop tự đổi nguồn được. Nguồn đang dùng vẫn chạy cho tới khi shop xác nhận.
+
+1. Nhập nguồn mới: adapter khác, đường dẫn file JSON, file CSV ở chế độ **Thay toàn bộ catalog**, hoặc Push API.
+2. Duyệt cột của nguồn mới. Với adapter, bấm **Compare with the current catalog**. Với Push API, bấm **Approve standard mapping and import** rồi **Compare with the current catalog**. Với file và feed, bản xem trước chính là phần so sánh.
+3. Xem số mã khớp, mã mới và danh sách mã bị gỡ. Hệ thống so đúng mã phân loại, không so tên. Mã bị gỡ không dùng lại được.
+4. Đánh dấu đồng ý với đúng số mã bị gỡ rồi bấm **Xác nhận đổi nguồn**.
+
+Nếu catalog thay đổi sau khi so sánh, Portal yêu cầu **So sánh lại**. Nguồn mới có dòng lỗi thì chưa đổi được. Nguồn mới không có dòng nào, dùng lại mã phân loại đã bị gỡ, hoặc chuyển một mã sang sản phẩm khác cũng bị từ chối ngay khi so sánh. Feed CSV và file cập nhật một phần không thay được nguồn khác. **Không đổi nguồn nữa** bỏ nguồn mới đang chuẩn bị.
+
+Adapter đang dùng được đọc lại mỗi 5 phút, và mỗi lần như vậy phải so sánh lại. Khi đổi từ adapter sang CSV hoặc Push API, dữ liệu mới phải có thời điểm mới hơn lần đọc cuối của adapter, nên hãy nhờ super admin tạm dừng adapter trước. Khi shop đang có nguồn chạy, Portal chưa cho chủ shop duyệt cột của nguồn mới do ShowMeOut chuẩn bị. Vì vậy shop nên tự đổi nguồn theo các bước trên.
 
 ### Giá đã hết hạn
 
@@ -119,7 +132,7 @@ Khi giá không còn mới, người mua thấy **Xem giá tại cửa hàng** k
 5. Xem trước số sản phẩm mới, thay đổi, giữ nguyên, bị gỡ và dòng lỗi. Có thể tải danh sách lỗi và danh sách bị gỡ. Dòng lỗi không được nhập, sản phẩm đã có giữ thông tin cũ.
 6. Bấm **Xác nhận nhập**. Trước bước này không có gì thay đổi. Nếu catalog đổi sau lần xem trước, hệ thống yêu cầu xem lại.
 
-Shop đang dùng nguồn khác phải chọn **Thay toàn bộ catalog**, không có dòng lỗi, và chờ super admin xác nhận. Nguồn tự cập nhật luôn mới hơn file, nên super admin cần tạm dừng nguồn đó trước khi shop tải file.
+Shop đang dùng nguồn khác phải chọn **Thay toàn bộ catalog**, không có dòng lỗi, và xác nhận đúng số mã bị gỡ. Xem [Đổi nguồn sản phẩm](#đổi-nguồn-sản-phẩm).
 
 ### Push API (cho lập trình viên)
 
@@ -127,7 +140,7 @@ Cuối trang **Catalog connection** của shop có phần **Push API**. Hệ th�
 
 1. Đặt tên và bấm **Create key**. Khóa chỉ hiện **một lần**. Mất khóa thì **Revoke** rồi tạo khóa mới.
 2. Hệ thống gửi catalog đầy đủ lần đầu. Phần này hiện tối đa 10 dòng đầu, dòng hỏng được đánh dấu. Bấm **Approve standard mapping and import** để import, hoặc **Discard this upload** để bỏ và gửi lại bản đúng.
-3. Nếu shop đang dùng nguồn khác, bản gửi chờ super admin so sánh và xác nhận. Catalog hiện tại vẫn chạy cho tới lúc đó. Nếu nguồn đang dùng tự cập nhật, super admin cần tạm dừng nguồn đó trước khi shop gửi bản thay thế.
+3. Nếu shop đang dùng nguồn khác, bấm **Compare with the current catalog**, xem mã bị gỡ rồi xác nhận. Catalog hiện tại vẫn chạy cho tới lúc đó. Xem [Đổi nguồn sản phẩm](#đổi-nguồn-sản-phẩm).
 4. Nếu một bản gửi lỗi ba lần, phần này báo **is blocked** kèm mã lỗi và số bản đang chờ phía sau. **Retry** chạy lại đúng bản đó. **Skip this revision** cần lý do và xác nhận. Sau khi bỏ qua, hệ thống phải gửi lại catalog đầy đủ trước khi gửi cập nhật một phần.
 
 > Quan trọng: import **không ghi đè** catalog đang chạy nếu thất bại. Catalog cũ vẫn phục vụ khách cho tới khi có bản mới được kích hoạt trọn vẹn.

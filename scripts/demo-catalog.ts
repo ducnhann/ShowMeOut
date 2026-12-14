@@ -2,7 +2,7 @@ import {fileFields,toCsv} from '../packages/contracts/catalog-file.ts';
 import {writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 
-// Synthetic products for the three demo shops. Each connection method gets the same list under its own codes, so one search finds the
+// Synthetic products for the demo shops. Each connection method gets the same list under its own codes, so one search finds the
 // product in every shop. The pictures are the repository's own photographs, served by the demo retailer.
 type Product={code:string;name:string;category:string;price:number;image:string;colour:string;sizes:string[]};
 const products:Product[]=[
@@ -26,11 +26,18 @@ export function demoRows(shop:string,imageOrigin:string){
     ton_kho:v.quantity?'con_hang':'tam_het',url:'https://shop.example/'+p.code,anh:p.image,ten_san_pham:p.name,danh_muc:p.category,kich_co:v.size,mau:p.colour})));
 }
 export const demoCsv=(imageOrigin:string)=>toCsv([[...fileFields],...demoRows('csv',imageOrigin).map(row=>fileFields.map(f=>row[f]))]);
+// The same list as a scheduled feed's whole catalog. The time is when the file was made, as a shop's export would state it.
+export function demoFeed(imageOrigin:string,now=new Date()){
+  const items=demoRows('feed',imageOrigin).map(({ten_san_pham,danh_muc,kich_co,mau,...row})=>({...row,tien_te:'VND',ten_san_pham,danh_muc,thuoc_tinh:{kich_co,mau}}));
+  return JSON.stringify({observed_at:now.toISOString(),total:items.length,items})+'\n';
+}
 
 // node --import tsx scripts/demo-catalog.ts https://<retailer name> demo-shop.csv
+// node --import tsx scripts/demo-catalog.ts https://<retailer name> demo-feed.json json      ("-" prints it)
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
-  const [origin,file]=process.argv.slice(2);
-  if(!origin||!file)throw new Error('Use: demo-catalog.ts https://<retailer name> <file.csv>');
+  const [origin,file,format='csv']=process.argv.slice(2);
+  if(!origin||!file||!['csv','json'].includes(format))throw new Error('Use: demo-catalog.ts https://<retailer name> <file> [json]');
   // Written here, not through the shell: older PowerShell versions would change the encoding.
-  await writeFile(file,demoCsv(origin));
+  const text=format==='json'?demoFeed(origin):demoCsv(origin);
+  if(file==='-')process.stdout.write(text);else await writeFile(file,text);
 }

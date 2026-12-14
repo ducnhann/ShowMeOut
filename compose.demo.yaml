@@ -46,7 +46,7 @@ services:
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:?}
       RETAILER_HOSTED_ORIGIN: ${RETAILER_HOSTED_ORIGIN:?}
       ADAPTER_ORIGIN: ${ADAPTER_ORIGIN:?}
-    volumes: ['./deploy:/etc/caddy:ro', 'caddy:/data']
+    volumes: ['./deploy:/etc/caddy:ro', './demo-feed:/srv/feed:ro', 'caddy:/data']
     restart: unless-stopped
   postgres:
     image: postgres:17.10-alpine

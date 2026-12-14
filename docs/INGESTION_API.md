@@ -45,7 +45,7 @@ A row's `revision` may not exceed the upload's. When any field of a row changes,
 | State | Meaning |
 | --- | --- |
 | `open` | Waiting for parts and commit. |
-| `staged` | First catalog, waiting for the shop to approve it in the Portal (`awaiting_mapping`), or for ShowMeOut to confirm replacing the current source (`awaiting_switch`). Nothing is imported yet. |
+| `staged` | First catalog, waiting for the shop to approve it in the Portal (`awaiting_mapping`), or for the shop to compare it and confirm replacing the current source (`awaiting_switch`). Nothing is imported yet. |
 | `queued` | Waiting for the worker, or for an earlier revision. With an `outcome_code` it failed once and will be retried. |
 | `blocked` | Three attempts failed. Later revisions wait. The shop retries or skips it in the Portal. |
 | `active` | Imported. |
@@ -57,7 +57,7 @@ A row's `revision` may not exceed the upload's. When any field of a row changes,
 - Committed revisions are imported in increasing order. Commit them in that order: once a higher revision is imported, a lower one is `409 stale_revision`.
 - After a committed revision is rejected or skipped, its change is missing. Partial uploads that depended on it are rejected with `missing_predecessor` and new ones answer `409 full_baseline_required` until a `full_snapshot` with a higher revision than the missing one is sent. An older full snapshot does not count, even when it is committed later.
 - `observed_at` may not be older than the last accepted one. Otherwise the upload ends as `rejected`, `older_observation`.
-- To replace a source that refreshes by itself, such as a retailer adapter, ask ShowMeOut to pause it first. Each refresh is newer than data pushed before it, so the replacement would be refused with `older_observation`. Then push a full snapshot, approve it in the Portal and let the super admin compare and confirm. The last accepted catalog stays live meanwhile and its prices are hidden after 15 minutes.
+- To replace a source that refreshes by itself, such as a retailer adapter, ask ShowMeOut to pause it first. Each refresh is newer than data pushed before it, so the replacement would be refused with `older_observation`. Then push a full snapshot, approve it in the Portal, compare it with the current catalog and confirm the exact removals. The last accepted catalog stays live meanwhile and its prices are hidden after 15 minutes.
 
 ## Freshness
 

@@ -25,6 +25,12 @@ test('an operator who is not approved sees their own standing and one way to reg
   assert(!approved.includes('Who may use this workspace'));
 });
 
+test('until a shop is approved, the sidebar offers Portal access and no other tab', () => {
+  const tabs = (html: string) => [...html.slice(html.indexOf('<nav'), html.indexOf('</nav>')).matchAll(/<a href="([^"]+)"/g)].map(match => match[1]);
+  for (const self of [null, ...(['pending', 'rejected', 'revoked'] as const).map(state => row('auth0|new', 'operator', state))]) assert.deepEqual(tabs(page({ subject: 'auth0|new', self })), ['/access']);
+  assert(tabs(page({ subject: 'auth0|new', self: row('auth0|new', 'operator', 'approved') })).includes('/catalog'));
+});
+
 test('the super admin page lists everyone, offers one decision per row and never one about themselves', () => {
   const html = page({ subject: 'auth0|boss', self: row('auth0|boss', 'super_admin', 'approved'),
     operators: [row('auth0|boss', 'super_admin', 'approved'), row('auth0|new', 'operator', 'pending', 'new@retailer.example'), row('auth0|old', 'operator', 'approved')],

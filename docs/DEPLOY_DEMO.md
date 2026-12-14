@@ -13,7 +13,7 @@ Dành cho nhan. Bản demo chạy bằng Docker Compose trên một máy, với 
 | `PUBLIC_ORIGIN` | API, MCP, UCP và Push API |
 | `PORTAL_ORIGIN` | Portal của shop và super admin |
 | `CLIENT_ORIGIN` | Trang mua sắm |
-| `RETAILER_HOSTED_ORIGIN` | Trang checkout và ảnh của retailer mẫu |
+| `RETAILER_HOSTED_ORIGIN` | Trang checkout, ảnh của retailer mẫu và file feed mẫu `/demo-feed.json` |
 | `ADAPTER_ORIGIN` | Adapter của shop mẫu, đóng vai máy chủ riêng của shop |
 
 Nguồn nhập trong Portal không bao giờ đọc được địa chỉ nội bộ. Chỉ feed chung do bạn cấu hình được đọc qua `127.0.0.1`, và chỉ ở đúng cổng ghi trong `TRUSTED_SOURCE_HOSTS`. Không chạy `pnpm dev:live` trên máy chủ này.

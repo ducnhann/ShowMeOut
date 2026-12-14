@@ -158,7 +158,7 @@ test('export times only move forward, and an identical newer file needs an audit
   assert.equal(shown.commercial_expires_at.getTime()-shown.observed_at.getTime(),900000);
 });
 
-test('a file replaces a live source only in full, after the shop and a super admin agree on the exact removals',async t=>{
+test('a file replaces a live source only in full, after the shop agrees to the exact removals',async t=>{
   const f=await fileFixture(t);
   const {mappingId}=await f.draft('live');
   await f.call(f.owner,'imports','POST',{mappingId});
@@ -169,13 +169,7 @@ test('a file replaces a live source only in full, after the shop and a super adm
   assert.deepEqual((await f.preview(await f.upload([f.row(1)],{at}))).blockers,['full_file_required_to_replace']);
   assert.deepEqual((await f.preview(await f.upload([f.row(1),f.row(2,{ten:''})],{mode:'full_snapshot',at}))).blockers,['invalid_replacement']);
   const file=await f.accept([f.row(1)],{mode:'full_snapshot',at});
-  assert.equal(file.state,'confirmed');assert.equal(file.preview.counts.removed,live);assert.equal(file.preview.replaces,true);
-  assert.equal(await f.worker(),null);
-  const verify=`platform/shops/${f.seller}/ingest-snapshots/${file.id}/verify`;
-  const refused=await f.call(f.owner,verify,'POST',{},403);assert(refused.error);
-  const review=await f.call(f.boss,verify,'POST',{});
-  assert.equal(review.removals.length,live);
-  await f.call(f.boss,f.route+'/confirm?sourceId='+(await f.sql("SELECT id FROM catalog_sources WHERE kind='file_upload'"))[0]!.id,'POST',{previewId:review.previewId,acknowledgeRemovals:true});
+  assert.equal(file.state,'queued');assert.equal(file.preview.counts.removed,live);assert.equal(file.preview.replaces,true);
   await f.worker();
   const rows=await f.variants();
   assert.deepEqual(rows.filter(v=>!v.removed).map(v=>v.id),['V1']);

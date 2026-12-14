@@ -8,7 +8,7 @@ Dùng cách này khi phần mềm của bạn tự xuất sản phẩm ra một 
 2. Bấm **Lưu và đọc thử**. Chọn cột nếu file không dùng tên cột của file mẫu.
 3. Xem trước rồi bấm **Xác nhận nhập**. Từ đó ShowMeOut tự đọc theo lịch.
 
-Sau khi feed chạy, bạn chỉ đổi được lịch đọc và header `Authorization`. Đổi đường dẫn hoặc cách đọc file cần ShowMeOut hỗ trợ.
+Sau khi feed chạy, bạn chỉ đổi được lịch đọc và header `Authorization`. Đổi cách đọc file cần ShowMeOut hỗ trợ. Đổi sang đường dẫn khác là [đổi nguồn](PORTAL_GUIDE.md#đổi-nguồn-sản-phẩm): chỉ feed JSON có `total` và chứa toàn bộ catalog mới thay được nguồn đang dùng.
 
 ## Yêu cầu với đường dẫn
 

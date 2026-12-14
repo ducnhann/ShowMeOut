@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {cancelForm,ReviewSchema} from './switch-view.ts';
 import {catalogSizes,onboardingSystems,ONBOARDING_PAGE,type OnboardingRequest} from '../api/onboarding.ts';
 
 const escape=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
@@ -53,19 +54,19 @@ const adapterErrors:Record<string,string>={
   invalid_snapshot:'Địa chỉ này có trả lời nhưng dữ liệu không đúng định dạng catalog. Kiểm tra địa chỉ có trỏ tới adapter không, hoặc adapter đang bận vì có bốn lượt đọc dở dang.',
   missing_fields:'Dữ liệu thiếu cột bắt buộc. Kiểm tra CATALOG_COLUMNS và view sản phẩm.',
   invalid_input:'Địa chỉ phải có dạng https://catalog.shop-cua-ban.vn, không có đường dẫn phía sau. Không dùng địa chỉ nội bộ.',
-  source_credentials_missing:'Hãy nhập mã truy cập của adapter.',replacement_required:'Shop đang dùng một nguồn khác. Liên hệ ShowMeOut để đổi nguồn.',
+  source_credentials_missing:'Hãy nhập mã truy cập của adapter.',source_in_use:'Shop đang dùng chính adapter này. Để đổi mã truy cập, liên hệ ShowMeOut.',
   source_superseded:'Cấu hình vừa được thay đổi ở nơi khác. Hãy tải lại trang.',source_not_configured:'Hãy lưu địa chỉ adapter trước.',rate_limited:'Bạn đã kiểm tra quá nhiều lần. Hãy thử lại sau một phút.',
   shop_busy:'Catalog của shop đang được nhập. Hãy thử lại sau ít phút.'};
-export const AdapterSchema=z.object({replaceable:z.boolean(),source:z.object({id:z.uuid(),origin:z.string(),hasSecret:z.boolean()}).nullable()});
-export type AdapterData=z.infer<typeof AdapterSchema>&{error?:string};
-export function adapterView({replaceable,source,error}:AdapterData,connected:boolean,csrf:string){
-  if(!replaceable)return '';
+export const AdapterSchema=z.object({replaces:z.boolean(),source:z.object({id:z.uuid(),origin:z.string(),hasSecret:z.boolean()}).nullable(),review:ReviewSchema.nullable()});
+export type AdapterData=z.infer<typeof AdapterSchema>&{error?:string;switchError?:string};
+export function adapterView({replaces,source,error}:AdapterData,connected:boolean,csrf:string){
   const alert=error?`<p class="notice" role="alert">${escape(adapterErrors[error]??'Không xử lý được yêu cầu ('+error+').')}</p>`:'';
-  const status=alert||!source?alert:connected?'<p role="status">Đã đọc được dữ liệu từ adapter. Tiếp theo, chọn cột ở mục <a href="#source">Select source fields</a>, xem trước, xác nhận rồi nhập lần đầu.</p>'
+  const status=alert||!source?alert:connected?`<p role="status">Đã đọc được dữ liệu từ adapter. Tiếp theo, chọn cột ở mục <a href="#source">Select source fields</a>, xem trước, xác nhận rồi ${replaces?'so sánh với catalog hiện tại':'nhập lần đầu'}.</p>`
     :'<p class="notice" role="status">Đã lưu địa chỉ nhưng hiện chưa đọc được dữ liệu. Bấm kiểm tra để xem lý do.</p>';
-  return `<section class="card" id="adapter" lang="vi" tabindex="-1"><h2>Kết nối database qua adapter</h2><p>Adapter là chương trình chỉ đọc chạy ở máy chủ của bạn. Cài adapter theo tài liệu <span class="mono">docs/ADAPTER_SETUP.md</span>, rồi nhập địa chỉ và mã truy cập tại đây. Không nhập mật khẩu database.</p>${status}
+  const form=`<p>Adapter là chương trình chỉ đọc chạy ở máy chủ của bạn. Cài adapter theo tài liệu <span class="mono">docs/ADAPTER_SETUP.md</span>, rồi nhập địa chỉ và mã truy cập tại đây. Không nhập mật khẩu database.</p>
     <form method="post" action="/actions/adapter-connect">${csrf}<div class="fields"><label>Địa chỉ adapter<input required type="url" name="origin" maxlength="200" placeholder="https://catalog.shop-cua-ban.vn" value="${escape(source?.origin)}"></label>
-    <label>Mã truy cập${source?.hasSecret?' (để trống nếu không đổi)':''}<input ${source?.hasSecret?'':'required'} type="password" name="token" maxlength="512" autocomplete="off"></label></div><p><button>Lưu và kiểm tra kết nối</button></p></form></section>`;
+    <label>Mã truy cập${source?.hasSecret?' (để trống nếu không đổi)':''}<input ${source?.hasSecret?'':'required'} type="password" name="token" maxlength="512" autocomplete="off"></label></div><p><button>Lưu và kiểm tra kết nối</button></p></form>`;
+  return `<section class="card" id="adapter" lang="vi" tabindex="-1"><h2>Kết nối database qua adapter</h2>${replaces?`<p class="muted">Shop đang có nguồn sản phẩm. Nguồn đó vẫn chạy cho tới khi bạn so sánh và xác nhận đổi.</p>`:''}${status}${replaces&&!source&&!error?`<details><summary>Đổi sang adapter khác</summary>${form}</details>`:form}${replaces&&source?cancelForm(source.id,csrf):''}</section>`;
 }
 
 export function onboardingFormView(requests:OnboardingRequest[]|undefined,system:System|undefined,csrf:string){

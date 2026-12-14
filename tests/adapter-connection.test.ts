@@ -34,11 +34,11 @@ test('every way a source can fail has one readable cause and repeats nothing fro
   assert.equal(sourceProblem(undefined),'invalid_snapshot');
 });
 
-test('a shop connects its first adapter itself, and only a super admin replaces a source in use',async t=>{
+test('a shop connects its first adapter itself, and the source in use is never edited in place',async t=>{
   const f=await shopFixture(t),path='catalog-source',portal=f.portalFor(f.owner);
   const put=(body:object,status=200)=>f.call(f.owner,path,'PUT',{kind:'retailer_rest',...body},status);
   const test=(body:object={},status=200)=>f.call(f.owner,path+'/test','POST',body,status);
-  assert.deepEqual(await f.call(f.owner,path),{replaceable:true,source:null});
+  assert.deepEqual(await f.call(f.owner,path),{replaces:false,source:null,review:null});
   assert.equal((await test({},409)).error,'source_not_configured');
   for(const origin of ['http://shop.example','https://127.0.0.1','https://10.1.1.1','https://shop.example/path','https://user:x@shop.example'])
     assert.equal((await put({origin,token:'x'},400)).error,'invalid_input',origin);
@@ -80,10 +80,12 @@ test('a shop connects its first adapter itself, and only a super admin replaces 
   const {id:mappingId}=await f.call(f.owner,'mappings','POST',defaultMapping);
   await f.call(f.owner,'imports','POST',{mappingId});await f.worker();
   assert.equal((await f.registry.activeSource(f.seller))!.id,second.id);
-  assert.deepEqual(await f.call(f.owner,path),{replaceable:false,source:null});
-  for(const origin of ['https://two.example','https://three.example'])assert.equal((await put({origin,token:'good'},409)).error,'replacement_required');
-  assert.equal((await test({},409)).error,'replacement_required');
-  assert(!(await portal.page('/catalog')).includes('id="adapter"'));
+  assert.deepEqual(await f.call(f.owner,path),{replaces:true,source:null,review:null});
+  assert.equal((await put({origin:'https://two.example',token:'good'},409)).error,'source_in_use');
+  assert.equal((await test({},409)).error,'source_not_configured');
+  // Another address is prepared beside it (tests/source-migration.test.ts).
+  assert.equal((await put({origin:'https://three.example',token:'good'})).state,'draft');
+  assert.equal((await f.registry.activeSource(f.seller))!.id,second.id);
 
   // Nobody else, and no secret anywhere it could be read back.
   await f.call(f.boss,path,'GET',undefined,403);await f.call(await f.issueFor('nobody'),path,'PUT',{},403);
@@ -167,7 +169,6 @@ test('connecting an adapter never races an import or another tab, and an unused 
   const [empty]=await f.sql("SELECT id,state FROM catalog_sources WHERE config='{}'");assert.equal(empty!.state,'disabled');
   assert.equal((await f.sql('SELECT FROM platform_events WHERE target=$1',[f.seller+'/'+empty!.id])).length,1);
   await f.sql('UPDATE catalog_sources SET created_by=$2,state=$3,authoritative=$4 WHERE id=$1',[empty!.id,'static-fixture','active',true]);
-  assert.equal((await put('https://four.example')).json().error,'replacement_required');
   await f.sql("UPDATE catalog_sources SET state='disabled',authoritative=false,kind='file_upload' WHERE id=$1",[empty!.id]);
 
   // Of several drafts of one address, the newest one's token is kept.
@@ -178,17 +179,17 @@ test('connecting an adapter never races an import or another tab, and an unused 
   // The last moment of a first import: the request has arrived, and the source becomes active before it gets the shop.
   const live=(await drafts()).find(r=>r.state==='draft')!,other=database(f.pg.databaseUrl),holder=await other.connect();
   f.closing.push(()=>other.end());
-  for(const origin of [live.origin as string,'https://three.example']){
+  for(const [origin,status] of [[live.origin as string,409],['https://three.example',200]] as const){
     await holder.query('BEGIN');
     await holder.query("SELECT set_config('app.tenant',$1,true),set_config('app.environment',$2,true)",[f.scope.tenant,f.scope.environment]);
     await holder.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[[f.scope.tenant,f.scope.environment,f.seller].join('|')]);
     const waiting=put(origin,'wrong');await new Promise(resolve=>setTimeout(resolve,300));
     await holder.query("UPDATE catalog_sources SET state='active',authoritative=true WHERE id=$1",[live.id]);
     await holder.query('COMMIT');
-    const res=await waiting;assert.deepEqual([res.statusCode,res.json().error],[409,'replacement_required'],origin);
+    const res=await waiting;assert.deepEqual([res.statusCode,res.json().error],[status,status===409?'source_in_use':undefined],origin);
   }
   holder.release();
-  const after=await drafts();assert.equal(after.length,3+6);
+  const after=await drafts();assert.equal(after.length,3+6+1);
   assert.deepEqual(after.find(r=>r.id===live.id)!.secret_ciphertext,live.secret_ciphertext);
   await f.sql("UPDATE catalog_sources SET state='draft',authoritative=false WHERE id=$1",[live.id]);
 

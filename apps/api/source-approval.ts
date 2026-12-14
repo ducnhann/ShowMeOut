@@ -11,6 +11,8 @@ type Decision={
   id:string; mode:'first'|'switch'|'update'; actor:string;
   sourceId:string;version:number; mappingId:string; generation:number;
   incumbent:string|null; incumbentVersion:number|null; snapshot:CompleteSnapshot; removals:string[];
+  // A replacement is a super admin's decision unless the shop's own operator made it (P2-05).
+  role?:'operator'; counts?:{total:number;matched:number;added:number};
 };
 export type Approval=Decision & {digest:string};
 
@@ -50,7 +52,7 @@ export function validateApproval(scope:Scope,locked:Awaited<ReturnType<typeof lo
     throw new AppError('older_observation',409);
 }
 export async function checkActor(db:PoolClient,seller:string,a:Decision){
-  const role=a.mode==='switch'?'super_admin':'operator';
+  const role=a.mode==='switch'?a.role??'super_admin':'operator';
   const valid=await db.query(`SELECT FROM operators WHERE subject=$1 AND state='approved' AND role=$2 AND ($2='super_admin' OR seller_id=$3) FOR SHARE`,[a.actor,role,seller]);
   if(!valid.rowCount)throw new AppError('approval_revoked',403);
 }
@@ -63,7 +65,7 @@ export async function queueApproval(db:PoolClient,scope:Scope,seller:string,deci
 }
 
 export async function reviewPull(pool:Pool,scope:Scope,record:CatalogSourceRecord,mappingId:string,actor:string,
-  snapshot:CompleteSnapshot,generation:number,removals:string[],incumbent?:CatalogSourceRecord){
+  snapshot:CompleteSnapshot,generation:number,removals:string[],incumbent?:CatalogSourceRecord,own:Pick<Decision,'role'|'counts'>={}){
   return scoped(pool,scope,async db=>{
     const locked=await lockedCatalog(db,scope,record.sellerId,record.id);
     const mapping=await db.query('SELECT definition FROM mappings WHERE id=$1 AND source_id=$2 AND seller_id=$3',[mappingId,record.id,record.sellerId]);
@@ -77,7 +79,7 @@ export async function reviewPull(pool:Pool,scope:Scope,record:CatalogSourceRecor
       return definition.version===1?row:Object.fromEntries(keep.filter(key=>(row as Record<string,unknown>)[key]!==undefined).map(key=>[key,(row as Record<string,unknown>)[key]]));
     })};
     const approval=pin(scope,record.sellerId,{id:randomUUID(),sourceId:record.id,version:record.configVersion,mappingId,generation,actor,
-      mode:incumbent?'switch':'first',snapshot,incumbent:incumbent?.id??null,incumbentVersion:incumbent?.configVersion??null,removals});
+      mode:incumbent?'switch':'first',snapshot,incumbent:incumbent?.id??null,incumbentVersion:incumbent?.configVersion??null,removals,...own});
     validateApproval(scope,locked,approval);
     if(!incumbent)return {id:await queueApproval(db,scope,record.sellerId,approval)};
     await checkActor(db,record.sellerId,approval);
@@ -85,19 +87,35 @@ export async function reviewPull(pool:Pool,scope:Scope,record:CatalogSourceRecor
     return {previewId:approval.id,removals};
   });
 }
-export async function confirmSwitch(pool:Pool,scope:Scope,seller:string,id:string,previewId:string,actor:string){
+// A shop states how many products it agrees to remove.
+export async function confirmSwitch(pool:Pool,scope:Scope,seller:string,id:string,previewId:string,actor:string,agreed?:number){
   return scoped(pool,scope,async db=>{
     const locked=await lockedCatalog(db,scope,seller,id);
     const approval=locked.source.review as Approval|null;
     if(!approval||approval.mode!=='switch'||approval.id!==previewId||approval.actor!==actor)throw new AppError('preview_outdated',409);
     validateApproval(scope,locked,approval);
+    if(agreed!==undefined&&agreed!==approval.removals.length)throw new AppError('acknowledge_removals_required',409);
     const jobId=await queueApproval(db,scope,seller,approval);
-    if(['push_api','file_upload'].includes(locked.source.kind)){
-      const result=await db.query(`UPDATE ingest_snapshots SET state='queued',outcome_code=NULL WHERE id=$1 AND source_id=$2
-        AND state=CASE origin WHEN 'push_api' THEN 'staged' ELSE 'confirmed' END`,[approval.id,id]);
+    if(locked.source.kind==='push_api'){
+      const result=await db.query("UPDATE ingest_snapshots SET state='queued',outcome_code=NULL WHERE id=$1 AND source_id=$2 AND state='staged'",[approval.id,id]);
       if(!result.rowCount)throw new AppError('preview_outdated',409);
     }
     await db.query('UPDATE catalog_sources SET review=NULL WHERE id=$1',[id]);
     return {id:jobId};
+  });
+}
+// What this operator compared and has not confirmed. Nobody else may confirm it, so nobody else is shown it.
+export async function pendingSwitch(pool:Pool,scope:Scope,seller:string,actor:string){
+  return scoped(pool,scope,async db=>{
+    const row=(await db.query(`SELECT c.id AS "sourceId",c.kind,c.review->>'id' AS "previewId",c.review->>'mappingId' AS "mappingId",c.review->'counts' AS counts,c.review->'removals' AS removals,
+        (c.review->'generation')=to_jsonb(s.generation) AND (c.review->'version')=to_jsonb(c.config_version)
+          AND (c.review->>'incumbent')=i.id::text AND (c.review->'incumbentVersion')=to_jsonb(i.config_version) AS current
+      FROM catalog_sources c JOIN shop_catalogs s ON s.seller_id=c.seller_id JOIN catalog_sources i ON i.seller_id=c.seller_id AND i.authoritative
+      WHERE c.seller_id=$1 AND c.state='draft' AND c.review->>'role'='operator' AND c.review->>'actor'=$2 ORDER BY c.updated_at DESC,c.id LIMIT 1`,[seller,actor])).rows[0];
+    if(!row)return null;
+    const {removals,...review}=row as {sourceId:string;kind:string;previewId:string;mappingId:string;current:boolean;counts:{total:number;matched:number;added:number};removals:string[]};
+    const examples=(await db.query(`SELECT substr(source_id,$2) AS id,item->>'title' AS title FROM variants WHERE source_id=ANY($1) ORDER BY source_id`,
+      [removals.slice(0,50).map(id=>'shop:'+seller+':'+id),`shop:${seller}:`.length+1])).rows as {id:string;title:string}[];
+    return {...review,removals,examples};
   });
 }

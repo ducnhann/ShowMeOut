@@ -45,6 +45,8 @@ const columns=`id,seller_id AS "sellerId",kind,state,authoritative,config,config
   last_run_at AS "lastRunAt",last_success_at AS "lastSuccessAt",last_observed_at AS "lastObservedAt",
   last_revision AS "lastRevision",last_error_code AS "lastErrorCode"`;
 
+const shopMade="EXISTS(SELECT FROM operators o WHERE o.subject=c.created_by AND o.seller_id=c.seller_id AND o.role='operator')";
+
 function interval(input:SourceInput,previous?:CatalogSourceRecord){
   const live=input.kind==='retailer_rest'||input.kind==='kiotviet';
   const scheduled=live||input.kind==='file_feed';
@@ -114,7 +116,13 @@ export function registryResolver(pool:Pool,scope:Scope,keys:SecretsKey,demos:Rec
     return scoped(pool,scope,async db=>(await db.query<CatalogSourceRecord>(`SELECT ${columns} FROM catalog_sources
       WHERE seller_id=$1 AND created_by<>'static-fixture' AND ($2::uuid IS NULL OR id=$2) AND (NOT $3 OR (authoritative AND state='active'))
       -- A key or a file creates its own draft. Neither may hide the connection that is working or being set up.
-      ORDER BY (state='draft' AND created_by<>'migration-017' AND kind NOT IN ('push_api','file_upload')) DESC,authoritative DESC,updated_at DESC,id LIMIT 1`,[seller,id??null,active])).rows[0]);
+      ORDER BY (state='draft' AND created_by<>'migration-017' AND kind NOT IN ('push_api','file_upload','file_feed')) DESC,authoritative DESC,updated_at DESC,id LIMIT 1`,[seller,id??null,active])).rows[0]);
+  }
+  // The connection a shop is setting up. Beside a source in use that is only the shop's own: ShowMeOut's drafts are its own preparations.
+  async function candidate(seller:string,kind:'retailer_rest'|'file_feed'){
+    return scoped(pool,scope,async db=>(await db.query<CatalogSourceRecord>(`SELECT ${columns} FROM catalog_sources c WHERE seller_id=$1 AND kind=$2 AND state='draft'
+      AND (${shopMade} OR NOT EXISTS(SELECT FROM catalog_sources i WHERE i.seller_id=$1 AND i.authoritative))
+      ORDER BY created_by<>'migration-017' DESC,updated_at DESC,id LIMIT 1`,[seller,kind])).rows[0]);
   }
   async function save(seller:string,raw:unknown,actor:string,id?:string,expected?:number){
     return scoped(pool,scope,async db=>{
@@ -122,18 +130,23 @@ export function registryResolver(pool:Pool,scope:Scope,keys:SecretsKey,demos:Rec
       return write(db,seller,raw,actor,id,expected);
     });
   }
-  // The shop's own first adapter or feed. Everything is decided under the shop lock, where no import can make a source active.
-  async function connectFirst(seller:string,raw:unknown,actor:string){
+  // The shop's own adapter or feed: its first source, or the one it prepares to replace the source in use, which keeps running.
+  // Everything is decided under the shop lock, where no import can make a source active.
+  async function connect(seller:string,raw:unknown,actor:string){
     const input=SourceInput.parse(raw);
     return scoped(pool,scope,async db=>{
       await lockShop(db,scope,seller);
-      const rows=(await db.query<CatalogSourceRecord&{changed:Date}>(`SELECT ${columns},updated_at AS changed FROM catalog_sources WHERE seller_id=$1
-        AND (authoritative OR state='draft' AND kind IN ('retailer_rest','file_feed')) ORDER BY id FOR UPDATE`,[seller])).rows;
-      const own=rows.find(s=>s.authoritative);
+      const rows=(await db.query<CatalogSourceRecord&{changed:Date;own:boolean}>(`SELECT ${columns},updated_at AS changed,${shopMade} AS own FROM catalog_sources c WHERE seller_id=$1
+        AND (authoritative OR kind IN ('retailer_rest','file_feed') AND (state='draft' OR state='disabled' AND last_revision IS NOT NULL)) ORDER BY id FOR UPDATE`,[seller])).rows;
+      const matches=rows.filter(s=>s.kind===input.kind&&identity(s)===identity(input)),used=rows.find(s=>s.authoritative);
       // The feed in use keeps its address, and write() keeps how it is read. Its credential and its schedule may change.
-      if(own&&(input.kind!=='file_feed'||own.kind!=='file_feed'||identity(own)!==identity(input)))throw new AppError('replacement_required',409);
+      const running=matches.find(s=>s.authoritative);
+      if(running&&running.kind!=='file_feed')throw new AppError('source_in_use',409);
+      const drafts=rows.filter(s=>s.state==='draft'&&(!used||s.own));
       // ShowMeOut's staff may have left several drafts of this address. The newest one that has a token is the one in use.
-      const same=own??rows.filter(s=>s.kind===input.kind&&identity(s)===identity(input)).sort((a,b)=>Number(b.hasSecret)-Number(a.hasSecret)||b.changed.getTime()-a.changed.getTime())[0],secret='secret' in input&&input.secret;
+      const newest=(list:typeof rows)=>list.sort((a,b)=>Number(b.hasSecret)-Number(a.hasSecret)||b.changed.getTime()-a.changed.getTime())[0];
+      // An address the shop used before comes back with its history, so it cannot bring older data as if it were new.
+      const same=running??newest(drafts.filter(s=>matches.includes(s)))??newest(matches.filter(s=>s.state==='disabled')),secret='secret' in input&&input.secret;
       // Another address is another source. It never inherits the saved token.
       if(input.kind==='retailer_rest'&&!secret&&!same?.hasSecret)throw new AppError('source_credentials_missing');
       // Saved columns and a super admin's statement about the exporter stay with the address they were made for.
@@ -142,12 +155,14 @@ export function registryResolver(pool:Pool,scope:Scope,keys:SecretsKey,demos:Rec
         input.config={...(fileColumns?{fileColumns}:{}),...(exporterSetsLastModified?{exporterSetsLastModified}:{}),...(descriptiveDays?{descriptiveDays}:{}),...input.config};
       }
       // An older draft may have no address at all, so it is switched off without reading its settings.
-      // Beside a feed in use, the other drafts are ShowMeOut's preparations for replacing it.
-      for(const old of own?[]:rows)if(old!==same){
+      // Changing the feed in use says nothing about the draft that may replace it.
+      for(const old of running?[]:drafts)if(old!==same){
         await db.query("UPDATE catalog_sources SET state='disabled',config_version=config_version+1,updated_at=now() WHERE id=$1",[old.id]);
         await sourceAudit(db,scope,{...old,state:'disabled'},actor,'update');
       }
-      return write(db,seller,input,actor,same?.id,same?.configVersion);
+      // A source that returns is this shop's draft now, whoever made it first.
+      if(same?.state==='disabled')await db.query('UPDATE catalog_sources SET created_by=$2,review=NULL WHERE id=$1',[same.id,actor]);
+      return write(db,seller,same?.state==='disabled'?{...input,state:'draft'}:input,actor,same?.id,same?.configVersion);
     });
   }
   // The caller holds the shop lock.
@@ -192,9 +207,12 @@ export function registryResolver(pool:Pool,scope:Scope,keys:SecretsKey,demos:Rec
       return resolved({...input,id:row.id,sellerId:seller,configVersion:row.config_version});
     });
   }
+  const incumbent=(seller:string)=>scoped(pool,scope,async db=>(await db.query<CatalogSourceRecord>(`SELECT ${columns} FROM catalog_sources WHERE seller_id=$1 AND authoritative`,[seller])).rows[0]);
   return {
-    getSource,resolveSource,seedDemo,connectFirst,
-    incumbent:(seller:string)=>scoped(pool,scope,async db=>(await db.query<CatalogSourceRecord>(`SELECT ${columns} FROM catalog_sources WHERE seller_id=$1 AND authoritative`,[seller])).rows[0]),
+    getSource,resolveSource,seedDemo,connect,candidate,
+    // What a shop's own pages are about: the adapter it is setting up, otherwise the source in use. ShowMeOut's draft beside a source in use needs its ID.
+    shopSource:async(seller:string,id?:string)=>id?getSource(seller,id):await candidate(seller,'retailer_rest')??await getSource(seller,(await incumbent(seller))?.id),
+    incumbent,
     activeSource:(seller:string)=>getSource(seller,undefined,true),
     createSource:(seller:string,input:unknown,actor:string)=>save(seller,input,actor),
     updateSource:(source:CatalogSourceRecord,input:unknown,actor:string)=>save(source.sellerId,input,actor,source.id,source.configVersion),

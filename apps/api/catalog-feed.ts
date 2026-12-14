@@ -13,15 +13,15 @@ import {fetchFeed} from '../worker/connectors/file-feed.ts';
 
 // The Portal waits ten seconds for an answer, and the file still has to be read and stored.
 const CHECK_TIMEOUT=6000;
-// A shop's first scheduled file (P2-01). The check fetches it once, and what it found goes through the same preview and confirmation as
-// an uploaded file. Replacing a source in use stays with a super admin.
+// A shop's scheduled file (P2-01). The check fetches it once, and what it found goes through the same preview and confirmation as
+// an uploaded file. Beside a source in use it is a candidate, and only a whole catalog may replace that source (P2-05).
 export function registerCatalogFeed(app:FastifyInstance,pool:Pool,scope:Scope,operator:(r:FastifyRequest)=>{seller:string;actor:string},registry?:Registry,read?:typeof readFeed){
   const path='/admin/catalog-feed',admit=checkLimit();
   const need=()=>{if(!registry)throw new AppError('source_registry_unavailable',503);return registry};
   async function current(seller:string){
     const incumbent=await need().incumbent(seller);
-    const source=incumbent??await need().getSource(seller);
-    return {replaceable:!incumbent,source:source?.kind==='file_feed'&&source.state!=='disabled'?source:undefined};
+    const source=await need().candidate(seller,'file_feed')??(incumbent?.kind==='file_feed'?incumbent:undefined);
+    return {replaces:!!incumbent&&incumbent.id!==source?.id,source};
   }
   const shown=(s:CatalogSourceRecord)=>{
     const {url,mode,observedColumn}=s.config as {url:string;mode:'partial'|'full_snapshot';observedColumn?:string};
@@ -30,18 +30,18 @@ export function registerCatalogFeed(app:FastifyInstance,pool:Pool,scope:Scope,op
   app.get(path,async req=>{
     const {seller}=operator(req);
     z.strictObject({}).parse(req.query);
-    const {replaceable,source}=await current(seller);
+    const {replaces,source}=await current(seller);
     const file=source&&await scoped(pool,scope,async db=>{
       const s=(await db.query("SELECT * FROM ingest_snapshots WHERE source_id=$1 AND origin='file_feed' ORDER BY created_at DESC LIMIT 1",[source.id])).rows[0];
       return s&&describeFile(db,s);
     });
-    return {replaceable,source:source?shown(source):null,file:file??null};
+    return {replaces,source:source?shown(source):null,file:file??null};
   });
   app.put(path,async req=>{
     const {seller,actor}=operator(req);
     const {authorization,refreshSeconds,...config}=z.strictObject({url:z.string().max(2048),mode:z.enum(['partial','full_snapshot']),observedColumn:z.string().max(200).optional(),
       refreshSeconds:z.number().int(),authorization:z.string().max(4096).optional()}).parse(req.body);
-    return shown(await need().connectFirst(seller,{kind:'file_feed',config,refreshSeconds,...(authorization?{secret:{authorization}}:{})},actor));
+    return shown(await need().connect(seller,{kind:'file_feed',config,refreshSeconds,...(authorization?{secret:{authorization}}:{})},actor));
   });
   app.post(path+'/check',async req=>{
     const {seller,actor}=operator(req);

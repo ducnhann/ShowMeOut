@@ -5,6 +5,7 @@ import {once} from 'node:events';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {rm} from 'node:fs/promises';
 import {fileFixture} from './fixtures/catalog-file.ts';
+import {shopFixture} from './fixtures/catalog-source.ts';
 import {allowsLoopback,fetchSnapshot} from '../apps/api/retailer.ts';
 import {approveMapping,searchCatalog} from '../apps/api/catalog.ts';
 import {loadSecretsKey} from '../apps/api/source-secrets.ts';
@@ -14,7 +15,7 @@ import {defaultMapping} from '../packages/contracts/catalog.ts';
 import {database} from '../apps/api/db.ts';
 import {localPostgres} from '../scripts/local-postgres.ts';
 import {migrate,rolePassword} from '../scripts/migrate.ts';
-import {demoCsv} from '../scripts/demo-catalog.ts';
+import {demoCsv,demoFeed} from '../scripts/demo-catalog.ts';
 import {seedDemoShop} from '../scripts/demo-shop.ts';
 import {pushCatalog} from '../scripts/demo-push.ts';
 import {verifyRestore} from '../scripts/verify-restore.ts';
@@ -140,4 +141,15 @@ test('the demo shops connect through an adapter, a file and the Push API, and a 
   assert.throws(()=>rolePassword("x'; DROP ROLE showmeout_app --aaaaaaaa",'APP_DB_PASSWORD'),/APP_DB_PASSWORD/);
   await migrate(copy.adminUrl,{app:randomUUID()});
   await assert.rejects(verifyRestore(copy.databaseUrl,f.scope,f.keys),/password authentication failed/);
+});
+
+test('the demo feed file is a whole catalog that a shop can connect by its address',async t=>{
+  const f=await shopFixture(t);
+  f.feed.answer=async()=>({modified:true,body:Buffer.from(demoFeed('https://shop.example'))});
+  await f.call(f.owner,'catalog-feed','PUT',{url:'https://shop.example/demo-feed.json',mode:'full_snapshot',refreshSeconds:900});
+  const {file}=await f.call(f.owner,'catalog-feed/check','POST',{}),preview=await f.call(f.owner,`catalog-file/${file.id}/preview`);
+  assert.deepEqual([preview.blockers,preview.counts.new,preview.counts.invalid],[[],12,0]);
+  await f.call(f.owner,`catalog-file/${file.id}/approve-mapping`,'POST',{});
+  await f.call(f.owner,`catalog-file/${file.id}/confirm`,'POST',{previewId:preview.previewId,acknowledgeRemovals:0});await f.worker();
+  assert.equal((await f.registry.activeSource(f.seller))!.kind,'file_feed');
 });

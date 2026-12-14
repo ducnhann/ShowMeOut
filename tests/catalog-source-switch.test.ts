@@ -43,7 +43,11 @@ test('first imports race, version fencing, stale previews, failed and successful
   candidate();
   const parent=data.items[0]!.ma_san_pham;
   data.items[0]!.ma_san_pham='different';
-  await confirm((await compare()).previewId);await assert.rejects(worker(),/variant_parent_changed/);
+  const moved=await compare();assert.deepEqual([moved.ok,moved.refusal,moved.previewId],[false,'product_changed',undefined]);
+  // The worker checks it again: a refresh of the source in use brings the same change.
+  data.revision=1700000000002;data.items.forEach(r=>r.revision=data.revision);
+  await start(current.mappingId);await assert.rejects(worker(),/variant_parent_changed/);
+  candidate();
   assert.equal((await active())!.id,current.source.id);assert.deepEqual(await ids(),original);
   data.items[0]!.ma_san_pham=parent;
   await registry.setState((await active())!,'paused','boss');

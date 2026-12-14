@@ -3,9 +3,11 @@ import type {Pool} from 'pg';
 import {z} from 'zod';
 import {defaultMapping,MappingSchema,SourcePageSchema,type Mapping,type Scope} from '../../packages/contracts/catalog.ts';
 import {AppError} from '../../packages/contracts/errors.ts';
+import {currentGeneration} from './catalog.ts';
 import {briefLocks,scoped} from './db.ts';
 import {sourceAudit,type CatalogSourceRecord,type Registry} from './catalog-sources.ts';
 import {compareSnapshot} from './platform-sources.ts';
+import {confirmSwitch,pendingSwitch,reviewPull} from './source-approval.ts';
 import {fetchSnapshot,readJson} from './retailer.ts';
 
 export const sourceProblems=['unauthorized','unreachable','timeout','invalid_snapshot','missing_fields'] as const;
@@ -37,29 +39,26 @@ export function checkLimit(){
   };
 }
 
-// A shop connects its own adapter for the first time. Replacing a source that is already in use stays with a super admin.
+// A shop connects its own adapter. Beside a source in use it is a candidate: nothing changes until the shop has compared the two
+// catalogs and agreed to the exact removals (P2-05).
 export function registerShopSource(app:FastifyInstance,pool:Pool,scope:Scope,operator:(r:FastifyRequest)=>{seller:string;actor:string},registry?:Registry,read=readJson){
   const path='/admin/catalog-source';
   const need=()=>{if(!registry)throw new AppError('source_registry_unavailable',503);return registry};
-  async function candidate(seller:string){
-    if(await need().incumbent(seller))throw new AppError('replacement_required',409);
-    const source=await need().getSource(seller);
-    return source?.kind==='retailer_rest'&&source.state==='draft'?source:undefined;
-  }
+  const candidate=(seller:string)=>need().candidate(seller,'retailer_rest');
   const origin=(source:CatalogSourceRecord)=>(source.config as {origin:string}).origin;
   const shown=(source:CatalogSourceRecord)=>({id:source.id,kind:source.kind,state:source.state,origin:origin(source),hasSecret:source.hasSecret});
   app.get(path,async request=>{
-    const {seller}=operator(request);
+    const {seller,actor}=operator(request);
     z.strictObject({}).parse(request.query);
-    if(await need().incumbent(seller))return {replaceable:false,source:null};
-    const source=await candidate(seller);
-    return {replaceable:true,source:source?shown(source):null};
+    const [incumbent,source,pending]=await Promise.all([need().incumbent(seller),candidate(seller),pendingSwitch(pool,scope,seller,actor)]);
+    const {removals,...review}=pending??{removals:[]};
+    return {replaces:!!incumbent,source:source?shown(source):null,review:pending?{...review,removed:removals.length}:null};
   });
   app.put(path,async request=>{
     const {seller,actor}=operator(request);
     const body=z.strictObject({kind:z.literal('retailer_rest'),origin:z.string().max(2048),token:z.string().max(4096).optional()}).parse(request.body);
     const input={kind:body.kind,config:{origin:body.origin},...(body.token?{secret:{token:body.token}}:{})};
-    return shown(await need().connectFirst(seller,input,actor));
+    return shown(await need().connect(seller,input,actor));
   });
 
   const admit=checkLimit();
@@ -93,5 +92,50 @@ export function registerShopSource(app:FastifyInstance,pool:Pool,scope:Scope,ope
       await sourceAudit(db,scope,source,actor,action+(answer.ok?'_ok':'_failed'));
     });
     return answer;
+  });
+
+  // The whole candidate catalog, read once and kept, so that what is confirmed is what is imported.
+  app.post(path+'/compare',async request=>{
+    const {seller,actor}=operator(request);
+    const {mappingId}=z.strictObject({mappingId:z.uuid()}).parse(request.body);
+    const source=await candidate(seller);
+    if(!source)throw new AppError('source_not_configured',409);
+    const [generation,incumbent]=[await currentGeneration(pool,scope,seller),await need().incumbent(seller)];
+    if(generation===undefined||!incumbent)throw new AppError('replacement_not_needed',409);
+    const mapping=(await scoped(pool,scope,db=>db.query('SELECT definition FROM mappings WHERE id=$1 AND seller_id=$2 AND source_id=$3',[mappingId,seller,source.id]))).rows[0];
+    if(!mapping)throw new AppError('mapping_not_found',404);
+    const from=await need().resolveSource(source.id,seller,source.configVersion);
+    if(from.kind!=='retailer_rest'||!from.secret)throw new AppError('source_credentials_missing',409);
+    admit(seller);
+    let data;
+    try{data=await fetchSnapshot(from.config.origin,from.secret.token,!!from.localDemo,read)}catch(error){return {ok:false,errorCode:sourceProblem(error)}}
+    const result=await compareSnapshot(pool,scope,seller,data,MappingSchema.parse(mapping.definition));
+    if(!result.ok)return {ok:false,errorCode:result.refusal??'invalid_replacement',invalid:result.invalid,errors:result.errors};
+    const review=await reviewPull(pool,scope,source,mappingId,actor,data,generation,result.removals,incumbent,
+      {role:'operator',counts:{total:data.total,matched:result.matched,added:result.only_in_new}});
+    return {ok:true,...review,removals:undefined,removed:result.removals.length};
+  });
+  app.get(path+'/removals',async request=>{
+    const {seller,actor}=operator(request);
+    z.strictObject({}).parse(request.query);
+    const review=await pendingSwitch(pool,scope,seller,actor);
+    if(!review)throw new AppError('preview_required',409);
+    return {previewId:review.previewId,rows:review.removals};
+  });
+  app.post(path+'/confirm',async request=>{
+    const {seller,actor}=operator(request);
+    const body=z.strictObject({sourceId:z.uuid(),previewId:z.uuid(),acknowledgeRemovals:z.int().min(0)}).parse(request.body);
+    return confirmSwitch(pool,scope,seller,body.sourceId,body.previewId,actor,body.acknowledgeRemovals);
+  });
+  // Gives up a candidate. The source in use was never touched.
+  app.post(path+'/cancel',async request=>{
+    const {seller,actor}=operator(request);
+    const {sourceId}=z.strictObject({sourceId:z.uuid()}).parse(request.body);
+    // Without a source in use the draft may be ShowMeOut's preparation for the first connection.
+    if(!await need().incumbent(seller))throw new AppError('replacement_not_needed',409);
+    const found=[await candidate(seller),await need().candidate(seller,'file_feed')].find(s=>s?.id===sourceId);
+    if(!found)throw new AppError('source_not_found',404);
+    await need().setState(found,'disabled',actor);
+    return {cancelled:true};
   });
 }

@@ -204,7 +204,6 @@ test('the Portal connects a feed, explains each refusal and keeps the credential
   assert.equal(await to('feed-connect',{...fields,authorization:'',refreshSeconds:'900'}),'/catalog#feed');
   assert.equal((await f.call(f.owner,'catalog-feed')).source.refreshSeconds,900);
   assert.equal(await to('feed-connect',{...fields,mode:'full_snapshot'}),'/catalog?feed=activation_required#feed');
-  assert.equal(await to('feed-connect',{...fields,url:'https://other.example/a.csv'}),'/catalog?feed=replacement_required#feed');
   await f.check(409);
   // Nor may another mapping change what the confirmed columns mean.
   await f.call(f.owner,'mappings?sourceId='+file_source.id,'POST',defaultMapping,409);
@@ -215,7 +214,7 @@ test('the Portal connects a feed, explains each refusal and keeps the credential
   assert.doesNotMatch(stored,/portal-secret/);
 });
 
-test('one connection draft at a time, and a paused feed or a shop with another source is left alone',async t=>{
+test('one connection draft at a time, and a paused feed is left alone',async t=>{
   const f=await feedFixture(t);
   await f.call(f.owner,'catalog-source','PUT',{kind:'retailer_rest',origin:'https://ready.example',token:'ready'});
   await f.save({authorization:'Bearer echoed-secret'});
@@ -242,9 +241,4 @@ test('one connection draft at a time, and a paused feed or a shop with another s
   assert.equal((await f.run()).errorCode,'source_superseded');
   assert.equal((await f.variants())[0]!.title,'Áo thun 1');
   assert.equal(await scheduleDue(f.pool,f.scope,f.registry),0);
-  await f.call(f.owner,'catalog-source','PUT',{kind:'retailer_rest',origin:'https://ready.example',token:'ready'},409);
-  const shop2=await fileFixture(t);
-  await shop2.accept([shop2.row(1)]);await shop2.worker();
-  await shop2.call(shop2.owner,'catalog-feed','PUT',{url,mode:'partial',refreshSeconds:3600},409);
-  assert.doesNotMatch(await shop2.portalFor(shop2.owner).page('/catalog'),/id="feed"/);
 });

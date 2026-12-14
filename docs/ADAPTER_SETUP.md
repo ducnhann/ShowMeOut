@@ -70,7 +70,7 @@ curl -i https://catalog.shop-cua-ban.vn/catalog/snapshot
 4. Kiểm tra bản xem trước, bấm **Approve mapping**, rồi **Start import**.
 5. Super admin duyệt sản phẩm mới trước khi người mua thấy. Sau đó ShowMeOut tự đọc lại mỗi 5 phút. Giá và tồn kho bị ẩn nếu 15 phút không đọc được.
 
-Mục này chỉ hiện khi shop chưa có nguồn nào đang dùng. Muốn đổi từ nguồn khác sang adapter, hãy liên hệ ShowMeOut.
+Nếu shop đang dùng nguồn khác, bước 4 là **Compare with the current catalog** rồi **Xác nhận đổi nguồn**. Xem [Đổi nguồn sản phẩm](PORTAL_GUIDE.md#đổi-nguồn-sản-phẩm).
 
 ## Khi có lỗi
 

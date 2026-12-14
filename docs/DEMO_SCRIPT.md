@@ -126,7 +126,7 @@ Dùng phần này để cho thấy:
 
 ---
 
-## Demo v1 — Ba cách kết nối catalog
+## Demo v1 và v2 — Các cách kết nối catalog
 
 Cần ba tài khoản Auth0 khác nhau cho ba shop, cộng tài khoản super admin. Trên máy chủ demo, dữ liệu mẫu của shop adapter được tạo khi deploy. Trong các lệnh dưới đây, `dc` là `docker compose --env-file .env.demo -f compose.demo.yaml`.
 
@@ -161,6 +161,24 @@ Hai lệnh trên cần thêm `PUBLIC_ORIGIN` và `RETAILER_HOSTED_ORIGIN`. Chún
 ### D. Giá hết hạn
 
 Giá và tồn kho chỉ hiện 15 phút sau lần shop xác nhận cuối. Shop adapter tự đọc lại nên luôn còn hạn. Shop CSV và Push không gửi lại thì sau 15 phút hiện **Xem giá tại cửa hàng** thay cho giá.
+
+### E. Feed theo lịch (Demo v2)
+
+Cần thêm một tài khoản shop. File feed nằm ở `<RETAILER_HOSTED_ORIGIN>/demo-feed.json`, đóng vai file do phần mềm của shop xuất ra.
+
+1. Tạo file trên máy chủ demo. Chạy lại lệnh này mỗi lần muốn có bản xuất mới:
+
+   ```
+   $dc exec -T worker node --import tsx scripts/demo-catalog.ts <RETAILER_HOSTED_ORIGIN> - json > demo-feed/demo-feed.json
+   ```
+2. Ở **Đường dẫn file tự cập nhật**, nhập địa chỉ trên, chọn **Thay toàn bộ catalog** và lịch 15 phút. Bấm **Lưu và đọc thử**, xem trước, xác nhận. Super admin duyệt sản phẩm.
+3. Không tạo file mới và đợi lần đọc kế tiếp: **Import history → Sync history** ghi *Nothing new*, giá không được gia hạn.
+4. Tạo file mới rồi đợi lần đọc sau: giá hiện lại.
+5. Đổi tên file để feed lỗi: sau ba lần đọc, trạng thái thành *Failing* và Portal hiện một thông báo.
+
+### F. Đổi nguồn sản phẩm (Demo v2)
+
+Dùng shop CSV ở phần B. Nhập adapter ở **Đổi sang adapter khác**, duyệt cột, rồi **Compare with the current catalog**. Portal cho thấy số mã khớp, mã mới và danh sách mã bị gỡ. Trước khi bấm **Xác nhận đổi nguồn**, catalog cũ vẫn chạy. Hai shop mẫu dùng mã khác nhau, nên lần đổi này gỡ toàn bộ mã CSV. Hãy dùng một shop bỏ được sau buổi demo.
 
 ### Giới hạn cần nói rõ
 

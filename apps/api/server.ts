@@ -180,7 +180,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       // Asking for access, and reading one's own standing, are the only routes an unapproved signed-in person may use. Asking is
       // a POST but needs no write scope: it changes nothing but the request itself.
       const selfRoute=(request.method==='GET'&&path==='/admin/access')||(request.method==='POST'&&path==='/admin/access/request');
-      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/store-policies','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/operations-summary','/admin/access','/admin/operators','/admin/operators/history','/admin/imports','/admin/commerce-controls','/admin/shopping-status',...PLATFORM_READ_ROUTES].includes(path)||['/admin/ingestion-keys','/admin/ingest-snapshots','/admin/catalog-file','/admin/catalog-file/:id/rows','/admin/catalog-source','/admin/catalog-feed','/admin/onboarding-requests','/admin/platform/onboarding-requests','/admin/source-health','/admin/sync-runs','/admin/sync-runs/:id/quarantine','/admin/sync-runs/:id/quarantine.csv','/admin/platform/sync-health','/admin/platform/shops/:shop/source-health','/admin/platform/shops/:shop/catalog-source'].includes(request.routeOptions.url??'')||/^\/admin\/(mappings|imports)\/[0-9a-f-]{36}$/i.test(path));
+      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/store-policies','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/operations-summary','/admin/access','/admin/operators','/admin/operators/history','/admin/imports','/admin/commerce-controls','/admin/shopping-status',...PLATFORM_READ_ROUTES].includes(path)||['/admin/ingestion-keys','/admin/ingest-snapshots','/admin/catalog-file','/admin/catalog-file/:id/rows','/admin/catalog-source','/admin/catalog-source/removals','/admin/catalog-feed','/admin/onboarding-requests','/admin/platform/onboarding-requests','/admin/source-health','/admin/sync-runs','/admin/sync-runs/:id/quarantine','/admin/sync-runs/:id/quarantine.csv','/admin/platform/sync-health','/admin/platform/shops/:shop/source-health','/admin/platform/shops/:shop/catalog-source'].includes(request.routeOptions.url??'')||/^\/admin\/(mappings|imports)\/[0-9a-f-]{36}$/i.test(path));
       // Auth0 proves who this is; the operators table says what they may do. A brand-new Auth0 account carries no role, so
       // demanding an Auth0 permission here would keep an approved operator out of their own workspace.
       const principal=await config.authenticate(request.headers.authorization,'');
@@ -265,7 +265,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     const principal = adminPrincipal(request);
     const seller = shopOf(request);
     const {sourceId}=z.strictObject({sourceId:z.uuid().optional()}).parse(request.query);
-    const record=seller&&registry?await registry.getSource(seller,sourceId):undefined;
+    const record=seller&&registry?await registry.shopSource(seller,sourceId):undefined;
     if(sourceId&&!record)throw new AppError('source_not_found',404);
     if(record&&['push_api','file_upload','file_feed'].includes(record.kind))throw new AppError('standard_mapping_required',409);
     if(seller&&!record&&!config.shopSources?.[seller])throw new AppError('source_not_configured',409);
