@@ -1,12 +1,12 @@
 # PLAN.md — Retailer catalog connection (revision 2.3 · Target)
 
-> **Phạm vi Target (VI)** — Một shop mới có thể tự kết nối catalog, kiểm tra thay đổi, import, theo dõi đồng bộ và đưa sản phẩm đã duyệt lên MCP/UCP. Demo công khai bằng môi trường `demo`, tối đa 10.000 biến thể mỗi shop. Năm phương thức gồm PostgreSQL adapter, CSV, Push API, scheduled feed và KiotViet. Webhook chỉ triển khai khi xác minh được cơ chế bảo vệ. Production vẫn khóa.
+> **Phạm vi Target (VI)** — Một shop mới có thể tự kết nối catalog, kiểm tra thay đổi, import, theo dõi đồng bộ và đưa sản phẩm đã duyệt lên MCP/UCP. Demo công khai bằng môi trường `demo`, tối đa 10.000 biến thể mỗi shop. Năm phương thức gồm PostgreSQL adapter, CSV, Push API, scheduled feed và Haravan. Webhook chỉ triển khai khi xác minh được cơ chế bảo vệ. Production vẫn khóa.
 
-Owner: nhan · Proposed coder: Astra 6.3 · Revision 2.3, 2026-12-13. [Dispatch and resume guide](docs/jarvis/CATALOG_HANDOFF.md).
+Owner: nhan · Proposed coder: Astra 6.3 · Revision 2.4, 2026-12-14. [Dispatch and resume guide](docs/jarvis/CATALOG_HANDOFF.md).
 
 **Target order** — Phase 0 → Phase 1 → Demo v1 → Phase 2 → Demo v2 → Phase 3 → Demo v3. D-01 through D-05 prepare v1. Repeat the D-04 smoke checks for each release. A blocked external demo remains BLOCKED while Jarvis may dispatch independent local work. Phase 4, Phase 5 and S belong to a future thesis backlog and require a new decision.
 
-**Target acceptance** — Demonstrate all five methods with one shop each, including one KiotViet test account. For each, record the source, first import, update, moderation and MCP/UCP discovery evidence. Demonstrate stale price suppression, partial CSV safety, failed import recovery and a public HTTPS smoke test. Distinguish live, fixture and blocked evidence. A fixture cannot satisfy the live KiotViet check.
+**Target acceptance** — Demonstrate all five methods with one shop each, including one Haravan development store (or the Shopify fallback). For each, record the source, first import, update, moderation and MCP/UCP discovery evidence. Demonstrate stale price suppression, partial CSV safety, failed import recovery and a public HTTPS smoke test. Distinguish live, fixture and blocked evidence. A fixture cannot satisfy the live platform check.
 
 **Project context (decided by nhan, 2026-12-13):** this is a university course project that may grow into a graduation thesis. It will not run as a real commercial service, but it must be deployed publicly for demos. Prefer free tools and services everywhere; the `production` environment stays locked.
 
@@ -58,7 +58,7 @@ Owner: nhan · Proposed coder: Astra 6.3 · Revision 2.3, 2026-12-13. [Dispatch 
  CSV upload (Portal: preview → confirm) ───────────┤
  Scheduled feed URL (pull CSV/JSON, Phase 2) ──────┤
  Push client ─► Ingestion API v1 ──────────────────┤──► staged / fetched CompleteSnapshot
- KiotViet connector (worker, read-only) ───────────┘        {sourceId, mode, revision, observedAt, items, tombstones?}
+ Haravan connector (worker, read-only) ────────────┘        {sourceId, mode, revision, observedAt, items, tombstones?}
                                                                       │
  catalog_sources (per shop, secrets encrypted) ─► scheduler ─► jobs (bound to source + config version) ─► activate() ─► variants
                                                                       │
@@ -79,7 +79,7 @@ Invariants (every task must keep them):
 
 | Family        | Kinds                                  | Commercial TTL (price, stock)     | Descriptive TTL (title, image, description, URL) | Default refresh                      |
 | ------------- | -------------------------------------- | --------------------------------- | ------------------------------------------------ | ------------------------------------ |
-| Live          | `retailer_rest`, `kiotviet`            | 15 min                            | 24 h                                             | 5 min (must be ≤ commercial TTL ÷ 2) |
+| Live          | `retailer_rest`, `haravan`             | 15 min                            | 24 h                                             | 5 min (must be ≤ commercial TTL ÷ 2) |
 | Manual / file | `file_upload`, `file_feed`, `push_api` | 15 min from accepted observation, otherwise hidden | 7 days (allowed 1–30) | Upload and push on demand. Feed defaults to hourly discovery. |
 
 After commercial TTL, MCP/UCP output shows no price and `availability: 'unknown'`; the Portal and MCP view show "Xem giá tại cửa hàng" with the retailer link. These values are pilot starting points, to be tuned with real retailers.
@@ -170,7 +170,7 @@ After commercial TTL, MCP/UCP output shows no price and `availability: 'unknown'
 - **First connection.** Create a non-authoritative draft for each method. The owner can preview draft rows and approve a source-bound mapping. Pull sources verify against the selected mapping before first import. For CSV, approval and explicit file confirmation are both required. For push, approval releases the first staged baseline. Only the approved initial import may activate a draft when the shop has no authority. A partial first CSV can populate an empty shop. Create the initial import explicitly because the scheduler only refreshes active sources.
 - **Replacement.** Keep the old source live until the candidate has an approved mapping and a verified complete snapshot. Super admin confirms through P0-05, or the shop through P2-05. Pin the exact verified snapshot or recheck its digest, source/config, mapping and catalog generation before applying. Any mismatch requires a new comparison. Never switch from a partial file. An origin or identity change goes through replacement even if the kind stays the same.
 - **Atomic commit.** Lock the shop and both sources, recheck authorization and preview, run activation and change authority in the same transaction. Compare snapshot and row revisions only within the same source. Preserve each source's high-water mark on return. On a matched variant from a different source, establish a new revision baseline while enforcing observation ordering, parent identity, moderation and tombstones. Roll back the entire switch on failure. Reject subsequent old-source jobs.
-- Compare stable variant IDs and list irreversible removals. New products require review. Never silently relink a variant to another product or revive a deleted ID. Resolve previously visible but invalid candidate rows before switching. Temporary KiotViet suspension follows P3-04.
+- Compare stable variant IDs and list irreversible removals. New products require review. Never silently relink a variant to another product or revive a deleted ID. Resolve previously visible but invalid candidate rows before switching. Temporary platform suspension follows P3-04.
 - **Tests** cover first success and failure, two concurrent first activations, CSV epoch revisions → adapter revision 105 for the same variant, a stale candidate preview, a failed switch with the old source still refreshing, a late old job, and preserved moderation.
 
 ### P0-09 — Freshness from `observedAt` (TTL fix) and per-family TTL
@@ -271,7 +271,7 @@ After commercial TTL, MCP/UCP output shows no price and `availability: 'unknown'
 - Replace the "no catalog source connected yet" state with two questions:
   1. "Bạn đang quản lý sản phẩm ở đâu?" — KiotViet / Sapo / Haravan / Shopify / phần mềm khác có xuất file / database riêng / Excel hoặc chưa có hệ thống.
   2. "Giá và tồn kho thay đổi thường xuyên thế nào?" — nhiều lần mỗi ngày / hằng ngày / hằng tuần hoặc ít hơn.
-- Recommendation rules (documented in code): KiotViet → KiotViet card (shown "sắp có" until P3-06; meanwhile CSV + assisted onboarding); Sapo/Haravan/Shopify → CSV now + assisted onboarding; database → adapter; export-capable software → CSV now, scheduled feed once P2-01 ships; Excel → CSV. Frequent changes with only CSV → warn that prices will usually show as "Xem giá tại cửa hàng".
+- Recommendation rules (documented in code): (P3-06 updates the platform cards) KiotViet → KiotViet card (shown "sắp có" until P3-06; meanwhile CSV + assisted onboarding); Sapo/Haravan/Shopify → CSV now + assisted onboarding; database → adapter; export-capable software → CSV now, scheduled feed once P2-01 ships; Excel → CSV. Frequent changes with only CSV → warn that prices will usually show as "Xem giá tại cửa hàng".
 - All methods stay reachable under "Xem tất cả cách kết nối"; Push API sits under "Tích hợp cho lập trình viên".
 - **Assisted onboarding:** form (system used, catalog size, contact, note) → `onboarding_requests` row (RLS, own shop) → listed in the super admin platform view with status `new / in_progress / done`. No email sending.
 
@@ -332,11 +332,113 @@ After commercial TTL, MCP/UCP output shows no price and `availability: 'unknown'
 
 ---
 
-## Phase 3 — KiotViet pilot (first platform connector)
+## Phase 3 — Haravan pilot (first platform connector)
 
-**Goal:** a KiotViet shop enters retailer name, ClientId, Client Secret and a product URL template; the catalog stays fresh within quota; ShowMeOut never writes catalog data to KiotViet.
+**Goal:** a Haravan shop enters its shop address and a private app token; the catalog stays fresh within the documented call limit; ShowMeOut never writes catalog data to Haravan.
 
-### Verified KiotViet Public API facts (public docs, not yet tested live)
+**Why Haravan (decided by nhan, 2026-12-14):** KiotViet lists its Public API in the Cao cấp plan (490,000 VND, [price page][kv-price]). No source confirms that a trial can call the API, and a trial (7 or 14 days, sources differ) is too short for this project. A Haravan development store is free. The real KiotViet connector moves to P4-03; P3-09 keeps a local KiotViet fake server for tests.
+
+**Fallback:** if Haravan Partner sign-up is refused or still waiting when nhan needs to start, use a free Shopify development store. P3-00 to P3-08 keep their structure, with `shopify` in place of `haravan`. Re-check every fact below against the Shopify docs first. nhan decides when to switch. Build one of the two, not both.
+
+### Haravan API facts (public docs read 2026-12-14, not yet tested live)
+
+| Item | Fact | Source |
+| --- | --- | --- |
+| Test store | A Haravan Partner creates free development stores from the Partner Dashboard. They are always password protected and cannot have a custom domain or paid apps | [development stores][hv-store] |
+| Token | Private app token with selected scopes, created in the Partner Dashboard, or in the store admin by the store owner | [create][hv-app], [authentication][hv-auth] |
+| Base / header | `https://apis.haravan.com/com`; `Authorization: Bearer <token>` | [authentication][hv-auth] |
+| Scopes | `com.read_products` is read-only. `com.write_products` also writes | [scopes][hv-scopes] |
+| Products | `GET /products.json`: `limit` (default 50), `page`, `since_id`, `updated_at_min`, `fields` and other filters. `GET /products/count.json` | [products][hv-products] |
+| Product fields | `id`, `title`, `handle`, `product_type`, `images[]`, `options[]`, `variants[]`, `published_at`, `updated_at` | [products][hv-products] |
+| Variant fields | `id`, `product_id`, `title`, `sku`, `price`, `inventory_quantity`, `inventory_management` (blank or `haravan`), `inventory_policy` (`deny` or `continue`), `option1..3`, `image_id`, `updated_at`; at most 100 variants per product | [variants][hv-variants] |
+| Call limit | Leaky bucket: 80 calls, leaking 4 per second. `X-Haravan-Api-Call-Limit` header. `429` with `Retry-After` | [call limit][hv-limit] |
+| Webhooks | `POST`/`DELETE https://webhook.haravan.com/api/subscribe`, scope `wh_api`. `X-Haravan-Hmacsha256` = base64 HMAC-SHA256 of the body with the app Client Secret. Example topic `products/update` | [webhooks][hv-hook] |
+| **Unverified** | Partner approval wait; development store expiry; token expiry; largest `limit`; whether `since_id` returns ascending ids; how unpublished and deleted products appear in lists; whether sales, stock or price changes update `updated_at`; delete and inventory webhook topics; whether a private app has a Client Secret | — |
+
+[hv-store]: https://docs.haravan.com/docs/tutorials/authentication/development-stores/
+[hv-app]: https://docs.haravan.com/docs/tutorials/create-a-private-app/
+[hv-auth]: https://docs.haravan.com/docs/tutorials/authentication/private-app-authentication/
+[hv-scopes]: https://docs.haravan.com/docs/omni-apis/access-scopes/
+[hv-products]: https://docs.haravan.com/docs/omni-apis/products/
+[hv-variants]: https://docs.haravan.com/docs/omni-apis/product-variants/
+[hv-limit]: https://docs.haravan.com/docs/omni-apis/api-call-limit/
+[hv-hook]: https://docs.haravan.com/docs/tutorials/webhooks/connect-webhook/
+
+### Sync strategy
+
+- Full refresh every 5 minutes, up to 10,000 variants. The worst case is 10,000 products with one variant each: 200 calls at the default page size of 50, about 70 s at the client cap of 3 calls per second (P3-03). Report limit pressure and let real expiry apply. Never truncate a larger catalog and publish it as complete.
+- Webhooks and `updated_at_min` deltas only speed up visibility of changes between full cycles. A delta never renews rows it did not return (existing `activate()` behavior, kept).
+- Deltas that renew unchanged rows ("coverage-confirmed deltas") are **not** used. They would change ADR 0006. Revisit only with evidence from P3-00.
+
+### P3-00 — Live verification (external, human-assisted)
+
+- **STOP:** nhan signs up as a Haravan Partner, creates the development store and a private app with `com.read_products` only, adds sample products and enters the token. The token stays in the encrypted registry or a local untracked file, never in chat, logs or samples.
+- Call `GET /products.json` and `/products/count.json` first. A working call here decides between Haravan and the fallback.
+- Capture redacted samples and settle every unverified item above. nhan performs the store-side actions: sale, price change, stock change, unpublish, republish, delete. Record what each does to `updated_at`, lists and counts. A stable count alone cannot prove completeness. Use fixtures for cases that cannot be produced. P3-02 schemas follow these samples.
+
+### P3-01 — ADR 0013: Haravan connector
+
+- Record the sync strategy, endpoint allow-list, identity and suspension rules (P3-04), schema change for reversible visibility if needed, complete enumeration evidence, revision rules and optional webhook trust model.
+
+### P3-02 — Haravan contracts and source kind
+
+- `packages/contracts/haravan.ts` + tests: product list and count, with the fields above. Loose objects for unknown extra fields. **Adjust to P3-00 samples.**
+- Migration `021-haravan-source.sql` adds `haravan` to the allowed kinds of `catalog_sources` (idempotent; applied migrations stay unchanged). `kiotviet` stays allowed and unused until P4-03. Secret: `{token}`. Public config: `{shopOrigin, sizeOptionNames, colorOptionNames}`.
+
+### P3-03 — HTTP client with endpoint allow-list
+
+- `apps/worker/connectors/haravan/client.ts` + tests.
+- Allowed: `GET /com/products.json` and `GET /com/products/count.json` on `apis.haravan.com`; `POST` and `DELETE /api/subscribe` on `webhook.haravan.com` only when P3-07 is enabled. Anything else throws `haravan_request_blocked` (tested).
+- The API host is fixed in code. The shop address only builds product links and never receives the token. `401`/`403` fail the run as a credential error. Timeouts 10 s, no redirects. At most 3 calls per second per shop. Retry `429` after `Retry-After`, and `5xx` with backoff + jitter (max 5). A run that exceeds its call budget fails with `quota_budget_exceeded`.
+
+### P3-04 — Mapping to `retailer-rest-v1`
+
+- `apps/worker/connectors/haravan/map.ts` + table-driven tests from P3-00 samples.
+- **Identity:** `ma_bien_the = String(variant.id)`, `ma_san_pham = String(product.id)`. A later SKU or handle change keeps the identity.
+- `ten` = product title plus the variant title when there are several variants; `ten_san_pham` = product title; `gia_ban` = variant `price` (non-negative integer VND, otherwise the row is quarantined); `url = {shopOrigin}/products/{handle}` (confirm in P3-00); `anh` = the variant's image, else the first HTTPS image (row quarantined if none); `danh_muc = product_type`; size and colour from the option names (diacritic-insensitive via `normalizeSearch`).
+- `ton_kho = con_hang` when stock is not tracked, the policy is `continue`, or `inventory_quantity > 0`. Otherwise `tam_het`.
+- **Revision:** every row and the snapshot use the **run revision** = epoch ms at run start (monotonic per source, > `last_revision`). This avoids `same_item_revision_conflict` when stock or price changes without `updated_at` changing.
+- **Visibility and deletion.** Persist a reversible suspension for unpublished products. Exclude suspended offers from all public reads while retaining identity and moderation. Re-enable the same ID after validation. Keep out-of-stock distinct. Reserve irreversible tombstones for verified permanent deletion.
+- **Enumeration.** Page by `since_id` if P3-00 confirms ascending ids, so a change during the scan does not shift pages. Detect duplicate IDs, truncation, count drift and page failures. Discard inconsistent scans. Unless complete enumeration is proven, apply a successful scan of returned IDs as a non-deleting delta with explicit verified deletions only. Unseen rows age out. Never infer permanent deletion from an uncertain scan. Record these choices in P3-01 and test the public visibility paths.
+
+### P3-05 — Connector runner
+
+- `apps/worker/connectors/haravan/index.ts`, `apps/worker/jobs.ts`, fake server `tests/fixtures/haravan-fake.ts` (token, paging, injected 429/500), `tests/haravan-connector.test.ts`.
+- `loadSnapshot(resolved, state)` dispatches by kind. Haravan: full refresh each scheduled cycle (`family:'live'`, `observedAt` = run start); webhook-triggered runs fetch `updated_at_min = last_observed_at − 2 min` as `delta`.
+- **Tests** include 5,000 rows < 2 min on the fake server with the call limit switched off, a separate limit test, multiple refresh cycles, delta isolation, suspend → resume with identity and review retained, verified permanent deletion, changes during a scan, missing pages, duplicates, limit exhaustion and request allow-list. Uncertain omissions never tombstone an offer.
+
+### P3-06 — Portal: connect Haravan
+
+- Shop-operator `PUT /admin/catalog-source` (kind `haravan`, `{shopOrigin, token}`), `test` (one product call), `verify` (full dry run). Help text shows how to create the private app with the read-only product scope and states that ShowMeOut only reads catalog data. Then the standard v1 mapping approval, first import, super admin review. No auto-approval.
+- This updates the wizard rules of P1-07: Haravan → Haravan card; KiotViet → CSV + assisted onboarding, with no "sắp có" card.
+
+### P3-07 — Webhook receiver (conditional)
+
+- **Depends on:** P3-00 answers on the Client Secret and topics. Migration `022-source-webhooks.sql` (`source_webhooks(source_id, external_id, token_hash, events, created_at)`), `apps/api/hooks-haravan.ts`.
+- Enable only when the `X-Haravan-Hmacsha256` signature can be verified and nhan accepts the extra `wh_api` scope. Otherwise record polling-only operation and test that path. Subscribe on connect and remove on disconnect. Check the signature over the raw body in constant time, use the payload only as a trigger, apply per-source limits and 30 s debounce. Return within Haravan's 5 s limit. Never log secrets.
+
+### P3-08 — Runbook and pilot support
+
+- `docs/integrations/HARAVAN.md` covers setup, limits, failures and revocation. One live development store is required. A development store is password protected, so a shopper's product link opens the password page: say so in the demo.
+
+### P3-09 — KiotViet fake server (local, no account needed)
+
+- `packages/contracts/kiotviet.ts`, `tests/fixtures/kiotviet-fake.ts`, `tests/kiotviet-contract.test.ts`, built from the public docs in P4-03: token (client credentials), product paging with `removedIds`, categories, the hourly GET limit, webhook registration and delivery. Synthetic data only.
+- It does not depend on P3-00 and may be built while P3-00 waits. It prepares P4-03 and is not a connection method: no Portal option, no connector, and never counted as live evidence. Mark guessed fields as guesses.
+
+**Phase 3 exit** — One Haravan development store (or the Shopify fallback) connects in < 10 min. Separately demonstrate first sync of 5,000 fixture items in < 15 min and healthy 5-min cycles up to 10,000 variants within the documented call limit including retries. Verify changes, expiry, access restrictions and polling fallback. Record actual live counts and webhook capability separately. P3-09 tests pass.
+
+**Batches.** For Phase 3 this replaces the KiotViet wording in the [dispatch guide](docs/jarvis/CATALOG_HANDOFF.md): J = P3-00 (STOP), K = P3-01–05 and P3-09, L = P3-06–08 with Demo v3.
+
+---
+
+## Phase 4 — Additional connectors (outside Target)
+
+- **P4-01** Extract `apps/worker/connectors/types.ts` (`Connector { kind; validateConfig; test; verify; full; delta?; webhooks? }`, shared client with endpoint allow-list, budget, retry); move the Phase 3 connector and file feed onto it with no behavior change.
+- **P4-02** Per platform (Sapo, Shopify, WooCommerce; Google Sheets or an outbound sync agent on top of the Push API only if demand appears): research doc → **STOP** for nhan's go/no-go → ADR → connector, wizard option, fake server, tests, runbook; same exit criteria as Phase 3.
+- **P4-03** KiotViet connector. **STOP:** start only when a shop with the Cao cấp plan and API access is available and nhan agrees. Verify live first, then reuse the P3-09 contracts and the notes below.
+
+### P4-03 notes: KiotViet public docs, not tested live
 
 | Item           | Fact                                                                                                                                                                                                                           | Source                                      |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
@@ -352,71 +454,16 @@ After commercial TTL, MCP/UCP output shows no price and `availability: 'unknown'
 | Risk           | Only scope `PublicApi.Access`; credentials appear able to write. Read-only is enforced in code.                                                                                                                                | inferred                                    |
 
 [kv-guide]: https://www.kiotviet.vn/huong-dan-su-dung-kiotviet/retail-ket-noi-api/public-api/
+[kv-price]: https://www.kiotviet.vn/phi-dich-vu
 [kv-manual]: http://cdn0550.cdn4s.com/media/kiotviet_publicapi_usermanual_v2-1.pdf
 
-### Sync strategy (decided)
+Planned shape, kept from revision 2.3: full refresh every 5 minutes at 100 rows per page (up to 1,200 product calls per hour for 10,000 variants), a budget of 2,500 calls per hour per retailer, token cached until `expires_in − 1 h`. Allow only the token endpoint, `GET /products`, `GET /categories`, confirmed branch and pricebook lists, and the webhook lifecycle. Run revision, suspension and enumeration follow P3-04.
 
-- Full refresh every 5 minutes, up to 10,000 variants. At 100 rows/page that costs up to 1,200 product requests/hour before retries and other calls. Reserve the remaining budget for auth, metadata, retries and events. Prioritize full refresh over webhook deltas. Report quota pressure and let real expiry apply. Never truncate larger catalogs and publish them as complete.
-- **Webhooks and `lastModifiedFrom` deltas** only speed up visibility of changes between full cycles. A delta never renews rows it did not return (existing `activate()` behavior, kept).
-- Deltas that renew unchanged rows ("coverage-confirmed deltas") are **not** used: KiotViet has not shown a complete change feed, and it would change ADR 0006. Revisit only with evidence from P3-00.
-
-### P3-00 — Live verification (external, human-assisted)
-
-- Use nhan’s test account. Capture redacted samples for token, products with inventory/pricebook/removals, categories, available branch and pricebook lists, webhook delivery and any observed 429. Record changes to `modifiedDate`, event types and `removedIds` for sale, reservation, price change, promotion boundaries, temporary suspension, reactivation and deletion. Verify pagination order, stable identity, total/count drift and whether a consistent snapshot or independent deletion evidence exists. Record unknowns. A stable count alone cannot prove completeness. Use fixtures for unavailable branches, rate limits or unsupported cases. Keep credentials in the encrypted registry only.
-- **STOP:** nhan enters the KiotViet test credentials and performs the store-side actions (sale, price change, deactivate, delete) in the KiotViet back office. P3-02 schemas follow these samples.
-
-### P3-01 — ADR 0013: KiotViet connector
-
-- Record the sync strategy, endpoint allow-list, identity and suspension rules (P3-04), schema change for reversible visibility if needed, complete enumeration evidence, revision rules and optional webhook trust model.
-
-### P3-02 — KiotViet contracts
-
-- `packages/contracts/kiotviet.ts` + tests: token response; product page `{total, pageSize, data, removedIds?}`; product fields (expected: `id`, `code`, `name`, `fullName`, `categoryId`, `categoryName`, `basePrice`, `unit`, `masterUnitId`, `masterProductId`, `attributes[]`, `images[]`, `inventories[{branchId, onHand, reserved}]`, `priceBooks[{priceBookId, price, isActive, startDate, endDate}]`, `isActive`, `allowsSale`, `productType`, `modifiedDate`). Loose objects for unknown extra fields. **Adjust to P3-00 samples.**
-
-### P3-03 — HTTP client with endpoint allow-list
-
-- `apps/worker/connectors/kiotviet/client.ts` + tests.
-- Allowed: the token endpoint; `GET /products`, `GET /categories`, and branch/pricebook list endpoints only if confirmed in P3-00; `POST /webhooks`; `DELETE /webhooks/{id}`. Anything else throws `kiotviet_request_blocked` (tested).
-- Token cached until `expires_in − 1 h`; one refresh on `401`. Timeouts 10 s, no redirects. Retry `429`/`5xx` with backoff + jitter (max 5). Rolling-hour budget 2,500 requests per retailer; exceeding it fails the run with `quota_budget_exceeded`.
-
-### P3-04 — Mapping to `retailer-rest-v1`
-
-- `apps/worker/connectors/kiotviet/map.ts` + table-driven tests from P3-00 samples.
 - Config: `productUrlTemplate` (HTTPS, contains `{code}`), `branchIds` (empty = all), `priceBookId`, `sizeAttributeNames` (default `["KÍCH THƯỚC","SIZE","SIZE GIÀY"]`), `colorAttributeNames` (default `["MÀU","MÀU SẮC","COLOR"]`).
-- **Identity:** `ma_bien_the = String(id)` (KiotViet's stable product id; matches `removedIds` if P3-00 confirms; a later SKU change is harmless); `ma_san_pham = String(masterProductId ?? id)`; SKU `code` used only in the URL template.
+- **Identity:** `ma_bien_the = String(id)` (KiotViet's stable product id; matches `removedIds` if live verification confirms; a later SKU change is harmless); `ma_san_pham = String(masterProductId ?? id)`; SKU `code` used only in the URL template.
 - `ten = fullName ?? name`, `ten_san_pham = name`; `gia_ban` = configured pricebook price valid now, else `basePrice` (non-negative integer VND); `ton_kho = con_hang` if Σ(`onHand − reserved`) over selected branches > 0; `url` from template (URL-encoded code); `anh` = first HTTPS image (row quarantined if none); `danh_muc = categoryName`; size/colour from attribute names (diacritic-insensitive via `normalizeSearch`).
 - Skip combos (type 1), services (type 3) and non-master units in v1.
-- **Revision:** every row and the snapshot use the **run revision** = epoch ms at run start (monotonic per source, > `last_revision`). This avoids `same_item_revision_conflict` when stock or price changes without `modifiedDate` changing.
-- **Visibility and deletion.** Persist a reversible suspension for inactive or temporarily non-saleable IDs in both modes. Exclude suspended offers from all public reads while retaining identity and moderation. Re-enable the same ID after validation. Keep out-of-stock distinct. Reserve irreversible tombstones for verified permanent deletion. Confirm the meaning of `removedIds` before using it.
-- **Enumeration.** Detect duplicate IDs, gaps, truncation, total drift and page failures. Discard inconsistent scans. Unless complete enumeration is proven, apply a successful scan of returned IDs as a non-deleting delta with explicit verified deletions only. Unseen rows age out. Never infer permanent deletion from an uncertain scan. Record these choices in P3-01 and test the public visibility paths.
-
-### P3-05 — Connector runner
-
-- `apps/worker/connectors/kiotviet/index.ts`, `apps/worker/jobs.ts`, fake server `tests/fixtures/kiotviet-fake.ts` (token, paging, `removedIds`, injected 429/500), `tests/kiotviet-connector.test.ts`.
-- `loadSnapshot(resolved, state)` dispatches by kind. KiotViet: full refresh each scheduled cycle (`family:'live'`, `observedAt` = run start); webhook-triggered runs fetch `lastModifiedFrom = last_observed_at − 2 min` as `delta`.
-- **Tests** include 5,000 rows < 2 min on fake server, multiple refresh cycles, delta isolation, suspend → resume with identity and review retained, verified permanent deletion, offset shifts with unchanged totals, missing pages, duplicates, quota exhaustion and request allow-list. Uncertain omissions never tombstone an offer.
-
-### P3-06 — Portal: connect KiotViet
-
-- Shop-operator `PUT /admin/catalog-source` (kind `kiotviet`, `{retailer, clientId, clientSecret, config}`), `test` (token + `GET /products?pageSize=1`), `verify` (full dry run). Wizard card enabled. Help text shows where to find ClientId/Secret and states ShowMeOut only reads catalog data. Then the standard v1 mapping approval, first import, super admin review. No auto-approval.
-
-### P3-07 — Webhook receiver
-
-- **Depends on:** P3-00 answers on signatures. Migration `021-source-webhooks.sql` (`source_webhooks(source_id, external_id, token_hash, events, created_at)`), `apps/api/hooks-kiotviet.ts`.
-- Enable only with a verified, supported trust mechanism and authorized registration. Otherwise record polling-only operation and test that path. Subscribe to `product.update`, `product.delete`, `stock.update` on connect and remove on disconnect. Use an opaque token in a redacted callback path, constant-time hash check, verified signature when provided, trigger-only payload, per-source limits and 30 s debounce. Return quickly. Never log callback secrets.
-
-### P3-08 — Runbook and pilot support
-
-- `docs/integrations/KIOTVIET.md` covers setup, limits, failures and revocation. One live test shop is required. Use fixture coverage for multiple branches if unavailable. Additional real shops are optional thesis work.
-
-**Phase 3 exit** — One test shop connects in < 10 min. Separately demonstrate first sync of 5,000 fixture items in < 15 min and healthy 5-min cycles up to 10,000 variants within 2,500 requests/hour including retries. Verify changes, expiry, access restrictions and polling fallback. Record actual live counts and webhook capability separately.
-
----
-
-## Phase 4 — Additional connectors (outside Target)
-
-- **P4-01** Extract `apps/worker/connectors/types.ts` (`Connector { kind; validateConfig; test; verify; full; delta?; webhooks? }`, shared client with endpoint allow-list, budget, retry); move KiotViet and file feed onto it with no behavior change.
-- **P4-02** Per platform (Sapo, Haravan, Shopify, WooCommerce; Google Sheets or an outbound sync agent on top of the Push API only if demand appears): research doc → **STOP** for nhan's go/no-go → ADR → connector, wizard option, fake server, tests, runbook; same exit criteria as Phase 3.
+- Confirm the meaning of `removedIds`, and what sale, reservation, pricebook and promotion changes do to `modifiedDate`, before relying on either.
 
 ## Phase 5 — Commerce (not planned here)
 
@@ -426,9 +473,9 @@ Real-time price/stock validation, cart, orders, checkout, fulfillment. Needs a n
 
 ## Milestone S — Catalog scaling beyond 10,000 rows
 
-Do **not** block pilot onboarding on this. Pilot scope (decided by nhan, 2026-12-13): **at least one shop per connection method**: `retailer_rest` (adapter), `file_upload` (CSV), `push_api`, `file_feed`, `kiotviet`. Pilot shops are chosen with ≤ 10,000 variants each, so the pilot does not need S. Start S only when a shop that must be onboarded exceeds 10,000 variants.
+Do **not** block pilot onboarding on this. Pilot scope (decided by nhan, 2026-12-13): **at least one shop per connection method**: `retailer_rest` (adapter), `file_upload` (CSV), `push_api`, `file_feed`, `haravan`. Pilot shops are chosen with ≤ 10,000 variants each, so the pilot does not need S. Start S only when a shop that must be onboarded exceeds 10,000 variants.
 
-- **S-01** Design note (advisor review): align limits that interact today: adapter cursor TTL (5 min), total fetch budget, job lease (10 min) and lease extension, memory per worker × `WORKER_CONCURRENCY`, Push/CSV size limits, KiotViet quota.
+- **S-01** Design note (advisor review): align limits that interact today: adapter cursor TTL (5 min), total fetch budget, job lease (10 min) and lease extension, memory per worker × `WORKER_CONCURRENCY`, Push/CSV size limits, platform call limits.
 - **S-02** `MAX_SNAPSHOT_ROWS` / `MAX_SNAPSHOT_PAGES` constants; adapter `CATALOG_MAX_ROWS`; batched statements in `activate()` (≤ 500 rows per statement) preserving every ADR 0006 check. **STOP** if a check cannot be preserved.
 - **S-03** `scripts/catalog-load.ts`; target: 100,000 rows with 4 concurrent workers, import < 5 min, worker peak RSS < 512 MB. Record numbers.
 
@@ -447,7 +494,7 @@ Starts once Phase 1 is done (redeploy after each later phase). The demo runs wit
 - **D-01** Before public exposure, set `ALLOW_LOCAL_SOURCES=false` by default. Permit loopback only for private local development. Restrict `TRUSTED_SOURCE_HOSTS` to deployer-managed demo sources. Portal-supplied sources must never gain local or private network access even when a hostname matches a demo service. Test both paths, redirect refusal and tunnel fallback.
 - **D-02** VM secrets in `.env` mode 600. Generate the source key on the host and arrange a separate secure recovery copy. Never commit secrets.
 - **D-03** Prepare `compose.demo.yaml` and `docs/DEPLOY_DEMO.md` with private service networking, persistent volumes, HTTPS proxy for API and Portal, Auth0 callbacks, scheduled `pg_dump`, one-command redeploy and rollback. Run local checks before public exposure.
-- **D-04** Prepare idempotent demo seeds and `docs/DEMO_SCRIPT.md`. Demo v1 covers adapter, CSV and Push API. Demo v2 adds scheduled feed. Demo v3 adds KiotViet through nhan’s test account. Seed no live credentials. Repeat the registration → connection → update → review → MCP/UCP search and stale-price checks on each release. Record what ran live.
+- **D-04** Prepare idempotent demo seeds and `docs/DEMO_SCRIPT.md`. Demo v1 covers adapter, CSV and Push API. Demo v2 adds scheduled feed. Demo v3 adds Haravan through nhan’s development store. Seed no live credentials. Repeat the registration → connection → update → review → MCP/UCP search and stale-price checks on each release. Record what ran live.
 - **D-05** Restore a demo backup into an isolated database, verify sources remain decryptable with the recovery key, verify isolation and search, and document redeployment. No live calls or writes during restore tests.
 - **STOP** before any external deployment. nhan owns cloud sign-up, domain or tunnel, Auth0 setup and deployment. Prepare instructions and local proofs. Record explicit permission and live evidence separately.
 
@@ -457,14 +504,15 @@ schema.org URL revalidation · Google Sheets · outbound sync agent · CSV plus 
 
 ## Target decisions (2026-12-13)
 
-1. Target covers phases 0–3 and Demo v1–v3. One shop per method, each ≤ 10,000 variants. KiotViet webhook conditional on verified support. No Milestone S dependency.
+1. Target covers phases 0–3 and Demo v1–v3. One shop per method, each ≤ 10,000 variants. Platform webhook conditional on verified support. No Milestone S dependency.
 2. Hosting: free only (course project, possible thesis); see milestone D. No KMS.
 3. Starting TTLs confirmed: live 15 min / 24 h; manual 15 min / 7 days; refresh 5 min.
-4. KiotViet: nhan has a KiotViet test account and its credentials (P3-00).
+4. First platform connector: Haravan, with a Shopify development store as fallback (P3-00). The real KiotViet connector waits for Cao cấp plan access (P4-03). Decided 2026-12-14.
 5. No real commercial operation and no Phase 5 in this project; the system is deployed publicly for demos (milestone D).
 
 ## Changelog
 
+- **Revision 2.4 (2026-12-14)** — nhan approved replacing KiotViet with Haravan as the first platform connector, because KiotViet's Public API needs the Cao cấp plan. Shopify development store as fallback. Added P3-09 (KiotViet fake server) and P4-03 (real KiotViet connector). Migration 021 adds the Haravan source kind, webhooks move to 022. Phases 0–2 are unchanged.
 - **Revision 2.3 (2026-12-13)** — Target scope and staged demos. Added atomic source replacement, source-specific row revision, first activation, recovery, bound CSV confirmation, unknown-time rules, feed trust, reversible KiotViet suspension and pagination safeguards.
 - **Revision 2.2 (2026-12-13)** — Course project, free public demo and KiotViet test account. Milestone D supersedes R.
 - **Revision 2.1 (2026-12-13):** pilot scope = one shop per connection method (≤ 10,000 variants each); milestone S not required for the pilot.
