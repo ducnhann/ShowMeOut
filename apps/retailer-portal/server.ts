@@ -15,7 +15,7 @@ import { clientSession, registerClientLogin, requireClientSession, safeNext, typ
 import { landingPhotos } from './landing-view.ts';
 import { portalPage, type PlatformPageData, type PortalState } from './view.ts';
 import {loadOperations,type OperationsData} from './operations-view.ts';
-import {AuditSchema,PlatformProductsSchema,PlatformSellersSchema,QualitySchema} from '../api/platform-admin.ts';
+import {ProductQuerySchema,AuditSchema,PlatformProductsSchema,PlatformSellersSchema,QualitySchema} from '../api/platform-admin.ts';
 import {connectionView} from './platform-view.ts';
 import {CheckoutPolicySchema,CheckoutPolicyWriteSchema,recipientFields} from '../../packages/contracts/retailer-policy.ts';
 import {StorePoliciesSchema,StorePoliciesWriteSchema,storePolicyLimits} from '../../packages/contracts/store-policies.ts';
@@ -99,6 +99,11 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     return row?JSON.parse(String(row.state)):{};
   };
   const save=(owner:string,state:PortalState)=>journal.db.prepare('INSERT INTO portal_drafts VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET state=excluded.state').run(owner,JSON.stringify(state));
+  const verified=new WeakMap<FastifyRequest,PlatformPageData>();
+  const savedRevision=new Map<string,number>();
+  const checkAccess=(error:unknown)=>{
+    if(error instanceof AppError&&[401,403].includes(error.status))throw error;
+  };
   const busy=new Set<string>();
   // A page does not wait long for something it can do without.
   const within=async<T>(ms:number,work:Promise<T>):Promise<T|undefined>=>{
@@ -132,7 +137,10 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const superAdmin=self.access?.role==='super_admin'&&self.access.state==='approved';
     // A shop's owner manages that shop's staff here; other staff of the shop only see their own standing (the API refuses them the list).
     const shop=self.access?.state==='approved'&&self.access.role==='operator'?self.access.sellerId??undefined:undefined;
-    const optional=async<T>(path:string,schema:z.ZodType<T>):Promise<T|undefined>=>{try{return schema.parse(await call(session.accessToken,path));}catch{return undefined;}};
+    const optional=async<T>(path:string,schema:z.ZodType<T>):Promise<T|undefined>=>{
+      try{return schema.parse(await call(session.accessToken,path))}
+      catch(error){if(error instanceof AppError&&error.status===401)throw error;return undefined}
+    };
     const operators=superAdmin?AccessListSchema.parse(await call(session.accessToken,'/admin/operators')).operators:shop?(await optional('/admin/operators',AccessListSchema))?.operators:undefined;
     const history=superAdmin?historySchema.parse(await call(session.accessToken,'/admin/operators/history')).history:shop&&operators?(await optional('/admin/operators/history',historySchema))?.history:undefined;
     const error=z.object({error:z.string().regex(/^[a-z_]{1,80}$/).optional()}).catch({}).parse(request.query).error;
@@ -155,19 +163,19 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   // A refusal (4xx) means no approved role; an unreachable or broken answer is an error, not "retailer": otherwise a super admin
   // whose read failed would be shown the shop's catalog.
   const standingOf=async(token:string)=>{
-    try{const self=accessSchema.parse(await call(token,'/admin/access'));return self.access?.state==='approved'?self.access:undefined;}
-    catch(error){if(error instanceof AppError&&error.status>=400&&error.status<500)return undefined;throw error;}
+    const self=accessSchema.parse(await call(token,'/admin/access'));
+    return self.access?.state==='approved'?self.access:undefined;
   };
   const roleOf=async(token:string)=>(await standingOf(token))?.role;
   // The registered shop an approved operator works for: their workspace is that shop's alone (admin-gate.ts in the API).
-  const shopOf=async(token:string)=>{const standing=await standingOf(token);return standing?.role==='operator'?standing.sellerId??undefined:undefined;};
   // The ShowMeOut super admin's own pages. A retailer operator who opens one is sent to their own workspace.
   for(const route of ['/platform','/platform/catalog','/platform/orders','/platform/health','/platform/audit'])app.get(route,async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
     if(!session)return reply.redirect(hadSession(request)?signInAgain(returnFor(request.url)):'/signed-out');
     if(await roleOf(session.accessToken)!=='super_admin')return reply.redirect('/');
+    verified.set(request,{role:'super_admin'});
     // A thousand shops with their health do not fit the usual limit.
-    const optional=async<T>(path:string,schema:z.ZodType<T>,maxBytes=1024*1024):Promise<T|undefined>=>{try{return schema.parse(await call(session.accessToken,path,'GET',undefined,maxBytes));}catch{return undefined;}};
+    const optional=async<T>(path:string,schema:z.ZodType<T>,maxBytes=1024*1024):Promise<T|undefined>=>{try{return schema.parse(await call(session.accessToken,path,'GET',undefined,maxBytes));}catch(error){checkAccess(error);return undefined;}};
     const platform:PlatformPageData={role:'super_admin'};
     let orders:Orders|undefined,operations:OperationsData|undefined;
     if(route==='/platform'){
@@ -177,7 +185,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       platform.sellers=await optional('/admin/platform/sellers',PlatformSellersSchema);platform.shops=await optional('/admin/platform/shops',ShopListSchema);platform.onboarding=(await optional('/admin/platform/onboarding-requests',OnboardingList))?.requests;platform.error=z.object({error:z.string().regex(/^[a-z_]{1,80}$/).optional()}).catch({}).parse(request.query).error;}
     if(route==='/platform/catalog'){
       const {review,approved,error,...rest}=z.looseObject({review:z.string().regex(/^[a-z0-9][a-z0-9-]{2,39}$/).optional(),approved:z.string().regex(/^\d{1,4}$/).optional(),error:z.string().regex(/^[a-z_]{1,80}$/).optional()}).parse(request.query);
-      const query=z.object({q:z.string().trim().max(100).optional(),state:z.enum(['','visible','hidden','removed','pending_review']).optional()}).strict().parse(rest);
+      const query=ProductQuerySchema.parse(rest);
       platform.review={set:await optional('/admin/platform/review'+(review?'?shop='+review:''),ReviewSetSchema,8*1024*1024),...(error?{error}:approved?{approved:Number(approved)}:{})};
       const search=new URLSearchParams(Object.entries(query).filter((entry):entry is [string,string]=>Boolean(entry[1])));
       platform.moderation={query,products:await optional('/admin/platform/products'+(search.size?'?'+search:''),PlatformProductsSchema),quality:await optional('/admin/platform/quality',QualitySchema),
@@ -205,6 +213,8 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const standing=await standingOf(session.accessToken);
     if(standing?.role==='super_admin')return reply.redirect('/platform');
     const shop=standing?.role==='operator'?standing.sellerId??undefined:undefined;
+    if(!standing)return reply.redirect('/access');
+    verified.set(request,{role:standing.role,shop});
     // A shop's workspace: overview, its catalog, its orders and its store policies. Settings shared by every shop are not theirs.
     if(shop&&!['/','/catalog','/imports','/orders','/policies'].includes(route))return reply.redirect('/');
     const {system,frequency,method:selected,error:fileError,adapter:adapterError,feed:feedError,switch:switchError,...rest}=route==='/catalog'?z.looseObject({error:z.string().regex(/^[a-z_]{1,80}$/).optional(),adapter:z.string().regex(/^[a-z_]{1,80}$/).optional(),feed:z.string().regex(/^[a-z_]{1,80}$/).optional(),switch:z.string().regex(/^[a-z_]{1,80}$/).optional()}).extend(WizardQuery.shape).parse(request.query):request.query as Record<string,undefined>;
@@ -213,21 +223,27 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const query=z.object({days:z.enum(['7','30','90']).optional(),...(route==='/orders'?{channel:z.enum(['','claude','web_agent','unknown']).optional(),status:z.enum(['','placed','canceled']).optional(),seller:z.string().regex(/^(|unknown|[a-z0-9][a-z0-9_-]{0,63})$/).optional()}:{})}).strict().parse(route==='/catalog'?rest:request.query);
     const catalog=shop&&route==='/catalog';
     const readAdapter=!method||method==='fields'||method==='review'||method==='adapter';
-    // Avoid contacting the shop's adapter while configuring an unrelated source.
-    const source=shop&&(route==='/imports'||catalog&&!readAdapter)?{state:'unavailable',fields:[]}:sourceSchema.parse(await call(session.accessToken,'/admin/source'));
-    const status=statusSchema.parse(await call(session.accessToken,'/admin/imports'));
-    const mappings=catalog?{mappings:[]}:z.object({mappings:z.array(z.object({id:z.string().uuid(),definition:MappingSchema,approved_at:z.string()})).max(20)}).parse(await call(session.accessToken,'/admin/mappings'));
+    const optional=async<T>(path:string,schema:z.ZodType<T>):Promise<T|undefined>=>{try{return schema.parse(await call(session.accessToken,path));}catch(error){checkAccess(error);return undefined;}};
+    const overview=route==='/';
+    const needsSource=overview||route==='/channels'||route==='/catalog'&&(!shop||readAdapter);
+    const needsHistory=needsSource||route==='/imports'||catalog&&(method==='push'||method==='result');
+    const [sourceData,status]=await Promise.all([
+      needsSource?within(1500,optional('/admin/source',sourceSchema)):undefined,
+      needsHistory?within(1500,optional('/admin/imports',statusSchema)):undefined
+    ]);
+    const source=sourceData??{state:'unavailable',fields:[]};
     const policy=route==='/checkout'?z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policy:CheckoutPolicySchema}),z.object({state:z.literal('not_configured')})]).parse(await call(session.accessToken,'/admin/checkout-policy')):undefined;
     const storePolicies=route==='/policies'?storePoliciesSchema.parse(await call(session.accessToken,'/admin/store-policies')):undefined;
-    const optional=async<T>(path:string,schema:z.ZodType<T>):Promise<T|undefined>=>{try{return schema.parse(await call(session.accessToken,path));}catch{return undefined;}};
     // Readiness facts other than the saved policy are optional: an unreadable fact renders as a failed check, not a page error.
-    const channels=!shop&&(route==='/channels'||route==='/')?{policy:ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels')),history:(await optional('/admin/channels/history',ChannelHistorySchema))?.history,
-      readiness:{catalogActivated:!!status.catalog?.activated_at,sourceState:source.state,checkoutState:(await optional('/admin/checkout-policy',z.object({state:z.enum(['connected','not_configured'])})))?.state,
-        commerceControls:(await optional('/admin/commerce-controls',z.object({controls:z.array(z.object({capability:z.enum(['cart','checkout']),writesEnabled:z.boolean()})).max(10)})))?.controls}}:undefined;
-    const sales=route==='/'?SalesSchema.parse(await call(session.accessToken,'/admin/sales?days='+(query.days??'7'))):undefined;
+    const channelPolicy=route==='/channels'?ChannelPolicySchema.parse(await call(session.accessToken,'/admin/channels')):
+      overview&&!shop?await within(1500,optional('/admin/channels',ChannelPolicySchema)):undefined;
+    const channels=channelPolicy?{policy:channelPolicy,history:route==='/channels'?(await optional('/admin/channels/history',ChannelHistorySchema))?.history:undefined,
+      readiness:{catalogActivated:!!status?.catalog?.activated_at,sourceState:source.state,checkoutState:route==='/channels'?(await optional('/admin/checkout-policy',z.object({state:z.enum(['connected','not_configured'])})))?.state:undefined,
+        commerceControls:route==='/channels'?(await optional('/admin/commerce-controls',z.object({controls:z.array(z.object({capability:z.enum(['cart','checkout']),writesEnabled:z.boolean()})).max(10)})))?.controls:undefined}}:undefined;
+    const sales=overview?await optional('/admin/sales?days='+(query.days??'7'),SalesSchema):undefined;
     const orders=route==='/orders'?ordersSchema.parse(await call(session.accessToken,'/admin/orders?'+new URLSearchParams(Object.entries({days:query.days??'7',channel:query.channel,status:query.status,seller:query.seller}).filter((entry):entry is [string,string]=>Boolean(entry[1]))))):undefined;
-    const health=shop?await optional('/admin/source-health',SourceHealthSchema):undefined;
-    const sync=shop&&route==='/imports'?await optional('/admin/sync-runs',SyncRunsSchema):undefined;
+    const health=shop&&['/','/catalog','/imports'].includes(route)?await within(1500,optional('/admin/source-health',SourceHealthSchema)):undefined;
+    const sync=shop&&route==='/imports'?await within(1500,optional('/admin/sync-runs',SyncRunsSchema)):undefined;
     // On a direct visit, resume unfinished work. Each subsequent screen reads just its own settings.
     let connect:PlatformPageData['connect'],push:PushData|undefined;
     if(catalog){
@@ -239,29 +255,31 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
         method==='push'?optional('/admin/ingestion-keys',IngestionKeysSchema):undefined,
         !method||method==='push'?optional('/admin/ingest-snapshots',IngestSnapshotsSchema):undefined
       ]);
-      connect={answers:wizard,requests:help?.requests,file:{...file,...(fileError?{error:fileError}:{})},
+      connect={answers:wizard,contact:standing.email??standing.phone??undefined,requests:help?.requests,file:{...file,...(fileError?{error:fileError}:{})},
         feed:feed&&{...feed,...(feedError?{error:feedError}:{})},
         adapter:adapter&&{...adapter,...(adapterError?{error:adapterError}:{}),...(switchError?{switchError}:{})}};
       push={keys:keys?.keys,snapshots:snapshots?.snapshots};
     }
     const steps=shop&&['/','/catalog','/policies'].includes(route)?await within(1500,optional('/admin/readiness',OwnReadinessSchema)).then(readiness=>({readiness,live:readiness?.visibility.state==='live'})):undefined;
-    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,mappings.mappings,undefined,policy,channels,sales,undefined,orders,storePolicies,undefined,undefined,{role:'operator',...(shop?{shop,health,push,connect,sync,...(steps?{steps}:{})}:{})}));
+    const saved=storePolicies?.state==='connected'&&savedRevision.get(session.id)===storePolicies.policies.revision;
+    if(storePolicies)savedRevision.delete(session.id);
+    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,[],undefined,policy,channels,sales,undefined,orders,storePolicies,undefined,undefined,{role:'operator',saved,...(shop?{shop,health,push,connect,sync,...(steps?{steps}:{})}:{})}));
   });
   const fileData=async(token:string):Promise<FileData>=>{
     let file:FileData['file']|null;
-    try{file=CatalogFileSchema.parse(await call(token,'/admin/catalog-file')).file}catch{return {unavailable:true}}
+    try{file=CatalogFileSchema.parse(await call(token,'/admin/catalog-file')).file}catch(error){checkAccess(error);return {unavailable:true}}
     return file?withPreview(token,file):{};
   };
   const feedData=async(token:string):Promise<FeedData>=>{
     let data:z.infer<typeof CatalogFeedSchema>;
-    try{data=CatalogFeedSchema.parse(await call(token,'/admin/catalog-feed'))}catch{return {unavailable:true}}
+    try{data=CatalogFeedSchema.parse(await call(token,'/admin/catalog-feed'))}catch(error){checkAccess(error);return {unavailable:true}}
     const {file,...rest}=data;
     return {...rest,...(file?await withPreview(token,file):{})};
   };
   const withPreview=async(token:string,file:NonNullable<FileData['file']>):Promise<FileData>=>{
     if(!file.columns||!['staged','previewed'].includes(file.state))return {file};
     try{return {file,preview:FilePreviewSchema.parse(await call(token,`/admin/catalog-file/${file.id}/preview`))}}
-    catch(error){return {file,error:error instanceof AppError?error.code:'portal_request_failed'}}
+    catch(error){checkAccess(error);return {file,error:error instanceof AppError?error.code:'portal_request_failed'}}
   };
   app.get('/catalog/file/template.csv',async(request,reply)=>{
     if(!clientSession(journal,request,'operator'))return reply.redirect('/signed-out');
@@ -285,11 +303,11 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const data:ReadinessData={},code=z.string().regex(/^[a-z_]{1,80}$/).optional(),back=z.looseObject({terms:code,visibility:code}).safeParse(request.query).data;
     if(back?.terms)data.termsError=back.terms;
     if(back?.visibility)data.visibilityError=back.visibility;
-    try{const {examples,visibility,...readiness}=OwnReadinessSchema.parse(await call(session.accessToken,'/admin/readiness'));data.readiness=readiness;data.examples=examples;data.visibility=visibility}catch{/* the page says it could not be checked */}
+    try{const {examples,visibility,...readiness}=OwnReadinessSchema.parse(await call(session.accessToken,'/admin/readiness'));data.readiness=readiness;data.examples=examples;data.visibility=visibility}catch(error){checkAccess(error)}
     if(form){
       data.query=form.query;
       try{data.preview=AgentPreviewSchema.parse(await call(session.accessToken,'/admin/agent-preview','POST',{query:form.query},2*1024*1024))}
-      catch(error){data.error=error instanceof AppError?error.code:'portal_request_failed'}
+      catch(error){checkAccess(error);data.error=error instanceof AppError?error.code:'portal_request_failed'}
     }
     return reply.type('text/html').send(portalPage('/readiness',session,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,{role:'operator',shop,readiness:data,steps:{readiness:data.readiness,live:data.visibility?.state==='live'}}));
   };
@@ -348,7 +366,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   // Store policy text is longer than other form fields; URL-encoded Vietnamese text takes up to nine bytes per character.
   app.post('/actions/:action',{bodyLimit:131072},async(request,reply)=>{
     const action=z.enum(['preview','approve','import','checkout-policy','channels','store-policies','access-request','access-decide','accept-terms','shop-visibility','seller-state','product-state','review-approve','shop-decide','push-key','push-revoke','push-approve','push-compare','switch-compare','switch-confirm','switch-cancel','push-retry','push-skip','file-columns','file-confirm','file-retry','file-skip','adapter-connect','feed-connect','onboarding-request','onboarding-state']).parse((request.params as {action:string}).action);
-    const body=z.record(z.string(),z.string().max(action==='store-policies'?storePolicyLimits.shipping*2:action==='onboarding-request'?2000:action==='adapter-connect'||action==='access-request'?512:action==='feed-connect'?2048:action==='access-decide'||action==='shop-decide'?300:200)).parse(request.body);
+    const body=z.record(z.string(),z.string().max(action==='store-policies'?storePolicyLimits.shipping*2:action==='onboarding-request'?2000:action==='adapter-connect'||action==='access-request'?512:action==='feed-connect'?2048:action==='access-decide'||['shop-decide','seller-state','product-state'].includes(action)?300:200)).parse(request.body);
     const session=requireClientSession(journal,request,body.csrf,'operator');
     if(busy.has(session.owner))throw new AppError('action_in_progress',409);
     busy.add(session.owner);
@@ -357,6 +375,8 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       // Each role acts only on its own side: shop and product decisions are the super admin's, catalog, checkout, channels and
       // policies the retailer's. Asking for or deciding portal access is open to both, as before.
       const standing=action==='access-request'||action==='access-decide'?undefined:await standingOf(session.accessToken);
+      if(!standing&&action!=='access-request'&&action!=='access-decide')throw new AppError('operator_not_bound',403);
+      if(standing)verified.set(request,{role:standing.role,shop:standing.sellerId??undefined});
       const shop=standing?.role==='operator'?standing.sellerId:undefined;
       if(action!=='access-request'&&action!=='access-decide'){
         const role=standing?.role;
@@ -443,7 +463,15 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
         return reply.redirect(action.startsWith('file-')?reviewed:'/catalog?method=push');
       }
       if(action==='seller-state'){
-        const form=z.object({csrf:z.string(),sellerId:z.string().regex(/^[a-z0-9-]{1,40}$/),state:z.enum(['active','suspended','locked']),reason:z.string().trim().min(1).max(300)}).strict().parse(body);
+        const form=z.object({csrf:z.string(),sellerId:z.string().regex(/^[a-z0-9-]{1,40}$/),state:z.enum(['active','suspended','locked']),confirm:z.literal('locked').optional(),reason:z.string().trim().min(1).max(300)}).strict().parse(body);
+        if(form.state==='locked'&&!form.confirm){
+          const list=PlatformSellersSchema.parse(await call(session.accessToken,'/admin/platform/sellers','GET',undefined,1024*1024));
+          const seller=list.sellers.find(row=>row.id===form.sellerId);
+          if(!seller||seller.state!=='active')throw new AppError('seller_state_changed',409);
+          return reply.type('text/html').send(portalPage('/platform',session,{},{state:'unavailable',fields:[]},undefined,[],
+            undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,
+            {role:'super_admin',lock:{id:seller.id,name:seller.name,reason:form.reason}}));
+        }
         await call(session.accessToken,'/admin/platform/sellers','PUT',{sellerId:form.sellerId,state:form.state,reason:form.reason});
         return reply.redirect('/platform#retailers');
       }
@@ -507,10 +535,27 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       if(action==='store-policies'){
         const rows=Array.from({length:storePolicyLimits.faq},(_,index)=>index);
         if(Object.keys(body).some(key=>!['csrf','expectedRevision','shipping','returns','contact',...rows.flatMap(index=>['question'+index,'answer'+index])].includes(key)))throw new AppError('invalid_input',400);
-        // A row with both fields empty is removed; a half-filled row fails validation instead of being dropped silently.
-        const faq=rows.map(index=>({question:body['question'+index]??'',answer:body['answer'+index]??''})).filter(entry=>entry.question.trim()||entry.answer.trim());
-        const policies=StorePoliciesWriteSchema.parse({expectedRevision:Number(body.expectedRevision),shipping:body.shipping??'',returns:body.returns??'',contact:body.contact??'',faq});
-        storePoliciesSchema.parse(await call(session.accessToken,'/admin/store-policies','PUT',policies));
+        const revision=StorePoliciesSchema.shape.revision.parse(Number(body.expectedRevision));
+        const draft={revision,shipping:body.shipping??'',returns:body.returns??'',contact:body.contact??'',
+          faq:rows.map(index=>({question:body['question'+index]??'',answer:body['answer'+index]??''}))};
+        const used=rows.filter(i=>draft.faq[i]!.question.trim()||draft.faq[i]!.answer.trim());
+        const {revision:expectedRevision,...fields}=draft;
+        const parsed=StorePoliciesWriteSchema.safeParse({...fields,expectedRevision,faq:used.map(i=>draft.faq[i])});
+        const recover=(status:number,code:string,issues:string[]=[])=>reply.code(status).type('text/html').send(
+          portalPage('/policies',session,{},{state:'unavailable',fields:[]},undefined,[],code,undefined,undefined,undefined,undefined,undefined,
+            {state:'connected',policies:draft},undefined,undefined,{role:'operator',shop:shop??undefined,policyFailure:{status,issues}}));
+        if(!parsed.success)return recover(400,'invalid_input',parsed.error.issues.map(({path})=>
+          path[0]==='faq'?String(path[2])+used[Number(path[1])]:String(path[0])));
+        try{
+          const result=storePoliciesSchema.safeParse(await call(session.accessToken,'/admin/store-policies','PUT',parsed.data));
+          if(!result.success||result.data.state!=='connected')return recover(502,'invalid_response');
+          const saved=result.data.policies.revision;
+          savedRevision.set(session.id,saved);
+          setTimeout(()=>{if(savedRevision.get(session.id)===saved)savedRevision.delete(session.id)},60000).unref();
+        }catch(error){
+          checkAccess(error);
+          return error instanceof AppError?recover(error.status,error.code):recover(502,'portal_request_failed');
+        }
         return reply.redirect('/policies#store-policies');
       }
       if(action==='checkout-policy'){
@@ -521,7 +566,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       }
       const state=load(session.owner);
       if(action==='preview'){
-        const keys=['productId','variantId','title','price','currency','availability','url','imageUrl','sourceRevision'],optional=['productTitle','category','size','color'];
+        const keys=['productId','variantId','title','price','currency','availability','url','imageUrl','sourceRevision'],optional=['productTitle','category','size','color','rating','reviewCount','ratingUpdatedAt'];
         if(Object.keys(body).some(key=>!['csrf','inStock','outOfStock',...keys,...optional].includes(key)))throw new AppError('invalid_input',400);
         const mapping=MappingSchema.parse({version:2,fields:Object.fromEntries([...keys,...optional.filter(key=>body[key])].map(key=>[key,body[key]])),availabilityValues:{inStock:body.inStock,outOfStock:body.outOfStock}});
         save(session.owner,{mapping});
@@ -578,19 +623,21 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     // Without a session (signed out, or a sign-out whose session already expired) nothing of the workspace is shown.
     if(!current)return reply.code(code==='sign_in_required'||request.url==='/logout'?200:status).type('text/html').send(portalPage('/signed-out',undefined,{},{state:'unavailable',fields:[]}));
     const failedAction=/^\/actions\/(preview|approve|import)$/.exec(request.url)?.[1] as 'preview'|'approve'|'import'|undefined;
-    const session=failedAction?clientSession(journal,request,'operator'):undefined;
-    if(failedAction&&session){
+    const session=failedAction?current:undefined;
+    if(failedAction&&session&&status!==401&&status!==403&&verified.has(request)){
       // Re-render the whole Catalog connection page so form, preview and status stay in place and the alert sits at the failed section.
-      const attempt=async<T>(route:string,schema:z.ZodType<T>):Promise<T|undefined>=>{try{return schema.parse(await call(session.accessToken,route));}catch{return undefined;}};
+      const attempt=async<T>(route:string,schema:z.ZodType<T>):Promise<T|undefined>=>{try{return schema.parse(await call(session.accessToken,route));}catch(error){checkAccess(error);return undefined;}};
       const source=await attempt('/admin/source',sourceSchema)??{state:'unavailable',fields:[]};
       const imports=await attempt('/admin/imports',statusSchema);
-      const mappings=await attempt('/admin/mappings',z.object({mappings:z.array(z.object({id:z.string().uuid(),definition:MappingSchema,approved_at:z.string()})).max(20)}));
-      const shop=await shopOf(session.accessToken).catch(()=>undefined);
+      const shop=verified.get(request)?.shop;
       const adapter=shop?await attempt('/admin/catalog-source',AdapterSchema):undefined;
       const connect:PlatformPageData['connect']=shop?{answers:{method:failedAction==='preview'?'fields':'review'},file:{},adapter}:undefined;
-      return reply.code(status).type('text/html').send(portalPage('/catalog',session,load(session.owner),source,imports,mappings?.mappings??[],code,undefined,undefined,undefined,failedAction,undefined,undefined,undefined,undefined,{shop,connect}));
+      return reply.code(status).type('text/html').send(portalPage('/catalog',session,load(session.owner),source,imports,[],code,undefined,undefined,undefined,failedAction,undefined,undefined,undefined,undefined,{shop,connect}));
     }
-    reply.code(status).type('text/html').send(portalPage(request.url==='/actions/checkout-policy'?'/checkout':request.url==='/actions/channels'?'/channels':request.url==='/actions/store-policies'?'/policies':'/error',undefined,{},{state:'unavailable',fields:[]},undefined,[],code));
+    const scope=status===401||status===403?undefined:verified.get(request);
+    reply.code(status).type('text/html').send(portalPage('/error',current,{},{state:'unavailable',fields:[]},undefined,[],code,
+      undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,
+      {...scope,recovery:{back:returnFor(request.url),status,write:request.method==='POST'}}));
   });
   return app;
 }

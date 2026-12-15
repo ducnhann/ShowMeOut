@@ -1,4 +1,4 @@
-import {common,ui} from './i18n/preferences.ts';
+import {portalTime,common,ui} from './i18n/preferences.ts';
 import type { Access } from '../../apps/api/operators.ts';
 import type { Shop } from '../../apps/api/shops.ts';
 
@@ -7,7 +7,6 @@ export type AccessPageData = { self: Access | null; subject: string; operators?:
   registration?: Shop; values?: Record<string, string>; problems?: string[]; joining?: boolean;
   history?: { subject: string; state: string; role: string; actor: string; changedAt: string; reason?: string }[] };
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
-const utc = (value: string) => { const date = new Date(value); return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : value; };
 const stateLabel=()=>({ pending: ui().waitingForApproval, approved: ui().approved, revoked: ui().revoked, rejected: ui().rejected } as const);
 const errorText=():Record<string, string>=>({ decide_shop_in_retailers: ui().thisPersonRegisteredANewShop,
   reason_required: ui().writeAReasonSoTheShop, only_pending_can_be_rejected: ui().onlyAnApplicationThatIsStill,
@@ -34,10 +33,10 @@ export function accessView(data: AccessPageData, csrf: string, ownShop?: string)
     `<button class="danger">${ui().reject}</button></form>`;
   const shop = (value: Access) => value.shopName || value.contactName || value.phone ? '<strong>' + escape(value.shopName ?? '—') + '</strong>' +
     (value.contactName ? '<br><span class="muted">' + escape(value.contactName) + '</span>' : '') + (value.phone ? '<br><span class="muted">' + escape(value.phone) + '</span>' : '') : '—';
-  const row = (value: Access) => '<tr><td class="mono">' + escape(value.subject) + (value.subject === data.subject ? ` <span class="badge">${common().you}</span>` : '') +
+  const row = (value: Access) => '<tr><td><strong>'+escape(value.contactName||value.email||value.subject)+'</strong><details><summary>'+ui().auth0Subject+'</summary><span class="mono">' + escape(value.subject)+'</span></details>' + (value.subject === data.subject ? ` <span class="badge">${common().you}</span>` : '') +
     '</td><td>' + shop(value) + '</td><td>' + escape(value.email ?? '—') + '</td><td>' + (value.role === 'super_admin' ? ui().superAdmin : ui().operator) +
     '</td><td><span class="badge ' + (value.state === 'approved' ? 'ok' : '') + '">' + escape(stateLabel()[value.state]) + '</span></td>' +
-    '<td>' + escape(utc(value.requestedAt)) + '</td><td class="row-actions">' +
+    '<td>' + escape(portalTime(value.requestedAt)) + '</td><td class="row-actions">' +
     (value.state === 'approved' ? decide(value, 'revoked', ui().revoke, 'danger') : value.state === 'pending' && value.sellerId && value.shopName && !ownShop ? `<a href="/platform#registrations">${ui().decideUnderRetailers}</a>` : decide(value, 'approved', ui().approve, 'primary') + (value.state === 'pending' ? reject(value) : '')) +
     (value.reason && value.state !== 'approved' ? `<p class="muted">${ui().reasonPrefix} ` + escape(value.reason) + '</p>' : '') + '</td></tr>';
   const table = rows.length ? `<div class="table-scroll"><table><caption>${ui().everyoneWhoHasSignedInOr}</caption><thead><tr><th>${ui().auth0Subject}</th><th>Shop</th><th>Email</th><th>${ui().role}</th><th>${ui().state}</th><th>${ui().asked}</th><th></th></tr></thead><tbody>` +
@@ -45,7 +44,7 @@ export function accessView(data: AccessPageData, csrf: string, ownShop?: string)
   const history = data.history === undefined ? `<p role="status">${ui().decisionHistoryCouldNotBeLoaded}</p>` : !data.history.length ? `<p>${ui().noDecisionHasBeenMadeYet}</p>` :
     `<div class="table-scroll"><table><caption>${ui().recentDecisionsNewestFirst}</caption><thead><tr><th>${ui().subject}</th><th>${ui().decision}</th><th>${ui().role}</th><th>${ui().when}</th><th>${ui().by}</th><th>${ui().reason}</th></tr></thead><tbody>` +
     data.history.map(entry => '<tr><td class="mono">' + escape(entry.subject) + '</td><td>' + escape(stateLabel()[entry.state as keyof ReturnType<typeof stateLabel>] ?? entry.state) +
-      '</td><td>' + (entry.role === 'super_admin' ? ui().superAdmin : ui().operator) + '</td><td>' + escape(utc(entry.changedAt)) + '</td><td class="mono">' + escape(entry.actor) + '</td><td>' + escape(entry.reason ?? '') + '</td></tr>').join('') +
+      '</td><td>' + (entry.role === 'super_admin' ? ui().superAdmin : ui().operator) + '</td><td>' + escape(portalTime(entry.changedAt)) + '</td><td class="mono">' + escape(entry.actor) + '</td><td>' + escape(entry.reason ?? '') + '</td></tr>').join('') +
     `</tbody></table></div><p class="muted">${ui().byShowsTheFirst8Characters}</p>`;
   return heading +
     `<section class="card" id="waiting"><div class="split"><h2>${ui().waiting}</h2><span class="badge ` + (waiting.length ? '' : 'ok') + '">' +

@@ -31,7 +31,7 @@ test('a shop creates, revokes and uses a push key from the Portal, approves the 
   assert.equal((await send('push-revoke',{id:keyId},'wrong')).statusCode,403);
   assert.equal((await send('push-revoke',{id:keyId})).statusCode,302);
   assert.equal((await f.open({revision:2},'second',key)).status,401);
-  assert.match(await page('/catalog?method=push'),/Đã thu hồi 20/);
+  assert.match(await page('/catalog?method=push'),/Đã thu hồi \d{2}:\d{2} \d{2}\/\d{2}\/20\d{2} UTC\+7/);
 
   const id=await f.push({revision:100},f.rows(100,(row,i)=>i?{...row,gia_ban:'1.5'}:row));
   const waiting=await page('/catalog');
@@ -51,6 +51,7 @@ test('a shop creates, revokes and uses a push key from the Portal, approves the 
   await f.sql("UPDATE jobs SET state='dead',attempts=3 WHERE snapshot_ref=$1",[blocked]);
   const stuck=await page('/catalog');
   await keep('blocked',stuck);
+  assert.match(stuck,/Không đọc được nguồn sản phẩm hoặc phản hồi không hợp lệ/);
   assert.match(stuck,/Phiên bản 101 đang bị chặn/);assert.match(stuck,/1 đang chờ phía sau/);
   assert.equal((await send('push-skip',{id:blocked,reason:'x'})).statusCode,400);
   assert.equal((await f.status(blocked)).state,'blocked');

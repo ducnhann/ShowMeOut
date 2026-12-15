@@ -1,14 +1,16 @@
 import {setTimeout} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
 import {demoRows} from './demo-catalog.ts';
+import type {SourceItem} from '../packages/contracts/catalog.ts';
 
 // A shop's own program that sends its catalog, as docs/INGESTION_API.md describes.
 //   DEMO_PUSH_KEY=... PUBLIC_ORIGIN=https://... RETAILER_HOSTED_ORIGIN=https://... node --import tsx scripts/demo-push.ts full
 //   ... node --import tsx scripts/demo-push.ts price <variant> <whole VND>
-export async function pushCatalog(send:typeof fetch,options:{origin:string;key:string;imageOrigin:string;change?:{variant:string;price:number}},wait=2000){
-  const revision=Date.now(),all=demoRows('push',options.imageOrigin),{change}=options;
+export async function pushCatalog(send:typeof fetch,options:{origin:string;key:string;imageOrigin:string;items?:SourceItem[];change?:{variant:string;price:number}},wait=2000){
+  const revision=Date.now(),{change}=options;
+  const all=options.items??demoRows('push',options.imageOrigin).map(({kich_co,mau,...r})=>({...r,tien_te:'VND',thuoc_tinh:{kich_co,mau}}));
   const rows=(change?all.filter(r=>r.ma_bien_the===change.variant).map(r=>({...r,gia_ban:String(change.price)})):all)
-    .map(({kich_co,mau,...r})=>({...r,tien_te:'VND',thuoc_tinh:{kich_co,mau},revision}));
+    .map(r=>({...r,revision}));
   if(!rows.length)throw new Error('Unknown variant. One of: '+all.map(r=>r.ma_bien_the).join(', '));
   const call=async(method:string,path:string,body?:string,type='application/json')=>{
     const res=await send(new URL('/ingest/v1/snapshots'+path,options.origin),{method,body,redirect:'error',signal:AbortSignal.timeout(15000),

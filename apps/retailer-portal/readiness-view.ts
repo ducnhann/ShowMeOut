@@ -1,4 +1,4 @@
-import {messages,language} from './i18n/preferences.ts';
+import {vnd,messages,language} from './i18n/preferences.ts';
 import {z} from 'zod';
 import type {Readiness} from '../../packages/contracts/readiness.ts';
 import {stepOf} from '../../packages/contracts/readiness.ts';
@@ -7,7 +7,7 @@ import {acceptTermsView,vnTime} from './onboarding-view.ts';
 import {fill} from './i18n/vi.ts';
 
 const escape=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
-const money=(value:number)=>value.toLocaleString('vi-VN')+' ₫';
+const money=(value:number)=>vnd(value);
 // Only what the cards show. The whole answer is printed below them as the AI gets it.
 export const AgentPreviewSchema=z.object({waiting:z.array(z.string()).max(1000),items:z.array(z.looseObject({id:z.string(),title:z.string(),priceMinor:z.number().nullable(),availability:z.enum(['in_stock','out_of_stock','unknown']),
   retailerUrl:z.string(),imageUrl:z.string().optional(),options:z.object({size:z.string().optional(),color:z.string().optional()}).optional()})).max(1000)});
@@ -72,5 +72,5 @@ export function reviewView({set,error,approved}:ReviewData,csrf:string){
 export function shopReadinessView(data?:z.infer<typeof ShopReadinessSchema>){
   return `<section class="card" id="readiness" lang="${language()}"><h2>${p().readinessTitle}</h2>${!data?`<p role="status">${p().unavailable}</p>`:!data.shops.length?`<p role="status">${p().noShops}</p>`:
     `<div class="table-scroll"><table><thead><tr><th>${p().shop}</th><th>${p().step}</th><th>${p().score}</th><th>${p().blockers}</th><th>${p().visibility}</th></tr></thead><tbody>${data.shops.map(({sellerId,name,visibility,readiness:r})=>
-    `<tr><th scope="row">${escape(name)}<br><span class="mono">${escape(sellerId)}</span></th>${r?`<td>${stepOf(r)} · ${escape(messages().steps[stepOf(r)-1])}</td><td>${r.score===null||r.band===null?'—':`${r.score} · ${t().bands[r.band]}`}</td><td>${r.blockers.length}${r.unchecked.length?' · '+p().uncheckedPolicies:''}</td>`:`<td colspan="3">${p().unread}</td>`}<td>${p().visibilities[visibility]}</td></tr>`).join('')}</tbody></table></div>`}</section>`;
+    `<tr id="ready-${escape(sellerId)}"><th scope="row">${escape(name)}<br><span class="mono">${escape(sellerId)}</span><br><a href="/platform/catalog?review=${encodeURIComponent(sellerId)}#review">${language()==='vi'?'Duyệt theo shop':'Review shop'}</a></th>${r?`<td>${stepOf(r)} · ${escape(messages().steps[stepOf(r)-1])}</td><td>${r.score===null||r.band===null?'—':`${r.score} · ${t().bands[r.band]}`}</td><td>${r.blockers.length}${r.unchecked.length?' · '+p().uncheckedPolicies:''}</td>`:`<td colspan="3">${p().unread}</td>`}<td>${p().visibilities[visibility]}</td></tr>`).join('')}</tbody></table></div>`}</section>`;
 }

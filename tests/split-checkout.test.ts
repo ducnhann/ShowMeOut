@@ -72,7 +72,7 @@ test('a multi-seller cart is checked out one seller at a time, each on its own s
     // Without a seller id the seller of the first line is checked out; the last seller takes the open cart itself.
     const last = await run({ type: 'create_checkout', cartId: cart.id, expectedRevision: 3 }) as Record<string, any>;
     assert.equal(last.checkout.cartId, cart.id); assert.equal(last.checkout.sourceCartId, undefined);
-    assert.deepEqual(last.checkout.seller, { id: 'smo-official', name: 'ShowMeOut Official' });
+    assert.deepEqual(last.checkout.seller, { id: 'smo-official', name: 'Mây Studio' });
     assert.equal((await client.getCart(cart.id, ownerKey) as Record<string, any>).status, 'checked_out');
     const read = await client.getCheckout(pho.checkout.id, ownerKey) as Record<string, any>;
     assert.equal(read.seller.name, 'Street Style Shop'); assert.equal(read.cart.items.length, 1);
@@ -180,7 +180,7 @@ test('UCP names the seller on every line and checks a multi-seller cart out per 
     };
     const cart = await call('POST', '/carts', { line_items: [{ item: { id: official.id }, quantity: 1 }, { item: { id: pho.id }, quantity: 2 }] });
     assert.equal(cart.status, 201, JSON.stringify(cart.body));
-    assert.deepEqual(cart.body.line_items.map((line: any) => line.seller), [{ id: 'smo-official', name: 'ShowMeOut Official' }, { id: 'street-style', name: 'Street Style Shop' }]);
+    assert.deepEqual(cart.body.line_items.map((line: any) => line.seller), [{ id: 'smo-official', name: 'Mây Studio' }, { id: 'street-style', name: 'Street Style Shop' }]);
     await validateCommerceResponse('cart', cart.body); // The seller extension still validates as a UCP cart (the demo client checks this).
     const split = await call('POST', '/checkout-sessions', { cart_id: cart.body.id, line_items: [], seller_id: 'street-style' });
     assert.equal(split.status, 201, JSON.stringify(split.body)); await validateCommerceResponse('checkout', split.body);
@@ -234,7 +234,7 @@ test('MCP: create_checkout without a seller on a two-seller cart returns both ch
     const done = await mutate({ type: 'create_checkout', cartId: cart.id, expectedRevision: cart.revision });
     // Kind 'checkout' (the first seller) keeps older cached copies of the view working; checkouts lists every seller.
     assert.equal(done.structured.kind, 'checkout'); assert.equal(done.structured.checkouts.length, 2);
-    assert.deepEqual(done.structured.checkouts.map((entry: any) => entry.checkout.seller.name).sort(), ['Fashion Depot 24h', 'ShowMeOut Official']);
+    assert.deepEqual(done.structured.checkouts.map((entry: any) => entry.checkout.seller.name).sort(), ['Fashion Depot 24h', 'Mây Studio']);
     const links = done.structured.checkouts.map((entry: any) => entry.checkout.continueUrl);
     assert.equal(new Set(links).size, 2); assert(links.every((url: string) => url.startsWith('https://retailer.example/checkout/continue?token=')));
     assert(done.structured.checkouts.every((entry: any) => entry.cart.items.length === 1));

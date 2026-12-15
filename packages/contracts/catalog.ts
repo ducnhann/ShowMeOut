@@ -4,7 +4,16 @@ import { mapCategory } from './system-taxonomy.ts';
 
 export const ScopeSchema = z.object({ tenant: z.string().uuid(), environment: z.enum(['test', 'demo', 'production']) }).strict();
 export type Scope = z.infer<typeof ScopeSchema>;
+export const ratingSchema=z.object({score:z.number().min(1).max(5),count:z.int().positive(),updatedAt:z.iso.datetime({offset:true})});
+export function freshRating(value:unknown,now=Date.now()){
+  const rating=ratingSchema.safeParse(value);
+  if(!rating.success)return;
+  const age=now-Date.parse(rating.data.updatedAt);
+  if(age>=0&&age<=30*86400000)return rating.data;
+}
+const ratingNumber=z.union([z.number(),z.string().regex(/^\d+(\.\d+)?$/).transform(Number)]).optional().catch(undefined);
 export const SourceItemSchema = z.object({
+  rating:ratingNumber,review_count:ratingNumber,rating_updated_at:z.string().max(40).optional().catch(undefined),
   ma_san_pham: z.string().trim().min(1).max(120), ma_bien_the: z.string().trim().min(1).max(120),
   ten: z.string().trim().min(1).max(200), gia_ban: z.string().max(30),
   tien_te: z.literal('VND'), ton_kho: z.enum(['con_hang', 'tam_het']),
@@ -51,6 +60,7 @@ const V2MappingSchema = z.object({version:z.literal(2),fields:z.object({
   url:flatKey,imageUrl:flatKey,sourceRevision:flatKey,
   // Optional offer facts. An empty value in a row means the product has none.
   productTitle:flatKey.optional(),category:flatKey.optional(),size:flatKey.optional(),color:flatKey.optional(),
+  rating:flatKey.optional(),reviewCount:flatKey.optional(),ratingUpdatedAt:flatKey.optional(),
 }).strict(),availabilityValues:z.object({inStock:z.string().min(1).max(80),outOfStock:z.string().min(1).max(80)}).strict()
   .refine(values=>values.inStock!==values.outOfStock,'Availability values must differ')}).strict();
 export const MappingSchema = z.discriminatedUnion('version',[V1MappingSchema,V2MappingSchema]);
@@ -59,6 +69,7 @@ export const defaultMapping = V1MappingSchema.parse({ version: 1, fields: {
   productId: 'ma_san_pham', variantId: 'ma_bien_the', title: 'ten', price: 'gia_ban', currency: 'tien_te', availability: 'ton_kho',
 } });
 export type CatalogItem = {
+  rating?:z.infer<typeof ratingSchema>;
   productId: string; variantId: string; title: string; priceMinor: number; currency: 'VND';
   availability: 'in_stock' | 'out_of_stock'; url: string; imageUrl: string; sourceRevision: number;
   // category is the system category (system-taxonomy.ts); sourceCategory is the retailer's word when it differs; googleCategory
@@ -90,12 +101,14 @@ export function mapItem(input: unknown, mapping: Mapping = defaultMapping, categ
     const facts={ten_san_pham:fact(fields.productTitle),danh_muc:fact(fields.category)},options={kich_co:fact(fields.size),mau:fact(fields.color)};
     normalized = {...(facts.ten_san_pham===undefined?{}:{ten_san_pham:facts.ten_san_pham}),...(facts.danh_muc===undefined?{}:{danh_muc:facts.danh_muc}),
       ...(options.kich_co===undefined&&options.mau===undefined?{}:{thuoc_tinh:options}),
+      rating:fact(fields.rating),review_count:fact(fields.reviewCount),rating_updated_at:fact(fields.ratingUpdatedAt),
       ma_san_pham:value(fields.productId),ma_bien_the:value(fields.variantId),ten:value(fields.title),
       gia_ban:typeof price==='number' && Number.isSafeInteger(price) && price>=0 ? String(price) : price,
       tien_te:value(fields.currency),ton_kho:stock===mapping.availabilityValues.inStock?'con_hang':stock===mapping.availabilityValues.outOfStock?'tam_het':undefined,
       url:value(fields.url),anh:value(fields.imageUrl),revision:typeof revision==='string' && /^(0|[1-9]\d*)$/.test(revision)?Number(revision):revision};
   }
   const row = SourceItemSchema.parse(normalized);
+  const rating=ratingSchema.safeParse({score:row.rating,count:row.review_count,updatedAt:row.rating_updated_at});
   const price = vnd(row.gia_ban);
   for (const address of [row.url, row.anh]) {
     const url = new URL(address);
@@ -105,6 +118,7 @@ export function mapItem(input: unknown, mapping: Mapping = defaultMapping, categ
     productId: row.ma_san_pham, variantId: row.ma_bien_the, title: row.ten,
     priceMinor: price, currency: row.tien_te, availability: row.ton_kho === 'con_hang' ? 'in_stock' : 'out_of_stock',
     url: row.url, imageUrl: row.anh, sourceRevision: row.revision,
+    ...(rating.success?{rating:rating.data}:{}),
     ...(row.ten_san_pham ? { productTitle: row.ten_san_pham } : {}),
     ...(() => {
       const mapped = mapCategory(row.danh_muc, row.dac_diem?.loai, categoryOverrides);

@@ -36,7 +36,7 @@ test('operations summary is an operator read with hashed actors and exact rate-l
     const page=await f.portal!.inject({url:'/platform/health',headers:{host:'operator.example',cookie}});
     assert.equal(page.statusCode,200);
     assert.match(page.body,/<h1>Connection health<\/h1>/);assert.match(page.body,/id="adapter-health"/);assert.match(page.body,/Healthy and ready/);assert.match(page.body,/Release <span class="mono">catalog-slice<\/span>/);
-    assert.match(page.body,/<td>cart<\/td><td><span class="badge ">Disabled<\/span><\/td><td>[0-9-]+ [0-9:]+ UTC<\/td><td class="mono">([0-9a-f]{8})<\/td>/);
+    assert.match(page.body,/<td>cart<\/td><td><span class="badge ">Disabled<\/span><\/td><td>[0-9/, :]+ UTC\+7<\/td><td class="mono">([0-9a-f]{8})<\/td>/);
     assert(page.body.includes(`<td class="mono">${hash('portal-fixture:operator')}</td>`));assert.match(page.body,/<td>checkout<\/td><td><span class="badge ok">Enabled<\/span><\/td><td>Never changed \(default\)<\/td>/);
     assert.match(page.body,/id="rate-limits"><h2>Request limits<\/h2><div class="metric-grid"><div><p class="muted">Rejected requests<\/p><p class="metric">5<\/p>/);
     assert.match(page.body,/id="shopping-status"><h2>Guest shopping<\/h2><div class="metric-grid">/);assert.match(page.body,/<li><strong>UCP<\/strong> · blocked — platform client not configured<\/li>/);
@@ -80,6 +80,7 @@ test('operations page renders each unreadable fact as unavailable without hiding
 test('catalog connection actions return to their own section on success and failure',async()=>{
   const mode:Record<string,boolean>={};const mappingId=randomUUID();let lastMapping:unknown;
   const app=await fakePortal(async(endpoint,_token,method,body)=>{const p=endpoint.pathname;
+    if(p==='/admin/access')return {status:200,body:{subject:'operator',access:{subject:'operator',email:null,role:'operator',state:'approved',requestedAt:'2026-10-01T10:00:00.000Z',decidedAt:null}}};
     if(p==='/admin/source')return {status:200,body:{state:'connected',fields:['a']}};
     if(p==='/admin/imports')return method==='POST'?(mode.importFails?{status:500,body:{error:'boom'}}:{status:200,body:{id:randomUUID()}}):{status:200,body:{catalog:null,imports:[],jobs:[],quarantine:[]}};
     if(p==='/admin/mappings')return method==='POST'?(mode.approveFails?{status:409,body:{error:'mapping_conflict'}}:(lastMapping=body,{status:200,body:{id:mappingId}})):{status:200,body:{mappings:[]}};

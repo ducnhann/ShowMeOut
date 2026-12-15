@@ -23,6 +23,9 @@
     "dev:api": "node --env-file=.env --import tsx apps/api/main.ts",
     "dev:worker": "node --env-file=.env --import tsx apps/worker/main.ts",
     "dev:live": "node --env-file=.env --import tsx scripts/live-local.ts",
+    "demo:shops": "node --env-file=.env --import tsx scripts/dev.ts --shops ready",
+    "demo:shops:onboard": "node --env-file=.env --import tsx scripts/dev.ts --shops onboard",
+    "demo:shops:reset": "node --env-file=.env --import tsx scripts/dev.ts --shops reset",
     "dev:live:reset": "node --env-file=.env --import tsx scripts/live-local.ts --reset",
     "dev:live:fresh": "node --env-file=.env --import tsx scripts/live-local.ts --fresh",
     "dev:live:demo-tenant": "node --env-file=.env --env-file=.env.demo-tenant --import tsx scripts/live-local.ts",
@@ -45,6 +48,7 @@
     "fastify": "5.12.5",
     "jose": "6.2.12",
     "pg": "8.23.0",
+    "sharp": "0.34.5",
     "zod": "4.6.7"
   },
   "devDependencies": {

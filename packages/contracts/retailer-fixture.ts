@@ -1,3 +1,4 @@
+import {demoRating} from './demo-rating.ts';
 import type { SourceItem } from './catalog.ts';
 export const retailerItems: SourceItem[] = ['M', 'L'].map(size => ({
   ma_san_pham: 'shirt-01', ma_bien_the: `shirt-01-${size}`, ten: `Blue tee ${size}`,
@@ -34,9 +35,9 @@ import { productAttributes } from './taxonomy.ts';
 // Synthetic marketplace snapshot (revision 3): the same products, now with explicit size/colour options, a category, an image per
 // product colour and offers from two or three synthetic sellers. Every offer is its own retailer variant (its own price, delivery
 // fee and estimate), so the retailer prices each cart line from its snapshot exactly as before. All sellers, prices and delivery
-// figures are invented for the demo. Official offers keep the earlier variant ids, so the catalog identities carry over.
+// figures are invented for the demo. Mây Studio offers keep the earlier variant ids, so the catalog identities carry over.
 export const syntheticSellers = [
-  { ma: 'smo-official', ten: 'ShowMeOut Official', priceDelta: 0, fee: 20000, days: [2, 4] },
+  { ma: 'smo-official', ten: 'Mây Studio', priceDelta: 0, fee: 20000, days: [2, 4] },
   { ma: 'street-style', ten: 'Street Style Shop', priceDelta: -10000, fee: 25000, days: [3, 6] },
   { ma: 'depot-24h', ten: 'Fashion Depot 24h', priceDelta: 15000, fee: 0, days: [1, 2] },
   // Added with the wider catalog (revision 5 of the live stack): they sell only the newer products, so the earlier offers stay as they were.
@@ -136,7 +137,7 @@ function wider(rows: [string, string, string[], string, number, SellerCode[]][])
 export function marketplaceRetailerItems(assetOrigin = 'https://retailer.example', revision = 3): SourceItem[] {
   const assets = new URL(assetOrigin).origin;
   return marketProducts.flatMap((product, index) => {
-    // The official seller lists everything and at least one other seller lists each product: every product has 2-3 offers.
+    // The first seller lists everything and at least one other seller lists each product: every product has 2-3 offers.
     const sellers = product.sellers ? syntheticSellers.filter(seller => seller.ma === 'smo-official' || product.sellers!.includes(seller.ma)) :
       syntheticSellers.slice(0, 3).filter((seller, at) => at === 0 || (at === 1 ? index % 2 === 0 : index % 2 === 1 || index % 3 === 0));
     return product.colors.flatMap(color => product.sizes.flatMap(size => sellers.map(seller => {
@@ -152,6 +153,7 @@ export function marketplaceRetailerItems(assetOrigin = 'https://retailer.example
         // A product with a real photograph names the .jpg; the rest keep the generated illustration.
         anh: `${assets}/assets/${product.id}-${slug(color)}.${productPhotos.has(`${product.id}-${slug(color)}`) ? 'jpg' : 'svg'}`,
         ten_san_pham: product.title, danh_muc: sellerCategoryWord(seller.ma, categoryOf(product.id)), ...attributesOf(product.id), thuoc_tinh: { kich_co: size, mau: color },
+        ...demoRating(seller.ma, product.id),
         nguoi_ban: { ma: seller.ma, ten: seller.ten },
         giao_hang: { phi: String(seller.fee), ngay_toi_thieu: seller.days[0], ngay_toi_da: seller.days[1] },
       };

@@ -106,6 +106,7 @@ export function mapFileRow(headers:string[],cells:string[],map:FileColumns):{id?
   for(const field of required)if(!value(field))errors.push({field,code:'missing_value'});
   const options={...(value('kich_co')?{kich_co:value('kich_co')}:{}),...(value('mau')?{mau:value('mau')}:{})};
   const row={ma_san_pham:value('ma_san_pham'),ma_bien_the:value('ma_bien_the'),ten:value('ten'),gia_ban:price??'0',tien_te:'VND' as const,
+    ...Object.fromEntries(['rating','review_count','rating_updated_at'].filter(key=>headers.includes(key)).map(key=>[key,cells[headers.indexOf(key)]])),
     ton_kho:ton_kho??'tam_het' as const,url:value('url'),anh:value('anh'),
     ...(value('ten_san_pham')?{ten_san_pham:value('ten_san_pham')}:{}),...(value('danh_muc')?{danh_muc:value('danh_muc')}:{}),
     ...(Object.keys(options).length?{thuoc_tinh:options}:{})};

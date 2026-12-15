@@ -45,6 +45,7 @@ function variant(item: Item, inputs?: { id: string; match: string }[]) {
     ...(item.options ? { options: Object.entries(item.options).map(([name, label]) => ({ name, label })) } : {}),
     ...(item.seller ? { seller: { name: item.seller.name } } : {}),
     metadata: { showmeout: { snapshotFresh: item.snapshotFresh, observedAt: item.observedAt, commercialExpiresAt: item.commercialExpiresAt,
+      ...(item.rating?{rating:item.rating}:{}),
       ...(item.category ? { category: item.category } : {}), ...(item.attributes ? { attributes: item.attributes } : {}), ...(item.seller ? { sellerId: item.seller.id } : {}),
       // The name of a real photograph both ends of the demo ship, so a client can show it from its own origin.
       ...(photoNameOf(String(item.imageUrl ?? '')) ? { photo: photoNameOf(String(item.imageUrl))! } : {}),

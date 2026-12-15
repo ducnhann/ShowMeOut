@@ -36,7 +36,7 @@ test('a new shop registers in the Portal: nothing typed is lost, the code is mad
   const f=await fileFixture(t);
   const lan=f.portalFor(await f.issueFor('google-oauth2|lan')),boss=f.portalFor(f.boss);
   const fresh=await lan.page('/access');
-  assert(fresh.includes('Đăng ký shop trên ShowMeOut')&&fresh.includes('href="/terms"')&&!fresh.includes('google-oauth2'));
+  assert(fresh.includes('Đăng ký bán hàng trên ShowMeOut')&&fresh.includes('href="/terms"')&&!fresh.includes('google-oauth2'));
   assert(!fresh.includes('name="joinShop" required')||fresh.indexOf('id="register"')<fresh.indexOf('id="join"'),'joining comes after registering');
   assert((await f.portal!.inject({url:'/terms',headers:{host:'operator.example'}})).body.includes('Dự án trình diễn'),'the terms can be read before signing in');
 
@@ -133,6 +133,7 @@ test('an approved shop sees the same step bar on its setup pages, and it follows
   await f.sql('UPDATE shops SET terms_version=$2,visibility=\'not_live\' WHERE seller_id=$1',[f.seller,shopTermsVersion]);
   const shop=f.portalFor(f.owner);
   const bar=async(path:string)=>{const html=await shop.page(path);return [...(/<ol class="steps"[\s\S]*?<\/ol>/.exec(html)?.[0]??'').matchAll(/<li class="(done|on|)"/g)].map(m=>m[1]||'-').join(' ')};
+  assert.match(await shop.page('/catalog'),/<details><summary>Bước 4\/7 · Kết nối sản phẩm/);
   for(const path of ['/','/catalog','/policies','/readiness'])assert.equal(await bar(path),'done done done on - - -',path);
   for(const path of ['/orders','/imports'])assert.equal(await bar(path),'',path);
   const home=await shop.page('/');

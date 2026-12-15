@@ -70,7 +70,7 @@ test('two retailers\' hosted checkouts open in one browser stay independent: sig
     // pages already fetched above, because asking for a page again would retire the confirmation token taken with it.
     const streetTerms = termsBlock(reviewed[pho.id]!), officialTerms = termsBlock(reviewed[official.id]!);
     assert.match(streetTerms, /Street Style Shop’s terms/); assert.match(streetTerms, /We ship on Tuesdays and Fridays/);
-    assert.match(officialTerms, /ShowMeOut Official’s terms/); assert.match(officialTerms, /free over 500,000 VND/);
+    assert.match(officialTerms, /Mây Studio’s terms/); assert.match(officialTerms, /free over 500,000 VND/);
     assert(!streetTerms.includes('free over 500,000 VND') && !officialTerms.includes('Tuesdays and Fridays'), 'neither shop shows the other shop\'s terms');
     const placed = await shopper.post(`/checkout/${pho.id}/confirm`, { csrf: phoCsrf });
     assert.equal(placed.statusCode, 303, placed.body);

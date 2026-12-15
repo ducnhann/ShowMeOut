@@ -72,14 +72,15 @@ export function catalogWizard(data:Connection,platform:PlatformPageData,state:Po
     const manage=method?`<a${next?'':' class="button"'} href="/catalog?method=${method}">${method==='csv'?t.update:t.manage}</a>`:'';
     return frame(3,`<section class="card" id="source-health"><h2>${t.current}</h2>${healthView(health)}
       ${health.kind==='file_upload'&&file.file?.state==='active'?`<p role="status">${ui().latestFileImportedNewProductsAwait}</p>`:''}
-      <div class="flow-links">${next}${manage}<a href="/imports">${t.history}</a></div></section>${accepted}`);
+      <div class="flow-links">${next}${manage}${health.offers.commercialStale?`<a href="/imports#stale-offers">${health.offers.commercialStale} · ${ui().offersWithoutACurrentPrice}</a>`:''}<a href="/imports">${t.history}</a></div></section>${accepted}`);
   };
+  if(!health&&page!=='help'&&page!=='choose'&&!actionError)return frame(1,actionError+unavailable);
   switch(page){
-    case 'choose':return frame(0,connectView(answers,live));
+    case 'choose':return frame(0,(health?'':unavailable)+connectView(answers,live));
     case 'result':return complete();
     case 'help':{
       const sent=requests?.some(r=>r.status!=='done');
-      return frame(sent?2:1,requests?onboardingFormView(requests,answers.system,csrf):unavailable,[t.choose,t.sendHelp,t.helpStatus]);
+      return frame(sent?2:1,requests?onboardingFormView(requests,answers.system,csrf,data.contact):unavailable,[t.choose,t.sendHelp,t.helpStatus]);
     }
     case 'csv':
     case 'feed':{

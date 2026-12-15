@@ -9,6 +9,7 @@ import { registerRetailerCommerce, useShopCatalogs, type ShopCatalog } from './c
 import { registerHostedCheckout,hostedFailure,secure } from './hosted.ts';
 import { admitHosted } from './admission.ts';
 import { productArt } from '../../packages/contracts/product-art.ts';
+import {shopPhotos} from '../../packages/contracts/shop-demo-data.ts';
 import { productPhotos, readProductPhoto } from '../../packages/contracts/product-photo-file.ts';
 import {registerCheckoutPolicy} from './checkout-policy.ts';
 import {registerStorePolicies} from './store-policies.ts';
@@ -35,7 +36,8 @@ export function registerCatalogFeed(app: FastifyInstance, pool: Pool) {
   });
 }
 // shops: registered shops whose products live in their own databases; their cart lines are priced from there.
-export function retailerServer(pool: Pool, token: string, options: { allowTestFaults?: boolean; hostedOrigin?: string; shops?: Record<string, ShopCatalog> } = {}) {
+export function retailerServer(pool: Pool, token: string, options: { allowTestFaults?: boolean; hostedOrigin?: string; shops?: Record<string, ShopCatalog>;
+  demoSources?: {adapter:FastifyInstance; feed:()=>Promise<unknown>} } = {}) {
   if (token.length < 32) throw new Error('RETAILER_TOKEN must have at least 32 characters');
   useShopCatalogs(options.shops ?? {});
   const app = Fastify({ logger: false, bodyLimit: 65536, requestTimeout: 10000, trustProxy: false });
@@ -46,7 +48,9 @@ export function retailerServer(pool: Pool, token: string, options: { allowTestFa
     void reply.code(error instanceof AppError ? error.status : 400).send({ error: code });
   });
   boundHttpWork(app, () => true, 1200);
+  if(options.demoSources) app.get('/demo-feed.json',async()=>options.demoSources!.feed());
   app.addHook('onRequest', async (request, reply) => {
+    if(options.demoSources && request.method==='GET' && request.routeOptions.url==='/demo-feed.json') return;
     // Product illustrations are public like the policy pages: no bearer and no hosted-checkout admission.
     if (request.url.startsWith('/assets/')) return;
     if (request.url.startsWith('/checkout/') || request.url.startsWith('/orders/') || request.url.startsWith('/policies/')) {
@@ -56,7 +60,13 @@ export function retailerServer(pool: Pool, token: string, options: { allowTestFa
       return;
     }
     const value = Buffer.from(request.headers.authorization ?? ''); const expected = Buffer.from(`Bearer ${token}`);
-    if (value.length !== expected.length || !timingSafeEqual(value, expected)) return reply.code(401).send({ error: 'unauthorized' });
+    if (value.length !== expected.length || !timingSafeEqual(value, expected)) {
+      if(options.demoSources && request.method==='GET' && request.routeOptions.url==='/catalog/snapshot'){
+        const result=await options.demoSources.adapter.inject({url:request.url,headers:{authorization:request.headers.authorization}});
+        return reply.header('cache-control','no-store').code(result.statusCode).send(result.json());
+      }
+      return reply.code(401).send({ error: 'unauthorized' });
+    }
   });
   registerCatalogFeed(app, pool);
   app.get('/catalog/items/:id', async (request, reply) => {
@@ -70,6 +80,8 @@ export function retailerServer(pool: Pool, token: string, options: { allowTestFa
   app.get('/assets/:file', async (request, reply) => {
     const parsed = z.object({ file: z.string().regex(/^[a-z0-9-]{1,80}\.(svg|jpg)$/) }).strict().safeParse(request.params);
     if (!parsed.success) return reply.code(404).send({ error: 'not_found' });
+    if(options.demoSources && parsed.data.file.endsWith('.jpg') && shopPhotos.has(parsed.data.file.slice(0,-4)))
+      return reply.type('image/jpeg').header('x-content-type-options','nosniff').send(await readProductPhoto(parsed.data.file.slice(0,-4)));
     const items = (await pool.query('SELECT items FROM snapshots ORDER BY revision DESC LIMIT 1')).rows[0]?.items as typeof retailerItems | undefined;
     const item = items?.find(row => { try { return new URL(row.anh).pathname === `/assets/${parsed.data.file}`; } catch { return false; } });
     if (!item) return reply.code(404).send({ error: 'not_found' });

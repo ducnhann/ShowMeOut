@@ -1,4 +1,4 @@
-import {ui,messages,language} from './i18n/preferences.ts';
+import {portalTime,ui,messages,language} from './i18n/preferences.ts';
 import {z} from 'zod';
 import {cancelForm,ReviewSchema} from './switch-view.ts';
 import {catalogSizes,onboardingSystems,ONBOARDING_PAGE,type OnboardingRequest} from '../api/onboarding.ts';
@@ -46,9 +46,10 @@ export function connectView({system,frequency}:WizardAnswers,connected:boolean){
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${icons[method]}</svg>
       <span><strong>${t[method]}</strong>${recommended?`<small>${ui().recommendedForYou}</small>`:''}
       <span class="muted">${t[(method+'Hint') as `${typeof method}Hint`]}</span></span><span aria-hidden="true">→</span></a>`;
-  }).join('');
-  return `<section class="card" id="connect"><h2>${t.pick}</h2><p class="muted">${connected?t.activeHint:t.intro}</p>
-    <div class="methods"${advice?' id="recommendation"':''}>${cards}</div>
+  });
+  const technical=`<details ${advice?.use.includes('adapter')?'open':''}><summary>${language()==='vi'?'Kết nối cho đội kỹ thuật':'For technical teams'}</summary><div class="methods">${cards.slice(2).join('')}</div></details>`;
+  return `<section class="card" id="connect" ><h2>${t.pick}</h2><p class="muted">${connected?t.activeHint:t.intro}</p>
+    <div class="methods"${advice?' id="recommendation"':''}>${cards.slice(0,2).join('')}</div>${technical}
     ${advice?.later.length?`<p>${t.notYet}</p>`:''}
     ${advice?.priceWarning?`<p class="notice" role="status">${ui().filePricesAreShownForOnly}</p>`:''}
     ${questions}<p class="support">${t.helpHint} <a href="/catalog?method=help${system?'&amp;system='+system:''}">${t.help} →</a></p></section>`;
@@ -76,19 +77,19 @@ export function adapterView({replaces,source,error}:AdapterData,connected:boolea
   return `<section class="card" id="adapter" lang="${language()}" tabindex="-1"><h2>${ui().connectADatabaseViaAdapter}</h2>${replaces?`<p class="muted">${ui().yourCurrentSourceStaysActiveUntil}</p>`:''}${status}${form}${replaces&&source?cancelForm(source.id,csrf):''}</section>`;
 }
 
-export function onboardingFormView(requests:OnboardingRequest[],system:System|undefined,csrf:string){
+export function onboardingFormView(requests:OnboardingRequest[],system:System|undefined,csrf:string,contact?:string){
   const open=requests.find(r=>r.status!=='done');
   const status=open?`<p role="status">${ui().yourRequest} ${open.status==='new'?ui().hasBeenSubmittedAndIsAwaiting:ui().isBeingHandledByShowMeOut}${ui().resubmitTheFormToChangeYour}</p>`:'';
   return `<section class="card" id="onboarding" lang="${language()}" tabindex="-1"><h2>${ui().assistedSetup}</h2>${status}${open?`<details><summary>${ui().updateRequest}</summary>`:''}<form method="post" action="/actions/onboarding-request">${csrf}<div class="fields">
     <label>${ui().currentSystem}<select required name="system">${options(systemNames(),open?.system??system)}</select></label><label>${ui().productCount}<select required name="catalogSize">${options(sizeNames(),open?.catalogSize)}</select></label></div>
-    <label>${ui().contactPhoneOrEmail}<input required name="contact" minlength="3" maxlength="200" value="${escape(open?.contact)}"></label>
+    <label>${ui().contactPhoneOrEmail}<input required name="contact" minlength="3" maxlength="200" value="${escape(open?.contact??contact)}"></label>
     <label>${ui().notes}<textarea name="note" maxlength="1000" rows="3">${escape(open?.note)}</textarea></label><p class="muted">${ui().doNotEnterPasswordsOrAccess}</p><button>${open?ui().updateRequest:ui().sendRequest}</button></form>${open?'</details>':''}</section>`;
 }
 
 export function onboardingListView(requests:OnboardingRequest[]|undefined,csrf:string){
   const names={new:ui().new,in_progress:ui().inProgress,done:ui().done};
   const rows=requests?.map(r=>`<tr><td><strong>${escape(r.shopName)}</strong><br><span class="mono">${escape(r.sellerId)}</span></td><td lang="${language()}">${systemNames()[r.system]}<br>${sizeNames()[r.catalogSize]}</td>
-    <td>${escape(r.contact)}${r.note?`<p class="muted">${escape(r.note)}</p>`:''}</td><td>${escape(r.createdAt.slice(0,16).replace('T',' '))} UTC</td><td class="row-actions stack"><span class="badge ${r.status==='done'?'ok':''}">${names[r.status]}</span>
+    <td>${escape(r.contact)}${r.note?`<p class="muted">${escape(r.note)}</p>`:''}</td><td>${escape(portalTime(r.createdAt))}</td><td class="row-actions stack"><span class="badge ${r.status==='done'?'ok':''}">${names[r.status]}</span>
     <form method="post" action="/actions/onboarding-state">${csrf}<input type="hidden" name="id" value="${r.id}">${(['new','in_progress','done'] as const).filter(s=>s!==r.status).map(s=>`<button name="status" value="${s}">${names[s]}</button>`).join('')}</form></td></tr>`).join('');
   return `<section class="card" id="onboarding-requests"><h2>${ui().connectionHelpRequests}</h2>${requests&&requests.length>=ONBOARDING_PAGE?`<p class="muted">${ui().showing} ${ONBOARDING_PAGE} ${ui().requestsTheOldestOpenOnesFirst}</p>`:''}${requests===undefined?`<p role="status">${ui().requestsAreUnavailableRefreshThisPage}</p>`:!rows?`<p role="status">${ui().noShopHasAskedForHelp}</p>`:
     `<div class="table-scroll"><table class="wide"><thead><tr><th>Shop</th><th>${ui().systemAndSize}</th><th>${ui().contact}</th><th>${ui().sent}</th><th>${ui().status}</th></tr></thead><tbody>${rows}</tbody></table></div>`}</section>`;

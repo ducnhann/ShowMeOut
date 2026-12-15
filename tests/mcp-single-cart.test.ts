@@ -82,8 +82,11 @@ test('one MCP shopping session keeps one cart: grouped search, active cart, refu
     const nothing = await run('search_products', { query: 'sunglasses', shoppingSession: session });
     assert.deepEqual(nothing.structured?.items, []); assert.match(String(nothing.structured?.notice), /does not sell it/);
     assert.equal(found.structured?.notice, undefined);
-    assert.equal((await run('search_products', { query: 'tee', queries: ['tee'] })).text, 'invalid_search');
-    assert.equal((await run('search_products', {})).text, 'invalid_search');
+    const repeated = await run('search_products', { query: 'tee', queries: ['tee'] });
+    assert.deepEqual(repeated.value.groups.map((group: { query: string }) => group.query), ['tee']);
+    assert.equal((await run('search_products', { query: 'tee', queries: ['jeans'] })).text, 'invalid_search');
+    const browse = await run('search_products', {});
+    assert.ok(Array.isArray(browse.value) && browse.value.length > 0);
     assert((await run('search_products', { queries: ['a', 'b', 'c', 'd', 'e', 'f'] })).error);
     assert.equal((await run('search_products', { query: 'tee', shoppingSession: guestToken() })).text, 'shopping_session_required');
     assert.equal((await run('get_product', { id: shirt.id, shoppingSession: session })).value.id, shirt.id);

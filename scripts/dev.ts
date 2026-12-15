@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
 import { startDemoClient } from '../apps/demo-client/main.ts';
 import { runLive } from './live-local.ts';
+import {selectSession} from './shop-demo-session.ts';
 import { liveDataRoot } from './local-postgres.ts';
 
 const services = [
@@ -78,6 +79,9 @@ export function watchTunnel(child: ChildProcessByStdio<null, Readable, Readable>
 
 export async function dev(args: string[], stop: AbortController) {
   const full = args.includes('--tunnels');
+  const mode=args[0]==='--shops'?await selectSession(args.slice(1).filter(arg=>arg!=='--tunnels'),process.env):undefined;
+  if(mode===false)return;
+  if(mode)args=[];
   const env = process.env;
   if (args.some(arg => !['--tenant', '--tunnels'].includes(arg)) || env.LIVE_RESET === '1' || env.LIVE_FRESH === '1')
     throw new Error('Use pnpm dev, dev:full or dev:tenant. Reset and disposable databases require the separate dev:live commands.');
@@ -108,8 +112,7 @@ export async function dev(args: string[], stop: AbortController) {
     client = await startDemoClient();
     console.log('[agent] ' + new URL(env.CLIENT_ORIGIN!).origin + ' · :3200');
     stop.signal.throwIfAborted();
-    // runLive validates the public platform profile before starting PostgreSQL and the API.
-    await runLive(stop.signal);
+    await runLive(stop.signal,mode,Boolean(mode&&!full));
     stop.signal.throwIfAborted();
   } finally {
     stop.abort();

@@ -24,6 +24,8 @@ test('MCP App view: handshake, loading without keeping the session, and readable
   view.reply('ui/initialize', { hostContext: { theme: 'dark' } }); await tick();
   assert(view.posted.some(message => message.method === 'ui/notifications/initialized'));
   assert.equal(view.root.attributes['data-theme'], 'dark');
+  view.notify('ui/notifications/host-context-changed', { theme: 'light' });
+  assert.equal(view.root.attributes['data-theme'], 'light');
 
   const session = 'S'.repeat(43);
   view.notify('ui/notifications/tool-input', { arguments: { query: 'tee', shoppingSession: session } });
@@ -65,7 +67,7 @@ const nextCall = async (view: View, name: string) => {
 };
 const button = (view: View, label: string) => view.app.find(node => node.tag === 'button' && (node.attributes['aria-label'] === label || node.textContent === label))!;
 const all = (view: View, match: (node: FakeNode) => boolean) => { const found: FakeNode[] = []; view.app.find(node => { if (match(node)) found.push(node); return false; }); return found; };
-const cards = (view: View) => all(view, node => node.className === 'pcard');
+const cards = (view: View) => all(view, node => node.className === 'product-card');
 // Opens a product card (its detail screen), picks a quantity and adds it to the cart.
 const openCard = (view: View, index = 0) => cards(view)[index]!.fire('click');
 const addTo = (view: View, qty = 1) => { for (let n = 1; n < qty; n++) button(view, 'One more').fire('click'); button(view, 'Add to cart').fire('click'); };
@@ -415,7 +417,7 @@ test('MCP App view: no open cart, and an open cart without catalog ids is merged
 const PRODUCT = '55555555-5555-4555-8555-555555555555';
 const offer = (id: string, size: string, seller: string, price: number, extra: Record<string, unknown> = {}) => ({ id, title: `Polo shirt ${size}`,
   priceMinor: price, currency: 'VND', availability: 'in_stock', snapshotFresh: true, productId: PRODUCT, productTitle: 'Basic polo shirt', category: 'tops',
-  options: { size, color: 'white' }, seller: { id: seller, name: seller === 'a' ? 'ShowMeOut Official' : 'Fashion Depot 24h' },
+  options: { size, color: 'white' }, seller: { id: seller, name: seller === 'a' ? 'Mây Studio' : 'Fashion Depot 24h' },
   delivery: { feeMinor: seller === 'a' ? 20000 : 0, minDays: seller === 'a' ? 2 : 1, maxDays: seller === 'a' ? 4 : 2 }, ...extra });
 const OFFER = (n: number) => `6666666${n}-6666-4666-8666-666666666666`;
 const polo = () => ({ v: 1, kind: 'products', items: [
@@ -428,18 +430,46 @@ const chooseShop = (view: View, name: string) => {
   assert(node, `no shop "${name}"`); node.fire('click');
 };
 
+test('MCP App view: the card and detail use the lowest available offer and only show current reviews', async () => {
+  const view = mountView(); await connected(view);
+  const rating = { score: 4.7, count: 1234, updatedAt: new Date().toISOString() };
+  const imageUrl = 'https://retailer.example/assets/polo-02-white.jpg';
+  const result = viewOutputSchema.parse(productsView([
+    offer(OFFER(1), 'L', 'a', 199000, { availability: 'out_of_stock' }),
+    offer(OFFER(2), 'L', 'a', 245000, { rating: { ...rating, updatedAt: '2000-01-01T00:00:00Z' } }),
+    offer(OFFER(3), 'L', 'b', 234000, { options: { size: 'L', color: 'black' } }),
+    offer(OFFER(4), 'M', 'b', 219000, { imageUrl, rating }),
+  ]));
+  assert.equal(result.items![1]!.rating, undefined);
+  assert.equal(result.items![3]!.studio, true);
+  view.notify('ui/notifications/tool-result', { structuredContent: result });
+  const card = cards(view)[0]!;
+  assert.equal(card.tag, 'button');
+  assert.equal(result.items![3]!.photo, 'polo-02-white');
+  assert.match(String(card.find(node => node.tag === 'img')?.src), /^data:image\/webp;base64,UklGR/);
+  assert.match(card.textContent, /white \+1 From 219,000 VND Fashion Depot 24h/);
+  assert.match(card.textContent, /★ 4.7 · 1,234 reviews/);
+  openCard(view);
+  assert.doesNotMatch(shopRows(view)[0]!.textContent, /reviews/);
+  assert.match(shopRows(view)[1]!.textContent, /★ 4.7 · 1,234 reviews/);
+  chooseShop(view, 'Fashion Depot 24h');
+  assert.equal(button(view, 'Size M - Basic polo shirt').attributes['aria-pressed'], 'true');
+  assert.match(view.text(), /219,000 VND/);
+  assert.match(view.text(), /★ 4.7 · 1,234 reviews/);
+});
+
 test('MCP App view: offers of one product are one card; the detail lists the shops first, then that shop\'s sizes, and the chosen offer goes into the cart', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-input', { arguments: { query: 'polo', shoppingSession: SESSION } });
   view.notify('ui/notifications/tool-result', { structuredContent: polo() });
   assert.match(view.text(), /Search results \(1\)/); assert.equal(cards(view).length, 1);
-  assert.match(view.text(), /From 219[.,\s ]?000/); assert.match(view.text(), /ShowMeOut Official \+ 1 other sellers/);
+  assert.match(view.text(), /From 219[.,\s ]?000/); assert.match(view.text(), /Mây Studio \+ 1 other sellers/);
   assert.match(view.text(), /sellers and delivery fees are synthetic data/);
   openCard(view);
   // Step 1: every shop with its own price and delivery; no size or quantity yet.
   assert.match(view.text(), /Choose a shop/); assert.match(view.text(), /2 shops sell this/);
   assert.equal(shopRows(view).length, 2); assert.equal(button(view, 'Size L - Basic polo shirt'), undefined); assert.equal(button(view, 'Add to cart'), undefined);
-  assert.match(shopRows(view)[0]!.textContent, /ShowMeOut Official/); assert.match(shopRows(view)[0]!.textContent, /Delivery 20[.,\s ]?000 VND · estimated/); assert.match(shopRows(view)[0]!.textContent, /1 colour · 2 sizes/);
+  assert.match(shopRows(view)[0]!.textContent, /Mây Studio/); assert.match(shopRows(view)[0]!.textContent, /Delivery 20[.,\s ]?000 VND · estimated/); assert.match(shopRows(view)[0]!.textContent, /1 colour · 2 sizes/);
   assert.match(shopRows(view)[1]!.textContent, /Free delivery · estimated/);
   assert.equal(all(view, node => node.tag === 'nav').length, 0); // Two shops fit on one page: no page buttons.
   // Step 2: only the chosen shop's offers.
@@ -459,7 +489,7 @@ test('MCP App view: offers of one product are one card; the detail lists the sho
 test('MCP App view: changing shop goes back to the list and the other shop has its own price; the header arrow follows the step', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-result', { structuredContent: polo() });
-  openCard(view); chooseShop(view, 'ShowMeOut Official');
+  openCard(view); chooseShop(view, 'Mây Studio');
   assert.match(view.text(), /219[.,\s ]?000/);
   button(view, 'Change shop - Basic polo shirt').fire('click'); assert.match(view.text(), /Choose a shop/);
   chooseShop(view, 'Fashion Depot 24h'); assert.match(view.text(), /234[.,\s ]?000/);
@@ -552,13 +582,30 @@ test('MCP App view: the cart groups lines by seller with pictures and options, a
     type: 'create_checkout', cartId: CART, expectedRevision: 1, sellerId: 'vesna' });
 });
 
+test('MCP App view: cart and product pictures share a bundled preview without host reads', async () => {
+  const view = mountView();
+  view.reply('ui/initialize', { hostCapabilities: { serverResources: {} } });
+  await tick();
+  const photo = 'dress-02-white';
+  const imageUrl = 'https://retailer.example/assets/dress-02-white.jpg';
+  const items = [{ ...products.items[0], photo, imageUrl }];
+  view.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'products', items } });
+  const picture = () => view.app.find(node => node.tag === 'img')?.src;
+  const preview = picture();
+  assert.match(String(preview), /^data:image\/webp;base64,UklGR/);
+  view.notify('ui/notifications/tool-result', { structuredContent: cartOf([{ quantity: 1, photo, imageUrl }]) });
+  await tick();
+  assert.equal(picture(), preview);
+  assert.equal(view.posted.filter(message => message.method === 'resources/read').length, 0);
+});
+
 test('MCP App view: pictures are drawn locally, and a retailer picture is used only when it is https', async () => {
   const view = mountView(); await connected(view);
   const withImage = { ...offer(OFFER(1), 'M', 'a', 219000), imageUrl: 'https://retailer.example/assets/polo.svg', productId: 'p1' };
   const plain = { ...offer(OFFER(2), 'M', 'a', 219000), imageUrl: 'http://retailer.example/assets/polo.svg', productId: 'p2', productTitle: 'Other top' };
   view.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'products', items: [withImage, plain] } });
   // One drawn picture per product; the colour dots are separate, tiny svgs.
-  assert.equal(all(view, node => node.tag === 'svg' && node.attributes.class !== 'dot').length, 2);
+  for (const card of cards(view)) assert(card.find(node => node.tag === 'svg' && node.attributes.class !== 'dot'));
   assert(all(view, node => node.tag === 'svg' && node.attributes.class === 'dot').length >= 2);
   const images = all(view, node => node.tag === 'img');
   assert.equal(images.length, 1); assert.equal(images[0]!.src, 'https://retailer.example/assets/polo.svg');
@@ -653,7 +700,7 @@ test('MCP App view: a completed order shows what was bought, the sellers and the
 test('MCP App view: picking size, seller and quantity is a notification (local only); adding is a tool_call; a view without tool access sends a prompt', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-result', { structuredContent: polo() });
-  openCard(view); chooseShop(view, 'ShowMeOut Official');
+  openCard(view); chooseShop(view, 'Mây Studio');
   const before = view.posted.length;
   button(view, 'Size L - Basic polo shirt').fire('click');
   button(view, 'One more').fire('click');
@@ -668,7 +715,7 @@ test('MCP App view: picking size, seller and quantity is a notification (local o
   // A host that cannot run tools gets the same request as a prompt.
   const plain = mountView(); plain.reply('ui/initialize', {}); await tick();
   plain.notify('ui/notifications/tool-result', { structuredContent: polo() });
-  openCard(plain); chooseShop(plain, 'ShowMeOut Official'); button(plain, 'Add to cart').fire('click'); await tick();
+  openCard(plain); chooseShop(plain, 'Mây Studio'); button(plain, 'Add to cart').fire('click'); await tick();
   plain.reply('tools/call', { content: [{ type: 'text', text: 'x' }] }, { message: 'no tools' }); await tick();
   assert(plain.posted.some(message => message.method === 'ui/message'));
 });
@@ -729,7 +776,7 @@ test('MCP App view: tapping the detail picture opens a large viewer in the same 
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-input', { arguments: { query: 'polo', shoppingSession: SESSION } });
   view.notify('ui/notifications/tool-result', { structuredContent: polo() });
-  openCard(view); chooseShop(view, 'ShowMeOut Official');
+  openCard(view); chooseShop(view, 'Mây Studio');
   const dialog = () => view.app.find(node => node.attributes.role === 'dialog');
   const hero = () => view.app.find(node => node.className === 'zoombtn')!;
   assert.equal(dialog(), undefined);

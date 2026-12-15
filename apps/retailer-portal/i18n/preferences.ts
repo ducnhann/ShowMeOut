@@ -1,3 +1,4 @@
+import {formatMoney} from '../../../packages/contracts/buyer-locale.ts';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {en} from './en.ts';
 import {vi} from './vi.ts';
@@ -22,3 +23,12 @@ export function withPreferences<T>(cookie:string|undefined,render:()=>T){
 
 export const common=()=>messages().common;
 export const sourceState=(state:string)=>Object.hasOwn(common(),state)?common()[state as keyof ReturnType<typeof common>]:state;
+
+export const vnd=(amount:number)=>formatMoney(amount,'VND',language());
+export function portalTime(value:string){
+  const instant=new Date(value);
+  if(!Number.isFinite(instant.getTime()))return value;
+  return instant.toLocaleString(language()==='vi'?'vi-VN':'en-GB',{
+    timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit',year:'numeric'
+  })+' UTC+7';
+}

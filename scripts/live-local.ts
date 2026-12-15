@@ -16,10 +16,18 @@ import { defaultMapping, MappingSchema, ScopeSchema } from '../packages/contract
 import { marketplaceRetailerItems } from '../packages/contracts/retailer-fixture.ts';
 import { retailerPortal } from '../apps/retailer-portal/server.ts';
 import { fetchUcpProfile } from '../packages/contracts/ucp/remote.ts';
-import { demoCatalogAvailable, enableDemoWebAgent, isSeededDemo, probeDemoCatalog } from './demo-readiness.ts';
+import { demoCatalogAvailable, enableDemoChannels, seededDemoChannels, probeDemoCatalog } from './demo-readiness.ts';
 import { startShopDatabases,seedShopSources } from './shop-databases.ts';
+import {shopSources} from './shop-demo-sources.ts';
+import {shopConsole} from './shop-demo-actions.ts';
+import {platformProfile} from '../apps/demo-client/ucp.ts';
+import {bootstrapShops} from './shop-demo-bootstrap.ts';
+import {writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {createHmac} from 'node:crypto';
+import {csvFor} from '../packages/contracts/shop-demo-data.ts';
 
-export async function runLive(signal?: AbortSignal) {
+export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=false) {
   const { PUBLIC_ORIGIN, AUTH_ISSUER, AUTH_AUDIENCE, AUTH_CLIENT_IDS } = process.env;
   if (!PUBLIC_ORIGIN || !AUTH_ISSUER || !AUTH_AUDIENCE || !AUTH_CLIENT_IDS) throw new Error('PUBLIC_ORIGIN and managed Auth0 settings are required');
   if (new URL(PUBLIC_ORIGIN).protocol !== 'https:' || AUTH_AUDIENCE !== `${new URL(PUBLIC_ORIGIN).origin}/mcp`) throw new Error('AUTH_AUDIENCE must be the public HTTPS origin plus /mcp');
@@ -59,7 +67,8 @@ export async function runLive(signal?: AbortSignal) {
   const platformProfileUrl = process.env.UCP_PLATFORM_PROFILE_URL?.trim();
   const ucp = platformProfileUrl ? {
     platformProfileUrl,
-    platformProfile: await fetchUcpProfile(platformProfileUrl).catch(error => {
+    // When the launcher owns the client, its local handler serves this exact profile.
+    platformProfile: localShops ? platformProfile(ucpCommerceEnabled) : await fetchUcpProfile(platformProfileUrl).catch(error => {
       if (signal) console.error('[agent] Check the public UCP profile and the tunnel to port 3200. Use pnpm dev:full to start tunnels.');
       throw error;
     }) } : undefined;
@@ -73,7 +82,8 @@ export async function runLive(signal?: AbortSignal) {
   // LIVE_EMPTY_CATALOG=1 starts a retailer that has no catalog yet: no mapping is approved and nothing is imported until the operator
   // does it in the portal (source preview, mapping, import, channels). The retailer's own source still holds its products.
   const emptyCatalog = process.env.LIVE_EMPTY_CATALOG === '1';
-  const seededDemo = !!signal && isSeededDemo(process.env);
+  const demoChannels = seededDemoChannels(process.env, !!signal);
+  const seededDemo = !!signal && demoChannels.web_agent;
   const businessProfileUrl = process.env.BUSINESS_PROFILE_URL?.trim();
   if (seededDemo && businessProfileUrl !== new URL('/.well-known/ucp', PUBLIC_ORIGIN).href)
     throw new Error('BUSINESS_PROFILE_URL must point to PUBLIC_ORIGIN/.well-known/ucp for the demo');
@@ -92,9 +102,12 @@ export async function runLive(signal?: AbortSignal) {
     const retailerToken = 'retailerToken' in pg && typeof pg.retailerToken === 'string' ? pg.retailerToken : randomUUID();
     // The registered demo shops' own databases (LIVE_SHOPS=0 turns them off): each shop that signs up with one of these codes imports
     // its catalog from its own database, and checkout prices its lines from there.
-    const shops = process.env.LIVE_SHOPS === '0' ? undefined : await startShopDatabases(pg.adminUrl);
+    const adapterToken=createHmac('sha256',retailerToken).update('dailymart').digest('hex');
+    const manual=shopMode?await shopSources(pg.adminUrl,hostedOrigin!,adapterToken):undefined;
+    const shops = manual??(process.env.LIVE_SHOPS === '0' ? undefined : await startShopDatabases(pg.adminUrl));
     const registry=registryResolver(pool,scope,sourceKeys,shops?.sources);
-    const retailer = retailerServer(retailerDb, retailerToken, { hostedOrigin: anyCommerce ? hostedOrigin : undefined, shops: shops?.catalogs });
+    const retailer = retailerServer(retailerDb, retailerToken, { hostedOrigin: anyCommerce ? hostedOrigin : undefined, shops: shops?.catalogs,demoSources:manual });
+    let terminal:ReturnType<typeof shopConsole>|undefined;
     let api: ReturnType<typeof apiServer> | undefined; let portal: Awaited<ReturnType<typeof retailerPortal>> | undefined; let refresh: NodeJS.Timeout | undefined; let importPoll: NodeJS.Timeout | undefined; let refreshing = false;
     try {
       signal?.throwIfAborted();
@@ -114,6 +127,26 @@ export async function runLive(signal?: AbortSignal) {
       if (anyCommerce && process.env.DEMO_BUYER_SUBJECT && process.env.DEMO_BUYER_SECRET) await seedBuyer(retailerDb, process.env.DEMO_BUYER_SUBJECT!, process.env.DEMO_BUYER_SECRET!);
       signal?.throwIfAborted();
       const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: anyCommerce ? 3101 : 0 });
+      if(manual&&shopMode){
+        await writeFile(join(dataRoot,'adapter-token.txt'),adapterToken,{mode:0o600});
+        await writeFile(join(dataRoot,'saigon-street.csv'),csvFor((await manual.catalogs['saigon-street']!.items())!));
+        console.log('CSV and private adapter-token.txt:',dataRoot,'\nAdapter:',hostedOrigin,'\nFeed:',hostedOrigin+'/demo-feed.json');
+        const demoOrigin=new URL(hostedOrigin!).origin;
+        // Only the two bundled fixtures can be read in-process. Never redirect an arbitrary shop URL to loopback.
+        const sourceRead=localShops?async(url:URL,key:string)=>{
+          if(url.origin!==demoOrigin||url.pathname!=='/catalog/snapshot'||key!==adapterToken)throw Error('Unexpected fixture');
+          const res=await manual.adapter.inject({url:url.pathname+url.search,headers:{authorization:'Bearer '+key}});
+          if(res.statusCode!==200)throw Error('Adapter unavailable');
+          return res.json();
+        }:undefined;
+        const feedRead=localShops?async(url:URL)=>{
+          if(url.href!==demoOrigin+'/demo-feed.json')throw Error('Unexpected feed');
+          return {modified:true as const,body:Buffer.from(JSON.stringify(await manual.feed()))};
+        }:undefined;
+        await bootstrapShops(pool,{scope,sourceKeys,mcpEnabled:commerceEnabled,storePolicies:retailerStorePolicies(retailerOrigin,retailerToken,true),sourceRead,feedRead},
+          manual,shopMode,demoOrigin,adapterToken,()=>runSourceJob(pool,scope,{registry,read:sourceRead,readFeed:feedRead}));
+        if(localShops)console.log('Local fixtures ready. Portal login, shop connections and Web Agent require the configured HTTPS tunnels. Add --tunnels to start ngrok.');
+      }
       const source=catalogSource({CATALOG_SOURCE_ORIGIN:process.env.CATALOG_SOURCE_ORIGIN,CATALOG_SOURCE_TOKEN:process.env.CATALOG_SOURCE_TOKEN,RETAILER_ORIGIN:retailerOrigin,RETAILER_TOKEN:retailerToken})!;
       const runJob = (jobId?:string) => runSourceJob(pool,scope,{jobId,shared:source,fixtures:shops?.sources,allowLocal:true,registry});
       // A saved database keeps the mapping the operator approved in the portal; the bootstrap mapping is only for an empty scope.
@@ -123,13 +156,15 @@ export async function runLive(signal?: AbortSignal) {
       if (mapping) {
         // Older shop jobs may have been superseded by the new demo endpoints.
         const imported = await runJob(await enqueueImport(pool, scope, mapping));
-        if (seededDemo) {
+        if (demoChannels.web_agent || demoChannels.claude) {
           if (!imported?.accepted) throw new Error('Demo catalog import did not activate any variants');
-          signal.throwIfAborted();
-          await enableDemoWebAgent(pool, scope);
+          signal?.throwIfAborted();
+          await enableDemoChannels(pool, scope, demoChannels);
           console.log(`[catalog] Imported ${imported.accepted} variants · ${imported.quarantined} quarantined`);
         }
       }
+      if (demoChannels.claude || (shopMode === 'ready' && commerceEnabled))
+        console.log(`[catalog] Claude channel enabled · connector ${new URL('/mcp', PUBLIC_ORIGIN).href}`);
       // An empty-catalog stack follows the operator: the refresh uses the newest approved mapping (none yet: nothing to refresh).
       const latestMapping = async () => emptyCatalog
         ? await scoped(pool, scope, async db => (await db.query('SELECT id FROM mappings WHERE seller_id IS NULL ORDER BY approved_at DESC LIMIT 1')).rows[0]?.id as string | undefined)
@@ -151,12 +186,14 @@ export async function runLive(signal?: AbortSignal) {
       if (PORTAL_ORIGIN && PORTAL_CLIENT_ID && PORTAL_CLIENT_SECRET && !process.argv.includes('--no-portal')) {
         try {
           portal = await retailerPortal({ origin: PORTAL_ORIGIN, middlewareOrigin: PUBLIC_ORIGIN,
+            journalPath:manual?join(dataRoot,'portal.sqlite'):undefined,
             login: { issuer: AUTH_ISSUER, audience: AUTH_AUDIENCE, clientId: PORTAL_CLIENT_ID, clientSecret: PORTAL_CLIENT_SECRET } });
           await portal.listen({ host: '127.0.0.1', port: 3201 });
           console.log(`Retailer portal is ready: open ${PORTAL_ORIGIN} (its HTTPS tunnel must point at 127.0.0.1:3201 and keep the Host header).`);
         } catch (error) {
           await portal?.close().catch(() => {}); portal = undefined;
           if (signal) throw error;
+          if(manual)throw error;
           console.warn(`Retailer portal not started (${error instanceof Error ? error.message : 'unknown'}); run pnpm dev:retailer-portal separately or pass --no-portal.`);
         }
       } else console.log('Retailer portal not started: set PORTAL_ORIGIN, PORTAL_CLIENT_ID and PORTAL_CLIENT_SECRET (or run pnpm dev:retailer-portal).');
@@ -201,6 +238,7 @@ export async function runLive(signal?: AbortSignal) {
         console.log('[stack] PostgreSQL · Retailer ' + retailerOrigin + ' · API :3100 · Worker' + (portal ? ' · Portal :3201' : ''));
       }
       console.log('ShowMeOut is ready on http://127.0.0.1:3100 for the configured HTTPS tunnel. Press Ctrl+C to stop.');
+      if(manual)terminal=shopConsole(manual,dataRoot,PUBLIC_ORIGIN,hostedOrigin!);
       await new Promise<void>(resolve => {
         if (signal) {
           signal.addEventListener('abort', () => resolve(), { once: true });
@@ -210,6 +248,7 @@ export async function runLive(signal?: AbortSignal) {
       });
     } finally {
       if (refresh) clearInterval(refresh); if (importPoll) clearInterval(importPoll);
+      terminal?.close();
       await portal?.close(); await api?.close(); await retailer.close(); await shops?.close();
     }
   } finally {

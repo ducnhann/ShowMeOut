@@ -1,3 +1,4 @@
+import { shopData } from '../packages/contracts/shop-demo-data.ts';
 import {approveFixtureMapping as approveMapping} from './fixtures/channels.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -58,7 +59,7 @@ test('every shipped product photo has a file and a credit, and only those produc
     assert.match(name, photoKeyPattern);
   }
   // The feed names a photo only where one exists, and the demo catalog has one for every product colour.
-  const items = [...marketplaceRetailerItems('https://shop.example/'), ...demoShops.flatMap(shop => shop.items(1))];
+  const items = [...marketplaceRetailerItems('https://shop.example/'), ...[...demoShops, ...shopData("https://shop.example")].flatMap(shop => shop.items(1))];
   const photographed = new Set(items.filter(item => item.anh.endsWith('.jpg')).map(item => photoNameOf(item.anh)!));
   assert.deepEqual([...photographed].sort(), names);
   assert.equal(photoNameOf('https://shop.example/assets/shirt-01-blue.svg'), undefined, 'an illustration is not named as a photo');
@@ -79,7 +80,7 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     // One product, all of its offers: 2 sizes x 3 sellers, with seller, delivery and options on every row.
     const shirt = await searchCatalog(pool, scope, 'blue tee', 1);
     assert.equal(shirt.length, 6); assert(shirt.every(row => row.productId === shirt[0]!.productId && row.productTitle === 'Blue tee'));
-    assert.deepEqual(new Set(shirt.map(row => row.seller?.name)), new Set(['ShowMeOut Official', 'Street Style Shop', 'Fashion Depot 24h']));
+    assert.deepEqual(new Set(shirt.map(row => row.seller?.name)), new Set(['Mây Studio', 'Street Style Shop', 'Fashion Depot 24h']));
     assert.deepEqual(new Set(shirt.map(row => row.options?.size)), new Set(['M', 'L']));
     const fast = shirt.find(row => row.seller?.id === 'depot-24h' && row.options?.size === 'M')!;
     assert.deepEqual(fast.delivery, { feeMinor: 0, minDays: 1, maxDays: 2 }); assert.equal(fast.priceMinor, 165000);

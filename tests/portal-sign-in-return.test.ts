@@ -13,7 +13,7 @@ test('a sign-in comes back only to a path on this portal', () => {
 });
 
 type Remote = (pathname: string, token: string, method: string, body?: unknown) => { status: number; body: unknown } | undefined;
-const portal = async (remote: Remote, created?: number) => {
+const portal = async (remote: Remote | ((...args:Parameters<Remote>)=>Promise<ReturnType<Remote>>), created?: number) => {
   const journalPath = path.resolve('.cache/r2', randomUUID() + '.sqlite');
   const app = await retailerPortal({ origin: 'https://operator.example', middlewareOrigin: 'https://api.example', journalPath,
     login: { issuer: 'https://identity.example/', clientId: 'portal', clientSecret: 'secret-client', audience: 'api' },
@@ -23,7 +23,8 @@ const portal = async (remote: Remote, created?: number) => {
         .run(createHash('sha256').update(raw).digest('hex'), 'operator', 'tok', 'csrf-fixture', Date.now() + 60000, 'op', created ?? 0);
       return reply.header('set-cookie', `__Host-smo_operator=${raw}; Path=/; Secure; HttpOnly; SameSite=Lax`).redirect('/catalog');
     }); },
-    remote: async (endpoint, token, method, body) => remote(endpoint.pathname, token, method, body) ?? (
+    remote: async (endpoint, token, method, body) => await remote(endpoint.pathname, token, method, body) ?? (
+      endpoint.pathname === '/admin/access' ? {status:200,body:{subject:'operator',access:{subject:'operator',email:null,role:'operator',state:'approved',requestedAt:'2026-10-01T10:00:00.000Z',decidedAt:null}}} :
       endpoint.pathname === '/admin/source' ? { status: 200, body: { state: 'connected', fields: ['secret_catalog_column'] } } :
       endpoint.pathname === '/admin/imports' ? { status: 200, body: { catalog: null, imports: [], jobs: [], quarantine: [] } } :
       endpoint.pathname === '/admin/mappings' ? { status: 200, body: { mappings: [] } } : { status: 403, body: { error: 'insufficient_scope' } }) });
@@ -117,7 +118,7 @@ test('the real sign-in keeps a safe place to come back to, and drops any other',
 
 test('the registration form sends every shop detail, and a form that is not valid comes back to it with the reason', async () => {
   const sent: unknown[] = [];
-  const { app, signIn, post } = await portal((pathname, _token, method, body) => pathname === '/admin/access/request' && method === 'POST'
+  const { app, signIn, post } = await portal((pathname, _token, method, body) => pathname === '/admin/access' ? {status:200,body:{subject:'operator',access:null}} : pathname === '/admin/access/request' && method === 'POST'
     ? (sent.push(body), { status: 200, body: { access: null } }) : undefined);
   try {
     const cookie = await signIn();
@@ -213,4 +214,112 @@ test('Portal preferences are isolated, allowlisted, script-free and protected on
   assert.doesNotMatch(catalog,/name="theme" value="light"/);
   assert.match(catalog,/Catalog connection/);
   assert.match(catalog,/secret_catalog_column/);
+});
+test('policy reads are isolated and authorised drafts keep FAQ positions', async t => {
+  const calls:string[]=[];
+  let status=409;
+  const {app,signIn,post}=await portal((path,_,method)=>{
+    calls.push(path);
+    if(path==='/admin/access')return {status:200,body:{subject:'op',access:{subject:'op',role:'operator',state:'approved',requestedAt:'2026-11-01T00:00:00Z',decidedAt:'2026-11-01T00:00:00Z',email:null}}};
+    if(path==='/admin/store-policies'&&method==='GET')return {status:200,body:{state:'connected',policies:{revision:2,shipping:'',returns:'',contact:'',faq:[]}}};
+    return {status:path==='/admin/store-policies'?status:502,body:{error:'store_policies_conflict'}};
+  });
+  t.after(()=>app.close());
+  const cookie=await signIn();
+  assert.equal((await app.inject({url:'/policies',headers:{host:'operator.example',cookie}})).statusCode,200);
+  assert.deepEqual(calls,['/admin/access','/admin/store-policies']);
+  const send=(fields={})=>post('store-policies',cookie,{shipping:'Private <text>\nline',expectedRevision:'2',question4:'Where?',...fields});
+  const half=await send();
+  assert.equal(half.statusCode,400);
+  assert.match(half.body,/name="question4"[^>]*value="Where\?"/);
+  assert.match(half.body,/href="#policy-answer4"/);
+  assert.match(half.body,/name="answer4" aria-invalid="true"/);
+  const visible=half.body.split('<details><summary>Thêm câu hỏi')[0]!;
+  assert.equal((visible.match(/class="faq"/g)??[]).length,2);
+  assert.equal((half.body.match(/class="faq"/g)??[]).length,10);
+  assert.equal(calls.length,3);
+  for(status of [409,502,403]){
+    const res=await send({answer4:'Here'});
+    assert.equal(res.statusCode,status);
+    if(status===403)assert.doesNotMatch(res.body,/Private/);
+    else {assert.match(res.body,/Private &lt;text&gt;\nline/);assert.match(res.body,/name="expectedRevision" value="2"/);}
+  }
+  assert.doesNotMatch((await send({csrf:'bad'})).body,/Private/);
+});
+test('platform decisions allow 300 characters, review a lock before writing and recover in the platform',async t=>{
+  let writes=0;
+  const {app,signIn,post}=await portal((path,_,method)=>{
+    if(path==='/admin/access')return {status:200,body:{subject:'boss',access:{subject:'boss',role:'super_admin',state:'approved',requestedAt:'2026-11-01T00:00:00Z',decidedAt:null,email:null}}};
+    if(method==='GET')return {status:200,body:{sellers:[{id:'abc',name:'Shop <A>',state:'active',products:1,offers:1,reason:null,changedAt:null}]}};
+    writes++;
+    return {status:502,body:{error:'middleware_request_failed'}};
+  });
+  t.after(()=>app.close());
+  const cookie=await signIn();
+  const lock={sellerId:'abc',state:'locked',reason:'<why>'};
+  const review=await post('seller-state',cookie,lock);
+  assert.match(review.body,/Shop &lt;A&gt;/);
+  assert.match(review.body,/&lt;why&gt;/);
+  assert.equal(writes,0);
+  const outcome=await post('seller-state',cookie,{...lock,confirm:'locked'});
+  assert.match(outcome.body,/href="\/platform#retailers"/);
+  assert.match(outcome.body,/action="\/logout"/);
+  assert.doesNotMatch(outcome.body,/href="\/catalog"/);
+  for(const n of [200,201,300,301]){
+    const reason='a'.repeat(n);
+    assert.equal((await post('seller-state',cookie,{sellerId:'abc',state:'suspended',reason})).statusCode,n>300?400:502);
+    assert.equal((await post('product-state',cookie,{productId:'abc',state:'hidden',reason})).statusCode,n>300?400:502);
+  }
+  assert.equal(writes,7);
+});
+
+test('a second policy submission cannot race a pending save and success is confirmed once',async t=>{
+  let writes=0;
+  let notify!:()=>void, resume!:()=>void;
+  const started=new Promise<void>(resolve=>{notify=resolve});
+  const release=new Promise<void>(resolve=>{resume=resolve});
+  const {app,signIn,post}=await portal(async(path,_,method)=>{
+    if(path!=='/admin/store-policies')return undefined;
+    if(method==='PUT'){writes++;notify();await release;}
+    return {status:200,body:{state:'connected',policies:{revision:3,shipping:'Ship',returns:'Return',contact:'',faq:[]}}};
+  });
+  t.after(()=>app.close());
+  const cookie=await signIn();
+  const submit=()=>post('store-policies',cookie,{expectedRevision:'2',shipping:'Ship',returns:'Return'});
+  const save=submit().then(response=>response.statusCode);
+  await started;
+  try{
+    const duplicate=await submit();
+    assert.equal(duplicate.statusCode,409);
+    assert.match(duplicate.body,/Đang xử lý yêu cầu trước/);
+  }finally{resume()}
+  assert.equal(await save,302);
+  assert.equal(writes,1);
+  const read=async()=>(await app.inject({url:'/policies',headers:{host:'operator.example',cookie}})).body;
+  assert.match(await read(),/Đã lưu bản 3/);
+  assert.doesNotMatch(await read(),/Đã lưu bản 3/);
+});
+
+test('portal never treats an unreadable import history as empty or a denied read as optional',async t=>{
+  let status=502;
+  const calls:string[]=[];
+  const {app,signIn}=await portal(path=>{
+    calls.push(path);
+    if(path==='/admin/access')return undefined;
+    return {status,body:{error:'read_failed'}};
+  });
+  t.after(()=>app.close());
+  const headers={host:'operator.example',cookie:await signIn()};
+  const history=await app.inject({url:'/imports',headers});
+  assert.equal(history.statusCode,200);
+  assert.match(history.body,/Chưa tải được lịch sử nhập/);
+  assert.doesNotMatch(history.body,/Chưa có lần nhập/);
+  assert.deepEqual(calls,['/admin/access','/admin/imports']);
+  const policies=await app.inject({url:'/policies',headers});
+  assert.equal(policies.statusCode,502);
+  assert.doesNotMatch(policies.body,/action="\/actions\/store-policies"/);
+  status=403;
+  assert.equal((await app.inject({url:'/imports',headers})).statusCode,403);
+  status=401;
+  assert.equal((await app.inject({url:'/imports',headers})).headers.location,'/login?next=%2Fimports');
 });

@@ -17,6 +17,7 @@ const escapeXml = (value: string) => value.replace(/[&<>"']/g, char => `&#${char
 
 // The categories the retailer feed uses, in the order a picker should offer them. One list for every surface that filters by them.
 export const shopCategoryNames = ['tops', 'bottoms', 'dresses', 'socks', 'shoes', 'accessories'] as const;
+export const categoryVi:Record<string,string>={tops:'Áo',bottoms:'Quần',dresses:'Váy và đầm',socks:'Tất',shoes:'Giày',accessories:'Phụ kiện'};
 export const shopCategoryLabels: Record<(typeof shopCategoryNames)[number], string> =
   { tops: 'Tops', bottoms: 'Bottoms', dresses: 'Dresses & skirts', socks: 'Socks', shoes: 'Shoes', accessories: 'Accessories' };
 

@@ -1,4 +1,4 @@
-import {common,ui} from './i18n/preferences.ts';
+import {portalTime,common,ui} from './i18n/preferences.ts';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {OperationsSummarySchema,type OperationsSummary} from '../../packages/contracts/operations.ts';
@@ -32,8 +32,8 @@ export async function loadOperations(get:(route:string)=>Promise<unknown>):Promi
   return {health,ready,controls,shopping,capabilities,summary,checkedAt:new Date().toISOString()};
 }
 
+const localTime=(value:string)=>escape(portalTime(value));
 const words=(value:string)=>escape(value.replaceAll('_',' '));
-const utc=(value:string)=>escape(value.slice(0,16).replace('T',' ')+' UTC');
 const unavailable=(fact:{ok:false;error:string})=>`<p role="status">${ui().unavailable} <span class="mono">${escape(fact.error)}</span></p>`;
 const badge=(ok:boolean,text:string)=>`<span class="badge ${ok?'ok':''}">${escape(text)}</span>`;
 const count=(value:number)=>new Intl.NumberFormat('en-US').format(value);
@@ -44,10 +44,10 @@ export function operationsView(data?:OperationsData,page:{eyebrow:string;title:s
   const {health,ready,controls,shopping,capabilities,summary}=data;
   const api=`<section class="card" id="api-health"><div class="split"><h2>${ui().middlewareAPI}</h2>${badge(health.ok&&ready.ok,health.ok&&ready.ok?ui().healthyAndReady:!health.ok?ui().unreachable:ui().notReady)}</div><div class="metric-grid">`
     +`<div><p class="muted">${ui().health}</p>${health.ok?`<p class="metric">${ui().ok}</p><p>${ui().release} <span class="mono">${escape(health.value.release)}</span></p><p class="muted">${ui().claudeMCPCommerce} ${words(health.value.commerce)} ${ui().ucpCommerce} ${words(health.value.ucpCommerce)} ${ui().mcpAuth} ${words(health.value.mcpAuth)}</p>`:unavailable(health)}</div>`
-    +`<div><p class="muted">${ui().readinessDatabaseReachable}</p>${ready.ok?`<p class="metric">${ui().ready}</p>`:unavailable(ready)}</div></div><p class="muted">${ui().checked} ${utc(data.checkedAt)} ${ui().whenThisPageLoaded}</p></section>`;
+    +`<div><p class="muted">${ui().readinessDatabaseReachable}</p>${ready.ok?`<p class="metric">${ui().ready}</p>`:unavailable(ready)}</div></div><p class="muted">${ui().checked} ${localTime(data.checkedAt)} ${ui().whenThisPageLoaded}</p></section>`;
   const switches=`<section class="card" id="commerce-controls"><h2>${ui().commerceControls}</h2><p>${ui().whenWritesAreOffForA}</p>`
-    +(controls.ok?`<div class="table-scroll"><table><caption>${ui().currentStatePerCapability}</caption><thead><tr><th>${ui().capability}</th><th>${ui().writes}</th><th>${ui().lastChanged}</th><th>${ui().changedBy}</th></tr></thead><tbody>${controls.value.map(row=>`<tr><td>${escape(row.capability)}</td><td>${badge(row.writesEnabled,row.writesEnabled?ui().enabled:ui().disabled)}</td><td>${row.changedAt&&row.actor?utc(row.changedAt):ui().neverChangedDefault}</td><td class="mono">${row.actor?escape(row.actor):'—'}</td></tr>`).join('')}</tbody></table></div>`:unavailable(controls))
-    +(summary.ok?summary.value.commerceControlEvents.length?`<div class="table-scroll"><table><caption>${ui().recentSwitchChangesNewestFirst}</caption><thead><tr><th>${ui().changedAt}</th><th>${ui().capability}</th><th>${ui().writes}</th><th>${ui().changedBy}</th></tr></thead><tbody>${summary.value.commerceControlEvents.map(row=>`<tr><td>${utc(row.changedAt)}</td><td>${escape(row.capability)}</td><td>${row.writesEnabled?ui().enabled:ui().disabled}</td><td class="mono">${escape(row.actor)}</td></tr>`).join('')}</tbody></table></div>`:`<p>${ui().noCommerceControlChangesHaveBeen}</p>`:`<p role="status">${ui().changeHistoryCouldNotBeLoaded}</p>`)
+    +(controls.ok?`<div class="table-scroll"><table><caption>${ui().currentStatePerCapability}</caption><thead><tr><th>${ui().capability}</th><th>${ui().writes}</th><th>${ui().lastChanged}</th><th>${ui().changedBy}</th></tr></thead><tbody>${controls.value.map(row=>`<tr><td>${escape(row.capability)}</td><td>${badge(row.writesEnabled,row.writesEnabled?ui().enabled:ui().disabled)}</td><td>${row.changedAt&&row.actor?localTime(row.changedAt):ui().neverChangedDefault}</td><td class="mono">${row.actor?escape(row.actor):'—'}</td></tr>`).join('')}</tbody></table></div>`:unavailable(controls))
+    +(summary.ok?summary.value.commerceControlEvents.length?`<div class="table-scroll"><table><caption>${ui().recentSwitchChangesNewestFirst}</caption><thead><tr><th>${ui().changedAt}</th><th>${ui().capability}</th><th>${ui().writes}</th><th>${ui().changedBy}</th></tr></thead><tbody>${summary.value.commerceControlEvents.map(row=>`<tr><td>${localTime(row.changedAt)}</td><td>${escape(row.capability)}</td><td>${row.writesEnabled?ui().enabled:ui().disabled}</td><td class="mono">${escape(row.actor)}</td></tr>`).join('')}</tbody></table></div>`:`<p>${ui().noCommerceControlChangesHaveBeen}</p>`:`<p role="status">${ui().changeHistoryCouldNotBeLoaded}</p>`)
     +`<p class="muted">${ui().changedByShowsTheFirst8}</p></section>`;
   const s=shopping.ok?shopping.value:undefined;
   const guest=`<section class="card" id="shopping-status"><h2>${ui().guestShopping}</h2>${s?`<div class="metric-grid"><div><p class="muted">${ui().activeGuestSessions}</p><p class="metric">${count(s.sessions.active)}</p><p class="muted">${count(s.sessions.retained)} ${ui().retainedOf} ${count(s.limits.retainedSessions)} ${common().allowed}</p></div><div><p class="muted">${ui().admissionBucketsThisMinute}</p><p class="metric">${count(s.admission.buckets)}</p><p class="muted">${common().of} ${count(s.limits.admissionBuckets)} ${ui().busiestBucket} ${count(s.admission.busiest_bucket)} ${common().requestMany}</p></div></div>`

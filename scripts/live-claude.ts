@@ -109,9 +109,10 @@ const env: NodeJS.ProcessEnv = { ...process.env,
   PUBLIC_ORIGIN: api, AUTH_AUDIENCE: `${api}/mcp`,
   AUTH_ISSUER: process.env.AUTH_ISSUER || 'https://operator-not-configured.invalid/',
   AUTH_CLIENT_IDS: process.env.AUTH_CLIENT_IDS || 'operator-not-configured',
+  AUTH_OPERATOR_SUBJECTS: process.env.AUTH_OPERATOR_SUBJECTS || randomUUID(),
   RETAILER_HOSTED_ORIGIN: retailer, MCP_COMMERCE_DEMO: 'enabled', UCP_COMMERCE_DEMO: 'disabled', UCP_PLATFORM_PROFILE_URL: '',
   TENANT_ID: process.env.TENANT_ID || randomUUID(), APP_ENVIRONMENT: process.env.APP_ENVIRONMENT || 'demo' };
-const stack = spawn(process.execPath, ['--import', 'tsx', 'scripts/live-local.ts'], { env, stdio: ['inherit', 'pipe', 'inherit'] });
+const stack = spawn(process.execPath, ['--import', 'tsx', 'scripts/live-local.ts', '--fresh'], { env, stdio: ['inherit', 'pipe', 'inherit'] });
 let reported = false;
 stack.stdout?.on('data', (chunk: Buffer) => {
   process.stdout.write(chunk);

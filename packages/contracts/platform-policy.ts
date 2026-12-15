@@ -29,3 +29,27 @@ export const platformPolicy: PlatformPolicySection[] = [
     'About a product, a delivery or a refund: contact the shop, whose details are on its checkout page.',
     'About ShowMeOut itself: support@showmeout.example.'] },
 ];
+
+export const platformPolicyVi: PlatformPolicySection[] = [
+  { title: 'Vai trò của ShowMeOut', lines: [
+    'ShowMeOut giúp bạn tìm sản phẩm trong danh mục của các shop tham gia, lưu giỏ và chuyển bạn đến shop để xác nhận đơn.',
+    'Shop là bên bán. Hợp đồng mua bán được lập giữa bạn và shop.'] },
+  { title: 'Đơn hàng và thanh toán', lines: [
+    'Thêm vào giỏ chưa giữ hàng. Đơn chỉ được đặt sau khi bạn xác nhận trên trang của shop.',
+    'Đây là bản mô phỏng. Không thu tiền và không giao hàng thật.'] },
+  { title: 'Giá và tồn kho', lines: [
+    'Shop cập nhật giá và tồn kho theo từng đợt và kiểm tra lại trước khi nhận đơn. Giá trên trang của shop là giá cuối cùng.',
+    'ShowMeOut ẩn giá khi dữ liệu đã quá 15 phút.'] },
+  { title: 'Giao hàng và đổi trả', lines: [
+    'Mỗi shop quy định phí, thời gian giao và thời hạn đổi trả. Xem chính sách trên trang shop trước khi xác nhận.',
+    'Gửi yêu cầu đổi trả trực tiếp cho shop đã bán hàng. ShowMeOut không chuyển tiếp yêu cầu.'] },
+  { title: 'Dữ liệu của bạn', lines: [
+    'Khách có thể mua mà không cần tài khoản. Trò chuyện và giỏ hàng được xóa khi phiên khách kết thúc.',
+    'Bạn nhập thông tin người nhận trực tiếp trên trang của shop. Trợ lý không yêu cầu số thẻ, mật khẩu hay mã xác thực.'] },
+  { title: 'Trợ lý mua sắm', lines: [
+    'Trợ lý dựa vào danh mục và có thể trả lời sai về những chi tiết chưa được công bố. Câu trả lời chỉ để tham khảo.',
+    'Bạn tự thao tác để thay đổi giỏ và xác nhận từng đơn.'] },
+  { title: 'Khiếu nại', lines: [
+    'Về sản phẩm, giao hàng hoặc hoàn tiền, hãy liên hệ shop theo thông tin trên trang xác nhận.',
+    'Về ShowMeOut, liên hệ support@showmeout.example.'] },
+];

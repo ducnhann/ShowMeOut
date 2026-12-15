@@ -1,5 +1,30 @@
 # Kịch bản demo ShowMeOut
 
+## Onboarding bốn retailer trong cùng một phiên
+
+Dùng [hướng dẫn chuẩn bị bốn shop](DEMO_SHOPS.md) và chạy `pnpm demo:shops:onboard -- all`. Nếu cần mở bốn tên miền ngrok trong cùng terminal, dùng `pnpm demo:shops:onboard -- all --tunnels`. Chọn đúng mã trong bảng, kể cả khi Portal đề xuất mã khác. Giữ nguyên phiên từ đầu tới cuối.
+
+| Lượt | Chủ shop | Thao tác trên Portal | Thử thay đổi ở terminal đang chạy | Người mua kiểm tra |
+|---|---|---|---|---|
+| 1 | Saigon Street Style · `saigon-street` | Gõ `csv`, tải saigon-street.csv và khai thời điểm xuất | Gõ `csv-price` rồi nhập saigon-price.csv ở chế độ cập nhật một phần | Áo thun oversize Coast size M tăng 10.000đ, size L giữ giá. STREET10 |
+| 2 | TechZone · `techzone` | Tạo khóa Push API, lưu kín vào push-key.txt, gõ `push` rồi duyệt cột | Gõ `push-price` | Tai nghe Bluetooth Coast tăng 10.000đ. TECH10 |
+| 3 | DailyMart · `dailymart` | Nhập địa chỉ Adapter và token, chọn cột revision, xác nhận nhãn con_hang và tam_het | Gõ `stock` rồi chờ đồng bộ. Gõ lại để mở bán | Bình giữ nhiệt Coast đổi trạng thái. Có thể mua mẫu Sky trong lúc chờ. DAILY10 |
+| 4 | Beauty House · `beauty-house` | Nhập URL feed JSON, chọn thay toàn bộ, lịch ngắn nhất phù hợp, lưu và đọc thử | Gõ `feed` rồi kiểm tra lần đọc tiếp theo trong Lịch sử nhập | Kem chống nắng Coast tăng 10.000đ. BEAUTY10 |
+
+Mỗi lượt đều đi qua các bước sau.
+
+1. Chủ shop đăng nhập Auth0, chọn đăng ký shop, nhập tên và mã trong bảng, điền liên hệ, đồng ý điều khoản rồi gửi. Website mẫu là `https://<mã-shop>.example`.
+2. Superadmin duyệt hồ sơ mới. Trở lại tài khoản chủ shop, chọn **Kết nối sản phẩm** và thao tác ở cột thứ ba. Xem trước dữ liệu và xác nhận nhập.
+3. Superadmin duyệt sản phẩm của đúng shop. Chủ shop lưu chính sách giao hàng và đổi trả, kiểm tra điều kiện rồi bật hiển thị với AI.
+4. Người mua tìm món đặc trưng. Thử cập nhật, chờ worker báo thành công và tìm lại trong lượt chat mới. Chọn đúng shop, áp voucher và xác nhận đơn mô phỏng trên trang retailer.
+5. Quay lại Web Agent để hệ thống đọc trạng thái đã đặt. Mở Đơn hàng trên Portal, kiểm tra đúng shop và số tiền. Chuyển hồ sơ trình duyệt sang chủ shop tiếp theo.
+
+**Kết thúc** Tìm “Bình giữ nhiệt Coast” để so sánh hai kết quả riêng của Saigon Street Style và DailyMart. Chọn một món mỗi shop, áp bốn mã, checkout riêng một shop rồi thanh toán các shop còn lại. Các đơn đều chưa thu tiền.
+
+Nếu giá CSV hoặc Push đã quá 15 phút, gõ `csv` và nhập lại file vừa xuất hoặc gõ `push` để gửi bản mới. Chỉ xác nhận xuất lại khi đã thực sự tạo file mới. Feed và adapter có lịch riêng, có thể phải chờ thêm trước khi giá mới xuất hiện.
+
+Các phần dưới đây mô tả stack cũ và các môi trường khác. Giới hạn checkout ở mục B–F của stack cũ không áp dụng cho bốn mã shop trên.
+
 ## Demo nhanh trong một phiên
 
 1. Với cấu hình [demo local](../README.md#one-terminal-development), chạy `pnpm dev:full` một lần. Nếu bốn tunnel đã chạy riêng thì dùng `pnpm dev`. Giữ nguồn mẫu mặc định, `APP_ENVIRONMENT=demo` và `UCP_COMMERCE_DEMO=enabled`. Cấu hình `GEMINI_API_KEY` và `GEMINI_MODEL` cho chat.

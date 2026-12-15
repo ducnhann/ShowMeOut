@@ -31,8 +31,9 @@ type FactLine = { quantity: number; unitPrice: number; category?: string; seller
 // seller's lines were their own bill: checking out one seller of a multi-seller cart then never changes what another seller's
 // lines cost, and the parts of a split cart always add up to the cart they came from. Promotions of the same kind are listed once.
 const discounts = (codes: string[], lines: FactLine[]) => {
-  const results = [...new Set(codes.map(code => code.toUpperCase()))].map(code => ({ code, status: code === 'SAVE10' ? 'accepted' : 'rejected' }));
-  const voucherAccepted = results.some(row => row.status === 'accepted');
+  const unique = [...new Set(codes.map(code => code.toUpperCase()))];
+  const applied = new Map<string,number>();
+  if(unique.includes('SAVE10'))applied.set('SAVE10',0);
   const merged = new Map<string, Promotion>(); let discount = 0;
   for (const sellerId of new Set(lines.map(line => line.sellerId))) {
     const own = lines.filter(line => line.sellerId === sellerId);
@@ -40,9 +41,14 @@ const discounts = (codes: string[], lines: FactLine[]) => {
     const subtotal = own.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
     const automatic = promotions.reduce((sum, promotion) => sum + promotion.amount, 0);
     for (const promotion of promotions) merged.set(promotion.code, { ...promotion, amount: (merged.get(promotion.code)?.amount ?? 0) + promotion.amount });
-    discount += automatic + (voucherAccepted ? Math.floor((subtotal - automatic) / 10) : 0);
+    const offer=shopCatalogs[sellerId]?.voucher;
+    const code=applied.has('SAVE10')?'SAVE10':offer&&unique.includes(offer.code)&&subtotal>=offer.minimum&&Date.now()<offer.expires?offer.code:undefined;
+    const saved=code?Math.floor((subtotal-automatic)/10):0;
+    if(code)applied.set(code,(applied.get(code)??0)+saved);
+    discount += automatic + saved;
   }
   const order = bundleRules.map(rule => rule.code as string);
+  const results=unique.map(code=>applied.has(code)?{code,status:'accepted',...(code==='SAVE10'?{}:{amount:applied.get(code)})}:{code,status:'rejected'});
   const promotions = [...merged.values()].sort((a, b) => order.indexOf(a.code) - order.indexOf(b.code));
   return { results, codes: results.map(row => row.code), promotions, discount };
 };
@@ -50,7 +56,7 @@ const sourceItems = async (db: PoolClient) => (await db.query('SELECT items FROM
 const sellerOf = (item: SourceItem | undefined): Seller => item?.nguoi_ban ? { id: item.nguoi_ban.ma, name: item.nguoi_ban.ten } : defaultSeller;
 // Registered shops keep their products in their own databases. ShowMeOut names a shop's offer "<variant>@<shop>" (apps/api/catalog.ts),
 // so a line of that shop is priced from that shop's own database, at that shop's price and stock, and sold under that shop's name.
-export type ShopCatalog = { name: string; items: () => Promise<SourceItem[] | undefined> };
+export type ShopCatalog = { name: string; items: () => Promise<SourceItem[] | undefined>;voucher?:{code:string;minimum:number;expires:number} };
 let shopCatalogs: Record<string, ShopCatalog> = {};
 export function useShopCatalogs(value: Record<string, ShopCatalog>) { shopCatalogs = value; }
 const SHOP_OFFER = /^(.+)@([a-z0-9][a-z0-9-]{2,39})$/;
@@ -188,7 +194,9 @@ async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: str
       const keptFacts = facts.filter(line => line.sellerId !== sellerId);
       const keptSubtotal = keptFacts.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
       const codes = (cart.voucher_codes ?? []) as string[];
-      const splitVoucher = discounts(codes, current.facts); const keptVoucher = discounts(codes, keptFacts);
+      const forShops=(facts:FactLine[])=>codes.filter(code=>!Object.values(shopCatalogs).some(s=>s.voucher?.code===code)
+        ||facts.some(line=>shopCatalogs[line.sellerId]?.voucher?.code===code));
+      const splitVoucher = discounts(forShops(current.facts), current.facts); const keptVoucher = discounts(forShops(keptFacts), keptFacts);
       target = (await db.query(`INSERT INTO carts(owner_key,status,currency,items,subtotal,total,discount,voucher_codes,voucher_results,promotions,expires_at)
         VALUES($1,'checked_out','VND',$2,$3,$3::bigint-$4::bigint,$4,$5,$6,$7,$8) RETURNING *`,
       [input.ownerKey, JSON.stringify(current.lines), current.subtotal, splitVoucher.discount, JSON.stringify(splitVoucher.codes),

@@ -1,4 +1,4 @@
-import {ui,language,messages} from './i18n/preferences.ts';
+import {portalTime,vnd,ui,language,messages} from './i18n/preferences.ts';
 import {z} from 'zod';
 import {cancelForm} from './switch-view.ts';
 import {FileColumnsSchema,fileFields,templateColumns,type FileField} from '../../packages/contracts/catalog-file.ts';
@@ -48,9 +48,13 @@ export const fileErrors=():Record<string,string>=>({
   missing_fields:ui().selectedColumnMissingFromNewSource,approval_revoked:ui().youNoLongerHavePermissionTo,activation_required:ui().feedIsRunningContactShowMeOutTo,
   same_revision_conflict:ui().fileContentsChangedWithoutANew,
   replaced_by_upload:ui().replacedByANewerFile,invalid_input:ui().invalidSubmissionCheckYourEntries});
-const message=(code:string)=>escape(fileErrors()[code]??ui().requestFailed+code+').');
-const time=(at:string)=>new Date(Date.parse(at)+7*3600000).toISOString().slice(0,16).replace('T',' ');
-const money=(value:number|null|undefined)=>value==null?ui().checkPriceInStore:value.toLocaleString('vi-VN')+' ₫';
+const message=(code:string)=>{
+  const vi=language()==='vi';
+  const hint=code==='action_in_progress'?(vi?'Đang xử lý yêu cầu trước':'Previous request in progress'):
+    fileErrors()[code]??(vi?'Chưa xác nhận được kết quả. Kiểm tra trạng thái trước khi gửi lại.':'Outcome unknown. Check status before resubmitting.');
+  return `${escape(hint)} <span class="muted">(${escape(code)})</span>`;
+};
+const money=(value:number|null|undefined)=>value==null?ui().checkPriceInStore:vnd(value);
 const modes=()=>({partial:ui().updateProductsInTheFileAnd,
   full_snapshot:ui().replaceEntireCatalogMissingProductsWill});
 
@@ -94,11 +98,11 @@ function review({file,preview}:FileData,csrf:string,feed=false){
       `<form method="post" action="/actions/file-confirm">${csrf}${id}<input type="hidden" name="previewId" value="${preview.previewId}">`+
       (f.mappingApproved?'':check('approve',f.fixedColumns?ui().theseDetailsMatchMyProducts:ui().theseColumnsMatchMyData))+
       (f.mode==='full_snapshot'?check('removals',c.removed?`${ui().iAgreeToRemove} ${c.removed} ${ui().variantsAndUnderstandTheirIDsCannot}`:ui().iUnderstandThisReplacesTheEntire,String(c.removed)):'')+
-      (preview.repeated?check('attest',`${ui().contentMatchesTheImportedFile}${preview.repeated.observedAt?` ${ui().exportedAt} `+time(preview.repeated.observedAt)+')':''}${ui().iConfirmThisIsANew}`):'')+
+      (preview.repeated?check('attest',`${ui().contentMatchesTheImportedFile}${preview.repeated.observedAt?` ${ui().exportedAt} `+portalTime(preview.repeated.observedAt)+')':''}${ui().iConfirmThisIsANew}`):'')+
       `<button>${preview.replaces?ui().confirmSourceChange:ui().confirmImport}</button></form>`;
     return start+(preview.replaces?`<p class="notice">${ui().thisFileWillReplaceYourCurrent}</p>`:'')+numbers+lists+problems+confirm+(f.fixedColumns?'':`<details><summary>${ui().editColumns}</summary>${columns}</details>`)+'</article>';
   }
-  const facts=file?`<p>${file.total} ${ui().rows} ${file.mode==='partial'?ui().updateFromFile:ui().replaceEntireCatalog} · ${file.exportedAt?`${ui().exportTimeLabel} `+time(file.exportedAt):ui().unknownExportTime}</p>`:'';
+  const facts=file?`<p>${file.total} ${ui().rows} ${file.mode==='partial'?ui().updateFromFile:ui().replaceEntireCatalog} · ${file.exportedAt?`${ui().exportTimeLabel} `+portalTime(file.exportedAt):ui().unknownExportTime}</p>`:'';
   return !file?'':isOpen(file)?waiting(file,facts):decided(file,facts);
 }
 const isOpen=(file:FileData['file'])=>!!file&&['staged','previewed'].includes(file.state),isBusy=(file:FileData['file'])=>!!file&&['queued','blocked'].includes(file.state);
@@ -115,10 +119,14 @@ function fileTitle(data:FileData,setup:string){
 }
 export function fileView(data:FileData,csrf:string,replaces=false){
   const {file,error,unavailable}=data,open=isOpen(file),busy=isBusy(file);
-  const upload=`<form method="post" action="/actions/file-upload" enctype="multipart/form-data">${csrf}<label>${ui().csvFileUpTo10MB}<input required type="file" name="file" accept=".csv,text/csv"></label>
+  const uploadForm=(unknown:boolean)=>`<form method="post" action="/actions/file-upload" enctype="multipart/form-data">${csrf}
+    ${unknown?'<input type="hidden" name="unknown" value="on">':`<label>${ui().exportTimeVietnamTime}<input required type="datetime-local" name="exportedAt"></label>`}
+    <label>${ui().csvFileUpTo10MB}<input required type="file" name="file" accept=".csv,text/csv"></label>
     <fieldset><legend>${ui().importMethod}</legend>${replaces?`<input type="hidden" name="mode" value="full_snapshot"><p class="notice">${ui().thisFileWillReplaceYourCurrent} ${modes().full_snapshot}</p>`:`<label class="confirm"><input type="radio" name="mode" value="partial" checked> <span>${modes().partial}</span></label><label class="confirm"><input type="radio" name="mode" value="full_snapshot"> <span>${modes().full_snapshot}</span></label>`}</fieldset>
-    <label>${ui().exportTimeVietnamTime}<input type="datetime-local" name="exportedAt"></label><label class="confirm"><input type="checkbox" name="unknown" value="on"> <span>${ui().iDonTKnowTheExport}</span></label>
-    <p class="muted">${ui().pricesAndStockAreShownFor}</p><button>${ui().uploadAndCheck}</button></form>`;
+    <button>${ui().uploadAndCheck}</button></form>`;
+  const upload=`<p>${ui().pricesAndStockAreShownFor}</p>
+    <details name="export-time"><summary>${ui().exportTimeVietnamTime}</summary>${uploadForm(false)}</details>
+    <details name="export-time"><summary>${ui().iDonTKnowTheExport}</summary>${uploadForm(true)}</details>`;
   const body=unavailable?`<p role="status">${ui().fileStatusUnavailableReloadThePage}</p>`:
     review(data,csrf)+(busy?'':open?`<details><summary>${ui().replaceThisFile}</summary>${upload}</details>`:upload);
   return `${style('catalog-file')}

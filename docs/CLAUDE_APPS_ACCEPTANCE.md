@@ -99,7 +99,7 @@ Extra test table for this run:
 
 ## Run 4 — multi-seller data, delivery, variants, bundles (not yet tried on real Claude)
 
-Data (all synthetic): each product has 2–3 made-up sellers (ShowMeOut Official, Street Style Shop, Fashion Depot 24h), each seller with its own price, delivery fee and delivery days; size and colour are explicit fields; 2 products have several colours (Basic polo shirt, Joggers). Each seller is an offer with its own variant id, so the retailer still prices every cart line itself and the cart operation contract (prepare/execute, idempotent) is unchanged.
+Data (all synthetic): each product has 2–3 made-up sellers (Mây Studio, Street Style Shop, Fashion Depot 24h), each seller with its own price, delivery fee and delivery days; size and colour are explicit fields; 2 products have several colours (Basic polo shirt, Joggers). Each seller is an offer with its own variant id, so the retailer still prices every cart line itself and the cart operation contract (prepare/execute, idempotent) is unchanged.
 
 Changes the user sees in the card:
 

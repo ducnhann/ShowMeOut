@@ -36,7 +36,7 @@ test('signed-in Overview loads through the production middleware transport, with
     login:{issuer:'https://identity.example/',clientId:'portal-fixture',clientSecret:'TEST_ONLY_CLIENT_SECRET',audience:'https://fixture.example/mcp'},registerLogin:sessionLogin(fixture.token)});
   try{
     const cookie=await signIn(portal),headers={host:'operator.example',cookie};
-    for(const [route,title] of [['/','Tổng quan'],['/?days=30','Tổng quan'],['/catalog','Kết nối danh mục'],['/checkout','Yêu cầu thanh toán'],['/channels','Kênh AI'],['/?days=90','Tổng quan']] as const){
+    for(const [route,title] of [['/','Tổng quan'],['/?days=30','Tổng quan'],['/catalog','Kết nối sản phẩm'],['/checkout','Yêu cầu thanh toán'],['/channels','Kênh AI'],['/?days=90','Tổng quan']] as const){
       const response=await portal.inject({url:route,headers});
       assert.equal(response.statusCode,200,`${route}: ${response.body}`);
       assert(!response.body.includes('portal_request_failed'));
@@ -60,11 +60,13 @@ test('Overview fetches channels and sales and lists only real problems, each lin
   const app=await retailerPortal({origin:'https://operator.example',middlewareOrigin:'https://api.example',journalPath:path.resolve('.cache/r2',randomUUID()+'.sqlite'),
     login:{issuer:'https://identity.example/',clientId:'portal',clientSecret:'secret-client',audience:'api'},registerLogin:sessionLogin('overview-token'),
     remote:async endpoint=>{calls.push(endpoint.pathname+endpoint.search);const healthy=state==='healthy';
+      if(endpoint.pathname==='/admin/access')return {status:200,body:{subject:'operator',access:{subject:'operator',email:null,role:'operator',state:'approved',requestedAt:'2026-10-01T10:00:00.000Z',decidedAt:null}}};
       if(endpoint.pathname==='/admin/source')return {status:200,body:healthy?{state:'connected',origin:'https://source.example',fields:['ten'],total:12,revision:4,checkedAt:'2026-10-20T09:59:00.000Z'}:{state:'unavailable',fields:[]}};
       if(endpoint.pathname==='/admin/imports')return {status:200,body:{catalog:{generation:3,source_revision:4,activated_at:'2026-10-20T09:00:00.000Z'},
         imports:[{id:randomUUID(),received:healthy?10:12,accepted:10,quarantined:healthy?0:2,created_at:'2026-10-20T09:00:00.000Z',generation:3}],
         jobs:healthy?[job('succeeded'),job('dead')]:[job('dead'),job('pending'),job('succeeded'),job('dead')],quarantine:[]}};
       if(endpoint.pathname==='/admin/mappings')return {status:200,body:{mappings:[]}};
+      if(['/admin/channels/history','/admin/commerce-controls'].includes(endpoint.pathname))return {status:502,body:{}};
       if(endpoint.pathname==='/admin/channels')return {status:200,body:{revision:2,channels:healthy?{claude:true,web_agent:false}:{claude:false,web_agent:false}}};
       if(endpoint.pathname==='/admin/sales')return {status:200,body:sales(healthy?0:3)};
       return {status:403,body:{error:'insufficient_scope'}};
@@ -82,7 +84,7 @@ test('Overview fetches channels and sales and lists only real problems, each lin
     assert.match(attention,/3 yêu cầu thanh toán chưa rõ kết quả trong 30 ngày qua\.[^<]*<a href="\/orders">/);
     assert.match(attention,/Chưa bật kênh AI nào\.[^<]*<a href="\/channels">/);
     assert(!attention.includes('Không có việc gì cần xử lý'));
-    assert.match(problems.body,/10 phân loại đã nhận · 2 dòng lỗi/);assert.match(problems.body,/2026-10-20 09:00 UTC/);
+    assert.match(problems.body,/10 phân loại đã nhận · 2 dòng lỗi/);assert.match(problems.body,/16:00 20\/10\/2026 UTC\+7/);
     // The existing sales section stays, after the summary.
     assert(problems.body.indexOf('id="needs-attention"')<problems.body.indexOf('Đơn hàng qua ShowMeOut'));assert.match(problems.body,/Yêu cầu thanh toán chưa rõ kết quả<\/p><p class="metric">3</);
     for(const secret of ['overview-token','secret-client'])assert(!problems.body.includes(secret));

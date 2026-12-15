@@ -1,5 +1,34 @@
 # Shop riêng cho từng retailer (demo)
 
+## Demo bốn phương thức kết nối
+
+| Mục tiêu | Lệnh |
+|---|---|
+| Đăng ký cả bốn shop trong một buổi | `pnpm demo:shops:onboard -- all` |
+| Diễn riêng CSV | `pnpm demo:shops:onboard -- saigon-street` |
+| Diễn riêng Push API | `pnpm demo:shops:onboard -- techzone` |
+| Diễn riêng PostgreSQL | `pnpm demo:shops:onboard -- dailymart` |
+| Diễn riêng feed JSON | `pnpm demo:shops:onboard -- beauty-house` |
+| Mua ngay với 120 sản phẩm nhập sẵn | `pnpm demo:shops` |
+| Làm lại phiên đăng ký bốn shop | Dừng bằng Ctrl+C, chạy `pnpm demo:shops:reset -- all`, nhập `all` để xác nhận, rồi chạy lại lệnh onboarding |
+
+Trong chế độ riêng, ba shop khác đã có sẵn. Các shop tạo sẵn dùng chủ shop mô phỏng nội bộ. Để xem đơn qua bốn tài khoản chủ shop thật, dùng chế độ `all`. Mỗi chế độ có dữ liệu độc lập và giữ tiến độ khi dừng. Reset chọn vùng dữ liệu mới, giữ bản cũ trên đĩa, kể cả tệp khóa. Thay `all` trong lệnh reset bằng mã shop hoặc `ready` cho đúng phiên. Không chạy reset của dev:live.
+
+### Trước khi diễn
+
+- Dùng cấu hình .env của dev:full với APP_ENVIRONMENT=demo, UCP_COMMERCE_DEMO=enabled, Web Agent, Portal, Auth0 và superadmin. Bốn cổng local cần trống gồm 3100, 3101, 3200 và 3201. Chỉ chạy một stack tại một thời điểm.
+- Với `MCP_COMMERCE_DEMO=enabled`, `pnpm demo:shops` tự bật kênh Claude mỗi lần khởi động phiên có sẵn dữ liệu. Phiên `demo:shops:onboard` giữ nguyên thiết lập Claude. Trong Claude, thêm URL `<PUBLIC_ORIGIN>/mcp` vào Settings → Connectors một lần và bật connector trong cuộc trò chuyện.
+- Lệnh mặc định khởi động local, không tự công khai dịch vụ. Để thao tác từ trình duyệt, cần các tên miền HTTPS trong .env trỏ đúng bốn cổng. Nếu chưa có tunnel và muốn mở ngrok, thêm `--tunnels` như `pnpm demo:shops:onboard -- all --tunnels` hoặc `pnpm demo:shops -- --tunnels`. Dùng cấu hình ngrok của dev:full. Tham số này mở dịch vụ ra Internet trong lúc chạy.
+- Chuẩn bị bốn tài khoản Auth0 chủ shop khác nhau, một superadmin và phiên khách. Dùng sáu hồ sơ trình duyệt độc lập. Mở PORTAL_ORIGIN cho các tài khoản quản trị và CLIENT_ORIGIN cho khách.
+- Terminal in thư mục phiên `.cache/demo-shops/<chế độ>/<UUID>`, địa chỉ adapter và feed. Token adapter nằm trong `adapter-token.txt`. Tạo `push-key.txt` trong cùng thư mục, chỉ chứa khóa do TechZone cấp. Không đưa các tệp này lên slide hay Git. Thu hồi khóa Push trong Portal sau buổi diễn.
+- Gõ các từ lệnh `csv`, `csv-price`, `push`, `push-price`, `stock`, `feed` trực tiếp vào terminal đang chạy. Chúng thay đổi dữ liệu ở shop. Nếu Push lỗi sau khi đổi giá, gõ `push` để gửi lại toàn bộ, không tăng giá lần nữa.
+- Mỗi shop có 30 sản phẩm với hình minh họa SVG và giá VND. Điểm đánh giá mô phỏng từ các cột `rating`, `review_count`, `rating_updated_at` (ISO 8601) bị ẩn khi thiếu, sai, ở tương lai hoặc quá 30 ngày. Cột CSV dùng đúng ba tên này. Adapter cho chọn ba cột ở bước mapping.
+- Mỗi voucher giảm 10% trên phần còn lại sau khuyến mãi tự động, yêu cầu tạm tính shop từ 100.000đ, hạn 30 ngày từ khi tạo dữ liệu. SAVE10 có ưu tiên nếu nhập cùng lúc, nên bỏ mã đó trước khi thử mã shop. Sau 30 ngày, reset phiên demo để tạo bộ dữ liệu mới.
+
+Mở [kịch bản trình diễn](DEMO_SCRIPT.md) để thực hiện lần lượt cả bốn lượt. Các URL sản phẩm .example là dữ liệu mô phỏng. Trang xác nhận đơn dùng retailer mẫu.
+
+## Stack dev:live cũ
+
 ShowMeOut có một super admin quản lý chung. Mỗi retailer tự đăng ký ("Become a seller"), có workspace riêng, và giữ sản phẩm trong database riêng của mình. Giỏ hàng, checkout và đơn hàng vẫn chạy trên engine chung, nhưng được tách theo shop (phương án A).
 
 ## Khi chạy `pnpm dev:live`

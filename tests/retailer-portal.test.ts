@@ -24,9 +24,11 @@ test('portal keeps tokens private, separates cookies and enforces session, Origi
       return reply.header('set-cookie',`__Host-smo_operator=${raw}; Path=/; Secure; HttpOnly; SameSite=Lax`).redirect('/catalog');
     });},
     remote:async(endpoint,token,method,body)=>{calls.push({path:endpoint.pathname,token,body});
+      if(endpoint.pathname==='/admin/access')return {status:200,body:{subject:'operator',access:{subject:'operator',email:null,role:'operator',state:'approved',requestedAt:'2026-10-01T10:00:00.000Z',decidedAt:null}}};
       if(endpoint.pathname==='/admin/source')return {status:200,body:{state:'not_configured',fields:[]}};
       if(endpoint.pathname==='/admin/imports')return {status:200,body:{catalog:null,imports:[],jobs:[],quarantine:[]}};
       if(endpoint.pathname==='/admin/mappings')return {status:200,body:{mappings:[]}};
+      if(['/admin/channels/history','/admin/commerce-controls'].includes(endpoint.pathname))return {status:502,body:{}};
       if(endpoint.pathname==='/admin/channels')return {status:200,body:{revision:1,channels:{claude:false,web_agent:false}}};
       if(endpoint.pathname==='/admin/checkout-policy')return {status:200,body:{state:'not_configured'}};
       return {status:403,body:{error:'insufficient_scope'}};
@@ -128,6 +130,7 @@ test('review preview renders at most 20 rows while approval and counts use every
         return reply.header('set-cookie',`__Host-smo_operator=${raw}; Path=/; Secure; HttpOnly; SameSite=Lax`).redirect('/catalog');
       });},
       remote:async(endpoint,_token,method,body)=>{calls.push({path:endpoint.pathname,method,body});
+        if(endpoint.pathname==='/admin/access')return {status:200,body:{subject:'operator',access:{subject:'operator',email:null,role:'operator',state:'approved',requestedAt:'2026-10-01T10:00:00.000Z',decidedAt:null}}};
         if(endpoint.pathname==='/admin/source')return {status:200,body:{state:'connected',fields:['a']}};
         if(endpoint.pathname==='/admin/imports')return {status:200,body:{catalog:null,imports:[],jobs:[],quarantine:[]}};
         if(endpoint.pathname==='/admin/mappings')return method==='POST'?{status:200,body:{id:randomUUID()}}:{status:200,body:{mappings:[]}};
@@ -178,6 +181,7 @@ test('Catalog actions redirect to section anchors and failures re-render the cat
     });},
     remote:async(endpoint,_token,method,body)=>{
       const p=endpoint.pathname;if(p==='/admin/mappings'&&method==='POST'&&!mode.approveFails)lastMapping=body;
+      if(p==='/admin/access')return {status:200,body:{subject:'operator',access:{subject:'operator',email:null,role:'operator',state:'approved',requestedAt:'2026-10-01T10:00:00.000Z',decidedAt:null}}};
       if(p==='/admin/source')return {status:200,body:{state:'connected',fields:['a']}};
       if(p==='/admin/imports')return method==='POST'?(mode.importFails?{status:500,body:{error:'boom'}}:{status:200,body:{id:randomUUID()}}):{status:200,body:{catalog:null,imports:[],jobs:[],quarantine:[]}};
       if(p==='/admin/mappings')return method==='POST'?(mode.approveFails?{status:409,body:{error:'mapping_conflict'}}:{status:200,body:{id:mappingId}}):{status:200,body:{mappings:[]}};

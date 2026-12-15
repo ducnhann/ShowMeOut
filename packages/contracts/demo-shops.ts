@@ -1,3 +1,4 @@
+import {demoRating} from './demo-rating.ts';
 import type { SourceItem } from './catalog.ts';
 
 // Three demo shops that register on ShowMeOut themselves ("Become a seller") and keep their products in their own databases.
@@ -9,7 +10,7 @@ const offers = (shop: string, revision: number, products: { id: string; name: st
     ma_san_pham: product.id, ma_bien_the: `${product.id}-${size}`, ten: `${product.name} ${size}`, ten_san_pham: product.name,
     gia_ban: String(product.price), tien_te: 'VND' as const, ton_kho: product.out?.includes(size) ? 'tam_het' as const : 'con_hang' as const,
     url: `https://${shop}.example/products/${product.id}?size=${size}`, anh: `https://${shop}.example/images/${product.photo}.jpg`,
-    revision, danh_muc: product.category, thuoc_tinh: { mau: product.colour, kich_co: size } })));
+    ...demoRating(shop, product.id), revision, danh_muc: product.category, thuoc_tinh: { mau: product.colour, kich_co: size } })));
 export const demoShops: DemoShop[] = [
   { code: 'saigon-street', name: 'Saigon Street Style', items: revision => offers('saigon-street', revision, [
     { id: 'ss-oversize-tee', name: 'Oversize graphic tee', category: 'tops', price: 189000, colour: 'black', photo: 'shirt-07-black', sizes: ['M', 'L', 'XL'] },

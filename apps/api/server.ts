@@ -47,6 +47,7 @@ const rpcCalls = (body: unknown) => (Array.isArray(body) ? body : [body]).slice(
 // Server instructions: hosts give them to the model with the tool list. The commerce part keeps one session and one cart per
 // conversation, checked out one seller at a time, which the tool descriptions repeat for hosts that ignore instructions.
 const mcpInstructions = (commerce: boolean) => 'ShowMeOut searches the catalog of one synthetic retailer; prices and stock are snapshots the retailer rechecks.' +
+  ' For a single product type call search_products with query, for example {"query":"dress"}. Only omit search terms to browse the whole catalog.' +
   ' When the shopper asks for several kinds of products in one message, call search_products once with queries instead of one call per kind.' +
   ' If a search finds nothing, tell the shopper this shop does not have it and stop: do not search again with other words or synonyms and do not' +
   ' offer unrelated products unless the shopper asks. The shopping card has its own search box, cart and back-to-shop button, so do not call' +
@@ -390,9 +391,9 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     const sessionArg = config.commerce ? { shoppingSession: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional() } : {};
     const checkSession = async (session: unknown) => { if (session !== undefined) await guestOwner(pool, config.scope, 'mcp', session); };
     server.registerTool('search_products', {
-      title: 'Search products', description: 'Search synthetic catalog snapshots. Freshness is shown; guest shopping tools are available when the synthetic commerce demo is enabled. Hosts that support MCP Apps also show selectable product cards. Pass either query, or queries (up to 5) when the shopper asks for several kinds of products in one message (for example shirts and trousers): one call returns one result grouped by query, so everything picked goes into the same cart. Keep the colour and price conditions the shopper states in the query itself ("black jeans", "tee over 200k", "polo shirt under 300k"); the price is applied as a bound, not searched as a word. For one price limit across all queries pass minPrice/maxPrice in VND. If it finds nothing, this shop does not sell the item: tell the shopper and stop, do not retry with other words.' +
+      title: 'Search products', description: 'Search with {"query":"dress"} for one product type or {"queries":["shirts","trousers"]} for several. Omit both only to browse. Freshness is shown; guest shopping tools are available when the synthetic commerce demo is enabled. Hosts that support MCP Apps also show selectable product cards. Pass either query, or queries (up to 5) when the shopper asks for several kinds of products in one message (for example shirts and trousers): one call returns one result grouped by query, so everything picked goes into the same cart. Keep the colour and price conditions the shopper states in the query itself ("black jeans", "tee over 200k", "polo shirt under 300k"); the price is applied as a bound, not searched as a word. For one price limit across all queries pass minPrice/maxPrice in VND. If it finds nothing, this shop does not sell the item: tell the shopper and stop, do not retry with other words.' +
         (config.commerce ? ' Pass the shoppingSession from start_shopping_session when you have one.' : ''),
-      inputSchema: z.object({ query: z.string().max(200).optional(), queries: z.array(z.string().trim().min(1).max(200)).min(1).max(5).optional(),
+      inputSchema: z.object({ query: z.string().max(200).optional().describe('Product words for one search, e.g. dress. Omit when using queries.'), queries: z.array(z.string().trim().min(1).max(200)).min(1).max(5).optional(),
         limit: z.number().int().min(1).max(50).default(10).describe('Maximum products per query; every size, colour and seller offer of each product is returned'),
         minPrice: z.number().int().min(0).optional().describe('Only offers priced at least this many VND'),
         maxPrice: z.number().int().min(0).optional().describe('Only offers priced at most this many VND'),
@@ -403,8 +404,8 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     }, args => result(async () => {
       await checkSession((args as { shoppingSession?: string }).shoppingSession);
       const { query, queries, limit, minPrice, maxPrice, categories } = args;
-      // A query or a batch of queries, as before; categories alone browse a whole category with no word to match.
-      if ((query === undefined) === (queries === undefined) && !(query === undefined && queries === undefined && categories?.length)) throw new AppError('invalid_search');
+      // An omitted query browses like an empty search. Accept a repeated term but never discard a distinct filter.
+      if (queries && query?.trim() && !queries.includes(query.trim())) throw new AppError('invalid_search');
       // A category is only ever one the catalog really has: a word the model made up from the shopper's request is sent back with
       // the real list, instead of quietly returning nothing.
       if (categories?.length) {

@@ -1,3 +1,4 @@
+import {buyerLocale} from '../../packages/contracts/buyer-locale.ts';
 import Fastify, { type FastifyRequest } from 'fastify';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -13,7 +14,7 @@ import { bootstrapGuest, readCommerce, redactExchange, responseRevision } from '
 import { checkoutStatuses, loadShoppingState, performShoppingAction, recoverShoppingAction, shoppingActionSchema, shoppingContext } from './shopping-controller.ts';
 import { gemini, type Content, type ModelReply } from './agent.ts';
 import { registerShoppingChat } from './chat.ts';
-import { endedConversationPage, htmlTag, renderShoppingPage, shoppingScript, themeOf } from './shopping-view.ts';
+import { endedConversationPage, htmlTag, renderCartPanel, renderShoppingPage, shoppingScript, themeOf } from './shopping-view.ts';
 import { productArt } from '../../packages/contracts/product-art.ts';
 import { photoKeyPattern, productPhotos } from '../../packages/contracts/product-photos.ts';
 import { readProductPhoto } from '../../packages/contracts/product-photo-file.ts';
@@ -30,6 +31,7 @@ const requireSession = options.guestShopping ? requireGuestClientSession : requi
 const journal = commerce ? new CommerceJournal(options.journalPath ?? path.resolve('.cache/ucp-client/journal.sqlite')) : undefined;
 journal?.db.exec('DELETE FROM sessions; DELETE FROM logins;');
 const app = Fastify({ logger: false, trustProxy: false, bodyLimit: 16384 });
+buyerLocale(app);
 const productPlaceholder = await readFile(new URL('./product-placeholder.svg', import.meta.url));
 const chatAvailable = Boolean(options.model || (process.env.GEMINI_API_KEY && process.env.GEMINI_MODEL));
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
@@ -125,6 +127,11 @@ if (journal) {
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => done(null, Object.fromEntries(new URLSearchParams(String(body)))));
   if (options.login && !options.guestShopping) registerClientLogin(app, journal, { ...options.login, origin });
   app.addHook('onClose', async () => journal.close());
+  if (options.guestShopping) app.get('/shopping/panel', async (request, reply) => {
+    const session = requireSession(journal, request);
+    const state = await loadShoppingState(journal, config, session);
+    return reply.send(renderCartPanel(session.csrf, Boolean(pending(session.owner)), state));
+  });
   // Polled by the cart panel while a checkout waits for confirmation on the retailer page; read-only, no state is saved.
   if (options.guestShopping) app.get('/shopping/status', async (request, reply) => {
     z.object({}).strict().parse(request.query ?? {});

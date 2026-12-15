@@ -33,6 +33,20 @@ async function setup(t: TestContext) {
   return { app, journal, guest, seen, transports, file, dir };
 }
 
+test('cart refresh returns only the current guest’s panel without loading the conversation', async t => {
+  const { app, guest, seen } = await setup(t);
+  const a = await guest(), b = await guest();
+  const response = await app.inject({ url: '/shopping/panel', headers: a.headers });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.headers['cache-control'], 'no-store');
+  const panel = response.json();
+  assert.match(panel.cartButton, /id="cart-button"/);
+  assert(panel.commerce.includes('data-csrf="' + a.csrf + '"'));
+  assert(!response.body.includes(b.csrf));
+  assert.doesNotMatch(response.body, /transcript|composer|sidebar/);
+  assert.equal(seen.length, 0);
+});
+
 test('a new guest sees the static welcome, which is not saved or sent to the model', async t => {
   const { guest, journal, seen } = await setup(t);
   const a = await guest();
@@ -199,6 +213,26 @@ test('cart actions never write into a conversation; history never starts with a 
   assert.equal((await app.inject({ method: 'POST', url: '/chat', headers: a.headers, payload: { prompt: 'AFTER_STORED', csrf: a.csrf, conversationId: emptyId } })).statusCode, 200);
   const contents = JSON.parse(seen[0]!) as { role: string; parts: { text?: string }[] }[];
   assert.equal(contents[0]!.role, 'user'); assert.doesNotMatch(seen[0]!, /STORED_MODEL_FIRST/);
+});
+
+test('New chat and replies return the selected conversation in place for the web app', async t => {
+  const { app, guest } = await setup(t);
+  const a = await guest();
+  const headers = { ...a.headers, 'x-chat-view': 'html' };
+  const created = await app.inject({ method: 'POST', url: '/conversations', headers, payload: { csrf: a.csrf } });
+  assert.equal(created.statusCode, 200);
+  const { conversationId, view } = created.json();
+  assert(view.empty && view.navigation.includes(conversationId));
+  assert.match(view.content, /class="onboarding"/);
+  const reply = await app.inject({ method: 'POST', url: '/chat', headers,
+    payload: { csrf: a.csrf, conversationId, prompt: '<b>shirt</b>' } });
+  assert.equal(reply.statusCode, 200);
+  const saved = reply.json();
+  assert.equal(saved.conversationId, conversationId);
+  assert.equal(saved.view.empty, false);
+  assert.match(saved.view.content, /&lt;b&gt;shirt&lt;\/b&gt;/);
+  assert.match(saved.view.content, /Returned products/);
+  assert.doesNotMatch(reply.body, /<b>shirt|id="composer"|<!doctype/);
 });
 
 test('POST /conversations works as the real HTML form (urlencoded) and rejects a bad token', async t => {

@@ -1,3 +1,6 @@
+import { renderConversation } from './shopping-view.ts';
+import {tr} from '../../packages/contracts/buyer-locale.ts';
+import {categoryVi} from '../../packages/contracts/product-art.ts';
 import { z } from 'zod';
 import type { Content, ModelReply } from './agent.ts';
 import { validateCatalogResponse, catalogUnavailable, catalogCall, categoriesCall, type ClientTransport } from './ucp.ts';
@@ -237,13 +240,22 @@ export function registerShoppingChat(app: FastifyInstance, journal: CommerceJour
   config: { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport,
   model: (contents: Content[], forced: boolean) => Promise<ModelReply>, available: boolean,
   currentShopping?: (session: ClientSession) => Promise<string>) {
+  const active = new Set<string>();
+  const conversationView = (owner: string, conversationId: string) => ({
+    conversationId,
+    view: renderConversation(journal.chat(owner, conversationId), {
+      conversations: journal.conversations(owner), selected: conversationId,
+    }, available, false),
+  });
   app.post('/conversations', async (request, reply) => {
     const body = z.object({ csrf: z.string().min(1).max(128) }).strict().parse(request.body);
     const session = requireGuestClientSession(journal, request, body.csrf);
+    if (active.has(session.owner)) return reply.code(409).send({ error: 'Please wait for the current reply.' });
     startFreshShoppingPanel(journal, session.owner);
-    return reply.redirect(`/?c=${journal.createConversation(session.owner)}`, 303);
+    const conversationId = journal.createConversation(session.owner);
+    if (request.headers['x-chat-view'] === 'html') return conversationView(session.owner, conversationId);
+    return reply.redirect(`/?c=${conversationId}`, 303);
   });
-  const active = new Set<string>();
   app.post('/chat', async (request, reply) => {
     const body = z.object({ prompt: z.string().trim().min(1).max(1000), csrf: z.string().min(1).max(128), conversationId: z.string().uuid().optional(),
       categories: categoryList.optional() }).strict().parse(request.body);
@@ -270,6 +282,7 @@ export function registerShoppingChat(app: FastifyInstance, journal: CommerceJour
       const conversationId = body.conversationId ?? journal.createConversation(session.owner);
       journal.appendChat(session.owner, { role: 'user', text: body.prompt }, conversationId);
       journal.appendChat(session.owner, { role: 'model', text: result.answer, results: result.results }, conversationId);
+      if (request.headers['x-chat-view'] === 'html') return conversationView(session.owner, conversationId);
       return { answer: result.answer, results: result.results, conversationId };
     } catch (error) {
       // The reason reaches the log, so a turn that failed is diagnosable later instead of vanishing into a bare catch.
@@ -290,11 +303,12 @@ export function registerShoppingChat(app: FastifyInstance, journal: CommerceJour
     try {
       const response = await validatedRead('search', (await catalogCall(config, 'search', { query: '', filters: { categories: body.categories } })).result);
       const products = response.products as unknown[];
-      const label = searchLabel('', body.categories);
+      const label = tr(searchLabel('', body.categories),body.categories.map(key=>categoryVi[key]??key).join(', '));
       const conversationId = body.conversationId ?? journal.createConversation(session.owner);
-      journal.appendChat(session.owner, { role: 'user', text: 'Show me everything ' + label + '.' }, conversationId);
-      journal.appendChat(session.owner, { role: 'model', text: products.length ? 'Showing ' + products.length + (products.length === 1 ? ' product ' : ' products ') + label + '. Open a card for sizes, colours and shops.'
-        : catalogUnavailable(response) ?? 'No products matched ' + label + '.', results: [{ query: label, response }] }, conversationId);
+      journal.appendChat(session.owner, { role: 'user', text: tr('Show me everything ','Xem danh mục ') + label + '.' }, conversationId);
+      journal.appendChat(session.owner, { role: 'model', text: tr(products.length ? 'Showing ' + products.length + (products.length === 1 ? ' product ' : ' products ') + label + '. Open a card for sizes, colours and shops.'
+        : catalogUnavailable(response) ?? 'No products matched ' + label + '.', products.length?'Tìm thấy '+products.length+' sản phẩm. Chọn sản phẩm để xem kích cỡ, màu và shop.':catalogUnavailable(response)?'Không tải được nguồn. Chọn lại danh mục để thử lại.':'Không có kết quả. Hãy chọn danh mục khác.'), results: [{ query: label, response }] }, conversationId);
+      if (request.headers['x-chat-view'] === 'html') return conversationView(session.owner, conversationId);
       return { count: products.length, conversationId };
     } catch {
       return reply.code(502).send({ error: 'The catalog could not be read. Your shopping state is unchanged.' });

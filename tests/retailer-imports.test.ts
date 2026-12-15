@@ -16,9 +16,12 @@ const importId='22222222-2222-4222-8222-222222222222',oldId='33333333-3333-4333-
 
 test('/imports empty states for history, jobs and data quality',()=>{
   const html=page(emptyCatalogStatus);
-  assert.match(html,/<title>Import history/);assert.match(html,/No imports yet\./);assert.match(html,/No import jobs yet\./);
+  assert.match(html,/<title>Import history/);
+  assert.doesNotMatch(html,/id="jobs"|id="imports"/);
   assert.match(html,/No import has run yet, so there is nothing to report\./);assert.match(html,/href="\/catalog"/);
-  assert.match(html,/<dt><strong>dead<\/strong><\/dt>/);
+  const history=page({...emptyCatalogStatus,catalog:{generation:0,source_revision:0,activated_at:null}});
+  assert.match(history,/No imports yet\./);assert.match(history,/No import jobs yet\./);
+  assert.match(history,/<dt><strong>dead<\/strong><\/dt>/);
 });
 
 test('/imports history marks the active generation, rate rounds down, and a clean import says so',()=>{
@@ -27,7 +30,7 @@ test('/imports history marks the active generation, rate rounds down, and a clea
     jobs:[{id:randomUUID(),mapping_id:randomUUID(),state:'pending',attempts:1,error_code:'incomplete_snapshot',available_at:'2026-10-16T00:01:00Z'}],quarantine:[],quarantineReasons:[]});
   const rows=html.split('<tr>');
   assert.match(rows.find(row=>row.includes('<td>2</td>'))!,/100%.*Active/);assert.match(rows.find(row=>row.includes('<td>1</td>'))!,/66\.6%.*Superseded/);
-  assert.match(html,/Retry not before 2026-10-16T00:01:00Z/);assert.match(html,/incomplete_snapshot<\/span><br><span class="muted">The source returned an incomplete snapshot/);
+  assert.match(html,/Retry not before 16\/10\/2026, 07:01 UTC\+7/);assert.match(html,/incomplete_snapshot<\/span><br><span class="muted">The source returned an incomplete snapshot/);
   assert.match(html,/quarantined no records\. All 3 received rows were accepted\./);
   assert(!html.includes('more quarantined'));
 });

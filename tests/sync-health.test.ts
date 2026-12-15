@@ -34,7 +34,8 @@ test('stopping a source turns its health to failing and raises one alert, which 
   const raised=await health();
   assert.equal(raised.alert.status,'failing');
   const portal=f.portalFor(f.owner);
-  for(const page of ['/','/catalog','/imports','/orders'])assert.equal((await portal.page(page)).split('id="source-alert"').length,2,page);
+  for(const page of ['/','/catalog','/imports'])assert.equal((await portal.page(page)).split('id="source-alert"').length,2,page);
+  assert.doesNotMatch(await portal.page('/orders'),/id="source-alert"/);
 
   const {runs}=await f.call(f.owner,'sync-runs');
   assert.deepEqual(runs.map((r:{outcome:string})=>r.outcome),['failed','failed','failed','success']);

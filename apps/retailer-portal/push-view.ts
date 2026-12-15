@@ -1,8 +1,9 @@
-import {common,ui,messages} from './i18n/preferences.ts';
+import {portalTime,vnd,common,ui,messages} from './i18n/preferences.ts';
+import {importReason} from './imports-view.ts';
 import {z} from 'zod';
 
 const escape=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
-const when=(at:string|null)=>at?escape(at.slice(0,16).replace('T',' '))+' UTC':common().never;
+const when=(at:string|null)=>at?escape(portalTime(at)):common().never;
 
 export const IngestionKeysSchema=z.object({keys:z.array(z.object({id:z.uuid(),label:z.string().max(80),created_at:z.string(),revoked_at:z.string().nullable(),last_used_at:z.string().nullable()}))});
 export const IngestSnapshotsSchema=z.object({snapshots:z.array(z.object({id:z.uuid(),origin:z.enum(['push_api','file_upload']),revision:z.number().nullable(),
@@ -21,9 +22,9 @@ export function pushView({keys,snapshots}:PushData,csrf:string,active=false){
   const staged=(snapshots??[]).filter(s=>s.state==='staged'&&s.origin==='push_api').map(s=>`<article id="staged-baseline"><div class="split"><h3>${ui().firstFullCatalog} ${s.total} ${common().variants}</h3><span class="badge">${ui().waitingForApproval}</span></div>`+
     (s.outcome_code==='awaiting_switch'?`<p role="status">${ui().youApprovedTheStandardMappingYour}</p>${form('push-compare',s.id,ui().compareCatalog)}`:
       `<p>${ui().checkTheFirstRowsApprovingAccepts}</p><div class="table-scroll"><table><caption>${ui().first} ${s.sample?.length??0} ${common().rows}</caption><thead><tr><th>${ui().variant}</th><th>${ui().title}</th><th>${ui().price}</th></tr></thead><tbody>${(s.sample??[]).map(row=>
-        row?`<tr><td class="mono">${escape(row.id)}</td><td>${escape(row.title)}</td><td>${row.price.toLocaleString('en-US')} VND</td></tr>`:`<tr><td colspan="3">${ui().invalidRowItWillBeQuarantined}</td></tr>`).join('')}</tbody></table></div>${form('push-approve',s.id,ui().approveStandardMappingAndImport)}`)+
+        row?`<tr><td class="mono">${escape(row.id)}</td><td>${escape(row.title)}</td><td>${vnd(row.price)}</td></tr>`:`<tr><td colspan="3">${ui().invalidRowItWillBeQuarantined}</td></tr>`).join('')}</tbody></table></div>${form('push-approve',s.id,ui().approveStandardMappingAndImport)}`)+
     skip(s.id,ui().discardThisUpload,ui().yourSystemCanThenSendA)+'</article>').join('');
-  const blocked=(snapshots??[]).filter(s=>s.state==='blocked'&&s.origin==='push_api').map(s=>`<article id="blocked-upload"><div class="split"><h3>${ui().revision} ${escape(s.revision)} ${ui().isBlocked}</h3><span class="badge">${s.waiting} ${ui().waitingBehindIt}</span></div><p class="alert">${escape(s.outcome_code)}</p><p>${ui().threeAttemptsFailedLaterRevisionsWait}</p>${form('push-retry',s.id,ui().retry)}${
+  const blocked=(snapshots??[]).filter(s=>s.state==='blocked'&&s.origin==='push_api').map(s=>`<article id="blocked-upload"><div class="split"><h3>${ui().revision} ${escape(s.revision)} ${ui().isBlocked}</h3><span class="badge">${s.waiting} ${ui().waitingBehindIt}</span></div><p class="alert">${escape(importReason(s.outcome_code??''))}</p><p>${ui().threeAttemptsFailedLaterRevisionsWait}</p>${form('push-retry',s.id,ui().retry)}${
     skip(s.id,ui().skipThisRevision,ui().itsChangesAreLostPartialUpdates)}</article>`).join('');
   const hasKey=keys?.some(k=>!k.revoked_at);
   const manage=!!keys&&!!(hasKey||staged||blocked)&&(!active||!!staged||!!blocked);

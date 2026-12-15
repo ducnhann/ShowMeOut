@@ -59,7 +59,8 @@ test('a new shop answers two questions, uploads a file, reviews it and imports i
   assert.doesNotMatch(upload,/feed-connect|adapter-connect|push-key/);
   assert(!first.includes('id="recommendation"'));
   // The export time is never filled in for the shop.
-  assert.match(upload,/<input type="datetime-local" name="exportedAt">/);
+  assert.match(upload,/name="unknown" value="on">[\s\S]*?type="file"/);
+  assert.match(upload,/<input required type="datetime-local" name="exportedAt">/);
   const advised=await f.page('/catalog?system=kiotviet&frequency=often');
   await keep('advice',advised);
   assert.match(advised,/id="recommendation"/);assert.match(advised,/người mua thường sẽ thấy “Xem giá tại cửa hàng”/);

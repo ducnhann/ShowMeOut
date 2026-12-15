@@ -92,7 +92,7 @@ test('Orders view shows formatted rows, truncation and empty states',()=>{
   const empty=portalPage('/orders',undefined,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,{...base,orders:[],uncertain:[]});
   assert.match(empty,/No ShowMeOut-confirmed orders match/);assert.match(empty,/No uncertain checkout requests in this window\./);assert.match(empty,/Orders recorded before shops were saved show an unknown shop/);
   const id=randomUUID(),full=portalPage('/orders',undefined,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,{...base,truncated:true,orders:[{order_id:id,status:'canceled',amount:1234567,currency:'VND',placed_at:'2026-10-15T11:59:00.000Z',channel:'unknown',seller_id:null,seller_name:null}],uncertain:[]});
-  assert.match(full,new RegExp(`<td class="mono">${id}</td><td>Canceled</td><td>1,234,567 VND</td><td>2026-10-15 11:59 UTC</td><td>Unknown provenance</td><td>Unknown shop</td>`));assert.match(full,/Showing the newest 1 orders/);
+  assert.ok(full.includes(`<td class="mono">${id}</td><td>Canceled</td><td>1,234,567 VND</td><td>15/10/2026, 18:59 UTC+7</td><td>Unknown provenance</td><td>Unknown shop</td>`));assert.match(full,/Showing the newest 1 orders/);
   assert.match(portalPage('/orders',undefined,{},{state:'connected',fields:[]}),/Order tracking is unavailable/);
 });
 

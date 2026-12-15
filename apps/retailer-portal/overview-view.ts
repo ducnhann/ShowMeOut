@@ -1,4 +1,4 @@
-import {messages,language} from './i18n/preferences.ts';
+import {portalTime,messages,language} from './i18n/preferences.ts';
 import {fill} from './i18n/vi.ts';
 import type {ChannelPolicy,Sales} from '../../packages/contracts/retailer-settings.ts';
 
@@ -6,7 +6,6 @@ type Source={state:string;total?:number;revision?:number;checkedAt?:string};
 type Status={imports:{accepted:number;quarantined:number;created_at:string}[];jobs:{state:string}[]};
 export type Attention={text:string;href:'/catalog'|'/imports'|'/channels'|'/orders';action:string};
 const escape=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
-const utc=(value:string)=>{const date=new Date(value);return Number.isFinite(date.getTime())?date.toISOString().slice(0,16).replace('T',' ')+' UTC':value;};
 const t=()=>(messages().overview);
 const channelLabels=()=>({claude:t().channels.claude,web_agent:t().channels.web_agent});
 
@@ -60,11 +59,12 @@ export function overviewView(source:Source,status?:Status,channels?:ChannelPolic
   const last=status?.imports[0];
   const enabled=channels?(Object.keys(channelLabels()) as (keyof ReturnType<typeof channelLabels>)[]).filter(key=>channels.channels[key]).map(key=>channelLabels()[key]):[];
   const tile=(label:string,value:string,detail:string,href:string)=>`<div><p class="muted" style="margin:0">${label}</p><p style="font-size:18px;font-weight:600;margin:4px 0">${value}</p><p class="muted" style="margin:0">${detail} · <a href="${href}">${t().open}</a></p></div>`;
+  const unavailable=language()==='vi'?'Chưa tải được':'Unavailable';
   const row=`<section class="card" id="overview-status" lang="${language()}" aria-label="${t().tiles.label}"><div class="metric-grid">${
     tile(t().tiles.source,`<span class="badge ${source.state==='connected'?'ok':''}">${escape(t().sourceStates[source.state]??source.state.replaceAll('_',' '))}</span>`,source.state==='connected'?escape(fill(t().tiles.rows,{n:source.total??0,revision:source.revision??0})):t().tiles.notReady,'/catalog')}${
-    tile(t().tiles.last,last?escape(fill(t().counts,{n:last.accepted,m:last.quarantined})):t().tiles.noImport,last?escape(utc(last.created_at)):t().tiles.nothing,'/imports')}${
+    tile(t().tiles.last,!status?unavailable:last?escape(fill(t().counts,{n:last.accepted,m:last.quarantined})):t().tiles.noImport,!status?t().start.importUnknown:last?escape(portalTime(last.created_at)):t().tiles.nothing,'/imports')}${
     tile(t().tiles.channels,channels?(enabled.length?escape(enabled.join(', ')):t().tiles.channelsOff):t().tiles.channelsUnknown,channels?fill(t().tiles.on,{n:enabled.length}):t().tiles.channelsUnknown,'/channels')}</div></section>`;
   const items=overviewAttention(source,status,channels,sales);
-  const attention=`<section class="card" id="needs-attention" lang="${language()}"><h2>${t().attention.title}</h2>${items.length?`<ul>${items.map(item=>`<li>${escape(item.text)} <a href="${item.href}">${escape(item.action)} →</a></li>`).join('')}</ul>`:`<p role="status">${t().attention.nothing}</p>`}</section>`;
+  const attention=`<section class="card" id="needs-attention" lang="${language()}"><h2>${t().attention.title}</h2>${items.length?`<ul>${items.map(item=>`<li>${escape(item.text)} <a href="${item.href}">${escape(item.action)} →</a></li>`).join('')}</ul>`:`<p role="status">${!sales||!channels||!status?unavailable:t().attention.nothing}</p>`}</section>`;
   return row+onboardingView(source,status,channels,sales)+attention;
 }

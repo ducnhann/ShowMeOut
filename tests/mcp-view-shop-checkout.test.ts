@@ -1,3 +1,6 @@
+import sharp from 'sharp';
+import { MCP_APP_URI } from '../apps/api/mcp-app.ts';
+import { mcpAppHtml } from '../apps/api/mcp-app-view.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -11,6 +14,7 @@ import { database } from '../apps/api/db.ts';
 import { apiServer } from '../apps/api/server.ts';
 import { defaultMapping, type Scope } from '../packages/contracts/catalog.ts';
 import { marketplaceRetailerItems } from '../packages/contracts/retailer-fixture.ts';
+import { readProductPhoto } from '../packages/contracts/product-photo-file.ts';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
 import { retailerOperations } from '../apps/api/retailer.ts';
 import { enqueueImport, runImportJob } from '../apps/worker/jobs.ts';
@@ -48,6 +52,25 @@ test('MCP view with two shops: checking out one shop shows only that shop, a pai
     agent = new Client({ name: 'mcp-view-shops', version: '1' });
     await agent.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`)));
     const client = agent;
+    // A host may forward only structuredContent and forbid all external images and resource reads.
+    const [page] = (await client.readResource({ uri: MCP_APP_URI })).contents;
+    assert.ok(page && 'text' in page && page.text === mcpAppHtml && Buffer.byteLength(mcpAppHtml) < 1024 * 1024);
+    const dresses = await client.callTool({ name: 'search_products', arguments: { query: 'dress' } });
+    const gallery = mountView();
+    gallery.reply('ui/initialize', {});
+    await tick();
+    gallery.notify('ui/notifications/tool-result', { structuredContent: dresses.structuredContent });
+    const cards = gallery.app.find(node => node.className === 'product-rail')!.children;
+    assert.equal(cards.length, 5);
+    for (const card of cards) {
+      assert.match(String(card.find(node => node.tag === 'img')?.src), /^data:image\/webp;base64,UklGR/);
+    }
+    const white = cards.find(card => card.textContent.includes('White dress'))!;
+    const jpeg = await readProductPhoto('dress-02-white');
+    const preview = await sharp(jpeg).resize(224, 224, { fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 62, effort: 2 }).toBuffer();
+    assert.ok(white.find(node => node.tag === 'img')?.src === 'data:image/webp;base64,' + preview.toString('base64'));
+    assert.ok(!JSON.stringify(dresses).includes(preview.toString('base64')));
     const shopper = async () => {
       let pending = 0;
       const view = mountView((message: Posted) => {
@@ -69,23 +92,23 @@ test('MCP view with two shops: checking out one shop shows only that shop, a pai
       view.notify('ui/notifications/tool-input', { arguments: { query: 'blue tee', shoppingSession: session } });
       view.notify('ui/notifications/tool-result', await client.callTool({ name: 'search_products', arguments: { query: 'blue tee', shoppingSession: session } })); await settle();
       // A blue tee sold by three shops: the card opens the list of shops first, and a shop opens its own colours and sizes.
-      const card = () => view.app.find((node: FakeNode) => node.className === 'pcard')!;
+      const card = () => view.app.find((node: FakeNode) => node.className === 'product-card')!;
       const chooseShop = async (name: string) => {
         const node = view.app.find((candidate: FakeNode) => candidate.tag === 'button' && String(candidate.attributes['aria-label'] ?? '').startsWith(`Choose shop ${name} - `));
         assert(node, `no shop "${name}" in: ${labels().join(' | ')}`); node.fire('click'); await settle();
       };
-      card().fire('click'); await settle(); await chooseShop('ShowMeOut Official'); await press('Add to cart');
+      card().fire('click'); await settle(); await chooseShop('Mây Studio'); await press('Add to cart');
       await press('Back'); card().fire('click'); await settle(); await chooseShop('Street Style Shop'); await press('Add to cart');
       return { view, press, find, labels, settle, text: () => view.text() };
     };
     const one = await shopper();
     assert.match(one.text(), /items from 2 shops/);
-    assert(one.find('Check out only ShowMeOut Official') && one.find('Check out only Street Style Shop') && one.find('Check out all 2 shops'));
+    assert(one.find('Check out only Mây Studio') && one.find('Check out only Street Style Shop') && one.find('Check out all 2 shops'));
 
     // One shop: only its own link, back to the cart or the shop; nothing about the other shop.
     await one.press('Check out only Street Style Shop');
     assert.deepEqual(one.labels(), ['Open the confirmation page of Street Style Shop', 'Back to cart', 'Back to shop', 'Already confirmed? Check order status']);
-    assert.doesNotMatch(one.text(), /ShowMeOut Official/);
+    assert.doesNotMatch(one.text(), /Mây Studio/);
     await one.press('Open the confirmation page of Street Style Shop');
     const link = new URL([...one.view.posted].reverse().find(message => message.method === 'ui/open-link')!.params!.url);
     const browser = hostedBrowser(retailer);
@@ -108,16 +131,16 @@ test('MCP view with two shops: checking out one shop shows only that shop, a pai
 
     // Back in the cart: the other shop is still there as it was, and the paid order is not offered for confirmation again.
     await one.press('Back to cart');
-    assert.match(one.text(), /ShowMeOut Official/); assert.match(one.text(), /150,000 VND/);
+    assert.match(one.text(), /Mây Studio/); assert.match(one.text(), /150,000 VND/);
     assert.doesNotMatch(one.text(), /Street Style Shop/); assert.doesNotMatch(one.text(), /waiting for your confirmation/);
     await one.press('Create checkout');
-    assert.deepEqual(one.labels(), ['Open the confirmation page of ShowMeOut Official', 'Back to cart', 'Back to shop', 'Already confirmed? Check order status']);
+    assert.deepEqual(one.labels(), ['Open the confirmation page of Mây Studio', 'Back to cart', 'Back to shop', 'Already confirmed? Check order status']);
 
     // All shops at once: every shop with its own items, total and confirmation page.
     const all = await shopper();
     await all.press('Check out all 2 shops');
     assert.match(all.text(), /Checkout of every shop/); assert.match(all.text(), /Grand total\s*290,000 VND/);
-    assert(all.find('Open the confirmation page of ShowMeOut Official') && all.find('Open the confirmation page of Street Style Shop'));
+    assert(all.find('Open the confirmation page of Mây Studio') && all.find('Open the confirmation page of Street Style Shop'));
     assert.equal(all.find('Back to cart'), undefined);
     // One shop's page confirmed: that shop turns into a placed order by itself, the other one keeps waiting for its confirmation.
     await all.press('Open the confirmation page of Street Style Shop');
@@ -129,7 +152,7 @@ test('MCP view with two shops: checking out one shop shows only that shop, a pai
     for (let n = 0; n < 200 && !/Synthetic order placed/.test(all.text()); n++) await new Promise(resolve => setTimeout(resolve, 25));
     await all.settle();
     assert.match(all.text(), /Synthetic order placed/); assert.match(all.text(), /Waiting for you to confirm on the retailer page/);
-    assert.equal(all.find('Open the confirmation page of Street Style Shop'), undefined); assert(all.find('Open the confirmation page of ShowMeOut Official'));
+    assert.equal(all.find('Open the confirmation page of Street Style Shop'), undefined); assert(all.find('Open the confirmation page of Mây Studio'));
   } finally {
     await agent?.close(); await mcp?.close(); await retailer.close(); await pool.end(); await retailerDb.end();
     await pg.postgres.stop(); await rm(pg.directory, { recursive: true, force: true });

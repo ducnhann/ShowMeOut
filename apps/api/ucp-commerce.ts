@@ -70,8 +70,8 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
       // The retailer discount is its automatic bundle promotions plus the accepted voucher (the remainder).
       ...(discount ? { discounts: { codes: (cart.vouchers as Row[]).map(entry => entry.code), applied: [
         ...((cart.promotions ?? []) as Row[]).map(entry => ({ title: entry.title, amount: entry.amount, automatic: true })),
-        ...(cart.vouchers as Row[]).filter(entry => entry.status === 'accepted').map(entry => ({ code: entry.code, title: 'SAVE10',
-          amount: cart.discount - ((cart.promotions ?? []) as Row[]).reduce((sum: number, promotion) => sum + promotion.amount, 0) }))] } } : {}) };
+        ...(cart.vouchers as Row[]).filter(entry => entry.status === 'accepted').map(entry => ({ code: entry.code, title: entry.code,
+          amount: entry.amount ?? cart.discount - ((cart.promotions ?? []) as Row[]).reduce((sum: number, promotion) => sum + promotion.amount, 0) }))] } } : {}) };
     if (kind === 'checkout') {
       Object.assign(response, { status, links: [{ type: 'privacy_policy', url: `${retailerOrigin}/policies/privacy` },
         { type: 'terms_of_service', url: `${retailerOrigin}/policies/terms` }], expires_at: new Date(resource.expiresAt).toISOString() });

@@ -5,6 +5,7 @@ import {logRun,type RowError} from './sync-runs.ts';
 import {catalogTTL,observationSchema,observationTime} from '../../packages/contracts/catalog.ts';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
+import {freshRating} from '../../packages/contracts/catalog.ts';
 import { MappingSchema, mapItem, sourceIdentity, normalizeSearch, searchableText, defaultMapping, type Mapping, type Scope, type CatalogItem } from '../../packages/contracts/catalog.ts';
 import { mergeBounds, parsePriceQuery, searchTerms, wordStartRegex } from '../../packages/contracts/search.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
@@ -295,6 +296,7 @@ export async function searchCatalog(pool: Pool, scope: Scope, query: string, lim
 function publicItem(row: { item: CatalogItem; id: string; product_id: string; fresh: boolean; observed_at: Date|null; commercial_expires_at: Date; mapping_id: string; generation: number }) {
   const item = row.item as CatalogItem;
   return { id: row.id, productId: row.product_id, title: item.title, retailerVariantId: item.variantId,
+    ...(item.rating?{rating:freshRating(item.rating)}:{}),
     priceMinor: row.fresh ? item.priceMinor : null, currency: item.currency, availability: row.fresh ? item.availability : 'unknown',
     snapshotFresh: row.fresh, observedAt: row.observed_at??undefined, commercialExpiresAt: row.commercial_expires_at,
     mappingId: row.mapping_id, generation: row.generation, retailerUrl: item.url, imageUrl: item.imageUrl,

@@ -5,18 +5,22 @@ import { VISIBLE_OFFER } from '../apps/api/platform-admin.ts';
 import { catalogCall, categoriesCall, type ClientTransport } from '../apps/demo-client/ucp.ts';
 import type { Scope } from '../packages/contracts/catalog.ts';
 
-// Only the combined launcher with the built-in demo feed opts in. The empty
-// onboarding tenant and a dedicated retailer source retain their own policy.
-export function isSeededDemo(env: NodeJS.ProcessEnv) {
-  return env.APP_ENVIRONMENT === 'demo' && env.UCP_COMMERCE_DEMO === 'enabled' &&
-    env.LIVE_EMPTY_CATALOG !== '1' && !env.CATALOG_SOURCE_ORIGIN?.trim() && !env.CATALOG_SOURCE_TOKEN?.trim();
+// Only the bundled catalog opts in. A dedicated retailer or an empty tenant keeps its own policy.
+export function seededDemoChannels(env: NodeJS.ProcessEnv, combined: boolean) {
+  const seeded = env.APP_ENVIRONMENT === 'demo' && env.LIVE_EMPTY_CATALOG !== '1' &&
+    !env.CATALOG_SOURCE_ORIGIN?.trim() && !env.CATALOG_SOURCE_TOKEN?.trim();
+  return {
+    web_agent: seeded && combined && env.UCP_COMMERCE_DEMO === 'enabled',
+    claude: seeded && env.MCP_COMMERCE_DEMO === 'enabled',
+  };
 }
 
-export async function enableDemoWebAgent(pool: Pool, scope: Scope) {
-  if (scope.environment !== 'demo') throw new Error('Web Agent bootstrap requires a demo tenant');
+export async function enableDemoChannels(pool: Pool, scope: Scope, requested: { web_agent: boolean; claude: boolean }) {
+  if (scope.environment !== 'demo') throw new Error('Channel bootstrap requires a demo tenant');
   const { revision, channels } = await channelPolicy(pool, scope);
-  if (!channels.web_agent) {
-    await setChannelPolicy(pool, scope, { expectedRevision: revision, channels: { ...channels, web_agent: true } }, 'local-demo-bootstrap');
+  const next = { web_agent: channels.web_agent || requested.web_agent, claude: channels.claude || requested.claude };
+  if (next.web_agent !== channels.web_agent || next.claude !== channels.claude) {
+    await setChannelPolicy(pool, scope, { expectedRevision: revision, channels: next }, 'local-demo-bootstrap');
   }
 }
 

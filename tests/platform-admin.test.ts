@@ -90,9 +90,22 @@ test('super admin suspends shops and hides products from every discovery read, w
   const scope: Scope = { tenant: randomUUID(), environment: 'test' }; const token = randomUUID();
   const retailer = retailerServer(retailerDb, token, { hostedOrigin: 'https://retailer.example' });
   try {
-    await seedRetailer(retailerDb, marketplaceRetailerItems(), 3);
+    const items=marketplaceRetailerItems();
+    for(let i=0;i<201;i++){
+      const id='paging-'+String(i).padStart(3,'0');
+      items.push({...items[0]!,ma_san_pham:id,ma_bien_the:id,ten:id,ten_san_pham:id,url:'https://retailer.example/products/'+id});
+    }
+    await seedRetailer(retailerDb,items,3);
     const origin = await retailer.listen({ host: '127.0.0.1', port: 0 });
     await enqueueImport(pool, scope, await approveMapping(pool, scope, defaultMapping, 'platform-test')); await runImportJob(pool, scope, origin, token, true);
+
+    const filter={q:'paging-',state:'visible'};
+    const first=await platformProducts(pool,scope,filter);
+    assert(first.truncated);
+    assert.equal(first.products.length,200);
+    const next=await platformProducts(pool,scope,{...filter,after:first.products.at(-1)!.productId});
+    assert.deepEqual(next.products.map(p=>p.productId),['paging-200']);
+    assert(!next.truncated);
 
     // Categories are the system's, whatever word each shop used, and the listing counts real products only.
     const categories = await catalogCategories(pool, scope);

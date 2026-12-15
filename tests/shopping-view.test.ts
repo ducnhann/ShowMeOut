@@ -36,7 +36,7 @@ test('a cart with several shops shows one section and one checkout per shop, and
 test('several shops: cart notices, one grand total, a badge on the cart button and a way back to the shops still in the cart',()=>{
   const line=(id:string,seller:{id:string;name:string},price:number,quantity=1)=>({id,item:{id:'00000000-0000-4000-8000-00000000000'+id,title:'Item '+id,price},quantity,
     totals:[{type:'subtotal',amount:price*quantity},{type:'total',amount:price*quantity}],seller});
-  const pho={id:'street-style',name:'Street Style Shop'},kho={id:'depot-24h',name:'Fashion Depot 24h'},official={id:'smo-official',name:'ShowMeOut Official'};
+  const pho={id:'street-style',name:'Street Style Shop'},kho={id:'depot-24h',name:'Fashion Depot 24h'},official={id:'smo-official',name:'Mây Studio'};
   const cartOf=(...lines:any[])=>({body:{id:'11111111-1111-4111-8111-111111111111',currency:'VND',line_items:lines,
     totals:[{type:'subtotal',amount:445000},{type:'total',amount:445000}],messages:[],discounts:{codes:[]}},etag:'"3"'});
   const checkout=(id:string,seller:{id:string;name:string},total:number)=>({body:{...handoff,id,line_items:[line('3',seller,total)],
@@ -71,7 +71,7 @@ test('each query has a labelled keyboard scroll region, including single and emp
   assert.equal(regions.length,2);assert(regions.every(region=>region.includes('tabindex="0"')&&region.includes('role="region"')));
   assert.match(regions[0]!,/aria-label="Products for shirt &lt;script&gt;label&lt;\/script&gt;"/);
   assert.match(regions[1]!,/aria-label="Products for empty"/);
-  assert.match(page,/No products returned/);assert.match(page,/Other sizes and sellers/);
+  assert.match(page,/No products returned/);assert.match(page,/aria-haspopup="dialog" aria-controls="detail-1"/);
   assert.equal((page.match(/<details class="catalog-activity"/g)??[]).length,1);
 });
 
@@ -116,7 +116,7 @@ test('hosted handoff preserves the shop with safe announced tab navigation', () 
 
 test('one button under the composer opens the ShowMeOut terms, written into the page with every heading in bold', () => {
   const page = renderShoppingPage([],'csrf',false,true,{checkout:{body:{...handoff,line_items:handoff.line_items.map((line:any)=>({...line,seller:{id:'street-style',name:'Street Style Shop'}}))}}});
-  assert.match(page,/<p class="fine-print">Demo shop: no payment is taken\. <button type="button" class="link policy-button" data-policies aria-haspopup="dialog">ShowMeOut terms<\/button><\/p>/);
+  assert.match(page,/<p class="fine-print">Demo shop: ratings are simulated\. No payment is taken\. <button type="button" class="link policy-button" data-policies aria-haspopup="dialog">ShowMeOut terms<\/button><\/p>/);
   assert.equal((page.match(/data-policies/g)??[]).length,1);
   assert.equal((page.match(/<dialog id="policy-dialog"/g)??[]).length,1);
   // Every section of the terms is in the page, each heading bold, and the lead explains who is responsible for what.
@@ -202,7 +202,7 @@ test('offscreen catalog actions request nearest native visibility without moving
   const document={activeElement:null as unknown,getElementById:()=>null,querySelectorAll:()=>[],addEventListener:(name:string,handler:(event:any)=>void)=>listeners.set(name,handler)};
   runInNewContext(shoppingScript,{requestAnimationFrame:(callback:()=>void)=>frames.push(callback),document});
   listeners.get('focusin')!({target:{matches:()=>false,scrollIntoView:()=>assert.fail('Unrelated focus must not scroll')}});assert.equal(frames.length,0);
-  const target={matches:(selector:string)=>selector==='.product-rail .detail-button',scrollIntoView:(options:unknown)=>requests.push(options)};
+  const target={matches:(selector:string)=>selector==='.product-rail .product-card',scrollIntoView:(options:unknown)=>requests.push(options)};
   document.activeElement=target;listeners.get('focusin')!({target});frames.shift()!();
   assert.equal(JSON.stringify(requests),JSON.stringify([{block:'nearest',inline:'nearest',behavior:'instant'}]));
   listeners.get('focusin')!({target});document.activeElement=null;frames.shift()!();assert.equal(requests.length,1,'Focus that moved before the frame must not scroll an old card');
@@ -261,7 +261,7 @@ test('the composer shows focus on its rounded box, and the send arrow is centred
   assert(!page.includes('>↑<'),'no arrow character');
   // The status line moves while a request runs, so a slow answer does not look like a frozen page.
   assert.match(shoppingScript,/function busyStatus\(text\)\{/);
-  assert.match(shoppingScript,/busyStatus\('Working on your message'\)/);
+  assert.match(shoppingScript,/busyStatus\(tr\('Working on your message','Đang xử lý tin nhắn'\)\)/);
   // The words themselves pulse; there is no separate moving bar beside them.
   assert.match(styles,/#chat-status\.working span\.pulse\{animation:fade/);
   assert(!styles.includes('@keyframes slide'));assert.doesNotMatch(shoppingScript,/className='bar'/);
@@ -269,18 +269,37 @@ test('the composer shows focus on its rounded box, and the send arrow is centred
   assert.match(styles,/:focus-visible\{outline:3px solid var\(--focus\)/);
 });
 
-test('a sent message shows at once with a replying indicator; a failure takes both back and returns the text',()=>{
+test('a sent message shows at once with a replying indicator; a failure offers retry without rewriting the draft',()=>{
   const page=renderShoppingPage([{role:'user',text:'a blue tee'}],'csrf',false,true);
   // The indicator ships hidden at the end of the transcript, with dots for sighted shoppers and a sentence for screen readers.
   assert.match(page,/<article class="message assistant typing" id="typing-indicator" hidden><span class="speaker">SMO<\/span><div class="message-body"><p class="typing-dots" aria-hidden="true"><span><\/span><span><\/span><span><\/span><\/p><p class="sr" role="status" aria-live="polite">Your message was received\. The assistant is replying\.<\/p><\/div><\/article><\/section>/);
   assert.equal((page.match(/id="typing-indicator"/g)??[]).length,1);
-  // The script writes the shopper's own text as text, never as markup, and puts it back if the request fails.
+  // The script writes the shopper's own text as text, never as markup, and leaves it in the transcript if the request fails.
   const part=shoppingScript.slice(shoppingScript.indexOf('function showTyping'));
   assert.match(part,/line\.textContent=text/);assert.doesNotMatch(part.slice(0,part.indexOf('if(composer)')),/innerHTML/);
-  assert.match(shoppingScript,/const sent=prompt\.value;const hideTyping=showTyping\(sent\);prompt\.value=''/);
-  assert.match(shoppingScript,/hideTyping\(\);prompt\.value=sent/);
+  assert.match(part,/retry\.addEventListener\('click'/);
+  assert.doesNotMatch(part,/prompt\.value=sent|window\.location/);
   // Apply on the category popup is slow too, so it shows the same indicator.
   assert.match(shoppingScript,/const hideTyping=showTyping\(''\)/);
+});
+
+test('Enter sends once, ignores composition and repeat, and keeps a newer draft on failure',async()=>{
+  const prompt={value:'first',reportValidity:()=>true,addEventListener:(name:string,fn:Function)=>{if(name==='keydown')key=fn;}};
+  let key:Function,submit:Function,finish:Function;
+  const send={disabled:false},requests:string[]=[];
+  const composer={dataset:{},querySelector:(selector:string)=>selector==='.send-button'?send:prompt,
+    addEventListener:(_:string,fn:Function)=>{submit=fn;},requestSubmit:()=>submit({preventDefault(){}})};
+  const nodes:Record<string,unknown>={composer,prompt,content:{classList:{remove(){}}}};
+  runInNewContext(shoppingScript,{document:{getElementById:(id:string)=>nodes[id],querySelectorAll:()=>[],addEventListener(){}},
+    fetch:(_:string,init:any)=>{requests.push(JSON.parse(init.body).prompt);return new Promise(resolve=>{finish=resolve;});}});
+  const enter=(options={})=>key({key:'Enter',preventDefault(){},...options});
+  enter({isComposing:true});enter({keyCode:229});enter({repeat:true});enter({shiftKey:true});
+  assert.equal(requests.length,0);
+  enter();assert.equal(prompt.value,'');prompt.value='next draft';enter();
+  assert.deepEqual(requests,['first']);
+  finish!({ok:false,status:503,json:async()=>({})});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(prompt.value,'next draft');assert.equal(send.disabled,false);
 });
 
 test('the composer has a Category button whose popup lists the shop categories; Apply browses them and the filter rides on chat',()=>{
@@ -322,29 +341,34 @@ test('transcript and product rails live in one labelled scroll region; composer 
   assert((page.match(/<div class="product-rail"[^>]*tabindex="0"/g)??[]).length>=1);
   assert.match(page,/<div class="app-shell"><aside id="sidebar"[\s\S]*?<\/aside><main id="content"/);
   assert.match(page,/height:100dvh/);
-  assert.match(shoppingScript,/getElementById\('chat-scroll'\)/);assert.doesNotMatch(shoppingScript,/scrollTop=chatScroll\.scrollHeight/,'a reload must not jump to the bottom, past the answer');assert.match(shoppingScript,/sessionStorage\.setItem\(SCROLL,'cart'\)/);assert.match(shoppingScript,/message\.user/);
+  assert.match(shoppingScript,/getElementById\('chat-scroll'\)/);assert.doesNotMatch(shoppingScript,/scrollTop=chatScroll\.scrollHeight/,'a reload must not jump to the bottom, past the answer');assert.match(shoppingScript,/message\.user/);
 });
 
-test('a product detail has one Add to cart per offer: picking an offer adds it straight away; unavailable offers cannot be added',()=>{
-  const page=renderShoppingPage([{role:'model',text:'Here.',results:[{query:'shirt',response:found}]}],'csrf',false,true);
-  assert.doesNotMatch(page,/select-button|Select offer|type="radio"/);
-  const offers=catalogGroups([{query:'shirt',response:found}])[0]!.products[0]!.variants;
-  for(const offer of offers){
-    const button=new RegExp('<button class="add-button" data-variant="'+offer.id+'"[^>]*aria-label="Add [^"]+ to cart"'+(offer.selectable?'':' disabled')+'>Add to cart</button>');
-    assert.match(page,button);
+test('a card opens one dialog, with a single purchase action for the selected offer',()=>{
+  const result={query:'tee',response:presentationFixture()};
+  const page=renderShoppingPage([{role:'model',text:'Here',results:[result,result]}],'csrf',false,true);
+  const cards=page.match(/<button type="button" class="product-card"[\s\S]*?<\/button>/g)??[];
+  assert.equal(cards.length,2);
+  for(const [index,card] of cards.entries()){
+    assert(card.includes(`aria-controls="detail-${index+1}"`));
+    assert.match(card,/150,000 VND/);
+    assert.doesNotMatch(card,/Add to cart|Other sizes and sellers|data-variant|<script>/);
+    assert.equal(page.split(`id="detail-${index+1}"`).length,2);
   }
-  assert.match(shoppingScript,/button\.dataset\.variant/);
+  const detail=page.match(/<dialog class="product-detail"[\s\S]*?<\/dialog>/)![0];
+  assert.equal((detail.match(/class="add-button"/g)??[]).length,1);
+  assert.match(detail,/data-axis="size" data-value="M" aria-pressed="true"/);
+  assert.match(detail,/data-axis="color" data-value="black"/);
+  assert.match(detail,/data-stock="Out of stock"\s+aria-pressed="false" disabled hidden/);
+  assert.match(detail,/Delivery 2–4 days · fee 20,000 VND/);
+  assert.doesNotMatch(detail,/<script>/);
 });
 
-test('a product card adds its first available offer in one tap; Enter in a cart field updates the cart instead of checking out',()=>{
-  const page=renderShoppingPage([{role:'model',text:'Here',results:[{query:'tee',response:found}]}],'csrf',false,true);
-  const rail=page.slice(page.indexOf('class="product-rail"'));
-  assert.match(rail,/<button class="add-button quick-add" data-variant="[^"]+" data-title="[^"]+" data-key="[^"]+" aria-label="Add [^"]+ to cart"/);
-  assert.match(rail,/class="quick-offer"/);
+test('Enter in a cart field updates the cart instead of checking out',()=>{
   assert.match(shoppingScript,/event\.key!=='Enter'[^}]*preventDefault\(\);const update=form\.querySelector\('\[value=update\]'\);if\(update\)form\.requestSubmit\(update\)/);
 });
 
-// The cart panel polls a checkout that waits for the shopper's confirmation on the retailer page, and reloads once its status has
+// The cart panel polls a checkout that waits for the shopper's confirmation on the retailer page, and updates in place once its status has
 // changed, but never under the shopper's hands (a message being typed, edited quantities).
 function pollingPage(options: { typed?: string; dirty?: boolean; answer: { id: string; status: string }[]; hidden?: boolean }) {
   const card = { dataset: { id: 'c-1', status: 'requires_escalation' } };
@@ -356,31 +380,32 @@ function pollingPage(options: { typed?: string; dirty?: boolean; answer: { id: s
   const document = { hidden: Boolean(options.hidden), getElementById: (id: string) => nodes[id] ?? null, addEventListener: (name: string, handler: () => void) => listeners.set(name, handler),
     querySelector: (selector: string) => selector === '.commerce-form[data-dirty]' && options.dirty ? {} : null,
     querySelectorAll: (selector: string) => selector === '.checkout-card[data-status="requires_escalation"]' || selector === '.checkout-card' ? [card] : [] };
-  runInNewContext(shoppingScript, { document, window: { location: { reload: () => reloads.push(1), assign: () => {} }, addEventListener: () => {} },
+  const updates:number[]=[];
+  runInNewContext(shoppingScript+';refreshPanel=async()=>updates.push(1)', { updates, document, window: { location: { reload: () => reloads.push(1), assign: () => {} }, addEventListener: () => {} },
     sessionStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key) },
     setInterval: (run: () => void) => timers.push(run), fetch: async (url: string) => { fetched.push(url); return { ok: true, json: async () => ({ checkouts: options.answer }) }; },
     requestAnimationFrame: () => 0 });
   const poll = async () => { for (const run of timers) run(); await new Promise(resolve => setImmediate(resolve)); await new Promise(resolve => setImmediate(resolve)); };
-  return { poll, reloads, fetched, stored, timers, listeners, document };
+  return { poll, updates, reloads, fetched, stored, timers, listeners, document };
 }
-test('a checkout paid on the retailer page reloads the cart panel by itself', async () => {
+test('a checkout paid on the retailer page updates the cart panel by itself', async () => {
   const page = pollingPage({ answer: [{ id: 'c-1', status: 'completed' }] });
   assert.equal(page.timers.length, 1);
   await page.poll();
-  assert.deepEqual(page.fetched, ['/shopping/status']); assert.equal(page.reloads.length, 1); assert.equal(page.stored.get('shopping-scroll'), 'cart');
+  assert.deepEqual(page.fetched, ['/shopping/status']); assert.equal(page.reloads.length, 0); assert.equal(page.updates.length, 1);
   // Back in this tab after paying: checked right away, not after the next tick.
   const back = pollingPage({ answer: [{ id: 'c-1', status: 'canceled' }] });
   back.listeners.get('visibilitychange')!(); await new Promise(resolve => setImmediate(resolve)); await new Promise(resolve => setImmediate(resolve));
-  assert.equal(back.reloads.length, 1);
+  assert.equal(back.reloads.length, 0); assert.equal(back.updates.length, 1);
 });
 test('the cart panel does not reload while nothing changed, the tab is hidden, or the shopper is typing or editing', async () => {
   const same = pollingPage({ answer: [{ id: 'c-1', status: 'requires_escalation' }] }); await same.poll();
-  assert.equal(same.fetched.length, 1); assert.equal(same.reloads.length, 0);
-  const unknown = pollingPage({ answer: [] }); await unknown.poll(); assert.equal(unknown.reloads.length, 0, 'a checkout the poll could not read is left as it is');
+  assert.equal(same.fetched.length, 1); assert.equal(same.updates.length, 0);
+  const unknown = pollingPage({ answer: [] }); await unknown.poll(); assert.equal(unknown.updates.length, 0, 'a checkout the poll could not read is left as it is');
   const hidden = pollingPage({ answer: [{ id: 'c-1', status: 'completed' }], hidden: true }); await hidden.poll();
-  assert.equal(hidden.fetched.length, 0); assert.equal(hidden.reloads.length, 0);
-  const typing = pollingPage({ answer: [{ id: 'c-1', status: 'completed' }], typed: 'do you have a red cap' }); await typing.poll(); assert.equal(typing.reloads.length, 0);
-  const editing = pollingPage({ answer: [{ id: 'c-1', status: 'completed' }], dirty: true }); await editing.poll(); assert.equal(editing.reloads.length, 0);
+  assert.equal(hidden.fetched.length, 0); assert.equal(hidden.updates.length, 0);
+  const typing = pollingPage({ answer: [{ id: 'c-1', status: 'completed' }], typed: 'do you have a red cap' }); await typing.poll(); assert.equal(typing.updates.length, 0);
+  const editing = pollingPage({ answer: [{ id: 'c-1', status: 'completed' }], dirty: true }); await editing.poll(); assert.equal(editing.updates.length, 0);
 });
 
 // A popular product: twelve shops, one colour and size each, the third-from-last one out of stock.
@@ -391,68 +416,37 @@ const crowdedResponse=(count:number,soldOut:number[]=[])=>({products:[{id:'tote-
   metadata:{showmeout:{category:'accessories',snapshotFresh:true,delivery:{feeMinor:n%3?15000:0,minDays:1,maxDays:3}}}}))}]});
 const crowdedPage=(count:number,soldOut:number[]=[])=>renderShoppingPage([{role:'model',text:'Here you go',results:[{query:'tote',response:crowdedResponse(count,soldOut)}]}],'csrf',false,true);
 
-test('a product sold by several shops opens on the list of shops, five to a page, before any colour or size',()=>{
-  const page=crowdedPage(12,[7]);
-  const detail=page.slice(page.indexOf('<section class="product-detail"'),page.indexOf('</section>',page.indexOf('<section class="product-detail"')));
-  assert.match(detail,/data-shops="12" data-page="0" hidden/);
-  assert.match(detail,/Choose a shop/);assert.match(detail,/12 shops sell this · from 100,000 VND/);
-  const rows=detail.match(/<div class="shop-row[^>]*>/g)??[];
-  assert.equal(rows.length,12,'every shop is listed');
-  assert.equal(rows.filter(row=>/ hidden>/.test(row)).length,7,'only the first five are shown before paging');
-  // A shop with nothing to sell stays in the list, marked and not selectable.
-  assert.match(detail,/<div class="shop-row off"[^>]*>[\s\S]*?<strong>Shop 8<\/strong>[\s\S]*?<span class="shop-price">Not available<\/span><button class="shop-choose" disabled/);
-  assert.match(detail,/<strong>Shop 1<\/strong><small>Delivery 1–3 days · free<\/small><small>1 colour · 1 size<\/small><\/span><span class="shop-price">100,000 VND<\/span><button class="shop-choose" data-shop-pick="Shop 1" aria-label="Choose shop Shop 1, 100,000 VND/);
-  assert.match(detail,/<nav class="pager" aria-label="Shop pages" data-pager hidden><\/nav>/);
-  // Options come second: hidden until a shop is chosen, one offer per colour and size, each tied to its shop.
-  assert.match(detail,/<div class="option-step" hidden><div class="shop-bar">[\s\S]*data-shop-change>Change shop<\/button>/);
-  assert.equal((detail.match(/<div class="offer" role="listitem" data-shop="Shop \d+">/g)??[]).length,12);
-  assert.doesNotMatch(detail,/Seller not supplied/);
-  // One shop, or offers without a shop: straight to the options, as before.
-  const single=crowdedPage(1);assert.doesNotMatch(single,/Choose a shop|class="shop-row|data-shops/);assert.match(single,/<div class="option-step"><p>Pick the size, colour and seller/);
-  const five=crowdedPage(5);assert.equal((five.match(/<div class="shop-row/g)??[]).length,5);assert.equal((five.match(/<div class="shop-row[^>]*hidden>/g)??[]).length,0);
+test('all shops for the chosen size and color are accessible, including unavailable offers',()=>{
+  const detail=crowdedPage(12,[7]).match(/<dialog class="product-detail"[\s\S]*?<\/dialog>/)![0];
+  const rows=detail.match(/<button type="button" class="shop-row"[^>]*>/g)??[];
+  assert.equal(rows.length,12);
+  assert.equal(rows.filter(row=>!row.includes(' hidden')).length,6);
+  assert.match(rows[7]!,/data-seller="Shop 8"[\s\S]*disabled hidden/);
+  assert.match(rows[0]!,/data-color="Cream"[\s\S]*aria-pressed="true"/);
+  assert.match(detail,/Delivery 1–3 days · free/);
+  assert.match(crowdedPage(1),/data-value="One size"/);
 });
 
-test('the page buttons reach every shop, and choosing a shop shows only that shop\'s offers',()=>{
-  const el=(extra:Record<string,unknown>={})=>({dataset:{} as Record<string,string>,hidden:false,disabled:false,className:'',attrs:{} as Record<string,string>,focused:false,value:'',textContent:'',
-    setAttribute(name:string,value:string){this.attrs[name]=value;},focus(){this.focused=true;},...extra});
-  const rows=Array.from({length:12},(_,n)=>el({dataset:{},hidden:n>=5}));
-  const offers=Array.from({length:12},(_,n)=>el({dataset:{shop:'Shop '+(n+1)}}));
-  const kids:any[]=[];
-  const nav=Object.assign(el({hidden:true}),{append(...nodes:any[]){kids.push(...nodes);}});
-  Object.defineProperty(nav,'textContent',{get:()=>kids.map(node=>node.textContent).join(' '),set:()=>{kids.length=0;}});
-  const range=el({textContent:''}),shopStep:any=el(),optionStep=el({hidden:true}),bar=el({textContent:''}),qty=el({value:'4'}),note=el({textContent:'Adding…'}),title=el(),back=el();
-  const panel:any=el({dataset:{page:'0',shops:'12'},querySelectorAll:(selector:string)=>selector==='.shop-row'?rows:selector==='.offer'?offers:selector==='.shop-row:not([hidden]) [data-shop-pick]'?[]:[],
-    querySelector:(selector:string)=>({'.shop-step':shopStep,'.option-step':optionStep,'.shop-range':range,'[data-pager]':nav,'.shop-bar strong':bar,'[name=quantity]':qty,'.selection-status':note,'.step-title':title,'[data-back]':back}[selector]??null)});
-  shopStep.querySelector=(selector:string)=>selector==='.step-title'?title:null;
-  const listeners=new Map<string,(event:any)=>void>();
-  const list=el();
-  const document:any={activeElement:null,getElementById:(id:string)=>id==='shop-list'?list:id==='detail-tote-1'?panel:null,querySelectorAll:(selector:string)=>selector==='.product-detail'?[panel]:[],
-    addEventListener:(name:string,handler:(event:any)=>void)=>listeners.set(name,handler),createElement:()=>el({textContent:'',type:''})};
-  runInNewContext(shoppingScript,{document,requestAnimationFrame:()=>0});
-  const press=(dataset:Record<string,string>,attrs:string[]=[])=>{const button:any=el({dataset,closest:(selector:string)=>selector==='button'?button:selector==='.product-detail'?panel:null,
-    hasAttribute:(name:string)=>attrs.includes(name),classList:{contains:()=>false}});listeners.get('click')!({target:button});};
-  const shown=()=>rows.map((row,index)=>row.hidden?'':String(index+1)).filter(Boolean).join(',');
-  const pager=()=>kids.map(node=>node.disabled?'('+node.textContent+')':node.attrs['aria-current']?'['+node.textContent+']':node.textContent).join(' ');
-
-  press({open:'detail-tote-1'});
-  assert.equal(list.hidden,true);assert.equal(panel.hidden,false);assert.equal(shopStep.hidden,false);assert.equal(optionStep.hidden,true);
-  assert.equal(shown(),'1,2,3,4,5');assert.equal(range.textContent,'Shops 1–5 of 12');assert.equal(nav.hidden,false);assert.equal(pager(),'(‹) [1] 2 3 ›');
-  press({pageTo:'1'});assert.equal(shown(),'6,7,8,9,10');assert.equal(range.textContent,'Shops 6–10 of 12');assert.equal(pager(),'‹ 1 [2] 3 ›');
-  press({pageTo:'2'});assert.equal(shown(),'11,12');assert.equal(range.textContent,'Shops 11–12 of 12');assert.equal(pager(),'‹ 1 2 [3] (›)');
-  press({pageTo:'9'});assert.equal(shown(),'11,12','a page past the end stays on the last page');
-  const current=kids.find(node=>node.attrs['aria-current']);assert.equal(current.focused,true,'the current page button keeps focus after a page change');
-
-  press({shopPick:'Shop 12'});
-  assert.equal(shopStep.hidden,true);assert.equal(optionStep.hidden,false);assert.equal(bar.textContent,'Shop 12');assert.equal(bar.focused,true);
-  assert.deepEqual(offers.filter(offer=>!offer.hidden).map(offer=>offer.dataset.shop),['Shop 12']);assert.equal(qty.value,'1');assert.equal(note.textContent,'');
-  press({},['data-shop-change']);
-  assert.equal(shopStep.hidden,false);assert.equal(optionStep.hidden,true);assert.equal(shown(),'11,12','back on the page the shopper left');
-  press({shopPick:'Shop 3'});assert.deepEqual(offers.filter(offer=>!offer.hidden).map(offer=>offer.dataset.shop),['Shop 3']);
-  // Reopening the product starts again at the shop list.
-  press({},['data-back']);press({open:'detail-tote-1'});assert.equal(shopStep.hidden,false);assert.equal(optionStep.hidden,true);
+test('the picker changes only the selected offer, preserves compatible choices and blocks unavailable purchases',()=>{
+  const choice=(axis:string,value:string)=>({dataset:{axis,value},pressed:'false',getAttribute(){return this.pressed},setAttribute(_:string,value:string){this.pressed=value}});
+  const size=choice('size','42'),color=choice('color','grey'),missing=choice('size','44');
+  const rows=[['39','black','A'],['42','black','A'],['42','grey','A'],['42','grey','B'],['44','grey','A']].map(([size,color,seller],index)=>({
+    dataset:{size,color,seller,variant:'v'+index,title:'Shoe',image:color,stock:'Stock'},disabled:index===4,hidden:index>0,pressed:index?'false':'true',
+    getAttribute(){return this.pressed},setAttribute(_:string,value:string){this.pressed=value},querySelector:()=>({textContent:String(index)})}));
+  const add={dataset:{variant:'v0'},disabled:false,hasAttribute:()=>false},image={dataset:{},getAttribute:()=>'',src:''},price={textContent:''};
+  const panel={querySelectorAll:(selector:string)=>selector==='.shop-row'?rows:[size,color,missing],
+    querySelector:(selector:string)=>selector==='.detail-image'?image:selector==='.add-button'?add:selector==='.detail-price'?price:{}};
+  const document={getElementById:()=>null,querySelectorAll:()=>[],addEventListener:()=>{}};
+  const {chooseOffer}=runInNewContext(shoppingScript+';({chooseOffer})',{document,requestAnimationFrame:()=>0});
+  chooseOffer(panel,size);assert.equal(add.dataset.variant,'v1');
+  chooseOffer(panel,color);assert.equal(image.src,'grey');assert.equal(add.dataset.variant,'v2');
+  assert.deepEqual(rows.filter(row=>!row.hidden).map(row=>row.dataset.seller),['A','B']);
+  chooseOffer(panel,rows[3]);assert.equal(add.dataset.variant,'v3');assert.equal(price.textContent,'3');
+  chooseOffer(panel,missing);assert.equal(add.disabled,true);
+  chooseOffer(panel,size);assert.equal(add.disabled,false);
 });
 
-test('the cart drawer: the button opens and closes it, a change made in it reopens it, an added product only confirms itself',async()=>{
+test('the cart drawer: the button opens and closes it, a change in it keeps it open, an added product only confirms itself',async()=>{
   const classes=(...start:string[])=>{const set=new Set(start);return {contains:(name:string)=>set.has(name),add:(...names:string[])=>names.forEach(name=>set.add(name)),remove:(...names:string[])=>names.forEach(name=>set.delete(name)),
     toggle:(name:string,on:boolean)=>{if(on)set.add(name);else set.delete(name);}};};
   const load=(stored:Map<string,string>,answer={state:'confirmed',summary:'Added to the retailer cart.'})=>{
@@ -460,24 +454,31 @@ test('the cart drawer: the button opens and closes it, a change made in it reope
     const drawer={classList:classes()},toast={hidden:true,querySelector:()=>span},content={inert:false,classList:classes()},recover={hidden:true,disabled:false,dataset:{},addEventListener:()=>{}};
     const button={attrs:{} as Record<string,string>,setAttribute(name:string,value:string){this.attrs[name]=value;},addEventListener:(_:string,run:()=>void)=>{press=run;},focus:()=>{}};
     const nodes:Record<string,unknown>={'cart-drawer':drawer,'cart-button':button,toast,content,'chat-scroll':{scrollTop:240},'shopping-state':{dataset:{csrf:'csrf'}},'commerce-status':{textContent:''},'recover-shopping':recover};
-    runInNewContext(shoppingScript,{document:{getElementById:(id:string)=>nodes[id]??null,querySelector:()=>null,querySelectorAll:()=>[],addEventListener:(name:string,run:(event:any)=>void)=>listeners.set(name,run),dispatchEvent:()=>{}},
+    const requests:any[]=[];
+    const next={dataset:{csrf:'csrf',revision:'2'},querySelectorAll:()=>[],querySelector:(selector:string)=>selector==='#recover-shopping'?recover:{},contains:()=>false,replaceWith:()=>{}};
+    Object.assign(nodes['shopping-state'] as object,next,{dataset:{csrf:'csrf'}});
+    nodes['cart-notices']={};
+    Object.assign(button,{replaceChildren:()=>{}});
+    const createElement=()=>({content:{querySelector:(selector:string)=>selector==='#shopping-state'?next:{childNodes:[],getAttribute:()=> 'Cart, 1 item'}}});
+    runInNewContext(shoppingScript,{crypto,document:{createElement,getElementById:(id:string)=>nodes[id]??null,querySelector:()=>null,querySelectorAll:()=>[],addEventListener:(name:string,run:(event:any)=>void)=>listeners.set(name,run),dispatchEvent:()=>{}},
       window:{matchMedia:()=>({matches:true}),addEventListener:()=>{},location:{reload:()=>reloads.push(1)}},CustomEvent:class{},setTimeout:()=>0,clearTimeout:()=>{},
       sessionStorage:{getItem:(key:string)=>stored.get(key)??null,setItem:(key:string,value:string)=>stored.set(key,value),removeItem:(key:string)=>stored.delete(key)},
-      fetch:async()=>({json:async()=>answer})});
+      fetch:async(url:string,init:any)=>{if(init.body)requests.push(JSON.parse(init.body));return {ok:true,json:async()=>url==='/shopping/panel'?{cartButton:'',commerce:''}:answer};}});
     const add={dataset:{variant:'v-1',title:'Blue shirt',key:'k-1'},disabled:false,textContent:'Add to cart',hasAttribute:()=>false,classList:classes('add-button'),closest:(selector:string)=>selector==='button'?add:null} as any;
-    return {drawer,button,toast,span,content,recover,reloads,press:()=>press(),key:(key:string)=>listeners.get('keydown')!({key}),add:async()=>{listeners.get('click')!({target:add});await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));}};
+    return {drawer,button,toast,span,content,recover,reloads,requests,press:()=>press(),key:(key:string)=>listeners.get('keydown')!({key}),add:async()=>{listeners.get('click')!({target:add});await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));}};
   };
   const stored=new Map<string,string>();
   const page=load(stored);
   assert(!page.drawer.classList.contains('open'));
   page.press();assert(page.drawer.classList.contains('open'));assert.equal(page.button.attrs['aria-expanded'],'true');assert.equal(page.content.inert,true,'the page behind the drawer is switched off');
   page.key('Escape');assert(!page.drawer.classList.contains('open'));assert.equal(page.content.inert,false);
-  // Adding from a product card keeps the shopper where they are: the reload shows a confirmation, not the drawer.
-  await page.add();assert.equal(page.reloads.length,1);assert.equal(stored.get('shopping-scroll'),undefined);
-  const after=load(stored);assert(!after.drawer.classList.contains('open'));assert.equal(after.toast.hidden,false);assert.equal(after.span.textContent,'Added to your cart');
-  // With the drawer open, the reload opens it again.
-  after.press();await after.add();assert.equal(stored.get('shopping-scroll'),'cart');
-  const again=load(stored);assert(again.drawer.classList.contains('open'));assert.equal(again.toast.hidden,true);
+  await page.add();assert.equal(page.reloads.length,0);
+  assert(!page.drawer.classList.contains('open'));assert.equal(page.toast.hidden,false);assert.equal(page.span.textContent,'Added to your cart');
+  assert.equal(page.button.attrs['aria-label'],'Cart, 1 item');
+  page.press();await page.add();assert.equal(page.reloads.length,0);
+  assert(page.drawer.classList.contains('open'));assert.equal(page.toast.hidden,true);
+  assert.equal(page.requests[1].expectedRevision,2);
+  assert.notEqual(page.requests[0].key,page.requests[1].key);
   // An unknown outcome opens the drawer, because Recover is in it.
   const unsure=load(new Map(),{state:'pending',summary:'Outcome pending.'});await unsure.add();
   assert.equal(unsure.reloads.length,0);assert(unsure.drawer.classList.contains('open'));assert.equal(unsure.recover.hidden,false);
@@ -487,7 +488,7 @@ test('the first screen is the question, the composer and a few examples; the car
   const page=renderShoppingPage([],'csrf',false,true);
   assert.match(page,/<main id="content" tabindex="-1" class="empty">/);assert.match(page,/<h1>What are you looking for today\?<\/h1>/);
   assert((page.match(/<button type="button" data-suggestion>/g)??[]).length>=3);
-  assert.match(page,/Your cart is empty[\s\S]*Press Add to cart on a product/);assert.doesNotMatch(page,/<footer|Refresh status/);
+  assert.match(page,/Your cart is empty[\s\S]*Open a product, choose your options/);assert.doesNotMatch(page,/<footer|Refresh status/);
   const chat=renderShoppingPage([{role:'user',text:'hi'}],'csrf',false,true);
   assert.doesNotMatch(chat,/class="empty"|data-suggestion>|class="onboarding"/);
   // A cart that could not be read is said on the page too, because the drawer is closed.
@@ -499,4 +500,29 @@ test('unavailable searches show a retry message without raw service text', () =>
   const page = renderShoppingPage([{ role: 'model', text: 'Try later.', results: [{ query: 'shirt', response }] }], 'csrf', false, true);
   assert.match(page, /access the catalog right now/);
   assert.doesNotMatch(page, /No products returned|internal details/);
+});
+test('buyer language follows each request, including category browsing without chat',async t=>{
+  const {default:Fastify}=await import('fastify');
+  const {buyerLocale,formatMoney}=await import('../packages/contracts/buyer-locale.ts');
+  const {itemsSummary}=await import('../apps/mock-retailer/hosted.ts');
+  const app=Fastify();
+  buyerLocale(app);
+  t.after(()=>app.close());
+  app.get('/',async()=>renderShoppingPage([],'csrf',false,false));
+  app.get('/handoff',async()=>renderShoppingPage([],'csrf',false,true,{checkouts:[{body:handoff,etag:'"1"'}]}));
+  app.get('/items',async()=>itemsSummary([{title:'Cart',quantity:1,unitPrice:249000}]));
+  const read=async(lang:string,url='/')=>(await app.inject({url,headers:{'accept-language':lang}})).body;
+  const [vi,en,items]=await Promise.all([read('vi-VN,en;q=0.9'),read('en,vi;q=0.7'),read('vi','/items')]);
+  assert.match(vi,/<html lang="vi"/);
+  assert.match(vi,/id="browse-only"/);
+  assert.match(vi,/Giỏ hàng của bạn/);
+  assert.match(vi,/class="empty"/);
+  assert.match(vi,/Danh mục/);
+  assert.match(en,/Your cart/);
+  const checkout=await read('vi','/handoff');
+  assert.match(checkout,/Xác nhận đơn mô phỏng trên trang của shop/);
+  assert.doesNotMatch(checkout,/Please confirm at the shop| each<|>Retailer</);
+  assert.match(items,/Cart<\/span><span>249\.000\s₫/);
+  assert.match(formatMoney(0,'VND','vi'),/^0\s₫$/);
+  assert.equal(formatMoney(1,'USD','vi'),'1 USD');
 });

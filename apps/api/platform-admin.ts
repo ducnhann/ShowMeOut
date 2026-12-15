@@ -67,7 +67,7 @@ export async function decideSeller(pool: Pool, scope: Scope, input: unknown, act
   });
 }
 
-export const ProductQuerySchema = z.object({ q: z.string().trim().max(100).optional(), state: z.enum(['', 'visible', 'hidden', 'removed', 'pending_review']).optional() }).strict();
+export const ProductQuerySchema = z.object({ after:z.string().min(1).max(120).optional(), q: z.string().trim().max(100).optional(), state: z.enum(['', 'visible', 'hidden', 'removed', 'pending_review']).optional() }).strict();
 export async function platformProducts(pool: Pool, scope: Scope, input: unknown) {
   const query = ProductQuerySchema.parse(input);
   const pattern = query.q ? '%' + query.q.toLowerCase().replace(/[\\%_]/g, char => '\\' + char) + '%' : null;
@@ -79,8 +79,9 @@ export async function platformProducts(pool: Pool, scope: Scope, input: unknown)
         coalesce(max(m.state),'visible') AS state,max(m.reason) AS reason,max(m.changed_at) AS changed_at
       FROM variants v LEFT JOIN product_moderation m ON m.product_id=v.item->>'productId'
       WHERE v.tombstone_revision IS NULL AND ($1::text IS NULL OR lower(v.item->>'productId') LIKE $1 OR lower(v.search_text) LIKE $1)
+      AND ($3::text IS NULL OR (v.item->>'productId') > $3)
       GROUP BY v.item->>'productId' HAVING ($2::text IS NULL OR coalesce(max(m.state),'visible')=$2) ORDER BY 1 LIMIT 201`,
-    [pattern, query.state || null])).rows;
+    [pattern, query.state || null, query.after ?? null])).rows;
     return PlatformProductsSchema.parse({ truncated: rows.length > 200, products: rows.slice(0, 200).map(row => ({ productId: String(row.product_id),
       title: String(row.title ?? row.product_id), category: row.category ?? null, sourceCategory: row.source_category ?? null, sellers: (row.sellers ?? []).slice(0, 50),
       offers: row.offers, state: row.state, reason: row.reason ?? null, changedAt: when(row.changed_at) })) });

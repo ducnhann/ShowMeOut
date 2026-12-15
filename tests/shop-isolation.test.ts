@@ -114,6 +114,10 @@ test('the portal gives a shop operator its own reduced workspace: no shared sett
     remote: async endpoint => {
       seen.push(endpoint.pathname);
       if (endpoint.pathname === '/admin/access') return { status: 200, body: shopStanding };
+      if(endpoint.pathname==='/admin/source-health')return {status:200,body:{kind:null,state:'not_configured',status:null,failedAttempts:0,overdue:false,alert:null,
+        lastSuccessAt:null,lastObservedAt:null,lastErrorCode:null,nextRunAt:null,offers:{total:0,commercialFresh:0,commercialStale:0,descriptiveExpired:0}}};
+      if(['/admin/sync-runs','/admin/readiness','/admin/catalog-source','/admin/catalog-feed','/admin/onboarding-requests','/admin/catalog-file','/admin/ingest-snapshots'].includes(endpoint.pathname))
+        return {status:503,body:{error:'temporarily_unavailable'}};
       if (endpoint.pathname === '/admin/source') return { status: 200, body: { state: 'not_configured', fields: [] } };
       if (endpoint.pathname === '/admin/imports') return { status: 200, body: { catalog: null, imports: [], jobs: [], quarantine: [] } };
       if (endpoint.pathname === '/admin/mappings') return { status: 200, body: { mappings: [] } };

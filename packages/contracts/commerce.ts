@@ -31,7 +31,7 @@ export const RetailerCartSchema = z.object({
   id: z.string().uuid(), status: z.enum(['active', 'canceled', 'checked_out']), revision, currency,
   items: z.array(z.object({ variantId: z.string().min(1).max(120), title: z.string().min(1),
     quantity: z.number().int().min(1).max(20), unitPrice: money }).strict()).max(50),
-  vouchers: z.array(z.object({ code: z.string().min(1).max(40), status: z.enum(['accepted', 'rejected']) }).strict()).max(10),
+  vouchers: z.array(z.object({ code: z.string().min(1).max(40), status: z.enum(['accepted', 'rejected']),amount:money.optional() }).strict()).max(10),
   // Automatic bundle promotions included in discount; absent from retailers that have none.
   promotions: z.array(z.object({ code: z.string().regex(/^[A-Z0-9_]{1,40}$/), title: z.string().min(1).max(120),
     amount: money.min(1) }).strict()).max(10).optional(),
@@ -39,6 +39,8 @@ export const RetailerCartSchema = z.object({
 }).strict().refine(cart => new Set(cart.items.map(line => line.variantId)).size === cart.items.length &&
   (cart.promotions ?? []).reduce((sum, promotion) => sum + promotion.amount, 0) <= cart.discount &&
   new Set(cart.vouchers.map(voucher => voucher.code)).size === cart.vouchers.length &&
+  (!cart.vouchers.some(v=>v.amount!==undefined)||cart.vouchers.every(v=>v.status==='accepted'?v.amount!==undefined:v.amount===undefined)&&
+    cart.vouchers.reduce((sum,v)=>sum+(v.amount??0),0)+(cart.promotions??[]).reduce((sum,p)=>sum+p.amount,0)===cart.discount) &&
   cart.items.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0) === cart.subtotal &&
   cart.discount <= cart.subtotal && cart.total === cart.subtotal - cart.discount, 'inconsistent_cart');
 export const RetailerCheckoutSchema = z.object({

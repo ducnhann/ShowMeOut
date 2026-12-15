@@ -2,6 +2,9 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { AppError } from '../../packages/contracts/errors.ts';
+import { freshRating, ratingSchema } from '../../packages/contracts/catalog.ts';
+import { productPhotos, studioPhotos } from '../../packages/contracts/product-photos.ts';
+import { photoNameOf } from '../../packages/contracts/retailer-fixture.ts';
 import { mcpAppHtml } from './mcp-app-view.ts';
 
 // MCP Apps layer: one ui:// view shared by catalog, cart and checkout results. The existing tools keep their JSON text
@@ -14,8 +17,6 @@ export const MCP_APP_MIME = 'text/html;profile=mcp-app';
 // The flat key is the deprecated spelling some hosts still read.
 export const appToolMeta = { ui: { resourceUri: MCP_APP_URI }, 'ui/resourceUri': MCP_APP_URI };
 
-// The view draws its own product illustrations, so it works with no network at all. Real pictures are an upgrade: when the
-// retailer feed names https image origins, exactly those become resourceDomains (images only; connectDomains stays empty).
 export function registerMcpApp(server: McpServer, imageOrigins?: () => Promise<string[]>) {
   const ui = (origins: string[]) => ({ prefersBorder: true, csp: { connectDomains: [], resourceDomains: origins } });
   server.registerResource('showmeout-shop-view', MCP_APP_URI, {
@@ -29,18 +30,21 @@ export function registerMcpApp(server: McpServer, imageOrigins?: () => Promise<s
   });
 }
 
-type View = Record<string, unknown>;
+type View = z.infer<typeof viewOutputSchema>;
+// Some tools return structured categories or policy text without a shopping view.
+type StructuredResult = Record<string, unknown> & Partial<View>;
 
 // Every tool returns its full result as JSON text: that is what the model reads and what hosts without Apps show.
 // structuredContent is the display-only copy for the view (MCP Apps keeps it out of model context). Failures carry
 // only an error code; onError lets the request log record it without the arguments.
 // hint: an optional second text block for the model (never shown by the view), used to say what to do next, e.g. after an empty search.
 export const toolResult = (fallback: string, onError?: (code: string) => void) =>
-  async <T>(run: () => Promise<T>, view?: (value: T) => View | Promise<View>, hint?: (value: T) => string | undefined) => {
+  async <T>(run: () => Promise<T>, view?: (value: T) => StructuredResult | Promise<StructuredResult>, hint?: (value: T) => string | undefined) => {
     try {
       const value = await run(); const note = hint?.(value);
+      const structuredContent = await view?.(value);
       return { content: [{ type: 'text' as const, text: JSON.stringify(value) }, ...(note ? [{ type: 'text' as const, text: note }] : [])],
-        ...(view ? { structuredContent: await view(value) } : {}) };
+        ...(structuredContent ? { structuredContent } : {}) };
     }
     catch (error) {
       const code = error instanceof AppError ? error.code : fallback; onError?.(code);
@@ -51,14 +55,14 @@ export const toolResult = (fallback: string, onError?: (code: string) => void) =
 // Declared outputSchema of every tool linked to the view: the union of the view kinds below. The SDK checks each
 // successful structuredContent against it, so a builder drifting from this contract fails loudly instead of rendering wrong.
 // Offer facts are optional: productId groups the offers (size, colour, seller) of one product into one card.
-// category and imageUrl only draw the picture: the view paints an illustration from category and colour, and loads imageUrl
-// (https only) on top of it when the host allows that origin.
-const lookFields = { productTitle: z.string().optional(), category: z.string().optional(), imageUrl: z.string().optional(),
+const lookFields = { productTitle: z.string().optional(), category: z.string().optional(),
+  imageUrl: z.string().optional(), photo: z.string().optional(),
   options: z.object({ size: z.string().optional(), color: z.string().optional() }).optional(),
   seller: z.object({ id: z.string(), name: z.string() }).optional(),
   delivery: z.object({ feeMinor: z.number().nullable(), minDays: z.number(), maxDays: z.number() }).optional() };
 const itemOutput = z.object({ id: z.string(), title: z.string(), priceMinor: z.number().nullable(), currency: z.string(),
   availability: z.string(), snapshotFresh: z.boolean(), productId: z.string().optional(),
+  rating: ratingSchema.optional(), studio: z.boolean().optional(),
   // Only when the price is not current: the shop's own page, where the shopper reads it.
   retailerUrl: z.string().optional(), ...lookFields });
 const cartOutput = z.object({ id: z.string(), status: z.string(), revision: z.number(), currency: z.string(),
@@ -91,7 +95,8 @@ export const viewOutputSchema = z.object({
 export const viewTool = { outputSchema: viewOutputSchema, _meta: appToolMeta };
 type Look = { productTitle?: string; category?: string; imageUrl?: string; options?: { size?: string; color?: string };
   seller?: { id: string; name: string }; delivery?: { feeMinor: number | null; minDays: number; maxDays: number } };
-type ItemLike = Look & { id: string; title: string; priceMinor: number | null; currency: string; availability: string; snapshotFresh: boolean; productId?: string; retailerUrl?: string };
+type ItemLike = Look & { id: string; title: string; priceMinor: number | null; currency: string; availability: string; snapshotFresh: boolean;
+  productId?: string; retailerUrl?: string; rating?: z.infer<typeof ratingSchema> };
 // What the catalog knows about a cart line (see catalogLinesByRetailerVariant); structurally a CatalogLine.
 export type LineInfo = Look & { id: string; productId?: string };
 type CartLike = { id: string; status: string; revision: number; currency: string; subtotal: number; discount: number; total: number;
@@ -101,15 +106,26 @@ type CheckoutLike = { id: string; status: string; total: number; currency: strin
   seller?: { id: string; name: string }; cart?: CartLike };
 
 // Display-only copy of the offer facts: only https pictures are passed on, and nothing here is a credential.
+function picture(url?: string): { imageUrl?: string; photo?: string } {
+  if (typeof url !== 'string' || !url.startsWith('https://') || url.length > 2048) return {};
+  const key = photoNameOf(url);
+  return { imageUrl: url, ...(key && productPhotos.has(key) ? { photo: key } : {}) };
+}
 const look = (value: Look) => ({
   ...(value.productTitle ? { productTitle: value.productTitle } : {}), ...(value.category ? { category: value.category } : {}),
-  ...(typeof value.imageUrl === 'string' && value.imageUrl.startsWith('https://') && value.imageUrl.length <= 2048 ? { imageUrl: value.imageUrl } : {}),
+  ...picture(value.imageUrl),
   ...(value.options ? { options: { ...(value.options.size ? { size: value.options.size } : {}), ...(value.options.color ? { color: value.options.color } : {}) } } : {}),
   ...(value.seller ? { seller: { id: value.seller.id, name: value.seller.name } } : {}),
   ...(value.delivery ? { delivery: { feeMinor: value.delivery.feeMinor, minDays: value.delivery.minDays, maxDays: value.delivery.maxDays } } : {}) });
-const item = (value: ItemLike) => ({ id: value.id, title: value.title, priceMinor: value.snapshotFresh ? value.priceMinor : null, currency: value.currency,
-  availability: value.availability, snapshotFresh: value.snapshotFresh, ...(value.productId ? { productId: value.productId } : {}),
-  ...(!value.snapshotFresh && value.retailerUrl?.startsWith('https://') && value.retailerUrl.length <= 2048 ? { retailerUrl: value.retailerUrl } : {}), ...look(value) });
+const item = (value: ItemLike) => {
+  const facts = look(value);
+  const photo = facts.photo;
+  const rating = freshRating(value.rating);
+  return { id: value.id, title: value.title, priceMinor: value.snapshotFresh ? value.priceMinor : null, currency: value.currency,
+    availability: value.availability, snapshotFresh: value.snapshotFresh, ...(value.productId ? { productId: value.productId } : {}),
+    ...(rating ? { rating } : {}), ...(photo && studioPhotos.has(photo) ? { studio: true } : {}),
+    ...(!value.snapshotFresh && value.retailerUrl?.startsWith('https://') && value.retailerUrl.length <= 2048 ? { retailerUrl: value.retailerUrl } : {}), ...facts };
+};
 const cart = (value: CartLike, lines?: ReadonlyMap<string, LineInfo>) => ({ id: value.id, status: value.status, revision: value.revision, currency: value.currency,
   subtotal: value.subtotal, discount: value.discount, total: value.total,
   items: value.items.map(line => { const info = lines?.get(line.variantId);

@@ -113,7 +113,9 @@ test('a push key leaves a working adapter alone, and replacing it needs the adap
   await f.call(f.owner,'imports','POST',{mappingId});await f.worker();
   assert.equal((await f.call(f.owner,'source')).state,'connected');
   await f.call(f.owner,'source/preview','POST',{mapping:defaultMapping});
-  assert.match(await f.portalFor(f.owner).page('/catalog'),/action="\/actions\/preview"/);
+  const portal=f.portalFor(f.owner);
+  assert.match(await portal.page('/catalog'),/href="\/catalog\?method=fields"/);
+  assert.match(await portal.page('/catalog?method=fields'),/action="\/actions\/preview"/);
 
   const refresh=async()=>{f.data.observed_at=new Date().toISOString();await f.call(f.owner,'imports','POST',{mappingId});await f.worker()};
   const verify=(id:string,status=200)=>f.call(f.boss,`platform/shops/${f.seller}/ingest-snapshots/${id}/verify`,'POST',{},status);

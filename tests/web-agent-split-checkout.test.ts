@@ -83,7 +83,7 @@ async function twoShopWebAgent(run: (agent: { page: () => Promise<string>; act: 
         const handoff = await wire(origin, `/shopping/handoff/${checkoutId}`, 'GET', headers); assert.equal(handoff.status, 302, JSON.stringify(handoff.body));
         const jar = new Map<string, string>(); const cookies = () => ({ cookie: [...jar].map(([name, value]) => `${name}=${value}`).join('; ') });
         const send = async (method: 'GET' | 'POST', url: string, form?: Record<string, string>) => {
-          const response = await retailer.inject({ method, url, headers: { accept: 'text/html', ...(jar.size ? cookies() : {}), ...(form ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
+          const response = await retailer.inject({ method, url, headers: { accept: 'text/html', 'accept-language':'vi-VN', ...(jar.size ? cookies() : {}), ...(form ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
             ...(form ? { payload: new URLSearchParams(form).toString() } : {}) });
           for (const header of [response.headers['set-cookie']].flat().filter(Boolean)) { const pair = String(header).split(';')[0]!; const at = pair.indexOf('='); jar.set(pair.slice(0, at), pair.slice(at + 1)); }
           return response;
@@ -92,7 +92,12 @@ async function twoShopWebAgent(run: (agent: { page: () => Promise<string>; act: 
         const start = await send('GET', link.pathname + link.search);
         const signed = await send('POST', '/checkout/guest', { token: link.searchParams.get('token')!, csrf: hiddenField(start.body, 'csrf'), ...syntheticRecipient });
         const review = await send('GET', String(signed.headers.location));
-        assert.equal((await send('POST', `${signed.headers.location}/confirm`, { csrf: hiddenField(review.body, 'csrf') })).statusCode, 303);
+        assert.match(start.body,/Đặt hàng không cần tài khoản/);
+        assert.match(review.body,/Xác nhận đơn mô phỏng/);
+        const placed=await send('POST', `${signed.headers.location}/confirm`, { csrf: hiddenField(review.body, 'csrf') });
+        assert.equal(placed.statusCode,303);
+        const receipt=await send('GET',String(placed.headers.location));
+        assert.match(receipt.body,/Đã đặt đơn mô phỏng. Chưa thu tiền. Bạn có thể đóng tab này và quay lại ShowMeOut/);
       } });
   } finally {
     await client?.close(); await api?.close(); await retailer.close(); await pool.end(); await retailerDb.end();
@@ -115,7 +120,7 @@ test('web agent: checking out one shop leaves the other shop in the cart without
     assert.equal(first.body.state, 'confirmed', JSON.stringify(first.body));
     html = await page();
     assert.equal(handoffs(html).length, 1, 'only the shop that was checked out has a retailer link');
-    assert.match(html, /Checkout · Street Style Shop/); assert.doesNotMatch(html, /Checkout · ShowMeOut Official/);
+    assert.match(html, /Checkout · Street Style Shop/); assert.doesNotMatch(html, /Checkout · Mây Studio/);
     assert.match(html, /data-kind="cart"/, 'the other shop is still in the open cart');
     assert.match(html, /The rest is still in your cart\./); assert.match(html, /View remaining cart/);
 
@@ -192,7 +197,7 @@ test('web agent: checkout of one shop in a two-shop cart creates only that shop\
     page=(await wire(origin,'/','GET',headers)).body as string;
     assert.equal((page.match(/\/shopping\/handoff\//g)??[]).length,1,'one retailer link, for the shop being paid');
     assert(page.includes('name="action" value="checkout"'),'the other shop stays in the open cart and is paid on its own');
-    assert(!page.includes('Open ShowMeOut Official'),'no retailer link for the shop not yet paid');
+    assert(!page.includes('Open Mây Studio'),'no retailer link for the shop not yet paid');
   }finally{await client?.close();await f.close();await rm(directory,{recursive:true,force:true});}
 });
 
@@ -208,7 +213,7 @@ test('web agent: "Check out all shops" gives every shop its own checkout and pag
     html = await page();
     const links = handoffs(html);
     assert.equal(links.length, 2); assert.equal(new Set(links).size, 2);
-    assert.match(html, /Checkout · Street Style Shop/); assert.match(html, /Checkout · ShowMeOut Official/);
+    assert.match(html, /Checkout · Street Style Shop/); assert.match(html, /Checkout · Mây Studio/);
     assert.doesNotMatch(html, /data-kind="cart"/, 'nothing is left in the cart');
     // The same request again (a lost answer, a double click) replays the two checkouts instead of making new ones.
     const again = await act(all);
