@@ -19,7 +19,7 @@ import { enqueueImport, runImportJob } from '../apps/worker/jobs.ts';
 import { apiServer } from '../apps/api/server.ts';
 import { AppError } from '../packages/contracts/errors.ts';
 import { fetchSnapshot, retailerOperations } from '../apps/api/retailer.ts';
-import { executeRetailerOperation, lookupRetailerOperation } from '../apps/mock-retailer/commerce.ts';
+import { executeRetailerOperation } from '../apps/mock-retailer/commerce.ts';
 import { executeOperation, getOperation, listRecentOperations, recoverOperation, setCommerceGrant, syncCheckout } from '../apps/api/operations.ts';
 import { seedBuyer } from '../apps/mock-retailer/hosted.ts';
 import {reviewWithRecipient} from './fixtures/checkout-policy.ts';

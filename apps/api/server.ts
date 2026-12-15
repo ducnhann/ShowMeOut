@@ -24,7 +24,6 @@ import { registerUcpCommerce } from './ucp-commerce.ts';
 import { commerceCapabilities } from '../../packages/contracts/ucp/commerce.ts';
 import { commerceControls, setCommerceControl } from './commerce-controls.ts';
 import type {CatalogSource,retailerCheckoutPolicy,retailerStorePolicies} from './retailer.ts';
-import { requireChannel } from './retailer-settings.ts';
 import { registerRetailerAdmin } from './retailer-admin.ts';
 import { operationsSummary } from './operations-summary.ts';
 import { REQUEST_LIMIT_PER_MINUTE } from '../../packages/contracts/operations.ts';

@@ -102,9 +102,6 @@ export const productPhotoKeys = [
 export const productPhotos = new Set<string>(productPhotoKeys);
 // The only shape a photo name may have, used wherever a request names one; it never allows a path or an extension of its own.
 export const photoKeyPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-export const photoKey = (productId: string, color?: string) =>
-  color ? `${productId}-${color.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : productId;
-export const hasPhoto = (productId: string, color?: string) => productPhotos.has(photoKey(productId, color));
 
 // Older studio shots have a uniform light backdrop that can take a subtle tint.
 export const studioPhotos = new Set<string>([

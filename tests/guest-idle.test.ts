@@ -7,7 +7,7 @@ import path from 'node:path';
 import Fastify from 'fastify';
 import { localPostgres } from '../scripts/local-postgres.ts';
 import { database, scoped } from '../apps/api/db.ts';
-import { guestOwner, guestToken, issueGuestSession, scheduleGuestCleanup } from '../apps/api/guest-shopping.ts';
+import { guestOwner, issueGuestSession, scheduleGuestCleanup } from '../apps/api/guest-shopping.ts';
 import { apiServer } from '../apps/api/server.ts';
 import { AppError } from '../packages/contracts/errors.ts';
 import { DEFAULT_GUEST_IDLE_MINUTES, guestIdleMinutes } from '../packages/contracts/guest-session.ts';

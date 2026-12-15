@@ -307,7 +307,7 @@ test('untrusted product instructions cannot select mutation tools; private field
   const inputs: Content[][] = [];
   const models = script(search(), reply([{ functionCall: { name: 'create_checkout', args: {} } }]));
   let reads = 0;
-  await assert.rejects(runShoppingTurn('Search', [], async (contents, forced) => { inputs.push(structuredClone(contents)); return models(); },
+  await assert.rejects(runShoppingTurn('Search', [], async (contents) => { inputs.push(structuredClone(contents)); return models(); },
     async () => { reads++; return poisoned; }), /unknown_agent_tool/);
   assert.equal(reads, 1);
   assert.doesNotMatch(JSON.stringify(inputs), /SESSION_SENTINEL|KEY_SENTINEL|BUYER_SENTINEL/);

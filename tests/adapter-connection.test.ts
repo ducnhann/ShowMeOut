@@ -13,7 +13,7 @@ import {sourceProblem} from '../apps/api/shop-source.ts';
 import {retailerAdapter} from '../apps/retailer-adapter/server.ts';
 import {defaultMapping} from '../packages/contracts/catalog.ts';
 
-test('every way a source can fail has one readable cause and repeats nothing from the source',{timeout:30000},async t=>{
+test('every way a source can fail has one readable cause and repeats nothing from the source',{timeout:30000},async()=>{
   const answers:Record<string,(res:import('node:http').ServerResponse)=>void>={
     '/401':res=>res.writeHead(401,{'content-type':'application/json'}).end('{"error":"PRIVATE"}'),
     '/403':res=>res.writeHead(403,{'content-type':'application/json'}).end('{}'),

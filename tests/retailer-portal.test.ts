@@ -23,7 +23,7 @@ test('portal keeps tokens private, separates cookies and enforces session, Origi
         .run(createHash('sha256').update(raw).digest('hex'),'operator','private-token-sentinel','csrf-fixture',Date.now()+60000,'<script>account</script>');
       return reply.header('set-cookie',`__Host-smo_operator=${raw}; Path=/; Secure; HttpOnly; SameSite=Lax`).redirect('/catalog');
     });},
-    remote:async(endpoint,token,method,body)=>{calls.push({path:endpoint.pathname,token,body});
+    remote:async(endpoint,token,_method,body)=>{calls.push({path:endpoint.pathname,token,body});
       if(endpoint.pathname==='/admin/access')return {status:200,body:{subject:'operator',access:{subject:'operator',email:null,role:'operator',state:'approved',requestedAt:'2026-10-01T10:00:00.000Z',decidedAt:null}}};
       if(endpoint.pathname==='/admin/source')return {status:200,body:{state:'not_configured',fields:[]}};
       if(endpoint.pathname==='/admin/imports')return {status:200,body:{catalog:null,imports:[],jobs:[],quarantine:[]}};
@@ -152,7 +152,7 @@ test('review preview renders at most 20 rows while approval and counts use every
   const bodyRows=(page:string)=>(page.match(/<tbody>([\s\S]*?)<\/tbody>/)![1]!.match(/<tr>/g)??[]).length;
   // 100 stored rows, first 20 invalid: only 20 shown, counts cover all rows, approval stays enabled and posts.
   const many=Array.from({length:100},(_,i)=>row(i,i<20));
-  assert.equal(await run(many,(page,approvals)=>{
+  assert.equal(await run(many,(page)=>{
     assert.equal(bodyRows(page),20);assert.match(page,/Showing first 20 of 100 previewed rows/);assert.match(page,/100 of 100 rows previewed/);assert.match(page,/20 invalid preview rows/);
     assert(!page.includes('Item 99')&&!page.includes('>Item 20<'));
     assert(!/<button disabled>Approve mapping/.test(page));
