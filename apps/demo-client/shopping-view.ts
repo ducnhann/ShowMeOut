@@ -418,6 +418,7 @@ function sellerGroups(items: any[] = []) {
   return groups;
 }
 
+const compactSidebarQuery = '(max-width:1024px)';
 const shoppingStyles = `
 ${shoppingTheme}
 *{box-sizing:border-box}
@@ -425,15 +426,15 @@ body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:var(--paper)
 a{color:inherit}button,input,textarea{font:inherit}::placeholder{color:var(--placeholder);opacity:1}button{cursor:pointer}button:disabled,input:disabled{cursor:not-allowed;opacity:.5}
 :focus-visible{outline:3px solid var(--focus);outline-offset:2px}#cart-title:focus,#content:focus{outline:none}
 .app-shell{height:100%;display:flex}.brand{white-space:nowrap;display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:650}.brand span,.welcome-mark span{background:var(--yellow);color:var(--on-yellow);padding:6px 8px;font-size:12px;line-height:1.2;border-radius:6px;font-weight:650}
-.sidebar{flex:none;width:260px;overflow-y:auto;background:var(--side);border-right:1px solid var(--line);padding:18px 14px}.sidebar .brand{padding:0 8px 14px}.sidebar summary{display:none}.sidebar ul{list-style:none;margin:14px 0 0;padding:0}.sidebar li a{display:block;padding:8px 10px;border-radius:8px;font-size:14px;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sidebar li a:hover{background:var(--hover)}.sidebar li a[aria-current=page]{background:var(--current);font-weight:600}.new-chat{margin:0}.new-chat button{width:100%;text-align:left;background:var(--card)}.new-chat button:hover{border-color:var(--ink)}.sidebar p{font-size:12px;padding:0 10px}.product-rail,.cart-scroll,#chat-scroll{scrollbar-width:thin;scrollbar-color:var(--scroll) transparent}
-main{position:relative;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}header{flex:none;display:flex;justify-content:flex-end;gap:10px;padding:14px 20px 8px}
+.sidebar{flex:none;width:clamp(212px,19vw,260px);overflow-y:auto;background:var(--side);border-right:1px solid var(--line);padding:18px 14px}.sidebar .brand{padding:0 8px 14px}.sidebar summary{display:none}.sidebar ul{list-style:none;margin:14px 0 0;padding:0}.sidebar li a{display:block;padding:8px 10px;border-radius:8px;font-size:14px;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sidebar li a:hover{background:var(--hover)}.sidebar li a[aria-current=page]{background:var(--current);font-weight:600}.new-chat{margin:0}.new-chat button{width:100%;text-align:left;background:var(--card)}.new-chat button:hover{border-color:var(--ink)}.sidebar p{font-size:12px;padding:0 10px}.product-rail,.cart-scroll,#chat-scroll{scrollbar-width:thin;scrollbar-color:var(--scroll) transparent}
+main{--column:clamp(1000px,76vw,1240px);position:relative;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}header{flex:none;display:flex;justify-content:flex-end;gap:10px;padding:14px 20px 8px}
 .column,#composer{width:min(100% - 40px,var(--column));margin:0 auto}#chat-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;scrollbar-gutter:stable both-edges;padding:8px 0}
 /* The first screen: the question and the composer stand together in the middle of the page. */
 main.empty{--column:760px;justify-content:center}main.empty header{position:absolute;top:0;right:0}main.empty #chat-scroll{flex:0 1 auto}main.empty #composer{margin-bottom:9vh}.onboarding{text-align:center;padding:8px 0 20px}.welcome-mark{display:inline-flex;align-items:center;gap:10px;margin:0;color:var(--muted);font-size:15px}.onboarding>p:last-child{margin:0;color:var(--muted)}main:not(.empty) .onboarding,main:not(.empty) .suggestions{display:none}
 h1{font-size:clamp(28px,3.4vw,42px);line-height:1.17;font-weight:500;letter-spacing:-.03em;margin:16px 0 10px;text-wrap:balance}h2{font-weight:550;line-height:1.3}h3{font-size:14px;margin:20px 0 10px;font-weight:600}h4{font-size:15px;line-height:1.3;margin:0}
-.muted,small{color:var(--muted)}.message{margin:18px 0;scroll-margin-top:12px;display:flex;gap:12px;align-items:flex-start}.message-body{min-width:0;max-width:min(100% - 44px,72ch)}.message p{margin:0;white-space:pre-wrap}.speaker{font-size:10px;flex:none;background:var(--yellow);color:var(--on-yellow);padding:7px 4px;border-radius:50%;width:32px;text-align:center}
+.muted,small{color:var(--muted)}.message{margin:18px 0;scroll-margin-top:12px;display:flex;gap:12px;align-items:flex-start}.message-body{min-width:0;max-width:96ch}.message p{margin:0;white-space:pre-wrap}.speaker{font-size:10px;flex:none;background:var(--yellow);color:var(--on-yellow);padding:7px 4px;border-radius:50%;width:32px;text-align:center}
 .catalog-activity{margin-bottom:4px;font-size:13px}.catalog-activity summary{width:fit-content;cursor:pointer;padding:6px 0;color:var(--muted)}.activity-count{margin-left:8px;font-variant-numeric:tabular-nums}.catalog-activity ul{list-style:none;margin:0;padding:0 0 6px;max-height:12rem;overflow-y:auto}.activity-row{display:flex;flex-wrap:wrap;gap:4px 10px;padding:7px 0;border-top:1px solid var(--line);align-items:baseline}.activity-kind{font-weight:600;min-width:6.5em}.activity-label{flex:1;min-width:6em}.activity-result{color:var(--muted);white-space:nowrap}
-.user{justify-content:flex-end}.user .speaker{display:none}.user p{background:var(--soft);padding:12px 18px;border-radius:18px 18px 3px 18px}
+.user{justify-content:flex-end}.user .message-body{max-width:min(92%,72ch)}.user .speaker{display:none}.user p{background:var(--soft);padding:12px 18px;border-radius:18px 18px 3px 18px}
 /* The photographs have this grey in their own pixels, so their tile keeps it in both themes. */
 button{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--card);color:var(--ink)}
 ${shoppingProductStyles}
@@ -472,9 +473,9 @@ ${shoppingProductStyles}
 #composer{flex:none;padding:8px 0 10px;z-index:3}.composer-box{display:flex;flex-direction:column;gap:6px;background:var(--card);border:1px solid var(--field);border-radius:20px;padding:14px 12px 10px;box-shadow:0 2px 14px rgba(34,38,36,.06)}
 /* The whole rounded box is the focus ring: an outline around the bare textarea drew a square inside the rounded border. */
 .composer-box:focus-within{border-color:var(--focus);box-shadow:0 0 0 3px var(--focus-glow)}.composer-box textarea:focus-visible{outline:none}
-.composer-box textarea{width:100%;min-width:0;resize:none;border:0;background:transparent;min-height:34px;max-height:180px;padding:4px 6px;field-sizing:content}
+.composer-box textarea{width:100%;min-width:0;resize:none;border:0;background:transparent;min-height:34px;max-height:min(180px,22dvh);padding:4px 6px;field-sizing:content}
 /* Grid centring, not the text baseline, puts the arrow in the middle of the circle. */
-.send-button{display:grid;place-items:center;background:var(--ink);color:var(--on-ink);flex:none;width:38px;height:38px;padding:0;border-radius:50%;line-height:1}#chat-status{font-size:13px;margin:8px 0;min-height:1.5em}.send-failure{font-size:14px;margin-top:6px}.notice{padding:12px 14px;background:var(--notice);font-size:14px;border-radius:10px}
+.send-button{display:grid;place-items:center;background:var(--ink);color:var(--on-ink);flex:none;width:38px;height:38px;padding:0;border-radius:50%;line-height:1}#chat-status{font-size:13px;margin:8px 0;min-height:1.5em}#chat-status:empty{min-height:0;margin:0}.send-failure{font-size:14px;margin-top:6px}.notice{padding:12px 14px;background:var(--notice);font-size:14px;border-radius:10px}
 .suggestions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:16px 0 4px}.suggestions button{border-radius:999px;padding:7px 14px;font-size:14px;background:transparent}.suggestions button:hover:not(:disabled){background:var(--card);border-color:var(--ink)}
 .fine-print{margin:8px 0 0;text-align:center;font-size:12px;color:var(--muted)}button.policy-button{font-size:12px;padding:0 2px;color:inherit}
 .skip{position:absolute;left:-9999px}.skip:focus{left:12px;top:8px;background:var(--card);padding:6px;z-index:5}[hidden]{display:none!important}
@@ -532,11 +533,22 @@ ${shoppingProductStyles}
 .policy-faq details[open] summary::after{content:'\\2212'}.policy-faq details p{margin:8px 0 2px;color:var(--body-text)}
 .policy-foot{margin:14px 0 0;font-size:12px;color:var(--muted);max-width:62ch}
 @media(max-width:600px){.policy-sheet{width:100%;max-width:100%;margin:auto 0 0;border-radius:20px 20px 0 0;max-height:88vh}.policy-head{border-radius:20px 20px 0 0}}
-@media(min-width:1800px){:root{--column:1240px}body{font-size:17px}main.empty{--column:820px}.product-card{flex-basis:260px}.cart-drawer{width:460px;margin-right:-460px}}
+@media(min-width:1800px){body{font-size:17px}main.empty{--column:820px}.product-card{flex-basis:260px}.cart-drawer{width:460px;margin-right:-460px}}
 @media(max-width:1199px){.cart-drawer{position:fixed;inset:0 0 0 auto;z-index:8;width:min(440px,100%);margin:0;transform:translateX(100%);box-shadow:0 0 40px rgba(34,38,36,.18)}.cart-drawer.open{transform:none}.cart-drawer.open+.cart-scrim{display:block;position:fixed;inset:0;z-index:7;background:var(--scrim)}}
 /* Small screens: brand, chats and cart share one bar on top; the chat list drops down from it. */
-@media(max-width:800px){.app-shell{flex-direction:column}.sidebar{width:auto;display:flex;align-items:center;gap:14px;height:58px;padding:0 122px 0 14px;overflow:visible;border:0;border-bottom:1px solid var(--line)}.sidebar .brand{padding:0}.sidebar details{margin-left:auto}.sidebar summary{display:block;cursor:pointer;font-size:14px;padding:8px}.sidebar-body{position:absolute;z-index:6;top:58px;left:0;right:0;max-height:60vh;overflow-y:auto;padding:14px;background:var(--side);border-bottom:1px solid var(--line);box-shadow:0 12px 24px rgba(34,38,36,.12)}main header,main.empty header{position:fixed;z-index:5;top:0;right:0;gap:8px;padding:8px 12px}.cart-word{display:none}.cart-button{padding:0 11px}.cart-badge{position:absolute;top:-5px;right:-5px}.cart-dot{right:auto;left:0}.column,#composer{width:calc(100% - 28px)}main.empty #composer{margin-bottom:4vh}.toast{top:10px;right:14px}}
-@media(max-width:374px){.sidebar .brand{font-size:0;gap:0}}
+@media${compactSidebarQuery}{.app-shell{flex-direction:column}.sidebar{width:auto;display:flex;align-items:center;gap:14px;height:58px;padding:0 122px 0 14px;overflow:visible;border:0;border-bottom:1px solid var(--line)}.sidebar .brand{padding:0}.sidebar details{margin-left:auto}.sidebar summary{display:block;cursor:pointer;font-size:14px;padding:8px}.sidebar-body{position:absolute;z-index:6;top:58px;left:0;right:0;max-height:60vh;overflow-y:auto;padding:14px;background:var(--side);border-bottom:1px solid var(--line);box-shadow:0 12px 24px rgba(34,38,36,.12)}main header,main.empty header{position:fixed;z-index:5;top:0;right:0;gap:8px;padding:8px 12px}.cart-word{display:none}.cart-button{padding:0 11px}.cart-badge{position:absolute;top:-5px;right:-5px}.cart-dot{right:auto;left:0}.column,#composer{width:calc(100% - 28px)}main.empty #composer{margin-bottom:4vh}.toast{top:10px;right:14px}}
+@media(max-width:600px){
+ #chat-scroll{scrollbar-gutter:auto}
+ .column,#composer{width:calc(100% - 24px)}
+ .message{gap:8px;margin:12px 0}.user p{padding:9px 12px}
+ .product-rail{gap:10px}
+}
+@media(max-height:740px),(max-width:600px){
+ #chat-scroll{padding-block:0}
+ #composer{padding-block:4px 6px}.composer-box{padding:8px 10px;gap:2px}
+ .fine-print{margin-top:4px;line-height:1.3}
+}
+@media(max-width:400px){.sidebar .brand{font-size:0;gap:0}}
 
 @media(prefers-reduced-motion:no-preference){.cart-drawer{transition:margin-right .24s ease,transform .24s ease,visibility .24s}.cart-drawer.open{transition:margin-right .24s ease,transform .24s ease,visibility 0s}.cart-drawer.instant{transition:none}.cart-badge.bump{animation:bump .4s ease}@keyframes bump{40%{transform:scale(1.35)}}}
 `;
@@ -544,7 +556,11 @@ ${shoppingProductStyles}
 export const shoppingScript = `'use strict';
 const tr=(en,vi)=>document.documentElement?.lang==='vi'?vi:en;
 const composer=document.getElementById('composer');
-const sidebarBox=document.getElementById('sidebar-box');if(sidebarBox&&typeof window!=='undefined'&&window.matchMedia&&window.matchMedia('(max-width:800px)').matches)sidebarBox.open=false;
+const sidebarBox=document.getElementById('sidebar-box');
+const compactSidebar=typeof window!=='undefined'&&window.matchMedia?window.matchMedia('${compactSidebarQuery}'):null;
+function syncSidebar(){if(sidebarBox)sidebarBox.open=!compactSidebar?.matches;}
+syncSidebar();
+compactSidebar?.addEventListener?.('change',syncSidebar);
 // Light or dark: shown at once, and kept in a cookie so the server draws the next page in it. The button gives way to its opposite.
 for(const button of document.querySelectorAll?.('[data-theme-to]')??[])button.addEventListener('click',()=>{const theme=button.dataset.themeTo;
  document.documentElement.dataset.theme=theme;document.cookie='__Host-smo_theme='+theme+'; Path=/; Secure; SameSite=Lax; Max-Age=31536000';
@@ -820,7 +836,7 @@ if(newChat){
    clearCategories();
    if(prompt.value===draft)prompt.value='';
    if(categoryPopup&&!categoryPopup.hidden)toggleCategories(false);
-   if(window.matchMedia('(max-width:800px)').matches)sidebarBox.open=false;
+   if(compactSidebar?.matches)sidebarBox.open=false;
    prompt.focus({preventScroll:true});
    const current=shop;
    if(!original&&!recover.dataset.key&&!document.querySelector('.commerce-form[data-dirty]')&&document.querySelector('.checkout-card,.cart-note')){
