@@ -1,3 +1,4 @@
+import { lstatSync, rmSync } from 'node:fs';
 import { mkdir, cp, access, readFile, writeFile, rm, chown, readdir } from 'node:fs/promises';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
@@ -49,10 +50,30 @@ async function windowsStop(postgres: EmbeddedPostgres, directory: string) {
     stopped = true;
   };
 }
+// A stopped database can still be a cold restore source. Keep it until this
+// process exits, then remove only directories created by this process.
+const temporaryDatabases = new Set<string>();
+function cleanTemporaryDatabases() {
+  for (const directory of temporaryDatabases) {
+    try {
+      if (lstatSync(path.join(directory, 'postmaster.pid'), { throwIfNoEntry: false })) {
+        console.warn('Keeping PostgreSQL directory with a server PID file:', directory);
+        continue;
+      }
+      rmSync(directory, { recursive: true, force: true, maxRetries: 5 });
+    } catch (error) {
+      console.warn('Could not remove temporary PostgreSQL directory', directory, error);
+    }
+  }
+}
+
 export async function localPostgres(snapshot?: { directory: string; password: string }) {
   const port = await availablePort();
   const directory = path.resolve('.cache', 'postgres', randomUUID());
   await mkdir(path.dirname(directory), { recursive: true });
+  await mkdir(directory);
+  if (!temporaryDatabases.size) process.once('exit', cleanTemporaryDatabases);
+  temporaryDatabases.add(directory);
   const password = snapshot?.password ?? randomUUID();
   if (snapshot) {
     await access(path.join(snapshot.directory, 'PG_VERSION'));

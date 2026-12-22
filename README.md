@@ -60,7 +60,9 @@ pnpm test:each   # or `pnpm test`; test:each runs one file at a time and does no
 pnpm demo
 ```
 
-The demo runs actual isolated PostgreSQL, retailer HTTP/import and an official MCP client without Docker, .env, Auth0, model key or public domain. Installation requires registry access and approved dependency binaries. It stops its own processes; synthetic database directories remain under ignored .cache/postgres. This verifies catalog ingestion/public MCP, not native checkout or real Claude.
+The demo runs actual isolated PostgreSQL, retailer HTTP/import and an official MCP client without Docker, .env, Auth0, model key or public domain. Installation requires registry access and approved dependency binaries. This verifies catalog ingestion/public MCP, not native checkout or real Claude.
+
+Tests and demos remove their own stopped PostgreSQL databases from `.cache/postgres` on process exit. A forced termination or a remaining server PID file can leave a directory behind. The persistent live database under `.cache/live` is managed separately.
 
 ## Current interfaces and local boundaries
 
