@@ -176,9 +176,9 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
         await agent.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`)));
         const listed = (await agent.listTools()).tools; const tools = listed.map(tool => tool.name);
         assert(tools.includes('start_shopping_session')); assert(tools.includes('prepare_mutation'));
-        const withView = ['start_shopping_session', 'search_products', 'get_product', 'execute_mutation', 'recover_mutation', 'get_active_cart', 'get_cart', 'get_checkout'];
+        const withView = ['search_products', 'get_product', 'execute_mutation', 'recover_mutation', 'get_active_cart', 'get_cart', 'get_checkout'];
         const linked = listed.filter(tool => tool._meta?.ui || tool._meta?.['ui/resourceUri']);
-        assert.deepEqual(linked.map(tool => tool.name), ['start_shopping_session']);
+        assert.deepEqual(linked.map(tool => tool.name), ['search_products']);
         assert.equal((linked[0]!._meta?.ui as { resourceUri?: string }).resourceUri, MCP_APP_URI);
         // View tools declare their display output, so the client validates every structuredContent below against it.
         for (const name of withView) assert.equal(listed.find(tool => tool.name === name)?.outputSchema?.type, 'object', name);
@@ -207,7 +207,7 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
         assert(!JSON.stringify(found.structured).includes('retailerUrl'));
         const issued = (await run('start_shopping_session')).value; const shoppingSession = issued.shoppingSession;
         assert.equal(shoppingSession.length, 43);
-        assert(issued.results.length);
+        assert(!('results' in issued));
         const operationId = randomUUID(); const mutation = { shoppingSession, operationId, type: 'create_cart', items: [{ variantId: variant.id, quantity: 2 }] };
         const prepared = (await run('prepare_mutation', mutation)).value; assert.equal(prepared.id, operationId);
         assert.equal((await run('prepare_mutation', { ...mutation, items: [{ variantId: variant.id, quantity: 1 }] })).text, 'operation_payload_conflict');

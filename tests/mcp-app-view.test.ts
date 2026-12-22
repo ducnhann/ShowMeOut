@@ -486,18 +486,30 @@ test('MCP App view: offers of one product are one card; the detail lists the sho
   assert.deepEqual((await nextCall(view, 'prepare_mutation')).items, [{ variantId: OFFER(2), quantity: 2 }]);
 });
 
-test('MCP App view: the opener supplies the session for subsequent searches in the same card', async () => {
+test('MCP App view: the initial search supplies the session for subsequent searches in the same card', async () => {
   const view = mountView(); await connected(view);
-  view.notify('ui/notifications/tool-result', {
-    content: [{ type: 'text', text: JSON.stringify({ shoppingSession: SESSION, results: [] }) }],
-    structuredContent: polo()
-  });
+  view.notify('ui/notifications/tool-input', { arguments: { query: 'shirt', shoppingSession: SESSION } });
+  view.notify('ui/notifications/tool-result', { structuredContent: polo() });
   assert(!view.text().includes(SESSION));
   view.app.find(node => node.attributes['aria-label'] === 'Search products')!.value = 'Tops';
   button(view, 'Search').fire('click');
   assert.deepEqual(await nextCall(view, 'search_products'), { query: 'Tops', shoppingSession: SESSION });
   ok(view, polo()); await tick();
   assert.equal(cards(view).length, 1);
+});
+
+test('MCP App view: a cached session opener supplies both cards and a reusable private session', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-result', {
+    content: [{ type: 'text', text: JSON.stringify({ shoppingSession: SESSION, results: [] }) }],
+    structuredContent: polo()
+  });
+  assert.equal(cards(view).length, 1);
+  assert(!view.text().includes(SESSION));
+  view.app.find(node => node.attributes['aria-label'] === 'Search products')!.value = 'shirts';
+  button(view, 'Search').fire('click');
+  assert.deepEqual(await nextCall(view, 'search_products'), { query: 'shirts', shoppingSession: SESSION });
+  ok(view, polo()); await tick();
 });
 
 test('MCP App view: switching search frames leaves one picker and preserves the previous selection', async () => {

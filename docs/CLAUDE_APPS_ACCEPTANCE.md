@@ -27,8 +27,8 @@ Record each step as **Yes / No / Partly** with a screenshot (cover `continueUrl`
 
 | # | You send to Claude | Expected if the host fully supports it | Record |
 |---|---|---|---|
-| A | "Find me a tee" | Claude calls `start_shopping_session` with the query and one interactive shop appears | Does it show the requested products? |
-| A1 | Search for shirts inside the shop, then ask Claude for another product in chat | In-card search replaces results in place. Claude answers the follow-up in text using the existing session | Is there still exactly one interactive shop? |
+| A | "Find me a tee" | Claude calls `search_products` with the query and one interactive shop appears | Does it show the requested products? |
+| A1 | Search for shirts inside the shop, then ask Claude for another product in chat | In-card search replaces results in place. Claude uses the previous results or points to the search box | Is there still exactly one interactive shop? |
 | B | Choose a product, seller and quantity, then press **Add to cart** | The same card shows the cart. Changes to quantities and removal happen in place | Does the host forward tools/call without a chat message? |
 | C | In the cart card: enter the code `SAVE10`, press **Apply**, then **Create checkout** | The cart shows the code accepted, then a **checkout** card with the button "Open the retailer's confirmation page", still with no message | Does the button open the retailer page (ui/open-link)? If not, is the URL shown to click by hand? |
 | D | On the retailer page, fill in **fake** details and confirm; back in chat: "Check my order" | Claude reads `get_checkout` and answers in text without opening another card | Are the status and order number right? Does the total match the retailer page? |
@@ -40,7 +40,7 @@ Record each step as **Yes / No / Partly** with a screenshot (cover `continueUrl`
 - Claude does not allow buying directly inside an interactive connector; checkout always ends on the retailer page. That is by design, not a bug.
 - `shoppingSession` still appears in the tool calls that Claude shows in your own conversation. The card view does not contain it. When sharing screenshots with others, cover the tool-call part.
 - If step A shows only text and no card, this host does not use the MCP Apps view yet. Try another surface (for example Claude desktop) before concluding.
-- The first call returns the guest session to Claude and the card. Later chat tools return data only. Use the search box inside the original card to change its visible results.
+- Only `search_products` opens a card. The view can start a guest session on demand or reuse one from the search input. Calling search again from chat can create another card. Use the search box inside the original card to change its visible results.
 
 ## Send back to me
 

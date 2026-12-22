@@ -8,7 +8,7 @@ import { shoppingTheme, shoppingProductStyles } from '../../packages/contracts/s
 // Actions run directly: the view asks the host to proxy tools/call to the same MCP tools Claude uses (start_shopping_session,
 // get_active_cart, prepare_mutation, execute_mutation, recover_mutation, get_cart, get_checkout), so "add to cart", quantity, remove, voucher and
 // "create checkout" change the retailer cart and redraw it without a chat message. The shopping session lives only in this
-// page's memory. The session opener supplies both the first results and the session. Subsequent tools return data
+// page's memory. Search opens the shop with an optional session from tool input. Subsequent tools return data
 // for this frame. Always read the open cart before merging changes because Claude can change it from chat too.
 // Hosts that cannot proxy tool calls fall back to ui/message (a request typed on the shopper's behalf), then to copyable text.
 // The retailer checkout opens through ui/open-link; the buyer confirms on the retailer page, never here.
@@ -239,7 +239,7 @@ textarea,input[readonly]{width:100%;margin-top:6px}
   window.addEventListener('focus', function () { clearTimeout(collapseTimer); });
   window.addEventListener('blur', function () {
     var collapse = collapsePicker;
-    if (S.singleView || !collapse || S.busy) return;
+    if (!collapse || S.busy) return;
     // Let the click in the other frame finish before the host resizes this one.
     clearTimeout(collapseTimer);
     collapseTimer = setTimeout(function () {
@@ -517,14 +517,9 @@ textarea,input[readonly]{width:100%;margin-top:6px}
     if (result && result.isError) { failure(result); return; }
     var data = result && result.structuredContent;
     if (!data || data.v !== 1) { message('This result has no view yet. See the text above.'); return; }
-    // The opener returns the session in its text result only. Never put it in the display data or DOM.
-    if (data.kind === 'products') {
-      var opened;
-      try { opened = JSON.parse(firstText(result)); } catch (e) { opened = null; }
-      if (opened && opened.results) {
-        adopt(opened);
-        S.singleView = true;
-      }
+    // A cached connector can open the shop with a combined session and search result.
+    if (data.kind === 'products' && !S.session && firstText(result).startsWith('{')) {
+      try { adopt(JSON.parse(firstText(result))); } catch { /* Structured results still render on their own. */ }
     }
     applyState(data);
     render(data);

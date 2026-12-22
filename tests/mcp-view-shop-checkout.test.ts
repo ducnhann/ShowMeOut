@@ -53,8 +53,18 @@ test('MCP view with two shops: checking out one shop shows only that shop, a pai
     await agent.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`)));
     const client = agent;
     // A host may forward only structuredContent and forbid all external images and resource reads.
-    const [page] = (await client.readResource({ uri: MCP_APP_URI })).contents;
+    const tools = (await client.listTools()).tools;
+    const search = tools.find(tool => tool.name === 'search_products');
+    const uri = (search?._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri;
+    assert.ok(uri && uri === MCP_APP_URI);
+    assert.equal(search?._meta?.['ui/resourceUri'], uri);
+    const [page] = (await client.readResource({ uri })).contents;
     assert.ok(page && 'text' in page && page.text === mcpAppHtml && Buffer.byteLength(mcpAppHtml) < 1024 * 1024);
+    for (const version of ['c4a32ac313d8', '5e9c25de9d1c']) {
+      const oldUri = 'ui://showmeout/shop-' + version + '.html';
+      const [old] = (await client.readResource({ uri: oldUri })).contents;
+      assert.ok(old && old.uri === oldUri && 'text' in old && old.text === mcpAppHtml);
+    }
     const dresses = await client.callTool({ name: 'search_products', arguments: { query: 'dress' } });
     const gallery = mountView();
     gallery.reply('ui/initialize', {});

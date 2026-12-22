@@ -53,18 +53,24 @@ test('one MCP shopping session keeps one cart: grouped search, active cart, refu
     const activeTool = listed.find(tool => tool.name === 'get_active_cart')!;
     assert.equal(activeTool.annotations?.readOnlyHint, true);
     assert.equal(activeTool._meta?.ui, undefined);
-    assert.deepEqual(listed.filter(tool => tool._meta?.['ui/resourceUri'] === MCP_APP_URI).map(tool => tool.name), ['start_shopping_session']);
+    assert.deepEqual(listed.filter(tool => tool._meta?.['ui/resourceUri'] === MCP_APP_URI).map(tool => tool.name), ['search_products']);
     for (const name of ['search_products', 'get_product']) assert(listed.find(tool => tool.name === name)?.inputSchema.properties?.shoppingSession, name);
     assert.deepEqual(listed.find(tool => tool.name === 'search_products')?.inputSchema.properties?.queries, {
       type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, minItems: 1, maxItems: 5 });
 
-    const opened = await run('start_shopping_session', { queries: ['tee', 'jeans'], limit: 3 });
+    const legacy = await run('start_shopping_session', { query: 'shirts' });
+    assert.equal(legacy.error, false);
+    assert.equal(legacy.structured?.kind, 'products');
+    assert(legacy.value.results.length > 0);
+    assert(!JSON.stringify(legacy.structured).includes(legacy.value.shoppingSession));
+    assert.deepEqual(legacy.structured, (await run('search_products', { query: 'shirts' })).structured);
+    assert.equal((await run('start_shopping_session', { query: 'shirts', unexpected: true })).error, true);
+    const opened = await run('start_shopping_session');
     const session = opened.value.shoppingSession as string;
-    assert.equal(opened.structured?.kind, 'products');
-    assert(!JSON.stringify(opened.structured).includes(session));
+    assert.equal(opened.structured, undefined);
     // "Tees and jeans" in one message: one call, one result grouped by query.
     const found = await run('search_products', { queries: ['tee', 'jeans'], limit: 3, shoppingSession: session });
-    assert.deepEqual(opened.structured, found.structured);
+    assert(!JSON.stringify(found.structured).includes(session));
     const groups = found.value.groups as { query: string; items: Item[] }[];
     assert.deepEqual(groups.map(group => group.query), ['tee', 'jeans']);
     // limit counts products: each group has at most 3 products, with all of their offers.

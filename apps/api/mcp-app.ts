@@ -19,7 +19,9 @@ export const appToolMeta = { ui: { resourceUri: MCP_APP_URI }, 'ui/resourceUri':
 
 export function registerMcpApp(server: McpServer, imageOrigins?: () => Promise<string[]>) {
   const ui = (origins: string[]) => ({ prefersBorder: true, csp: { connectDomains: [], resourceDomains: origins } });
-  server.registerResource('showmeout-shop-view', MCP_APP_URI, {
+  // Keep the two previously advertised Claude resource URLs readable across connector refreshes.
+  const views = new Set([MCP_APP_URI, 'ui://showmeout/shop-c4a32ac313d8.html', 'ui://showmeout/shop-5e9c25de9d1c.html']);
+  for (const address of views) server.registerResource(address === MCP_APP_URI ? 'showmeout-shop-view' : address, address, {
     title: 'ShowMeOut shopping view',
     description: 'Product cards, cart and checkout handoff for the synthetic ShowMeOut retailer.',
     mimeType: MCP_APP_MIME, _meta: { ui: ui([]) },
