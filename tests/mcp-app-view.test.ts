@@ -486,6 +486,47 @@ test('MCP App view: offers of one product are one card; the detail lists the sho
   assert.deepEqual((await nextCall(view, 'prepare_mutation')).items, [{ variantId: OFFER(2), quantity: 2 }]);
 });
 
+test('MCP App view: the opener supplies the session for subsequent searches in the same card', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-result', {
+    content: [{ type: 'text', text: JSON.stringify({ shoppingSession: SESSION, results: [] }) }],
+    structuredContent: polo()
+  });
+  assert(!view.text().includes(SESSION));
+  view.app.find(node => node.attributes['aria-label'] === 'Search products')!.value = 'Tops';
+  button(view, 'Search').fire('click');
+  assert.deepEqual(await nextCall(view, 'search_products'), { query: 'Tops', shoppingSession: SESSION });
+  ok(view, polo()); await tick();
+  assert.equal(cards(view).length, 1);
+});
+
+test('MCP App view: switching search frames leaves one picker and preserves the previous selection', async () => {
+  const upper = mountView(), lower = mountView();
+  for (const view of [upper, lower]) {
+    await connected(view);
+    view.notify('ui/notifications/tool-result', { structuredContent: polo() });
+  }
+  openCard(upper);
+  upper.setFocus(false);
+  openCard(lower);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(shopRows(upper).length, 0);
+  assert.equal(shopRows(lower).length, 2);
+  chooseShop(lower, 'Fashion Depot 24h');
+  button(lower, 'One more').fire('click');
+  lower.setFocus(false);
+  upper.setFocus(true);
+  button(upper, 'Resume selection').fire('click');
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(shopRows(upper).length, 2);
+  assert.equal(button(lower, 'Add to cart'), undefined);
+  lower.setFocus(true);
+  button(lower, 'Resume selection').fire('click');
+  assert(button(lower, 'Change shop - Basic polo shirt'));
+  assert.equal(lower.app.find(node => node.className === 'qty')?.textContent, '2');
+  for (const view of [upper, lower]) assert(!last(view.posted, 'tools/call'));
+});
+
 test('MCP App view: changing shop goes back to the list and the other shop has its own price; the header arrow follows the step', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-result', { structuredContent: polo() });

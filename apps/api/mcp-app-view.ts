@@ -8,9 +8,8 @@ import { shoppingTheme, shoppingProductStyles } from '../../packages/contracts/s
 // Actions run directly: the view asks the host to proxy tools/call to the same MCP tools Claude uses (start_shopping_session,
 // get_active_cart, prepare_mutation, execute_mutation, recover_mutation, get_cart, get_checkout), so "add to cart", quantity, remove, voucher and
 // "create checkout" change the retailer cart and redraw it without a chat message. The shopping session lives only in this
-// page's memory (never stored; the CSP allows no network). It is adopted from the host's tool-input when Claude made the call, or
-// started by the view and then shared with Claude through ui/update-model-context so both act on one cart. Each tool result is a
-// separate view instance, so "add to cart" always reads the session's open cart (get_active_cart) first and merges into it.
+// page's memory. The session opener supplies both the first results and the session. Subsequent tools return data
+// for this frame. Always read the open cart before merging changes because Claude can change it from chat too.
 // Hosts that cannot proxy tool calls fall back to ui/message (a request typed on the shopper's behalf), then to copyable text.
 // The retailer checkout opens through ui/open-link; the buyer confirms on the retailer page, never here.
 // Embed one preview per shipped photo in the versioned UI. A host may forward only structuredContent
@@ -234,7 +233,23 @@ textarea,input[readonly]{width:100%;margin-top:6px}
     for (var i = 1; i < arguments.length; i++) if (arguments[i]) parent.appendChild(arguments[i]);
     return parent;
   }
-  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+  // Claude mounts each search in its own sandbox. A focus change works even across isolated frames.
+  var collapsePicker = null;
+  var collapseTimer;
+  window.addEventListener('focus', function () { clearTimeout(collapseTimer); });
+  window.addEventListener('blur', function () {
+    var collapse = collapsePicker;
+    if (S.singleView || !collapse || S.busy) return;
+    // Let the click in the other frame finish before the host resizes this one.
+    clearTimeout(collapseTimer);
+    collapseTimer = setTimeout(function () {
+      if (collapse === collapsePicker && !S.busy && !document.hidden && !document.hasFocus()) collapse();
+    }, 250);
+  });
+  function clear(node) {
+    if (node === app) collapsePicker = null;
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
   function vnd(value) {
     return typeof value === 'number' && isFinite(value) ? new Intl.NumberFormat('en-US').format(value) + ' VND' : 'No price yet';
   }
@@ -502,6 +517,15 @@ textarea,input[readonly]{width:100%;margin-top:6px}
     if (result && result.isError) { failure(result); return; }
     var data = result && result.structuredContent;
     if (!data || data.v !== 1) { message('This result has no view yet. See the text above.'); return; }
+    // The opener returns the session in its text result only. Never put it in the display data or DOM.
+    if (data.kind === 'products') {
+      var opened;
+      try { opened = JSON.parse(firstText(result)); } catch (e) { opened = null; }
+      if (opened && opened.results) {
+        adopt(opened);
+        S.singleView = true;
+      }
+    }
     applyState(data);
     render(data);
   }
@@ -1003,7 +1027,18 @@ textarea,input[readonly]{width:100%;margin-top:6px}
       draw();
     }
     var opener = null; var focusTarget = null;
+    function collapse() {
+      collapsePicker = null;
+      state.zoom = false;
+      clear(body);
+      add(body, button('Resume selection', 'ghost back', function () {
+        state.refocus = true;
+        draw();
+      }));
+      schedule();
+    }
     function draw() {
+      collapsePicker = collapse;
       clear(body); focusTarget = null;
       if (multi && state.shop === null) drawShops(); else drawOptions();
       if (state.refocus && focusTarget && focusTarget.focus) focusTarget.focus();

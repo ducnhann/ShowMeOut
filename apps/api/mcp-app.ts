@@ -92,7 +92,8 @@ export const viewOutputSchema = z.object({
   // Said to the model after an empty search, in the part of the result hosts do pass on (the view ignores it).
   notice: z.string().optional(),
 });
-export const viewTool = { outputSchema: viewOutputSchema, _meta: appToolMeta };
+export const dataTool = { outputSchema: viewOutputSchema };
+export const viewTool = { ...dataTool, _meta: appToolMeta };
 type Look = { productTitle?: string; category?: string; imageUrl?: string; options?: { size?: string; color?: string };
   seller?: { id: string; name: string }; delivery?: { feeMinor: number | null; minDays: number; maxDays: number } };
 type ItemLike = Look & { id: string; title: string; priceMinor: number | null; currency: string; availability: string; snapshotFresh: boolean;

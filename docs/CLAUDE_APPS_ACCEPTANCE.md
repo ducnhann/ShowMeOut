@@ -27,20 +27,20 @@ Record each step as **Yes / No / Partly** with a screenshot (cover `continueUrl`
 
 | # | You send to Claude | Expected if the host fully supports it | Record |
 |---|---|---|---|
-| A | "Find me a tee" | Claude calls `search_products`; **product cards** appear in the chat (not just text) | Do the cards appear? Or only JSON/description text? |
-| B | Tick 1 product, change the quantity, press **Add to cart** | **No message appears in the chat.** The view itself calls `start_shopping_session`, `prepare_mutation`, `execute_mutation` through the host and shows the **cart** right in the card. `+`/`−`/Remove change quantities in place | Does the cart appear without a message? If the card says "This host does not let the view act directly", the host does not forward `tools/call` from the view: record it; the view has fallen back to sending a message (ui/message) or a text box to copy |
+| A | "Find me a tee" | Claude calls `start_shopping_session` with the query and one interactive shop appears | Does it show the requested products? |
+| A1 | Search for shirts inside the shop, then ask Claude for another product in chat | In-card search replaces results in place. Claude answers the follow-up in text using the existing session | Is there still exactly one interactive shop? |
+| B | Choose a product, seller and quantity, then press **Add to cart** | The same card shows the cart. Changes to quantities and removal happen in place | Does the host forward tools/call without a chat message? |
 | C | In the cart card: enter the code `SAVE10`, press **Apply**, then **Create checkout** | The cart shows the code accepted, then a **checkout** card with the button "Open the retailer's confirmation page", still with no message | Does the button open the retailer page (ui/open-link)? If not, is the URL shown to click by hand? |
-| D | On the retailer page, fill in **fake** details and confirm; back in chat: "Check my order" | Claude calls `get_checkout`; the card shows the completed status and the order number | Are the status and order number right? Does the total match the retailer page? |
+| D | On the retailer page, fill in **fake** details and confirm; back in chat: "Check my order" | Claude reads `get_checkout` and answers in text without opening another card | Are the status and order number right? Does the total match the retailer page? |
 | E | Switch light/dark, narrow the window (or use the mobile app if available) | The view is readable and does not overflow sideways | Any display problems? |
-| F | Ask Claude to read a cart with a wrong or expired `shoppingSession` | The card shows "Could not complete" with an explanation, not "This result has no view yet" | Does the error card appear? Does the log have the matching `toolErrors` line? |
+| F | Ask Claude to read a cart with a wrong or expired `shoppingSession` | Claude explains the error in text | Did the request leave the existing card in place? |
 
 ## Good to know when reading the results
 
 - Claude does not allow buying directly inside an interactive connector; checkout always ends on the retailer page. That is by design, not a bug.
 - `shoppingSession` still appears in the tool calls that Claude shows in your own conversation. The card view does not contain it. When sharing screenshots with others, cover the tool-call part.
 - If step A shows only text and no card, this host does not use the MCP Apps view yet. Try another surface (for example Claude desktop) before concluding.
-- A shopping session started by the view lives only in the card's memory and is shared with Claude through `ui/update-model-context` (if the host supports it). If in a later step you ask Claude to show the cart and Claude does not know which cart, the host does not support this context yet: record it.
-- If a tool reports `ownership_denied` or `shopping_session_required`, Claude used the wrong session: send "reuse the current shopping session".
+- The first call returns the guest session to Claude and the card. Later chat tools return data only. Use the search box inside the original card to change its visible results.
 
 ## Send back to me
 

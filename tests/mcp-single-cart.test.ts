@@ -52,14 +52,19 @@ test('one MCP shopping session keeps one cart: grouped search, active cart, refu
     const listed = (await client.listTools()).tools;
     const activeTool = listed.find(tool => tool.name === 'get_active_cart')!;
     assert.equal(activeTool.annotations?.readOnlyHint, true);
-    assert.equal((activeTool._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri, MCP_APP_URI);
+    assert.equal(activeTool._meta?.ui, undefined);
+    assert.deepEqual(listed.filter(tool => tool._meta?.['ui/resourceUri'] === MCP_APP_URI).map(tool => tool.name), ['start_shopping_session']);
     for (const name of ['search_products', 'get_product']) assert(listed.find(tool => tool.name === name)?.inputSchema.properties?.shoppingSession, name);
     assert.deepEqual(listed.find(tool => tool.name === 'search_products')?.inputSchema.properties?.queries, {
       type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, minItems: 1, maxItems: 5 });
 
-    const session = (await run('start_shopping_session')).value.shoppingSession as string;
+    const opened = await run('start_shopping_session', { queries: ['tee', 'jeans'], limit: 3 });
+    const session = opened.value.shoppingSession as string;
+    assert.equal(opened.structured?.kind, 'products');
+    assert(!JSON.stringify(opened.structured).includes(session));
     // "Tees and jeans" in one message: one call, one result grouped by query.
     const found = await run('search_products', { queries: ['tee', 'jeans'], limit: 3, shoppingSession: session });
+    assert.deepEqual(opened.structured, found.structured);
     const groups = found.value.groups as { query: string; items: Item[] }[];
     assert.deepEqual(groups.map(group => group.query), ['tee', 'jeans']);
     // limit counts products: each group has at most 3 products, with all of their offers.

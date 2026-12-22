@@ -1,3 +1,4 @@
+import { guestIdleMinutes } from '../../packages/contracts/guest-session.ts';
 import { boundHttpWork } from '../../packages/contracts/admission.ts';
 import { admitShopping, guestOwner, issueGuestSession, scheduleGuestCleanup, ucpGuestClient } from './guest-shopping.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -18,7 +19,7 @@ import { admitted, kindOf } from './admin-gate.ts';
 import { decideOperator, listOperators, operatorAccess, operatorHistory, requestAccess, RegistrationSchema, seedOperators, type Access } from './operators.ts';
 import { registerUcp, type UcpConfig } from './ucp.ts';
 import { registerMcpCommerce } from './mcp-commerce.ts';
-import { MCP_APP_VERSION, NO_MATCH_NOTICE, NO_PRICE_MATCH_NOTICE, productsView, productView, registerMcpApp, toolResult, viewTool } from './mcp-app.ts';
+import { dataTool, MCP_APP_VERSION, NO_MATCH_NOTICE, NO_PRICE_MATCH_NOTICE, productsView, productView, registerMcpApp, toolResult, viewTool } from './mcp-app.ts';
 import type { RetailerCommerce } from './operations.ts';
 import { registerUcpCommerce } from './ucp-commerce.ts';
 import { commerceCapabilities } from '../../packages/contracts/ucp/commerce.ts';
@@ -46,17 +47,15 @@ const rpcCalls = (body: unknown) => (Array.isArray(body) ? body : [body]).slice(
 // Server instructions: hosts give them to the model with the tool list. The commerce part keeps one session and one cart per
 // conversation, checked out one seller at a time, which the tool descriptions repeat for hosts that ignore instructions.
 const mcpInstructions = (commerce: boolean) => 'ShowMeOut searches the catalog of one synthetic retailer; prices and stock are snapshots the retailer rechecks.' +
-  ' For a single product type call search_products with query, for example {"query":"dress"}. Only omit search terms to browse the whole catalog.' +
-  ' When the shopper asks for several kinds of products in one message, call search_products once with queries instead of one call per kind.' +
-  ' If a search finds nothing, tell the shopper this shop does not have it and stop: do not search again with other words or synonyms and do not' +
-  ' offer unrelated products unless the shopper asks. The shopping card has its own search box, cart and back-to-shop button, so do not call' +
-  ' search_products again just to refine or reopen results; each call adds another card to the chat.' +
-  (commerce ? ' Guest shopping: call start_shopping_session once per conversation, before the first search, and pass that same private' +
-    ' shoppingSession to every later tool call, including search_products and get_product. Never start a second session while one is valid.' +
+  ' Use query for one product type and queries for several kinds in a single call. Omit both only to browse.' +
+  ' If a search finds nothing, report that and stop. Do not retry with synonyms or offer unrelated products.' +
+  (commerce ? ' Guest shopping: call start_shopping_session once per conversation with the first search terms. This opens the only shopping card and returns the first results.' +
+    ' Never repeat it while the session is valid. Keep shoppingSession private and pass it to every later shopping tool.' +
+    ' For later requests use search_products, get_product or cart tools and answer in text. For interactive changes direct the shopper to the search box or cart in the original card.' +
     ' A session has exactly one open cart: before adding items call get_active_cart; if it returns a cart, use replace_cart with all of its' +
     ' lines plus the new ones, otherwise create_cart. Never create a second cart. On revision_conflict read get_active_cart again and retry.' +
     ' The bill is split per seller: when the cart holds lines from several sellers, create one checkout per seller (create_checkout with its' +
-    ' sellerId); each has its own retailer page. The buyer confirms each order on that retailer page; you never place it.' : '') +
+    ' sellerId); each has its own retailer page. The buyer confirms each order on that retailer page; you never place it.' : ' Use search_products to open the catalog.') +
   ' Before filtering by category, call list_categories and choose only category names it returns; a kind of product it does not list is' +
   ' not in this catalog. Never turn the shopper\'s own words into a category. For delivery, returns, payment, data or complaints call' +
   ' get_showmeout_policy and answer from ShowMeOut\'s terms; each shop\'s own delivery fee and return window are on its checkout page.';
@@ -389,19 +388,13 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     // same session (and cart) as Claude. It is only checked, never echoed: catalog results are identical with or without it.
     const sessionArg = config.commerce ? { shoppingSession: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional() } : {};
     const checkSession = async (session: unknown) => { if (session !== undefined) await guestOwner(pool, config.scope, 'mcp', session); };
-    server.registerTool('search_products', {
-      title: 'Search products', description: 'Search with {"query":"dress"} for one product type or {"queries":["shirts","trousers"]} for several. Omit both only to browse. Freshness is shown; guest shopping tools are available when the synthetic commerce demo is enabled. Hosts that support MCP Apps also show selectable product cards. Pass either query, or queries (up to 5) when the shopper asks for several kinds of products in one message (for example shirts and trousers): one call returns one result grouped by query, so everything picked goes into the same cart. Keep the colour and price conditions the shopper states in the query itself ("black jeans", "tee over 200k", "polo shirt under 300k"); the price is applied as a bound, not searched as a word. For one price limit across all queries pass minPrice/maxPrice in VND. If it finds nothing, this shop does not sell the item: tell the shopper and stop, do not retry with other words.' +
-        (config.commerce ? ' Pass the shoppingSession from start_shopping_session when you have one.' : ''),
-      inputSchema: z.object({ query: z.string().max(200).optional().describe('Product words for one search, e.g. dress. Omit when using queries.'), queries: z.array(z.string().trim().min(1).max(200)).min(1).max(5).optional(),
+    const searchInput = z.object({ query: z.string().max(200).optional().describe('Product words for one search, e.g. dress. Omit when using queries.'), queries: z.array(z.string().trim().min(1).max(200)).min(1).max(5).optional(),
         limit: z.number().int().min(1).max(50).default(10).describe('Maximum products per query; every size, colour and seller offer of each product is returned'),
         minPrice: z.number().int().min(0).optional().describe('Only offers priced at least this many VND'),
         maxPrice: z.number().int().min(0).optional().describe('Only offers priced at most this many VND'),
         categories: z.array(z.string().trim().min(1).max(40)).min(1).max(6).optional()
-          .describe('Keep only products of these categories or types, exactly as list_categories names them. Call list_categories first; never pass a word the shopper said unless list_categories returned it. It may be passed on its own, with no query'),
-        ...sessionArg }).strict(),
-      annotations: { readOnlyHint: true, openWorldHint: false }, ...viewTool,
-    }, args => result(async () => {
-      await checkSession((args as { shoppingSession?: string }).shoppingSession);
+          .describe('Keep only products of these categories or types, exactly as list_categories names them. Call list_categories first; never pass a word the shopper said unless list_categories returned it. It may be passed on its own, with no query') }).strict();
+    const search = async (args: z.infer<typeof searchInput>) => {
       const { query, queries, limit, minPrice, maxPrice, categories } = args;
       // An omitted query browses like an empty search. Accept a repeated term but never discard a distinct filter.
       if (queries && query?.trim() && !queries.includes(query.trim())) throw new AppError('invalid_search');
@@ -429,11 +422,32 @@ export function apiServer(pool: Pool, config: ApiConfig) {
         if (!(error instanceof AppError) || error.code !== 'channel_disabled') throw error;
         return { groups: (queries ?? [query ?? '']).map(query => ({query,items:[]})), notice: 'channel_disabled: Retailer disabled MCP discovery. Products are hidden until the retailer enables this channel.' };
       }
-    }, productsView, value => 'notice' in value ? value.notice : ('groups' in value ? value.groups.every(group => group.items.length === 0) : value.length === 0) ? NO_MATCH_NOTICE : undefined));
+    };
+    const searchHint = (value: Awaited<ReturnType<typeof search>>) => 'notice' in value ? value.notice : ('groups' in value ? value.groups.every(group => group.items.length === 0) : value.length === 0) ? NO_MATCH_NOTICE : undefined;
+    const searchHelp = 'Search with {"query":"dress"} for one product type or {"queries":["shirts","trousers"]} for several. Omit both only to browse. Freshness is shown; guest shopping tools are available when the synthetic commerce demo is enabled. Pass either query, or queries (up to 5) when the shopper asks for several kinds of products in one message (for example shirts and trousers): one call returns one result grouped by query, so everything picked goes into the same cart. Keep the colour and price conditions the shopper states in the query itself ("black jeans", "tee over 200k", "polo shirt under 300k"); the price is applied as a bound, not searched as a word. For one price limit across all queries pass minPrice/maxPrice in VND. If it finds nothing, this shop does not sell the item: tell the shopper and stop, do not retry with other words.';
+    // Only the session opener advertises a UI. Later calls keep the same structured data for in-frame rendering.
+    if (config.commerce) {
+      server.registerTool('start_shopping_session', {
+        title: 'ShowMeOut shop', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        description: 'Open the interactive shop once per conversation with the first search. Keep the returned shoppingSession private and reuse it for all later calls. Only restart after shopping_session_expired (' + guestIdleMinutes() + ' idle minutes). Buyer information is collected only on the retailer page. ' + searchHelp,
+        inputSchema: searchInput, ...viewTool,
+      }, args => toolResult('commerce_unavailable', onError)(async () => {
+        const results = await search(args);
+        return { ...await issueGuestSession(pool, config.scope, 'mcp', request.ip), results };
+      }, value => productsView(value.results), value => searchHint(value.results)));
+    }
+    server.registerTool('search_products', {
+      title: 'Search products', description: (config.commerce ? 'Follow-up searches only. For the first search use start_shopping_session instead. Pass the same shoppingSession. This returns data without opening a new card. ' : '') + searchHelp,
+      inputSchema: searchInput.extend(sessionArg),
+      annotations: { readOnlyHint: true, openWorldHint: false }, ...(config.commerce ? dataTool : viewTool),
+    }, args => result(async () => {
+      await checkSession((args as { shoppingSession?: string }).shoppingSession);
+      return search(args);
+    }, productsView, searchHint));
     server.registerTool('get_product', {
       title: 'Product details', description: 'Retrieve a canonical sellable variant by the ID returned by search_products. Stale commercial values are suppressed.' +
         (config.commerce ? ' Pass the shoppingSession from start_shopping_session when you have one.' : ''),
-      inputSchema: z.object({ id: z.string().uuid(), ...sessionArg }).strict(), annotations: { readOnlyHint: true, openWorldHint: false }, ...viewTool,
+      inputSchema: z.object({ id: z.string().uuid(), ...sessionArg }).strict(), annotations: { readOnlyHint: true, openWorldHint: false }, ...(config.commerce ? dataTool : viewTool),
     }, args => result(async () => {
       await checkSession((args as { shoppingSession?: string }).shoppingSession);
       return getCatalogItem(pool, config.scope, args.id, 'claude');

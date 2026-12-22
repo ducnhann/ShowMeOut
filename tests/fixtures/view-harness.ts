@@ -31,20 +31,25 @@ const last = (posted: Posted[], method: string) => [...posted].reverse().find(me
 export function mountView(onPost: (message: Posted) => void = () => {}, options: { fastWatch?: boolean } = {}) {
   const app = new FakeNode('main'); const root = new FakeNode('html');
   const posted: Posted[] = [];
-  const listeners: ((event: unknown) => void)[] = [];
+  const listeners: Record<string, ((event: unknown) => void)[]> = {};
+  let focused = true;
+  const setFocus = (value: boolean) => {
+    focused = value;
+    for (const listener of listeners[value ? 'focus' : 'blur'] ?? []) listener({});
+  };
   const parent = { postMessage: (message: Posted) => { posted.push(message); onPost(message); } };
   const window: Record<string, unknown> = {
-    parent, addEventListener: (type: string, listener: (event: unknown) => void) => { if (type === 'message') listeners.push(listener); } };
-  const document = { getElementById: () => app, createElement: (tag: string) => new FakeNode(tag),
+    parent, addEventListener: (type: string, listener: (event: unknown) => void) => { (listeners[type] ??= []).push(listener); } };
+  const document = { hasFocus: () => focused, getElementById: () => app, createElement: (tag: string) => new FakeNode(tag),
     createElementNS: (_namespace: string, tag: string) => new FakeNode(tag), documentElement: root };
   Object.assign(window, { window, document, requestAnimationFrame: () => 0, Intl, Date, Promise, Math, Uint8Array, JSON,
     setTimeout: (run: () => void, ms: number) => { const timer = setTimeout(run, options.fastWatch && ms === 4000 ? 25 : ms); timer.unref(); return timer; }, clearTimeout });
   const script = /<script>([\s\S]*)<\/script>/.exec(mcpAppHtml)![1]!;
   runInNewContext(script, window);
-  const send = (data: Record<string, unknown>) => { for (const listener of listeners) listener({ source: parent, data: { jsonrpc: '2.0', ...data } }); };
+  const send = (data: Record<string, unknown>) => { for (const listener of listeners.message ?? []) listener({ source: parent, data: { jsonrpc: '2.0', ...data } }); };
   const notify = (method: string, params: unknown) => send({ method, params });
   const reply = (method: string, result: unknown, error?: unknown) =>
     send({ id: last(posted, method).id, ...(error ? { error } : { result }) });
-  return { app, root, posted, send, notify, reply, text: () => app.textContent };
+  return { app, root, posted, send, notify, reply, setFocus, text: () => app.textContent };
 }
 export const tick = () => new Promise(resolve => setImmediate(resolve));

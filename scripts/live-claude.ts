@@ -13,7 +13,7 @@ import { MCP_APP_URI } from '../apps/api/mcp-app.ts';
 // Synthetic data only. The tunnels are public while this runs; Ctrl+C stops everything.
 const VIEW_URI = MCP_APP_URI;
 const VIEW_MIME = 'text/html;profile=mcp-app';
-const viewTools = ['search_products', 'get_product', 'execute_mutation', 'recover_mutation', 'get_cart', 'get_checkout'];
+const opener = 'start_shopping_session';
 const tunnels: ChildProcess[] = [];
 const stopTunnels = () => { for (const child of tunnels) if (!child.killed) child.kill(); };
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -63,8 +63,9 @@ async function preflight(api: string): Promise<Check[]> {
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(`${api}/mcp`)));
     const tools = (await client.listTools()).tools;
-    const missing = viewTools.filter(name => (tools.find(tool => tool.name === name)?._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri !== VIEW_URI);
-    add('6 display tools point at the ui:// view', missing.length === 0, missing.length ? `missing: ${missing.join(', ')}` : undefined);
+    const display = tools.filter(tool => tool._meta?.ui || tool._meta?.['ui/resourceUri']);
+    add('only the session opener creates a shopping view', display.length === 1 && display[0]?.name === opener &&
+      (display[0]._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri === VIEW_URI, display.map(tool => tool.name).join(', '));
     const view = (await client.readResource({ uri: VIEW_URI })).contents[0];
     const html = view && 'text' in view ? view.text : '';
     add('view resource has the MCP Apps mime type and HTML', view?.mimeType === VIEW_MIME && html.includes('ui/initialize'), view?.mimeType);
