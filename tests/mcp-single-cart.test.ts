@@ -90,6 +90,8 @@ test('one MCP shopping session keeps one cart: grouped search, active cart, refu
     const pricey = await run('search_products', { query: 'tee over 5 million', shoppingSession: session });
     assert.deepEqual(pricey.structured?.items, []); assert.match(String(pricey.structured?.notice), /that price/);
     // Nothing matches: the part of the result hosts pass to the model says to report it and stop, so it does not retry.
+    // The shopper's language only changes how the card is shown; Vietnamese words find the same products.
+    assert.deepEqual((await run('search_products', { query: 'áo thun', language: 'vi' })).structured, (await run('search_products', { query: 'tee' })).structured);
     const nothing = await run('search_products', { query: 'sunglasses', shoppingSession: session });
     assert.deepEqual(nothing.structured?.items, []); assert.match(String(nothing.structured?.notice), /does not sell it/);
     assert.equal(found.structured?.notice, undefined);

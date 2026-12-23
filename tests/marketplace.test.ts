@@ -95,6 +95,12 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     assert((await searchCatalog(pool, scope, 'jeans', 50)).every(row => row.category === 'bottoms'));
     assert.equal((await searchCatalog(pool, scope, 'fashion depot', 50)).length, 0);
     // A colour narrows to that colour ("red" is red, not a word inside another); a price in the query is a bound, not a word to find.
+    // The same shop answers in Vietnamese, with or without accents.
+    const ids = (rows: { id: string }[]) => rows.map(row => row.id).sort();
+    assert.deepEqual(ids(await searchCatalog(pool, scope, 'áo thun', 50)), ids(tees));
+    assert.deepEqual(ids(await searchCatalog(pool, scope, 'tìm ao thun', 50)), ids(tees));
+    assert.deepEqual(ids(await searchCatalog(pool, scope, 'quần jean đen', 50)), ids(await searchCatalog(pool, scope, 'black jeans', 50)));
+    for (const words of ['giày', 'áo khoác', 'váy', 'túi xách']) assert.notEqual((await searchCatalog(pool, scope, words, 50)).length, 0, words);
     const black = await searchCatalog(pool, scope, 'black jeans', 50);
     assert(black.length > 0 && black.every(row => row.category === 'bottoms' && row.options?.color === 'black'));
     const dear = await searchCatalog(pool, scope, 'polo over 200k', 50);

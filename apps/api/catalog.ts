@@ -6,8 +6,8 @@ import {catalogTTL,observationSchema,observationTime} from '../../packages/contr
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import {freshRating} from '../../packages/contracts/catalog.ts';
-import { MappingSchema, mapItem, sourceIdentity, normalizeSearch, searchableText, defaultMapping, type Mapping, type Scope, type CatalogItem } from '../../packages/contracts/catalog.ts';
-import { mergeBounds, parsePriceQuery, searchTerms, wordStartRegex } from '../../packages/contracts/search.ts';
+import { MappingSchema, mapItem, sourceIdentity, searchableText, defaultMapping, type Mapping, type Scope, type CatalogItem } from '../../packages/contracts/catalog.ts';
+import { mergeBounds, parseCatalogQuery, wordStartRegex } from '../../packages/contracts/search.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { requireChannel, type Channel } from './retailer-settings.ts';
 import { scoped } from './db.ts';
@@ -276,9 +276,9 @@ export async function searchCatalog(pool: Pool, scope: Scope, query: string, lim
   if (query.length > 200 || !Number.isInteger(limit) || limit < 1 || limit > 50) throw new AppError('invalid_search');
   if (categories.length > 10 || categories.some(value => typeof value !== 'string' || !value.trim() || value.length > 40)) throw new AppError('invalid_search');
   const wanted = categories.map(value => value.trim().toLowerCase());
-  const parsed = parsePriceQuery(normalizeSearch(query));
+  const parsed = parseCatalogQuery(query);
   const bounds = mergeBounds(parsed, price);
-  const terms = searchTerms(parsed.text).map(wordStartRegex);
+  const terms = parsed.terms.map(wordStartRegex);
   return scoped(pool, scope, async db => {
     if (channel) await requireChannel(db, channel);
     const result = await db.query(`WITH matched AS (SELECT canonical_id AS id, product_id, source_id, item, mapping_id, generation, observed_at,

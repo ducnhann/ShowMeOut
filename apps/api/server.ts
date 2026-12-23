@@ -8,8 +8,8 @@ import { z, ZodError } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { AppError } from '../../packages/contracts/errors.ts';
-import { ScopeSchema, MappingSchema, normalizeSearch, type Scope } from '../../packages/contracts/catalog.ts';
-import { mergeBounds, parsePriceQuery } from '../../packages/contracts/search.ts';
+import { ScopeSchema, MappingSchema, type Scope } from '../../packages/contracts/catalog.ts';
+import { mergeBounds, parseCatalogQuery } from '../../packages/contracts/search.ts';
 import { approveMapping, catalogCategories, catalogImageOrigins, getCatalogItem, preview, searchCatalog } from './catalog.ts';
 import { scoped } from './db.ts';
 import { enqueueImport } from '../worker/jobs.ts';
@@ -51,6 +51,7 @@ const mcpInstructions = (commerce: boolean) => 'ShowMeOut searches the catalog o
   ' If a search finds nothing, report that and stop. Do not retry with synonyms or offer unrelated products.' +
   ' Open the interactive shop with search_products once, using all requested terms in that call. Each model call opens a new card.' +
   ' For follow-ups use the results already returned or direct the shopper to Search inside the existing card. Do not repeat a successful search.' +
+  ' Search understands Vietnamese and English: pass the shopper\'s own product words without translating them, and set language to the language they write in.' +
   (commerce ? ' Guest shopping: call start_shopping_session once when a cart is needed and no session exists. Call it with {}. Use search_products for product searches.' +
     ' Keep shoppingSession private, pass it to later tools including search_products and get_product, and never restart a valid session.' +
     ' A session has exactly one open cart: before adding items call get_active_cart; if it returns a cart, use replace_cart with all of its' +
@@ -396,6 +397,8 @@ export function apiServer(pool: Pool, config: ApiConfig) {
         maxPrice: z.number().int().min(0).optional().describe('Only offers priced at most this many VND'),
         categories: z.array(z.string().trim().min(1).max(40)).min(1).max(6).optional()
           .describe('Keep only products of these categories or types, exactly as list_categories names them. Call list_categories first; never pass a word the shopper said unless list_categories returned it. It may be passed on its own, with no query') }).strict();
+    // Only the card reads it, to show itself in the language the shopper writes in.
+    const languageArg = { language: z.enum(['vi', 'en']).optional().describe('The language the shopper writes in; the card is shown in it') };
     const search = async (args: z.infer<typeof searchInput>) => {
       const { query, queries, limit, minPrice, maxPrice, categories } = args;
       // An omitted query browses like an empty search. Accept a repeated term but never discard a distinct filter.
@@ -410,7 +413,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
           notice: `unknown_category: ${unknown.join(', ')} is not a category of this catalog. Call list_categories and choose among: ${real.categories.map(entry => entry.name).join(', ') || 'none'}.` };
       }
       const price = { ...(minPrice === undefined ? {} : { min: minPrice }), ...(maxPrice === undefined ? {} : { max: maxPrice }) };
-      const bounded = (text: string) => Object.keys(price).length > 0 || Object.keys(mergeBounds(parsePriceQuery(normalizeSearch(text)))).length > 0;
+      const bounded = (text: string) => Object.keys(price).length > 0 || Object.keys(mergeBounds(parseCatalogQuery(text))).length > 0;
       try {
       if (queries === undefined) {
         const items = await searchCatalog(pool, config.scope, query ?? '', limit, 'claude', price, categories ?? []);
@@ -446,7 +449,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     server.registerTool('search_products', {
       title: 'Search products', description: 'Open the interactive shop. Call once for the initial request. For refinements use the search box in the same card. ' +
         (config.commerce ? 'Pass shoppingSession if already available. ' : '') + searchHelp,
-      inputSchema: searchInput.extend(sessionArg),
+      inputSchema: searchInput.extend({ ...languageArg, ...sessionArg }),
       annotations: { readOnlyHint: true, openWorldHint: false }, ...viewTool,
     }, args => result(async () => {
       await checkSession((args as { shoppingSession?: string }).shoppingSession);

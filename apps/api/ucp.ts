@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { normalizeSearch, searchableText, type Scope } from '../../packages/contracts/catalog.ts';
-import { matchesSearch, mergeBounds, parsePriceQuery, searchTerms } from '../../packages/contracts/search.ts';
+import { matchesSearch, mergeBounds, parseCatalogQuery } from '../../packages/contracts/search.ts';
 import { photoNameOf } from '../../packages/contracts/retailer-fixture.ts';
 import { ucpValidator } from '../../packages/contracts/ucp/validate.ts';
 import { currentGeneration, listCatalogItems } from './catalog.ts';
@@ -156,9 +156,9 @@ export function registerUcp(app: FastifyInstance, pool: Pool, scope: Scope, orig
         }
         // A price typed into the query ("tee over 200k") is a bound too; it joins filters.price. Each product keeps only the
         // variants that match, so "black jeans" does not show the white ones.
-        const parsed = parsePriceQuery(normalizeSearch(query));
+        const parsed = parseCatalogQuery(query);
         const bounds = mergeBounds(parsed, { ...(price.min === undefined ? {} : { min: Number(price.min) }), ...(price.max === undefined ? {} : { max: Number(price.max) }) });
-        const terms = searchTerms(parsed.text);
+        const terms = parsed.terms;
         const matching = all.map(group => group.filter(item => matchesSearch(searchableText({ ...item, variantId: item.retailerVariantId }), terms) &&
           (!categories.size || categories.has(String(item.category ?? '').toLowerCase()) || categories.has(String(item.attributes?.type ?? '').toLowerCase())) &&
           (bounds.min === undefined || (item.priceMinor as number) >= bounds.min) &&

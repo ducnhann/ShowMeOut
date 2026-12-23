@@ -18,6 +18,12 @@ const escapeXml = (value: string) => value.replace(/[&<>"']/g, char => `&#${char
 // The categories the retailer feed uses, in the order a picker should offer them. One list for every surface that filters by them.
 export const shopCategoryNames = ['tops', 'bottoms', 'dresses', 'socks', 'shoes', 'accessories'] as const;
 export const categoryVi:Record<string,string>={tops:'Áo',bottoms:'Quần',dresses:'Váy và đầm',socks:'Tất',shoes:'Giày',accessories:'Phụ kiện'};
+// The catalog's colours in Vietnamese; a colour that is not listed is shown as the shop wrote it.
+export const colorVi: Record<string, string> = {
+  blue: 'xanh dương', navy: 'xanh navy', olive: 'xanh rêu', 'denim blue': 'xanh denim', white: 'trắng', black: 'đen', red: 'đỏ', yellow: 'vàng',
+  grey: 'xám', gray: 'xám', brown: 'nâu', beige: 'be', floral: 'họa tiết hoa', cream: 'kem', khaki: 'kaki', pink: 'hồng', green: 'xanh lá',
+  burgundy: 'đỏ rượu', tan: 'nâu nhạt', silver: 'bạc', orange: 'cam', purple: 'tím',
+};
 export const shopCategoryLabels: Record<(typeof shopCategoryNames)[number], string> =
   { tops: 'Tops', bottoms: 'Bottoms', dresses: 'Dresses & skirts', socks: 'Socks', shoes: 'Shoes', accessories: 'Accessories' };
 

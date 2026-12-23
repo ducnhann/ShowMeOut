@@ -1,3 +1,5 @@
+import { translateAccented, translatePlain, translatedWords } from './vietnamese-search.ts';
+
 // Catalog search matching. A term matches the start of a word of the normalized text (accents and case already removed), so
 // "tee" finds "blue tee" but not the "tee" inside "street-style" (a seller code in a retailer variant id) or inside "steel".
 // Words are separated by whitespace; hyphenated ids stay one word, so an id is found by its beginning ("shirt-01").
@@ -8,14 +10,17 @@ const shortTerm = 3;
 // A plural also finds the singular ("skirts" finds "skirt", "dresses" finds "dress", "bags" finds "bag"), and a term also finds the
 // category the retailer gave a product, stored as the word "cat:<category>" ("tops" finds every top, "shoes" every pair of shoes).
 type Alternative = { text: string; whole: boolean };
+// A translated Vietnamese term ("vi:ao_khoac") stands for its catalog words instead.
 export const searchAlternatives = (term: string): Alternative[] => {
+  const translated = translatedWords(term);
+  if (translated) return translated.map(text => ({ text, whole: true }));
   const stems = [term.length > 4 && term.endsWith('es') ? term.slice(0, -2) : '', term.length > 3 && term.endsWith('s') ? term.slice(0, -1) : '']
     .filter(stem => stem && stem.length >= 3);
   return [...new Set([term, ...stems])].map(text => ({ text, whole: text.length <= shortTerm })).concat({ text: 'cat:' + term, whole: true });
 };
 export const matchesSearch = (normalizedText: string, terms: readonly string[]) => {
-  const words = normalizedText.split(/\s+/).filter(Boolean);
-  return terms.every(term => searchAlternatives(term).some(alt => words.some(word => alt.whole ? word === alt.text || word.startsWith(alt.text + '-') : word.startsWith(alt.text))));
+  const text = ` ${normalizedText.split(/\s+/).filter(Boolean).join(' ')} `;
+  return terms.every(term => new RegExp(wordStartRegex(term)).test(text));
 };
 // The same rule for SQL: the stored text is searched between spaces, so a pattern can anchor on the start (or the whole) of a word.
 export const wordStartPattern = (term: string) => {
@@ -71,6 +76,12 @@ export function parsePriceQuery(normalized: string): PriceQuery {
   text = text.replace(/\s(?:mau|colou?r)(?=\s)/g, ' ');
   if (min !== undefined || max !== undefined) text = text.replace(/\s(?:gia|price|priced)(?=\s)/g, ' ');
   return { text: text.replace(/\s+/g, ' ').trim(), ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) };
+}
+// What a shopper typed, in Vietnamese or English, as search terms and price bounds. Every catalog search starts here.
+export function parseCatalogQuery(query: string) {
+  const { text, settled } = translateAccented(query);
+  const price = parsePriceQuery(text);
+  return { ...price, terms: translatePlain(price.text, settled) };
 }
 // Both bounds a search is held to: the ones typed into the query and the ones passed as arguments or UCP filters.
 export function mergeBounds(parsed: PriceQuery, explicit: { min?: number; max?: number } = {}) {

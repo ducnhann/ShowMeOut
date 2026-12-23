@@ -1,5 +1,6 @@
 import { shoppingTheme, shoppingProductStyles } from '../../packages/contracts/shopping-styles.ts';
-import {buyerLanguage,tr,formatMoney} from '../../packages/contracts/buyer-locale.ts';
+import {buyerLanguage,tr,formatMoney,languageCookie} from '../../packages/contracts/buyer-locale.ts';
+import {writtenLanguageSource} from '../../packages/contracts/written-language.ts';
 import { z } from 'zod';
 import {profiles} from '../../packages/contracts/shop-demo-data.ts';
 import {freshRating,ratingSchema} from '../../packages/contracts/catalog.ts';
@@ -875,15 +876,29 @@ function showTyping(text){
   failure.append(error,' ',retry);added.querySelector('.message-body').append(failure);
  };
 }
+// The page follows the language the shopper writes in. The reply already comes back in it; the rest of the page needs a reload.
+${writtenLanguageSource}
+let written=null;
+function followLanguage(text){
+ const language=writtenLanguage(text);if(!language)return;written=language;
+ document.cookie='${languageCookie}='+language+'; Path=/; Secure; SameSite=Lax; Max-Age=31536000';
+}
+// A new message is a new search over the whole shop, so the category filter of the last one is dropped first.
 async function sendMessage(sent){
+ if(chosenCategories().length)clearCategories();
+ followLanguage(sent);
  const send=composer.querySelector('.send-button');
  document.getElementById('content').classList.remove('empty');
  send.disabled=true;chatBusy=true;busyStatus(tr('Working on your message','Đang xử lý tin nhắn'));
  const finish=showTyping(sent);
  try{
-  const response=await fetch('/chat',{method:'POST',headers:chatHeaders,body:JSON.stringify({prompt:sent,csrf:composer.querySelector('[name=csrf]').value,...(composer.dataset.conversation?{conversationId:composer.dataset.conversation}:{}),...(chosenCategories().length?{categories:chosenCategories()}:{})})});
+  const response=await fetch('/chat',{method:'POST',headers:chatHeaders,body:JSON.stringify({prompt:sent,csrf:composer.querySelector('[name=csrf]').value,...(composer.dataset.conversation?{conversationId:composer.dataset.conversation}:{})})});
   const saved=await response.json().catch(()=>({}));
-  if(response.ok){displayConversation(saved);return;}
+  if(response.ok){
+   displayConversation(saved);
+   if(written&&document.documentElement&&document.documentElement.lang!==written&&!composer.querySelector('[name=prompt]').value)location.reload();
+   return;
+  }
   plainStatus('');
   finish(response.status===409?tr('A reply is still in progress.','Đang chờ phản hồi trước.'):
    response.status===401||response.status===403||response.status===404?tr('Session expired. Start a new chat.','Phiên đã hết hạn. Hãy mở cuộc trò chuyện mới.'):
@@ -902,7 +917,7 @@ if(composer)composer.addEventListener('submit',event=>{
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!policyDialog?.open&&cartOpen())closeCart();});
 document.getElementById('prompt')?.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();if(!event.repeat)composer.requestSubmit();}});
 // Category picker: the chosen categories live in sessionStorage (per guest, keyed by the csrf) so they survive the reload that shows
-// the results and keep filtering later chat searches. Apply browses the categories at once; Clear drops the filter.
+// the results. A chat message drops them. Apply browses the categories at once; Clear drops the filter.
 const CATEGORIES='shopping-categories';const categoryButton=document.getElementById('category-button'),categoryPopup=document.getElementById('category-popup'),categoryChips=document.getElementById('category-chips');
 const categoryBoxes=()=>categoryPopup?[...categoryPopup.querySelectorAll('input[name=category]')]:[];
 function chosenCategories(){try{const saved=JSON.parse(sessionStorage.getItem(CATEGORIES)||'null');if(saved&&saved.csrf===composer?.querySelector('[name=csrf]')?.value&&Array.isArray(saved.categories))return saved.categories.filter(value=>typeof value==='string').slice(0,6);}catch{}return [];}

@@ -1,3 +1,4 @@
+import {writtenLanguageSource} from '../packages/contracts/written-language.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
@@ -283,6 +284,32 @@ test('a sent message shows at once with a replying indicator; a failure offers r
   assert.match(shoppingScript,/const hideTyping=showTyping\(''\)/);
 });
 
+test('a chat message drops the category filter and turns the page to the language it is written in',async()=>{
+  const prompt={value:'tìm áo thun',reportValidity:()=>true,addEventListener(){}};let submit:Function;const sent:any[]=[];let reloads=0;
+  const send={disabled:false};const box={checked:true,value:'shoes'};
+  const composer={dataset:{} as Record<string,string>,querySelector:(selector:string)=>selector==='.send-button'?send:selector==='.suggestions'?null:selector==='[name=csrf]'?{value:'csrf'}:prompt,
+    addEventListener:(_:string,fn:Function)=>{submit=fn;}};
+  const plain=()=>({classList:{remove(){},toggle(){}},hasAttribute:()=>false,addEventListener(){},dataset:{},textContent:'',innerHTML:'',append(){},prepend(){},setAttribute(){},insertAdjacentHTML(){},scrollIntoView(){}});
+  const popup={...plain(),querySelectorAll:()=>[box],querySelector:()=>plain()};
+  const nodes:Record<string,unknown>={composer,prompt,content:plain(),'category-popup':popup,'conversation-view':plain(),'chat-status':plain(),'shopping-state':plain(),'recover-shopping':plain()};
+  const store=new Map([['shopping-categories',JSON.stringify({csrf:'csrf',categories:['shoes']})]]);
+  const page={documentElement:{lang:'en'},cookie:'',getElementById:(id:string)=>nodes[id],createElement:plain,querySelectorAll:()=>[],querySelector:()=>plain(),addEventListener(){}};
+  runInNewContext(shoppingScript,{document:page,window:{addEventListener(){}},location:{href:'http://x/',reload:()=>{reloads++;}},history:{replaceState(){}},
+    sessionStorage:{getItem:(key:string)=>store.get(key)??null,setItem:(key:string,value:string)=>store.set(key,value),removeItem:(key:string)=>store.delete(key)},
+    fetch:async(_:string,init:any)=>{sent.push(JSON.parse(init.body));return {ok:true,status:200,json:async()=>({conversationId:'c1',view:{content:'',navigation:'',empty:false}})};}});
+  submit!({preventDefault(){}});await new Promise(resolve=>setTimeout(resolve,5));
+  assert.equal(sent[0].prompt,'tìm áo thun');assert.equal(sent[0].categories,undefined);
+  assert.equal(store.has('shopping-categories'),false);assert.equal(box.checked,false);
+  assert.match(page.cookie,/^__Host-smo_lang=vi;/);assert.equal(reloads,1);
+});
+
+test('the language of a text is told from its own words',()=>{
+  const read=runInNewContext(`(${writtenLanguageSource})`) as (text:string)=>string|null;
+  for(const text of ['áo thun','Áo','ao khoac den','quần jean dưới 500k','túi','cho tôi xem tee','tìm black dress for party'])assert.equal(read(text),'vi',text);
+  for(const text of ['show me black tees','a dress for the beach','jeans under 500k please'])assert.equal(read(text),'en',text);
+  for(const text of ['tee','jeans, polo','café','','500k'])assert.equal(read(text),null,text);
+});
+
 test('Enter sends once, ignores composition and repeat, and keeps a newer draft on failure',async()=>{
   const prompt={value:'first',reportValidity:()=>true,addEventListener:(name:string,fn:Function)=>{if(name==='keydown')key=fn;}};
   let key:Function,submit:Function,finish:Function;
@@ -302,7 +329,7 @@ test('Enter sends once, ignores composition and repeat, and keeps a newer draft 
   assert.equal(prompt.value,'next draft');assert.equal(send.disabled,false);
 });
 
-test('the composer has a Category button whose popup lists the shop categories; Apply browses them and the filter rides on chat',()=>{
+test('the composer has a Category button whose popup lists the shop categories; Apply browses them',()=>{
   const page=renderShoppingPage([],'csrf',false,true);
   assert.match(page,/<form id="composer"[^>]*>[\s\S]*?<label for="prompt" class="sr">What are you looking for\?<\/label>[\s\S]*?<div class="composer-tools"><div class="category-tools"><button type="button" id="category-button" class="category-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="category-popup">Category<\/button>/);
   assert.match(page,/<div id="category-popup" class="category-popup" role="dialog" aria-label="Choose categories" hidden>/);
@@ -312,9 +339,8 @@ test('the composer has a Category button whose popup lists the shop categories; 
   // The popup sits inside the composer form but its buttons never submit it (type="button"), and the button is off without a guest session.
   assert.doesNotMatch(page.slice(page.indexOf('<div id="category-popup"'),page.indexOf('</div></div>',page.indexOf('<div id="category-popup"'))),/<button type="submit"/);
   assert.match(renderShoppingPage([],undefined,false,false),/id="category-button"[^>]* disabled>Category/);
-  // Apply posts the chosen categories to the client's own browse route; a chat message carries the saved filter along.
+  // Apply posts the chosen categories to the client's own browse route.
   assert.match(shoppingScript,/fetch\('\/catalog\/browse',\{method:'POST'/);
-  assert.match(shoppingScript,/categories:chosenCategories\(\)/);
   assert.match(shoppingScript,/sessionStorage\.setItem\(CATEGORIES/);
   // An empty result while a filter is on explains itself and offers the whole shop in one click.
   assert.match(shoppingScript,/function showFilterMiss\(\)\{/);
@@ -523,6 +549,9 @@ test('buyer language follows each request, including category browsing without c
   assert.match(checkout,/Xác nhận đơn mô phỏng trên trang của shop/);
   assert.doesNotMatch(checkout,/Please confirm at the shop| each<|>Retailer</);
   assert.match(items,/Cart<\/span><span>249\.000\s₫/);
+  // What the shopper wrote in wins over the browser's preference.
+  const kept=await app.inject({url:'/',headers:{'accept-language':'en',cookie:'a=b; __Host-smo_lang=vi'}});
+  assert.match(kept.body,/<html lang="vi"/);
   assert.match(formatMoney(0,'VND','vi'),/^0\s₫$/);
   assert.equal(formatMoney(1,'USD','vi'),'1 USD');
 });

@@ -4,6 +4,7 @@ import { cartView, checkoutView, operationView, productsView, productView, viewO
 
 import { FakeNode, mountView, tick, type Posted } from './fixtures/view-harness.ts';
 import { mcpAppHtml } from '../apps/api/mcp-app-view.ts';
+import { viewVi } from '../apps/api/mcp-app-view-vi.ts';
 import { shopCategoryLabels, shopCategoryNames } from '../packages/contracts/product-art.ts';
 import { platformPolicy, platformPolicyLead, platformPolicyTitle, platformPolicyVersion } from '../packages/contracts/platform-policy.ts';
 
@@ -106,10 +107,10 @@ test('MCP App view: an offer without a current price sends the shopper to the sh
 
   const only = mountView(); await connected(only);
   only.notify('ui/notifications/tool-result', { structuredContent: productsView([stale]) });
-  assert.match(only.text(), /Xem giá tại cửa hàng/); assert.doesNotMatch(only.text(), /99,000|No price yet/);
+  assert.match(only.text(), /See the price at the shop/); assert.doesNotMatch(only.text(), /99,000|No price yet/);
   openCard(only);
   assert.equal(button(only, 'Add to cart').disabled, true); assert.equal(button(only, 'Buy now').disabled, true);
-  button(only, 'Xem giá tại cửa hàng').fire('click'); await tick();
+  button(only, 'See the price at the shop').fire('click'); await tick();
   assert.equal(last(only.posted, 'ui/open-link').params!.url, 'https://old.example/p/1');
 
   // Among several shops the card's lowest price counts current offers only, and the other shop has a link in place of a price.
@@ -118,7 +119,7 @@ test('MCP App view: an offer without a current price sends the shopper to the sh
   assert.match(cards(both)[0]!.textContent, /150,000 VND/); assert.doesNotMatch(cards(both)[0]!.textContent, /From|99,000/);
   openCard(both);
   assert.match(both.text(), /from 150,000 VND/); assert.doesNotMatch(both.text(), /99,000/);
-  button(both, 'Xem giá tại cửa hàng').fire('click'); await tick();
+  button(both, 'See the price at the shop').fire('click'); await tick();
   assert.equal(last(both.posted, 'ui/open-link').params!.url, 'https://old.example/p/1');
 });
 
@@ -285,7 +286,7 @@ test('MCP App view: an empty result names the categories it was limited to and o
   assert.equal(again.query, 'sweater', 'the words are kept');
 });
 
-test('MCP App view: category chips filter the shop, stay on for the next search and can be cleared', async () => {
+test('MCP App view: category chips filter the shop, add up and can be cleared; typed words drop them', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-input', { arguments: { query: 'tee', shoppingSession: SESSION } });
   view.notify('ui/notifications/tool-result', { structuredContent: products });
@@ -295,7 +296,7 @@ test('MCP App view: category chips filter the shop, stay on for the next search 
   const first = await nextCall(view, 'search_products');
   assert.deepEqual(first.categories, ['shoes']); assert.equal(first.query, 'tee');
   ok(view, products); await tick();
-  // Chosen kinds stay on: a second kind adds to the filter, and a new search keeps both.
+  // Chosen kinds stay on: a second kind adds to the filter.
   button(view, 'Show only Socks').fire('click');
   assert.deepEqual((await nextCall(view, 'search_products')).categories, ['shoes', 'socks']);
   ok(view, products); await tick();
@@ -312,6 +313,13 @@ test('MCP App view: category chips filter the shop, stay on for the next search 
   button(view, 'Search').fire('click');
   const browse = await nextCall(view, 'search_products');
   assert.deepEqual(browse.categories, ['dresses']); assert.equal(browse.query, undefined); assert.equal(browse.queries, undefined);
+  ok(view, products); await tick();
+  // New words search the whole shop: the filter of the last search is dropped without the shopper clearing it.
+  (view.app.find(node => node.tag === 'input')!).value = 'polo';
+  button(view, 'Search').fire('click');
+  assert.deepEqual(await nextCall(view, 'search_products'), { query: 'polo', shoppingSession: SESSION });
+  ok(view, products); await tick();
+  assert.equal(button(view, 'Show only Dresses & skirts').attributes['aria-pressed'], 'false');
 });
 
 test('MCP App view: the ShowMeOut terms are part of the page, with no shop policy and no tool call', async () => {
@@ -327,6 +335,53 @@ test('MCP App view: the ShowMeOut terms are part of the page, with no shop polic
   assert(!view.text().includes('Questions this shop answers'), 'a shop\'s own policy is not shown here');
   button(view, 'Back to shop').fire('click');
   assert.match(view.text(), /ShowMeOut terms/, 'the way back to the terms stays on the shop page');
+});
+
+test('MCP App view: every screen offers one list of categories, in the same place and style', async () => {
+  const view = mountView(); await connected(view);
+  const chips = () => shopCategoryNames.map(name => all(view, node => node.attributes['aria-label'] === `Show only ${shopCategoryLabels[name]}`).length === 1);
+  const place = () => view.app.children.findIndex(node => node.className === 'category-box') - view.app.children.findIndex(node => node.className === 'form search');
+  view.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'cart' } });
+  button(view, 'Back to shop').fire('click');
+  for (const screen of ['shop', 'results', 'empty']) {
+    if (screen !== 'shop') view.notify('ui/notifications/tool-result', { structuredContent: screen === 'results' ? products : { v: 1, kind: 'products', items: [] } });
+    assert(chips().every(Boolean), screen); assert.equal(place(), 1, screen);
+    assert.equal(all(view, node => node.className.split(' ')[0] === 'chip').length, shopCategoryNames.length, `${screen}: no second list`);
+  }
+});
+
+test('MCP App view: the whole card is in the language the shopper writes in', async () => {
+  // Vietnamese words in Claude's call, with an English host.
+  const view = mountView(); view.reply('ui/initialize', { hostCapabilities: { serverTools: {} }, hostContext: { locale: 'en-US' } }); await tick();
+  view.notify('ui/notifications/tool-input', { arguments: { query: 'áo thun', shoppingSession: SESSION } });
+  assert.match(view.text(), /Đang tìm "áo thun"/); assert.equal(view.root.attributes.lang, 'vi');
+  view.notify('ui/notifications/tool-result', { structuredContent: polo() });
+  assert.match(view.text(), /Kết quả tìm kiếm \(1\).*Danh mục.*Váy và đầm/);
+  assert.doesNotMatch(view.text(), /Search|Categories|Dresses|VND|reviews|From /);
+  // An English sentence typed here switches it; a word both languages use does not.
+  const type = async (text: string) => { view.app.find(node => node.tag === 'input')!.value = text; button(view, view.root.attributes.lang === 'vi' ? 'Tìm' : 'Search').fire('click'); await nextCall(view, 'search_products'); ok(view, polo()); await tick(); };
+  await type('polo'); assert.equal(view.root.attributes.lang, 'vi');
+  await type('polo shirts for men'); assert.equal(view.root.attributes.lang, 'en'); assert.match(view.text(), /Search results/);
+  // The language Claude states wins over English search words; without any words the host's locale decides.
+  const told = mountView(); await connected(told);
+  told.notify('ui/notifications/tool-input', { arguments: { query: 'tee', language: 'vi' } }); assert.match(told.text(), /Đang tìm/);
+  const host = mountView(); host.reply('ui/initialize', { hostContext: { locale: 'vi-VN' } }); await tick();
+  host.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'cart' } }); assert.match(host.text(), /Giỏ hàng/);
+});
+
+test('MCP App view: every text of the card has its Vietnamese', () => {
+  const script = /<script>([\s\S]*)<\/script>/.exec(mcpAppHtml)![1]!;
+  const read = (text: string) => text.replace(/\\'/g, "'");
+  const used = [...script.matchAll(/\bt\('((?:[^'\\]|\\.)*)'/g)].map(match => read(match[1]!)).filter(text => text !== '{n} ');
+  for (const [, word] of script.matchAll(/\bplural\([^,]+, '(\w+)'\)/g)) used.push(`{n} ${word}`, `{n} ${word}s`);
+  for (const name of ['CART_STATUS', 'CHECKOUT_STATUS', 'ERRORS', 'CATEGORY_LABELS']) {
+    const block = new RegExp(`var ${name} = \\{([\\s\\S]*?)\\};`).exec(script)![1]!;
+    used.push(...[...block.matchAll(/: '((?:[^'\\]|\\.)*)'/g)].map(match => read(match[1]!)));
+  }
+  assert(used.length > 180, String(used.length));
+  assert.deepEqual([...new Set(used)].filter(text => !Object.hasOwn(viewVi, text)), []);
+  const slots = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
+  for (const [en, vi] of Object.entries(viewVi)) assert.deepEqual(slots(vi), slots(en), en);
 });
 
 // The view is one static page, so the terms are written into it; they must stay equal to the ones the web agent shows.
@@ -799,7 +854,7 @@ test('MCP App view: "Back to shop" returns to the last products, or to the shop 
   const bare = mountView(); await connected(bare);
   bare.notify('ui/notifications/tool-result', done);
   button(bare, 'Back to shop').fire('click');
-  assert.match(bare.text(), /Shop/); assert(button(bare, 'Search Tops'));
+  assert.match(bare.text(), /Shop/); assert(button(bare, 'Show only Tops'));
   assert(!bare.posted.some(message => message.method === 'ui/message'));
 });
 
@@ -819,8 +874,8 @@ test('MCP App view: a search made in the view is one tool_call and replaces the 
   // No automatic retry and nothing sent to the chat.
   await tick(); assert.equal(view.posted.filter(message => message.method === 'tools/call').length, 2);
   assert(!view.posted.some(message => message.method === 'ui/message'));
-  // A shortcut searches again, and found products replace the empty screen.
-  button(view, 'Search Tops').fire('click'); assert.deepEqual(await nextCall(view, 'search_products'), { query: 'Tops', shoppingSession: SESSION });
+  // A category browses without the words that matched nothing, and found products replace the empty screen.
+  button(view, 'Show only Tops').fire('click'); assert.deepEqual(await nextCall(view, 'search_products'), { categories: ['tops'], shoppingSession: SESSION });
   ok(view, polo()); await tick();
   assert.equal(cards(view).length, 1);
 });
