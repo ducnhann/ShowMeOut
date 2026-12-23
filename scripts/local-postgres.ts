@@ -71,7 +71,8 @@ export async function localPostgres(snapshot?: { directory: string; password: st
   const port = await availablePort();
   const directory = path.resolve('.cache', 'postgres', randomUUID());
   await mkdir(path.dirname(directory), { recursive: true });
-  await mkdir(directory);
+  // A restored copy must create the directory itself: cp with errorOnExist refuses one that is already there.
+  if (!snapshot) await mkdir(directory);
   if (!temporaryDatabases.size) process.once('exit', cleanTemporaryDatabases);
   temporaryDatabases.add(directory);
   const password = snapshot?.password ?? randomUUID();
