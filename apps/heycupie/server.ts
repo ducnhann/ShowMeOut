@@ -82,7 +82,7 @@ export function heycupieSite(pool:Pool,options:HeyCupieOptions={}){
 
   const forever='public, max-age=31536000, immutable';
   app.get('/health',async()=>({ok:true,service:'heycupie'}));
-  app.get('/favicon.svg',async(_request,reply)=>reply.type('image/svg+xml').header('cache-control','public, max-age=86400').send(heart.replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" color="#c81e59" ')));
+  app.get('/favicon.svg',async(_request,reply)=>reply.type('image/svg+xml').header('cache-control','public, max-age=86400').send(heart.replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" color="#e8743b" ')));
   app.get('/robots.txt',async(_request,reply)=>reply.type('text/plain').send(`User-agent: *\nDisallow: /cart\nDisallow: /checkout\nDisallow: /orders/\nDisallow: /admin\nSitemap: ${site.origin}/sitemap.xml\n`));
   app.get('/sitemap.xml',async(_request,reply)=>{
     const paths=['/','/products',...(await readCatalog(pool)).products.map(product=>productPath(product.id))];

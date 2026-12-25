@@ -13,6 +13,8 @@ HeyCupie là shop mẫu bán trên web riêng. Web nằm ở `apps/heycupie`, c�
 | `HEYCUPIE_ORIGIN` | Địa chỉ công khai của web. Để trống là `https://heycupie.cv`. Mọi đường dẫn sản phẩm trong ShowMeOut dùng địa chỉ này |
 | `HEYCUPIE_ADMIN_PASSWORD` | Mật khẩu trang `/admin`, từ 12 ký tự. Để trống thì mật khẩu được tạo sẵn trong `.cache/live/heycupie-admin.txt` |
 
+Giao diện nằm ở `apps/heycupie/style.ts` (màu, chữ, hiệu ứng) và `apps/heycupie/view.ts` (nội dung từng trang). Font Manrope và JetBrains Mono nằm trong `assets/heycupie`, web không tải gì từ nơi khác.
+
 Trang `/admin` có danh sách đơn (nhận, từ chối, đã gửi) và bảng giá, tồn kho. Đổi giá hoặc tồn kho ở đây thì ShowMeOut đọc lại trong khoảng 30 giây.
 
 Nút **Chuyển sang trang cửa hàng** mở địa chỉ công khai, nên chỉ mở được sau khi địa chỉ đó trỏ về máy đang chạy web.
@@ -26,13 +28,15 @@ Nút **Chuyển sang trang cửa hàng** mở địa chỉ công khai, nên ch�
 
 ## Trỏ heycupie.cv về máy bằng Cloudflare Tunnel
 
+**Nếu domain đang chạy một trang khác, trang đó ngừng hiện ở địa chỉ này từ bước 5.** Chuẩn bị địa chỉ mới cho nó trước, hoặc cho web bán hàng một tên miền phụ: đặt `HEYCUPIE_ORIGIN=https://shop.heycupie.cv` và tạo route với subdomain `shop`.
+
 Cách này miễn phí và không mở cổng modem. Web chỉ sống khi máy bật và stack đang chạy.
 
 1. Trong Cloudflare, vào **Domains → Onboard a domain**, nhập `heycupie.cv`, chọn gói Free. Xem lại các bản ghi DNS được quét, nhất là bản ghi email nếu domain đang dùng email.
 2. Ở nơi mua domain, tắt DNSSEC nếu đang bật, rồi thay nameserver bằng hai nameserver Cloudflare đưa. Chờ tới khi domain hiện **Active**, có thể mất tới 24 giờ.
 3. Vào **Networking → Tunnels → Create Tunnel**, chọn Windows và chạy lệnh cài đặt mà trang đưa trong cửa sổ quyền quản trị. Lệnh có token riêng, không đưa vào Git hay slide.
 4. Mở tunnel, chọn **Add route → Published application**. Để trống subdomain, chọn `heycupie.cv`, Service URL là `http://127.0.0.1:3103`. Thêm một route nữa với subdomain `www`: web tự chuyển `www` về địa chỉ chính.
-5. Nếu Cloudflare báo tên này đã có bản ghi DNS, xóa bản ghi A, AAAA hoặc CNAME cũ của `heycupie.cv` và `www` rồi thêm lại route. Web cũ trên domain sẽ ngừng chạy từ lúc đó.
+5. Nếu Cloudflare báo tên này đã có bản ghi DNS, xóa bản ghi A, AAAA hoặc CNAME cũ của `heycupie.cv` và `www` rồi thêm lại route.
 6. Để trống `HEYCUPIE_ORIGIN`, khởi động lại stack và mở `https://heycupie.cv`.
 
 Nếu trang trả `wrong_host`, đặt **HTTP Host Header** của route chính là `heycupie.cv`. Web từ chối mọi tên miền khác.

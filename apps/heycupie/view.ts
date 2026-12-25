@@ -1,6 +1,6 @@
 import {productPath,shipping,slug} from '../../packages/contracts/heycupie-shop.ts';
 import {buyerMoves,maxQuantity,shopMoves,type Catalog,type Offer,type Order,type PricedLine,type Product,type Status,type priceCart} from './store.ts';
-import {cssFile,heart,jsFile} from './style.ts';
+import {cssFile,jsFile} from './style.ts';
 
 const esc=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
 export const money=(amount:number)=>amount.toLocaleString('vi-VN')+' ₫';
@@ -9,6 +9,7 @@ const swatch=(key:string)=>`style="--c:${colours[key]??'#ccc'}"`;
 const picture=(photo:string,alt:string,eager=false)=>`<img src="/images/${esc(photo)}.jpg" alt="${esc(alt)}"${eager?'':' loading="lazy"'} decoding="async">`;
 const sizeName=(size:string)=>size==='F'?'Một cỡ':size;
 const rated=(product:Product)=>product.rating?`<span class="small muted"><span aria-hidden="true">★</span> ${product.rating.score.toLocaleString('vi-VN',{minimumFractionDigits:1})} (${product.rating.count.toLocaleString('vi-VN')} đánh giá mô phỏng)</span>`:'';
+const burger='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg>';
 const searchIcon='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>';
 const bag='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/></svg>';
 
@@ -16,16 +17,18 @@ export type Frame={origin:string;catalog:Catalog;cartCount:number;path:string};
 export const categoriesOf=(catalog:Catalog)=>[...new Map(catalog.products.map(product=>[product.categoryKey,product.category]))].map(([key,name])=>({key,name}));
 export function layout(frame:Frame,page:{title:string;body:string;description?:string;image?:string;query?:string;category?:string;canonical?:string;hidden?:boolean}){
   const title=page.title==='HeyCupie'?'HeyCupie · Đồ len và phụ kiện':page.title+' · HeyCupie';
+  const nav=`<nav class="nav" aria-label="Danh mục">${categoriesOf(frame.catalog).map(category=>`<a href="/products?category=${esc(category.key)}"${page.category===category.key?' aria-current="page"':''}>${esc(category.name)}</a>`).join('')}</nav>`;
+  const search=(id:string)=>`<form class="search" action="/products" role="search"><label class="sr" for="${id}">Tìm sản phẩm</label><input id="${id}" name="q" type="search" maxlength="80" placeholder="Tìm đồ len" value="${esc(page.query)}"><button class="icon" aria-label="Tìm">${searchIcon}</button></form>`;
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
-<meta name="description" content="${esc(page.description??'Áo len, khăn, mũ và phụ kiện cho ngày lạnh.')}"><meta name="theme-color" content="#8f1640">
+<meta name="description" content="${esc(page.description??'Áo len, khăn, mũ và phụ kiện cho ngày lạnh.')}"><meta name="theme-color" content="#120f1f">
 ${page.hidden?'<meta name="robots" content="noindex">':`<link rel="canonical" href="${esc(frame.origin+(page.canonical??frame.path))}"><meta property="og:site_name" content="HeyCupie"><meta property="og:title" content="${esc(page.title)}"><meta property="og:url" content="${esc(frame.origin+(page.canonical??frame.path))}">${page.image?`<meta property="og:image" content="${esc(frame.origin+'/images/'+page.image+'.jpg')}">`:''}`}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/${cssFile}"><script src="/assets/${jsFile}" defer></script></head><body>
 <a class="skip" href="#content">Đến nội dung</a>
-<p class="bar">Miễn phí giao hàng cho đơn từ ${money(shipping.freeFrom)}</p>
-<header class="top"><div class="wrap"><a class="logo" href="/" aria-label="HeyCupie, trang chủ">${heart}HeyCupie</a>
-<nav class="nav" aria-label="Danh mục">${categoriesOf(frame.catalog).map(category=>`<a href="/products?category=${esc(category.key)}"${page.category===category.key?' aria-current="page"':''}>${esc(category.name)}</a>`).join('')}</nav>
-<form class="search" action="/products" role="search"><label class="sr" for="q">Tìm sản phẩm</label><input id="q" name="q" type="search" maxlength="80" placeholder="Tìm đồ len" value="${esc(page.query)}"><button class="icon" aria-label="Tìm">${searchIcon}</button></form>
-<a class="icon" href="/cart" aria-label="Giỏ hàng, ${frame.cartCount} sản phẩm">${bag}${frame.cartCount?`<span class="badge">${frame.cartCount}</span>`:''}</a></div></header>
+<header class="top"><a class="logo" href="/" aria-label="HeyCupie, trang chủ">HEY<b>CUPIE</b></a>
+${nav}${search('q')}
+<a class="icon" href="/cart" aria-label="Giỏ hàng, ${frame.cartCount} sản phẩm">${bag}${frame.cartCount?`<span class="badge">${frame.cartCount}</span>`:''}</a>
+<button class="icon burger" type="button" popovertarget="menu" aria-label="Mở danh mục và tìm kiếm">${burger}</button></header>
+<div class="menu" id="menu" popover>${search('q-menu')}${nav}</div>
 <main id="content">${page.body}</main>
 <footer class="foot"><div class="wrap"><div><h2>HeyCupie</h2><p>Đồ len và phụ kiện cho ngày lạnh.</p><p class="muted" style="margin-top:10px">Đây là cửa hàng trình diễn của một đồ án đại học. Đánh giá là mô phỏng, đơn hàng không được giao thật và không thu tiền.</p></div>
 <div><h2>Mua sắm</h2><ul>${categoriesOf(frame.catalog).map(category=>`<li><a href="/products?category=${esc(category.key)}">${esc(category.name)}</a></li>`).join('')}</ul></div>
@@ -36,26 +39,32 @@ const firstOffer=(product:Product)=>product.offers.find(offer=>offer.inStock)??p
 const coloursOf=(product:Product)=>[...new Map(product.offers.map(offer=>[offer.colourKey,offer])).values()];
 function card(product:Product){
   const offer=firstOffer(product),prices=product.offers.map(row=>row.price),low=Math.min(...prices);
-  return `<li class="card"><div class="shot">${picture(offer.photo,product.name+', màu '+offer.colour)}</div>
+  return `<li class="card" data-category="${esc(product.categoryKey)}"><div class="shot">${picture(offer.photo,product.name+', màu '+offer.colour)}</div>
 <div class="dots" aria-hidden="true">${coloursOf(product).map(row=>`<span class="dot" ${swatch(row.colourKey)}></span>`).join('')}</div>
 <h3><a href="${esc(productPath(product.id))}">${esc(product.name)}</a></h3><p class="price">${Math.max(...prices)>low?'Từ ':''}${money(low)}</p>${product.offers.some(row=>row.inStock)?rated(product):'<span class="stock out">Tạm hết hàng</span>'}</li>`;
 }
 const grid=(products:Product[])=>`<ul class="grid">${products.map(card).join('')}</ul>`;
+// inPlace: the page already holds every product, so the script filters it without another load.
+const pills=(catalog:Catalog,current?:string,inPlace=false)=>`<nav class="pills" aria-label="Lọc theo danh mục">${[{key:'',name:'Tất cả'},...categoriesOf(catalog)].map(category=>
+  `<a href="/products${category.key?'?category='+esc(category.key):''}"${inPlace?` data-filter="${esc(category.key)}"`:''}${(current??'')===category.key?' aria-current="true"':''}>${esc(category.name)}</a>`).join('')}</nav>`;
 
 export function homePage(frame:Frame){
-  const pick=['mu-len','cardigan-len','gang-tay-len','khan-len'].flatMap(id=>frame.catalog.products.find(product=>product.id===id)??[]);
-  const lead=pick.length===4?pick:frame.catalog.products.slice(0,4);
-  return layout(frame,{title:'HeyCupie',canonical:'/',body:`<section class="hero"><div class="wrap"><div class="hero-text"><h1>Lạnh rồi, quàng thêm chút len</h1><p>Áo len, khăn, mũ và găng tay dệt dày, để trưa ngồi phòng lạnh hay tối chạy xe về vẫn ấm.</p><a class="btn light" href="/products">Xem tất cả sản phẩm</a></div>
-<div class="hero-photos">${lead.map(product=>`<a href="${esc(productPath(product.id))}">${picture(firstOffer(product).photo,product.name,true)}</a>`).join('')}</div></div></section>
-<div class="wrap">${categoriesOf(frame.catalog).map(category=>{
-    const products=frame.catalog.products.filter(product=>product.categoryKey===category.key);
-    return `<section class="section" aria-labelledby="c-${esc(category.key)}"><div class="section-head"><h2 id="c-${esc(category.key)}">${esc(category.name)}</h2>${products.length>4?`<a href="/products?category=${esc(category.key)}">Xem cả ${products.length} món</a>`:''}</div>${grid(products.slice(0,4))}</section>`;
-  }).join('')}</div>`});
+  const {products}=frame.catalog,known=(ids:string[])=>ids.flatMap(id=>products.find(product=>product.id===id)??[]);
+  const [face]=[...known(['ao-len-tron']),...products],found=known(['khan-len','mu-len','tui-deo-cheo']),chips=found.length===3?found:products.slice(1,4);
+  const facts=[`Miễn phí giao hàng cho đơn từ ${money(shipping.freeFrom)}`,'Trả tiền khi nhận hàng','Giao trong 2–4 ngày','Đổi trả trong 7 ngày'];
+  const names=products.map(product=>`${product.name}, ${money(Math.min(...product.offers.map(offer=>offer.price)))}`);
+  return layout(frame,{title:'HeyCupie',canonical:'/',body:`<section class="wrap hero"><div class="hero-text"><h1>Lạnh rồi, quàng thêm <span class="lit">chút len</span></h1>
+${names.length?`<p class="typing" aria-hidden="true"><span data-typing="${esc(JSON.stringify(names))}">${esc(names[0])}</span></p>`:''}
+<p>Áo len, khăn, mũ và găng tay dệt dày, để trưa ngồi phòng lạnh hay tối chạy xe về vẫn ấm.</p>
+<div class="row"><a class="btn" href="#san-pham">Xem sản phẩm</a><a class="btn plain" href="/products?category=phu-kien">Khăn, mũ, găng tay</a></div></div>
+${face?`<div class="ring">${picture(firstOffer(face).photo,face.name,true)}${chips.map(product=>`<a class="chip" href="${esc(productPath(product.id))}">${picture(firstOffer(product).photo,'',true)}<span>${esc(product.name)}<small>${money(firstOffer(product).price)}</small></span></a>`).join('')}</div>`:''}</section>
+<section class="strip" aria-label="Giao hàng và đổi trả"><div>${[0,1].map(copy=>`<ul${copy?' aria-hidden="true"':''}>${[...facts,...facts].map((fact,index)=>`<li${index>=facts.length&&!copy?' aria-hidden="true"':''}>${fact}</li>`).join('')}</ul>`).join('')}</div></section>
+<section class="wrap section" id="san-pham" aria-labelledby="products-title"><h2 id="products-title">Tất cả <span class="lit">${products.length} món</span> đang bán</h2>${pills(frame.catalog,'',true)}${grid(products)}</section>`});
 }
 export function listPage(frame:Frame,found:{products:Product[];query:string;category?:string}){
   const name=categoriesOf(frame.catalog).find(category=>category.key===found.category)?.name;
   const title=found.query?`Kết quả cho “${found.query}”`:name??'Tất cả sản phẩm';
-  return layout(frame,{title,query:found.query,category:found.category,hidden:!!found.query,canonical:'/products'+(name?'?category='+found.category:''),body:`<div class="wrap"><h1 class="title">${esc(title)}</h1><p class="muted" style="margin:8px 0 26px">${found.products.length} sản phẩm</p>
+  return layout(frame,{title,query:found.query,category:found.category,hidden:!!found.query,canonical:'/products'+(name?'?category='+found.category:''),body:`<div class="wrap"><h1 class="title center">${esc(title)}</h1><p class="muted center" style="margin-top:8px">${found.products.length} sản phẩm</p>${pills(frame.catalog,found.query?'none':found.category)}
 ${found.products.length?grid(found.products):`<div class="empty"><p>Không có sản phẩm nào khớp. Thử một từ ngắn hơn, ví dụ “khăn” hoặc “áo len”.</p><a class="btn" href="/products">Xem tất cả sản phẩm</a></div>`}</div>`});
 }
 
