@@ -6,13 +6,17 @@ import { z } from 'zod';
 import { retailerItems } from '../../packages/contracts/retailer-fixture.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { registerRetailerCommerce, useShopCatalogs, type ImportedShops, type ShopCatalog } from './commerce.ts';
-import { registerHostedCheckout,hostedFailure,secure } from './hosted.ts';
+import { registerHostedCheckout,hostedFailure } from './hosted.ts';
+import { secure } from './page.ts';
 import { admitHosted } from './admission.ts';
 import { productArt } from '../../packages/contracts/product-art.ts';
 import {shopPhotos} from '../../packages/contracts/shop-demo-data.ts';
 import { productPhotos, readProductPhoto } from '../../packages/contracts/product-photo-file.ts';
 import {registerCheckoutPolicy} from './checkout-policy.ts';
 import {registerStorePolicies} from './store-policies.ts';
+import {codOrders,type CodOptions} from './cod-orders.ts';
+import {registerOrderPages} from './order-pages.ts';
+import {CodScopeSchema,codLists,ShopActionSchema} from '../../packages/contracts/cod-orders.ts';
 import { mapCategory } from '../../packages/contracts/system-taxonomy.ts';
 
 export async function seedRetailer(pool: Pool, items = retailerItems, revision = 1) {
@@ -38,14 +42,19 @@ export function registerCatalogFeed(app: FastifyInstance, pool: Pool) {
 // shops: registered shops whose products live in their own databases; their cart lines are priced from there.
 // importedShops: every other registered shop, priced from what it imported into ShowMeOut.
 export function retailerServer(pool: Pool, token: string, options: { allowTestFaults?: boolean; hostedOrigin?: string; shops?: Record<string, ShopCatalog>; importedShops?: ImportedShops;
+  // Orders are requests that the shop answers and the buyer pays on delivery (ADR 0014). Needs a way to send email.
+  payOnDelivery?: Omit<CodOptions, 'hostedOrigin'>;
   demoSources?: {adapter:FastifyInstance; feed:()=>Promise<unknown>} } = {}) {
   if (token.length < 32) throw new Error('RETAILER_TOKEN must have at least 32 characters');
   useShopCatalogs(options.shops ?? {}, options.importedShops);
+  const hostedOrigin = options.hostedOrigin ?? 'https://retailer.example';
+  const orders = options.payOnDelivery && codOrders(pool, { ...options.payOnDelivery, hostedOrigin });
   const app = Fastify({ logger: false, bodyLimit: 65536, requestTimeout: 10000, trustProxy: false });
   app.setErrorHandler((error, request, reply) => {
     const code = error instanceof AppError ? error.code : 'invalid_request';
     if (error instanceof AppError && error.status === 429) reply.header('retry-after', '60');
-    if(request.url.startsWith('/checkout/')&&request.headers.accept?.includes('text/html')){secure(reply);return reply.code(error instanceof AppError?error.status:400).type('text/html').send(hostedFailure(code,request.url.match(/^\/checkout\/([0-9a-f-]{36})(?:\/|$)/i)?.[1]));}
+    const order=!!orders&&request.url.startsWith('/orders/');
+    if((request.url.startsWith('/checkout/')||order)&&request.headers.accept?.includes('text/html')){secure(reply);return reply.code(error instanceof AppError?error.status:400).type('text/html').send(hostedFailure(code,request.url.match(/^\/checkout\/([0-9a-f-]{36})(?:\/|$)/i)?.[1],order));}
     void reply.code(error instanceof AppError ? error.status : 400).send({ error: code });
   });
   boundHttpWork(app, () => true, 1200);
@@ -96,14 +105,29 @@ export function retailerServer(pool: Pool, token: string, options: { allowTestFa
       .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'")
       .send(productArt({ category: mapCategory(item.danh_muc).category, color: item.thuoc_tinh?.mau, label: item.ten_san_pham ?? item.ten }));
   });
-  const hostedOrigin = options.hostedOrigin ?? 'https://retailer.example';
   const hostedUrl = new URL(hostedOrigin);
   if (hostedUrl.protocol !== 'https:' || hostedUrl.pathname !== '/' || hostedUrl.search || hostedUrl.hash || hostedUrl.username || hostedUrl.password) {
     throw new Error('Retailer hosted origin must be an HTTPS origin');
   }
-  registerRetailerCommerce(app, pool, options.allowTestFaults, hostedOrigin);
+  registerRetailerCommerce(app, pool, options.allowTestFaults, hostedOrigin, !!orders);
   registerCheckoutPolicy(app,pool);
   registerStorePolicies(app,pool);
-  registerHostedCheckout(app, pool);
+  if (orders) {
+    registerOrderPages(app, pool, orders);
+    app.get('/commerce/cod-orders/changes', async request => ({ changes: await orders.changes(z.strictObject({ after: z.coerce.number().int().min(0) }).parse(request.query).after) }));
+    app.post('/commerce/cod-orders/list', { bodyLimit: 131072 }, async request => {
+      const { which, scope } = z.strictObject({ which: z.enum(codLists), scope: CodScopeSchema }).parse(request.body);
+      return orders.list(which, scope);
+    });
+    app.post('/commerce/cod-orders/:id', { bodyLimit: 131072 }, async request => {
+      const { action, scope } = z.strictObject({ action: ShopActionSchema, scope: CodScopeSchema }).parse(request.body);
+      const order = await orders.shopStep(z.uuid().parse((request.params as { id: string }).id), scope, action);
+      void orders.run();
+      return order;
+    });
+    app.addHook('onListen', async () => orders.start());
+    app.addHook('onClose', async () => orders.stop());
+  }
+  registerHostedCheckout(app, pool, orders);
   return app;
 }

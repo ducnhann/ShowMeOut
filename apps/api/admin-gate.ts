@@ -40,6 +40,8 @@ export const ADMIN_ROUTES: Record<string, Kind[]> = {
   'GET /admin/operators': ['shop', 'super'], 'GET /admin/operators/history': ['shop', 'super'], 'PUT /admin/operators': ['shop', 'super'],
   // Scoped to the shop for a shop operator (orders, sales and store policies of that shop only; an empty catalog until P3).
   'GET /admin/orders': ALL, 'GET /admin/sales': ALL, 'GET /admin/store-policies': ALL, 'PUT /admin/store-policies': ['shop', 'staff'],
+  // Orders paid on delivery: a shop's own, the staff's all, and for the super admin those of shops that nobody signs in for.
+  'GET /admin/cod-orders': ALL, 'POST /admin/cod-orders/:id': ALL,
   'GET /admin/source': ALL, 'GET /admin/imports': ALL, 'GET /admin/mappings': ALL,
   // Catalog connection: each source's own (a shop its own source, mappings and imports; the retailer's staff the shared feed).
   'POST /admin/source/preview': ['shop', 'staff'], 'POST /admin/mappings/preview': ['shop', 'staff'], 'POST /admin/mappings': ['shop', 'staff'], 'POST /admin/imports': ['shop', 'staff'],

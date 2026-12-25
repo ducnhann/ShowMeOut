@@ -825,6 +825,22 @@ test('MCP App view: a completed order shows what was bought, the sellers and the
   assert.deepEqual(await nextCall(view, 'get_active_cart'), { shoppingSession: SESSION });
 });
 
+test('MCP App view: an order paid on delivery shows its stage and the final price, and can be read again', async () => {
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-input', { arguments: { shoppingSession: SESSION } });
+  const order = (status: string, more: object) => view.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'checkout',
+    checkout: { id: ITEM, status, total: 150000, currency: 'VND', expiresAt: '2026-10-20T12:00:00Z', payOnDelivery: true, seller: { id: 'vesna', name: 'VESNA' } }, ...more } });
+  order('requires_buyer', {}); assert.match(view.text(), /confirm your email/); assert.doesNotMatch(view.text(), /synthetic order/);
+  order('completed', { order: { id: 'order-7', stage: 'requested', code: 'HC-7' } });
+  assert.match(view.text(), /Waiting for the shop/); assert.match(view.text(), /Order number HC-7/); assert.match(view.text(), /Delivery fee The shop will tell you/); assert.doesNotMatch(view.text(), /Pay on delivery/);
+  button(view, 'Check order status').fire('click');
+  assert.deepEqual(await nextCall(view, 'get_checkout'), { shoppingSession: SESSION, id: ITEM });
+  order('completed', { order: { id: 'order-7', stage: 'awaiting_buyer', code: 'HC-7', shippingFee: 25000 } });
+  assert.match(view.text(), /Waiting for your answer/); assert.match(view.text(), /Pay on delivery 175[,.]000/);
+  order('completed', { order: { id: 'order-7', stage: 'rejected', code: 'HC-7' } });
+  assert.match(view.text(), /You pay nothing/); assert.doesNotMatch(view.text(), /The shop will tell you|Pay on delivery/);
+});
+
 test('MCP App view: picking size, seller and quantity is a notification (local only); adding is a tool_call; a view without tool access sends a prompt', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-result', { structuredContent: polo() });

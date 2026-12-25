@@ -3,6 +3,7 @@ import { productPhotos, readProductPhoto } from '../../packages/contracts/produc
 import { platformPolicyVi, platformPolicyVersion } from '../../packages/contracts/platform-policy.ts';
 import { colorVi } from '../../packages/contracts/product-art.ts';
 import { writtenLanguageSource } from '../../packages/contracts/written-language.ts';
+import { codReview, lostStages, stageInChat } from '../../packages/contracts/cod-orders.ts';
 import { viewVi } from './mcp-app-view-vi.ts';
 import { shoppingTheme, shoppingProductStyles } from '../../packages/contracts/shopping-styles.ts';
 
@@ -202,6 +203,10 @@ textarea,input[readonly]{width:100%;margin-top:6px}
   var noticeEl = null;
   var CART_STATUS = { active: 'Open', canceled: 'Canceled', checked_out: 'Moved to checkout' };
   var CHECKOUT_STATUS = { requires_buyer: 'Waiting for you to confirm on the retailer page', completed: 'Synthetic order placed, no payment collected', canceled: 'Canceled' };
+  // An order paid on delivery goes on after its checkout: what each stage is called and means, in English and Vietnamese.
+  var STAGES = ${JSON.stringify(stageInChat)};
+  var LOST = ${JSON.stringify(lostStages)};
+  var COD_REVIEW = ${JSON.stringify(codReview)};
   var AVAILABILITY = { in_stock: ['In stock', 'ok'], out_of_stock: ['Out of stock', 'bad'] };
   // Error codes the tools return (the text of an isError result), in words a shopper can act on.
   var ERRORS = {
@@ -243,6 +248,9 @@ textarea,input[readonly]{width:100%;margin-top:6px}
   var shopperLang = null; var hostLang = null;
   function known(tag) { var l = String(tag || '').slice(0, 2).toLowerCase(); return l === 'vi' || l === 'en' ? l : null; }
   function lang() { return shopperLang || hostLang || known(typeof navigator === 'object' && navigator ? navigator.language : '') || 'en'; }
+  function say(both) { return both[lang() === 'vi' ? 1 : 0]; }
+  function stageOf(d) { return d.order && Object.prototype.hasOwnProperty.call(STAGES, d.order.stage) ? STAGES[d.order.stage] : null; }
+  function checkoutStatus(d) { var stage = stageOf(d); return stage ? say(stage.label) : t(CHECKOUT_STATUS[d.checkout.status] || String(d.checkout.status || '')); }
   function applyLang() { document.documentElement.setAttribute('lang', lang()); }
   // Claude may have put a Vietnamese request into English words, so only text typed here can switch the card to English.
   function hear(text, typed) { var l = writtenLanguage(text); if (l === 'vi' || (l && typed)) { shopperLang = l; applyLang(); } }
@@ -528,7 +536,7 @@ textarea,input[readonly]{width:100%;margin-top:6px}
       parts.push('Cart ' + c.id + ' (' + (CART_STATUS[c.status] || c.status) + ', revision ' + c.revision + '), total ' + vnd(c.total) + ': ' +
         (c.items.length ? c.items.map(function (l) { return l.quantity + ' × ' + l.title; }).join('; ') : 'empty') + '.');
     } else if (data.kind === 'checkout' && data.checkout) {
-      parts.push('Checkout ' + data.checkout.id + ' (' + (CHECKOUT_STATUS[data.checkout.status] || data.checkout.status) + ').');
+      parts.push('Checkout ' + data.checkout.id + ' (' + (stageOf(data) ? stageOf(data).about[0] : CHECKOUT_STATUS[data.checkout.status] || data.checkout.status) + ').');
     } else return;
     request('ui/update-model-context', { content: [{ type: 'text', text: parts.join(' ') }] }).catch(function () {});
   }
@@ -616,7 +624,7 @@ textarea,input[readonly]{width:100%;margin-top:6px}
   // The view searches through the same search_products tool Claude uses (a tool_call), so a new search replaces what this view
   // shows instead of adding another card to the chat. "Back to shop" on every screen leads here or to the last results.
   // The shop's own categories. Spelled out because this page is one static string; a test keeps them equal to shopCategoryNames.
-  var PLATFORM_POLICY = {"title":"ShowMeOut terms","lead":"What ShowMeOut is responsible for, and what each shop is responsible for.","version":"2026-12-25","sections":[{"title":"What ShowMeOut does","lines":["ShowMeOut is a shopping assistant over the catalogues of shops that join the platform. We show products, keep your basket and hand you to the shop to confirm the order.","We never sell anything ourselves. The sales contract is between you and the shop you buy from."]},{"title":"Orders and payment","lines":["Adding to the basket reserves nothing. An order exists only after you confirm it on the shop’s own page.","This is a synthetic demonstration: no payment is taken and no real goods are shipped."]},{"title":"Prices and availability","lines":["Prices and stock are snapshots from the shop, refreshed regularly. The shop checks both again before it accepts an order, so the price on its page is the one that counts.","We hide a price once its snapshot is too old: fifteen minutes for a connected shop, seven days for a shop that imports a file."]},{"title":"Delivery, returns and exchanges","lines":["Each shop sets its own delivery fee, delivery time and return window. You see that shop’s terms on its checkout page before you confirm.","Requests to return or exchange go to the shop that sold the item. ShowMeOut passes nothing on for you."]},{"title":"Your data","lines":["Shopping as a guest needs no account. Your conversation and basket live in your browser session and are deleted when it ends.","Recipient details are typed on the shop’s page and go to that shop. The assistant never asks for card numbers, passwords or one-time codes."]},{"title":"The assistant","lines":["The assistant answers from what the catalogue states. It can be wrong about anything the catalogue does not say, so treat its words as help, not as a promise.","It never buys for you: every change to the basket and every order is a button you press yourself."]},{"title":"Complaints","lines":["About a product, a delivery or a refund: contact the shop, whose details are on its checkout page.","About ShowMeOut itself: support@showmeout.example."]}]};
+  var PLATFORM_POLICY = {"title":"ShowMeOut terms","lead":"What ShowMeOut is responsible for, and what each shop is responsible for.","version":"2026-12-25","sections":[{"title":"What ShowMeOut does","lines":["ShowMeOut is a shopping assistant over the catalogues of shops that join the platform. We show products, keep your basket and hand you to the shop to confirm the order.","We never sell anything ourselves. The sales contract is between you and the shop you buy from."]},{"title":"Orders and payment","lines":["Adding to the basket reserves nothing. You send the shop a request on its checkout page, after confirming your email with a one-time code.","The shop answers with the delivery fee. The order counts only once you agree to that final price; until the parcel is sent you can cancel through the link in your email.","You pay the shop in cash on delivery. ShowMeOut takes no payment and never holds your money.","A shop with its own website takes the order there, under its own terms."]},{"title":"Prices and availability","lines":["Prices and stock are snapshots from the shop, refreshed regularly. The shop checks both again before it accepts an order, so the price on its page is the one that counts.","We hide a price once its snapshot is too old: fifteen minutes for a connected shop, seven days for a shop that imports a file."]},{"title":"Delivery, returns and exchanges","lines":["Each shop sets its own delivery fee, delivery time and return window. You see that shop’s terms on its checkout page, and the exact fee before you agree to the order.","Requests to return or exchange go to the shop that sold the item. ShowMeOut passes nothing on for you."]},{"title":"Your data","lines":["Shopping as a guest needs no account. Your conversation and basket live in your browser session and are deleted when it ends.","Recipient details are typed on the checkout page and go to that shop. The assistant never asks for card numbers, passwords or one-time codes.","Your order link opens the order without a password, so do not pass it on. It stops working 30 days after the order ends."]},{"title":"The assistant","lines":["The assistant answers from what the catalogue states. It can be wrong about anything the catalogue does not say, so treat its words as help, not as a promise.","It never buys for you: every change to the basket and every order is a button you press yourself."]},{"title":"Complaints","lines":["About a product or a delivery: send a complaint through your order link. The shop sees it and its answer appears on the same page.","About ShowMeOut itself: support@showmeout.example."]}]};
   var PLATFORM_POLICY_VI = ${JSON.stringify(policyVi)};
   var CATEGORY_NAMES = ['tops', 'bottoms', 'dresses', 'socks', 'shoes', 'accessories'];
   var CATEGORY_LABELS = { tops: 'Tops', bottoms: 'Bottoms', dresses: 'Dresses & skirts', socks: 'Socks', shoes: 'Shoes', accessories: 'Accessories' };
@@ -1529,7 +1537,7 @@ textarea,input[readonly]{width:100%;margin-top:6px}
       var name = c.seller && c.seller.name ? c.seller.name : t('Retailer');
       var box = el('div', 'grp');
       var hd = el('div', 'grp-hd'); var mid = el('div', '');
-      add(mid, el('div', 'ttl', name), el('div', 'muted', t(CHECKOUT_STATUS[c.status] || String(c.status || ''))));
+      add(mid, el('div', 'ttl', name), el('div', 'muted', checkoutStatus(one)));
       add(hd, el('div', 'shop-avatar', initial(name)), mid); add(box, hd);
       ((one.cart && one.cart.items) || []).forEach(function (l) { add(box, lineRow(l, null)); });
       add(box, add(el('div', 'rows'), row(t('Total {name}', { name: name }), vnd(c.total), 'tot')));
@@ -1547,13 +1555,14 @@ textarea,input[readonly]{width:100%;margin-top:6px}
       act(t('Loading cart'), activeCart, 'Show me my open cart. Use the current shopping session.');
     })));
     add(app, shopLink(false));
-    add(app, el('p', 'note muted', t('You give the final confirmation on each seller\'s page. Completing means placing a synthetic order; no payment is collected.')));
+    add(app, el('p', 'note muted', d.checkouts.some(function (one) { return one.checkout.payOnDelivery; }) ? say(COD_REVIEW) :
+      t('You give the final confirmation on each seller\'s page. Completing means placing a synthetic order; no payment is collected.')));
   }
   function checkout(d) {
     var c = d.checkout; var snap = d.cart || S.lastCart;
     if (c.status === 'completed') { complete(d, snap); return; }
     header(t('Checkout'), { nobag: true });
-    add(app, el('p', '', t(CHECKOUT_STATUS[c.status] || String(c.status || ''))));
+    add(app, el('p', '', checkoutStatus(d)));
     var sum = summary(snap); if (sum) add(app, sum);
     var rows = el('div', 'rows');
     if (c.seller && c.seller.name) add(rows, row(t('Seller'), c.seller.name));
@@ -1574,10 +1583,35 @@ textarea,input[readonly]{width:100%;margin-top:6px}
     if (c.status === 'requires_buyer' && S.session && host.tools !== 'no') add(app, button(t('Already confirmed? Check order status'), 'ghost mini', function () {
       act(t('Checking'), read('get_checkout', c.id), 'Check the status of checkout ' + c.id + '. Use the current shopping session.');
     }));
-    add(app, el('p', 'note muted', t('You give the final confirmation on the retailer page. Completing means placing a synthetic order; no payment is collected.')));
+    add(app, el('p', 'note muted', c.payOnDelivery ? say(COD_REVIEW) :
+      t('You give the final confirmation on the retailer page. Completing means placing a synthetic order; no payment is collected.')));
+  }
+  // An order paid on delivery: where it stands now, and the final price once the shop has named its delivery fee.
+  function ordered(d, snap, stage) {
+    var c = d.checkout; var o = d.order; var lost = LOST.indexOf(o.stage) >= 0; var fee = typeof o.shippingFee === 'number' ? o.shippingFee : null;
+    header(t('Your order'), { nobag: true });
+    if (lost) add(app, el('p', 'bad', say(stage.label)));
+    else add(app, add(el('div', 'done'), el('span', 'tick', '✓'), el('span', '', say(stage.label))));
+    add(app, el('p', '', say(stage.about)));
+    var sum = summary(snap); if (sum) add(app, sum);
+    var rows = el('div', 'rows'); var who = c.seller && c.seller.name || sellersOf(snap);
+    if (who) add(rows, row(t('Sold by'), who));
+    if (o.code) add(rows, row(t('Order number'), o.code));
+    add(rows, row(t('Items'), vnd(c.total)));
+    if (!lost || fee !== null) add(rows, row(t('Delivery fee'), fee === null ? t('The shop will tell you') : vnd(fee)));
+    if (!lost && fee !== null) add(rows, row(t('Pay on delivery'), vnd(c.total + fee), 'tot'));
+    add(app, rows);
+    var acts = el('div', 'acts');
+    if (S.session && host.tools !== 'no') add(acts, button(t('Check order status'), 'ghost', function () {
+      act(t('Checking'), read('get_checkout', c.id), 'Check the status of checkout ' + c.id + '. Use the current shopping session.');
+    }), button(t('Back to cart'), 'ghost', function () {
+      act(t('Loading cart'), activeCart, 'Show me my open cart. Use the current shopping session.');
+    }));
+    add(app, acts, shopLink(true));
   }
   function complete(d, snap) {
-    var c = d.checkout;
+    var c = d.checkout; var stage = stageOf(d);
+    if (stage) { ordered(d, snap, stage); return; }
     header(t('Order placed'), { nobag: true });
     var ok = el('div', 'done'); add(ok, el('span', 'tick', '✓'), el('span', '', t('The synthetic order has been placed'))); add(app, ok);
     var sum = summary(snap); if (sum) add(app, sum);

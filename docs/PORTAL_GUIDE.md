@@ -36,12 +36,12 @@ Chưa đăng nhập (kể cả sau khi bấm Sign out, hay mở `/logout`): khô
 | --- | --- |
 | **Retailers** (`/platform`) | Tạm ngưng (Suspend), khóa (Lock), kích hoạt lại (Reactivate) từng shop, bắt buộc ghi lý do. Shop không active biến mất khỏi search trên mọi kênh; dữ liệu giữ nguyên |
 | **Catalog moderation** (`/platform/catalog`) | Ẩn (Hide) / gỡ (Remove) / khôi phục sản phẩm vi phạm; báo cáo chất lượng dữ liệu (thiếu category, category lạ không map được, thiếu thuộc tính, giá bất thường so với trung vị category, giá hết hạn); lỗi feed của lần import gần nhất; bảng taxonomy hệ thống |
-| **All orders** (`/platform/orders`) | Đơn của mọi shop, lọc theo trạng thái / shop / kênh, kèm checkout chưa rõ kết quả |
+| **All orders** (`/platform/orders`) | Đơn của mọi shop, lọc theo trạng thái / shop / kênh, kèm checkout chưa rõ kết quả. Đơn COD của các seller chưa đăng ký shop cũng xử lý ở đây; đơn của shop đã đăng ký do shop tự xử lý |
 | **Connection health** (`/platform/health`) | Sức khỏe adapter (nguồn catalog, lần đồng bộ cuối, job import lỗi) + API, giới hạn tải, khóa ghi (trang Operations cũ) |
 | **Portal access** | Duyệt / thu hồi tài khoản nhân viên retailer |
 | **Audit log** (`/platform/audit`) | Mọi quyết định: shop, sản phẩm, quyền truy cập; ai (mã băm), lúc nào, lý do |
 
-Chưa làm (ngoài MVP): nhắc/hủy đơn treo quá SLA, xử lý tranh chấp, log lời gọi agent và tỷ lệ chuyển đổi, cấp/thu quyền agent client và giới hạn tần suất theo client, chặn checkout của shop bị khóa khi sản phẩm đã nằm sẵn trong giỏ.
+Chưa làm (ngoài MVP): phân xử khiếu nại giữa khách và shop, log lời gọi agent và tỷ lệ chuyển đổi, cấp/thu quyền agent client và giới hạn tần suất theo client, chặn checkout của shop bị khóa khi sản phẩm đã nằm sẵn trong giỏ.
 
 ## Category: taxonomy chung
 
@@ -197,6 +197,17 @@ Văn bản này hiện ở **trang checkout của shop**, trước khi khách x�
 
 **Orders**: lọc theo cửa sổ 7/30/90 ngày, theo kênh (Claude / web agent / không rõ), theo trạng thái (đã đặt / đã huỷ), theo shop. Có cả mục **yêu cầu chưa chắc kết quả** (gửi đi nhưng chưa nhận được phản hồi) và thống kê **checkout thất bại** theo mã lỗi.
 
+**Đơn cần xử lý** (đầu trang Orders) là đơn COD khách gửi qua ShowMeOut. Shop thấy món hàng, người nhận, địa chỉ và ghi chú.
+
+| Khách đang ở bước | Shop làm gì |
+| --- | --- |
+| Đã gửi yêu cầu | Nhập phí giao rồi **Nhận đơn và gửi giá cuối**, hoặc từ chối kèm lý do. Quá 48 giờ đơn tự hủy |
+| Chờ khách đồng ý | Chờ. Khách có 48 giờ, quá hạn đơn tự hủy |
+| Đã đồng ý | Gửi hàng rồi báo đã gửi. Vẫn từ chối được nếu không giao được |
+| Đang giao | Khách bấm **Đã nhận hàng**. Hệ thống nhắc khách sau 3 ngày và tự hoàn tất sau 7 ngày. Hàng quay về thì shop báo giao không thành công |
+
+Khiếu nại của khách hiện ngay dưới đơn, shop trả lời tại chỗ. Đơn có khiếu nại chưa trả lời thì không tự hoàn tất. Shop chỉ thêm được phí giao, không sửa được giá món hàng. Quy tắc đầy đủ: [ADR 0014](adr/0014-pay-on-delivery-through-an-order-link.md).
+
 **Connection health** (super admin, trước đây là Operations): nhìn sâu hơn vào hàng đợi — phiên khách, thao tác đang chạy, giới hạn tải. Dùng khi cần giải thích "tại sao chậm" hoặc "tại sao bị từ chối".
 
 ---
@@ -228,6 +239,6 @@ Super admin được chỉ định bằng biến `AUTH_SUPER_ADMIN_SUBJECTS` tro
 
 - **Không có form nhập mật khẩu database.** Retailer tự dựng nguồn đọc-chỉ.
 - **Không sửa được mapping đã duyệt.** Muốn đổi thì duyệt mapping mới.
-- **Không xoá được đơn hàng hay lịch sử.** Chỉ đọc.
+- **Không xoá được đơn hàng hay lịch sử.**
 - **Không hiển thị bí mật nào** (token, secret) trên bất kỳ trang nào — có test kiểm tra điều này.
-- **Không có trang thanh toán.** Toàn bộ là đơn hàng tổng hợp, không thu tiền.
+- **Không có trang thanh toán.** Khách trả tiền cho shop khi nhận hàng, ShowMeOut không thu và không giữ tiền.

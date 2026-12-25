@@ -16,7 +16,7 @@ Trong chế độ riêng, ba shop khác đã có sẵn. Các shop tạo sẵn d�
 
 ### Trước khi diễn
 
-- Dùng cấu hình .env của dev:full với APP_ENVIRONMENT=demo, UCP_COMMERCE_DEMO=enabled, Web Agent, Portal, Auth0 và superadmin. Bốn cổng local cần trống gồm 3100, 3101, 3200 và 3201. Chỉ chạy một stack tại một thời điểm.
+- Dùng cấu hình .env của dev:full với APP_ENVIRONMENT=demo, UCP_COMMERCE_DEMO=enabled, Web Agent, Portal, Auth0 và superadmin. Các cổng local cần trống gồm 3100, 3101, 3200, 3201 và 3104 (hộp thư thử, không dùng khi đã cài SMTP). Chỉ chạy một stack tại một thời điểm.
 - Với `MCP_COMMERCE_DEMO=enabled`, `pnpm demo:shops` tự bật kênh Claude mỗi lần khởi động phiên có sẵn dữ liệu. Phiên `demo:shops:onboard` giữ nguyên thiết lập Claude. Trong Claude, thêm URL `<PUBLIC_ORIGIN>/mcp` vào Settings → Connectors một lần và bật connector trong cuộc trò chuyện.
 - Lệnh mặc định khởi động local, không tự công khai dịch vụ. Để thao tác từ trình duyệt, cần các tên miền HTTPS trong .env trỏ đúng bốn cổng. Nếu chưa có tunnel và muốn mở ngrok, thêm `--tunnels` như `pnpm demo:shops:onboard -- all --tunnels` hoặc `pnpm demo:shops -- --tunnels`. Dùng cấu hình ngrok của dev:full. Tham số này mở dịch vụ ra Internet trong lúc chạy.
 - Chuẩn bị bốn tài khoản Auth0 chủ shop khác nhau, một superadmin và phiên khách. Dùng sáu hồ sơ trình duyệt độc lập. Mở PORTAL_ORIGIN cho các tài khoản quản trị và CLIENT_ORIGIN cho khách.
@@ -56,11 +56,13 @@ Stack tự dựng 3 database shop trong cùng Postgres local, mỗi database có
 5. **Duyệt sản phẩm:** sản phẩm mới của shop ở trạng thái **Waiting for review** và chưa hiện cho người mua. Super admin vào **Catalog moderation**, lọc "Waiting for review", rồi Approve (hoặc Reject).
 6. **Chính sách và bật hiển thị:** shop điền Giao hàng và Đổi trả ở **Store policies**, rồi vào **Kiểm tra & xem thử**, xác nhận số sản phẩm và bấm **Hiển thị shop với AI**. Chưa làm bước này thì người mua chưa tìm thấy sản phẩm của shop. Shop đã chạy từ trước khi cập nhật vẫn hiển thị, không cần bấm.
 7. **Mua:** tìm sản phẩm trên web agent hoặc Claude. Giá và tồn kho khi thêm vào giỏ và checkout được đọc từ database của đúng shop đó. Đơn hàng mang mã shop nên hiện ở Orders của shop đó, không hiện ở shop khác. Với HeyCupie, sản phẩm không vào giỏ: khách bấm **Chuyển sang trang cửa hàng** và mua tiếp ở đúng trang sản phẩm đó.
-8. **Nhân viên:** người khác đăng nhập và mở mục "Xin tham gia bằng mã shop". Chủ shop duyệt họ ở tab **Staff**.
+8. **Xử lý đơn:** khách nhập thông tin, nhập mã gửi qua email rồi gửi yêu cầu. Shop mở **Orders**, mục **Đơn cần xử lý**, nhập phí giao và nhận đơn. Khách mở link trong email để đồng ý giá cuối, shop báo đã gửi, khách bấm **Đã nhận hàng**. Khi chưa cài SMTP, đọc mọi email ở hộp thư thử `http://127.0.0.1:3104`. Chi tiết: [ADR 0014](adr/0014-pay-on-delivery-through-an-order-link.md).
+9. **Nhân viên:** người khác đăng nhập và mở mục "Xin tham gia bằng mã shop". Chủ shop duyệt họ ở tab **Staff**.
 
 ## Giới hạn hiện tại
 
 - Mỗi shop chỉ giữ sản phẩm trong database riêng. Giỏ hàng, checkout và đơn hàng vẫn ở engine chung, tách theo shop.
-- Shop chỉ nhập file được tính giá theo lần nhập gần nhất, không có khuyến mãi mẫu. Đơn của shop này vẫn xác nhận trên trang retailer mẫu, chưa có thu tiền khi nhận hàng.
+- Shop chỉ nhập file được tính giá theo lần nhập gần nhất, không có khuyến mãi mẫu.
+- Đơn COD không trừ tồn kho. Shop kiểm tra hàng rồi mới nhận đơn, hoặc từ chối kèm lý do.
 - Nguồn catalog của shop được khai báo khi khởi động stack, chưa nhập được từ portal.
 - Công tắc từng kênh AI và checkout policy vẫn là cài đặt chung của retailer. Mỗi shop chỉ tự bật hoặc tạm dừng việc hiển thị của mình.

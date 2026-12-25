@@ -8,9 +8,10 @@ import { fileLimits } from '../../packages/contracts/catalog-file.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import type { CompleteSnapshot } from './catalog.ts';
 import { RetailerOperationSchema, RetailerOutcomeSchema, RetailerCartSchema, RetailerCheckoutSchema,
-  RetailerOrderSchema, type RetailerOperation } from '../../packages/contracts/commerce.ts';
+  CodChangesSchema, RetailerOrderSchema, type RetailerOperation } from '../../packages/contracts/commerce.ts';
 import type { RetailerCommerce } from './operations.ts';
 import {CheckoutPolicySchema,CheckoutPolicyWriteSchema} from '../../packages/contracts/retailer-policy.ts';
+import {CodOrderListSchema,CodOrderSchema,type CodScope,type ShopAction} from '../../packages/contracts/cod-orders.ts';
 import {StorePoliciesSchema,StorePoliciesWriteSchema} from '../../packages/contracts/store-policies.ts';
 
 const blocked = new BlockList();
@@ -135,6 +136,34 @@ export function retailerStorePolicies(origin:string,token:string,allowLocal=fals
   };
   return {read:()=>call('GET'),write:(body:unknown)=>call('PUT',StorePoliciesWriteSchema.parse(body)),
     readSeller:(sellerId:string)=>seller(sellerId,'GET'),writeSeller:(sellerId:string,body:unknown)=>seller(sellerId,'PUT',StorePoliciesWriteSchema.parse(body))};
+}
+
+// Orders paid on delivery (ADR 0014), kept by the retailer. A retailer that does not take them has no such address and answers 404.
+export function retailerCodOrders(origin:string,token:string,allowLocal=false){
+  const base=catalogSource({CATALOG_SOURCE_ORIGIN:origin,CATALOG_SOURCE_TOKEN:token})!;
+  const call=async(path:string,body?:unknown)=>await requestJson(new URL('/commerce/cod-orders'+path,base.origin),base.token,allowLocal,body===undefined?'GET':'POST',body) as {status:number;body:unknown};
+  const unavailable=()=>new AppError('cod_orders_unavailable',502);
+  return {
+    async list(which:'open'|'ended',scope:CodScope){
+      const response=await call('/list',{which,scope});
+      if(response.status===404)return undefined;
+      if(response.status!==200)throw unavailable();
+      return parseRetailer(CodOrderListSchema,response.body);
+    },
+    async act(id:string,scope:CodScope,action:ShopAction){
+      const response=await call('/'+id,{scope,action});
+      if(response.status===409)throw new AppError('order_changed',409);
+      if(response.status===404)throw new AppError('order_not_found',404);
+      if(response.status!==200)throw unavailable();
+      return parseRetailer(CodOrderSchema,response.body);
+    },
+    async changes(after:number){
+      const response=await call('/changes?after='+after);
+      if(response.status===404)return [];
+      if(response.status!==200)throw unavailable();
+      return parseRetailer(CodChangesSchema,response.body).changes;
+    },
+  };
 }
 
 export function retailerOperations(origin: string, token: string, allowLocal = false, hostedOrigin = 'https://retailer.example'): RetailerCommerce {

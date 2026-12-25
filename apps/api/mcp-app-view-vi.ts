@@ -105,6 +105,7 @@ export const viewVi: Record<string, string> = {
   'Link expires at': 'Liên kết hết hạn lúc', 'Order number': 'Mã đơn', 'Already confirmed? Check order status': 'Đã xác nhận? Kiểm tra trạng thái đơn', 'Check order status {name}': 'Kiểm tra trạng thái đơn {name}',
   'Order placed': 'Đã đặt hàng', 'The synthetic order has been placed': 'Đơn mô phỏng đã được đặt', 'Estimated delivery': 'Dự kiến giao', '{days} (synthetic)': '{days} (mô phỏng)', 'Sold by': 'Bán bởi', 'Order total': 'Tổng đơn',
   'No payment collected: this is a synthetic order from a test retailer.': 'Không thu tiền: đây là đơn mô phỏng từ shop thử nghiệm.',
+  'Your order': 'Đơn của bạn', 'Items': 'Tiền hàng', 'Delivery fee': 'Phí giao', 'The shop will tell you': 'Shop sẽ báo', 'Pay on delivery': 'Trả khi nhận hàng', 'Check order status': 'Kiểm tra trạng thái đơn',
   'Operation result': 'Kết quả thao tác', 'Status: {state}': 'Trạng thái: {state}',
   'The outcome is not known yet. The view will look up the original operation instead of sending a new request.': 'Chưa rõ kết quả. Thẻ sẽ tra cứu thao tác ban đầu thay vì gửi yêu cầu mới.',
   'Check again': 'Kiểm tra lại', 'Checking again': 'Đang kiểm tra lại',

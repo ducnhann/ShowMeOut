@@ -5,7 +5,7 @@ import { authenticator } from './auth.ts';
 import { apiServer } from './server.ts';
 import { ScopeSchema } from '../../packages/contracts/catalog.ts';
 import { fetchUcpProfile } from '../../packages/contracts/ucp/remote.ts';
-import { allowsLoopback, retailerOperations, catalogSource,retailerCheckoutPolicy,retailerStorePolicies } from './retailer.ts';
+import { allowsLoopback, retailerOperations, catalogSource,retailerCheckoutPolicy,retailerStorePolicies, retailerCodOrders } from './retailer.ts';
 import { guestIdleMinutes } from '../../packages/contracts/guest-session.ts';
 
 const unmet=productionGate(process.env);
@@ -48,6 +48,7 @@ if (ucpCommerceEnabled && !ucp) throw new Error('UCP_COMMERCE_DEMO requires a pl
 const app = apiServer(pool, { scope, sourceKeys, operatorSubjects, superAdminSubjects, origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, catalogSource:feed, localCatalogSource:allowsLoopback(process.env,feed?.origin), guestShopping: commerceEnabled || ucpCommerceEnabled,
   checkoutPolicy:policySource?retailerCheckoutPolicy(policySource.origin,policySource.token,localRetailer):undefined,
   storePolicies:policySource?retailerStorePolicies(policySource.origin,policySource.token,localRetailer):undefined,
+  codOrders:policySource?retailerCodOrders(policySource.origin,policySource.token,localRetailer):undefined,
   authenticate: authenticator({ issuer: AUTH_ISSUER, audience: AUTH_AUDIENCE, clients: AUTH_CLIENT_IDS.split(',').map(value => value.trim()).filter(Boolean) }), ucp,
   commerce: commerceEnabled ? { retailer: retailer! } : undefined,
   ucpCommerce: ucpCommerceEnabled ? { retailer: retailer!,

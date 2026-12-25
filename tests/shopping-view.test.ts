@@ -117,7 +117,7 @@ test('hosted handoff preserves the shop with safe announced tab navigation', () 
 
 test('one button under the composer opens the ShowMeOut terms, written into the page with every heading in bold', () => {
   const page = renderShoppingPage([],'csrf',false,true,{checkout:{body:{...handoff,line_items:handoff.line_items.map((line:any)=>({...line,seller:{id:'street-style',name:'Street Style Shop'}}))}}});
-  assert.match(page,/<p class="fine-print">Demo shop: ratings are simulated\. No payment is taken\. <button type="button" class="link policy-button" data-policies aria-haspopup="dialog">ShowMeOut terms<\/button><\/p>/);
+  assert.match(page,/<p class="fine-print">Demo shop: ratings are simulated\. Nothing is paid online\. <button type="button" class="link policy-button" data-policies aria-haspopup="dialog">ShowMeOut terms<\/button><\/p>/);
   assert.equal((page.match(/data-policies/g)??[]).length,1);
   assert.equal((page.match(/<dialog id="policy-dialog"/g)??[]).length,1);
   // Every section of the terms is in the page, each heading bold, and the lead explains who is responsible for what.
@@ -551,7 +551,7 @@ test('unavailable searches show a retry message without raw service text', () =>
 test('buyer language follows each request, including category browsing without chat',async t=>{
   const {default:Fastify}=await import('fastify');
   const {buyerLocale,formatMoney}=await import('../packages/contracts/buyer-locale.ts');
-  const {itemsSummary}=await import('../apps/mock-retailer/hosted.ts');
+  const {itemsSummary}=await import('../apps/mock-retailer/page.ts');
   const app=Fastify();
   buyerLocale(app);
   t.after(()=>app.close());

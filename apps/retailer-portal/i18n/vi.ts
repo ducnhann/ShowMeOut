@@ -626,7 +626,7 @@ export const vi={
     theRetailerWasAtCapacity:"Nhà bán hàng đã đạt giới hạn xử lý.",
     commerce:"Giao dịch",
     orders:"Đơn hàng",
-    ordersTheRetailerConfirmedThroughShowMeOut:"Xem các đơn nhà bán hàng đã xác nhận qua ShowMeOut.",
+    ordersTheRetailerConfirmedThroughShowMeOut:"Đơn khách đặt qua ShowMeOut và việc shop cần làm.",
     refreshOrders:"Tải lại đơn hàng",
     orderTrackingIsUnavailable:"Không thể theo dõi đơn hàng.",
     utcCalendarWindow:"Khoảng thời gian (UTC)",
@@ -662,9 +662,8 @@ export const vi={
     lastSeen:"Gần nhất",
     seeTheErrorCode:"Xem mã lỗi.",
     noFailedCheckoutsInThisWindow:"Không có thanh toán thất bại trong khoảng này.",
-    syntheticNoPaymentCollected:"Mô phỏng · không thu tiền",
-    showmeoutConfirmedOrders:"Đơn đã xác nhận qua ShowMeOut",
-    syntheticOrdersNoPaymentCollected:"Đơn mô phỏng, không thu tiền",
+    syntheticNoPaymentCollected:"ShowMeOut không thu tiền",
+    showmeoutConfirmedOrders:"Tất cả đơn qua ShowMeOut",
     onlyOrdersTheRetailerConfirmedAnd:"Chỉ tính đơn nhà bán hàng đã xác nhận mà ShowMeOut ghi nhận, theo thời điểm tạo đơn của nhà bán hàng. Dữ liệu này chỉ phản ánh một phần đơn hàng và không dùng để báo cáo thanh toán hay doanh thu. Đơn cũ chưa lưu thông tin shop sẽ hiện không rõ shop.",
     uncertainCheckoutRequests:"Yêu cầu thanh toán chưa rõ kết quả",
     dispatchedCheckoutCreationWithoutAKnown:"Đã gửi yêu cầu tạo phiên thanh toán nhưng chưa biết kết quả. Chưa thể tính là đơn hàng hay khoản thanh toán.",
@@ -996,6 +995,19 @@ export const vi={
     limitsTitle:'Giới hạn',limits:'Giao hàng và Đổi trả: tối đa {shipping} ký tự mỗi phần · Liên hệ: {contact} · Câu hỏi: {question} · Trả lời: {answer}.',facts:'Chỉ viết những điều shop làm được. Cam kết cho từng đơn nằm ở trang thanh toán.',
     failed:'Yêu cầu chưa hoàn tất',failedAbout:'Hãy tải lại chính sách trước khi lưu lần nữa. Nội dung có thể đã thay đổi; trang này không xác nhận là đã lưu.',reload:'Tải lại chính sách',signIn:'Đăng nhập',
     missingTitle:'Chưa thiết lập nơi lưu chính sách',missing:'Hãy nhờ người quản trị hệ thống thiết lập địa chỉ và token của hệ thống bán hàng, rồi tải lại. Chưa có chính sách nào được lưu.'
+  },
+  // Orders paid on delivery, at a shop without a website (ADR 0014).
+  codOrders:{
+    title:"Đơn cần xử lý",about:"Khách đặt qua ShowMeOut và trả tiền cho người giao khi nhận hàng. ShowMeOut không giữ tiền.",unavailable:"Chưa tải được đơn. Tải lại trang để thử lại.",
+    open:"Đang xử lý",ended:"Đã xong",noneOpen:"Không có đơn nào cần xử lý. Có đơn mới, shop nhận email và đơn hiện ở đây.",noneEnded:"Chưa có đơn nào kết thúc.",more:"Chỉ hiện {n} đơn đầu tiên.",
+    stages:{requested:"Chờ shop xác nhận",awaiting_buyer:"Chờ khách đồng ý",agreed:"Cần gửi hàng",shipped:"Đang giao",received:"Hoàn tất",rejected:"Shop không nhận",canceled:"Khách đã hủy",expired:"Tự hủy do quá hạn",undelivered:"Giao không thành công"},
+    next:{requested:"Kiểm tra hàng rồi báo phí giao trước {time}. Quá hạn, đơn tự hủy.",awaiting_buyer:"Khách đang xem giá cuối, hạn trả lời {time}. Chưa gửi hàng lúc này.",agreed:"Khách đã đồng ý giá cuối. Gửi hàng rồi bấm “Đã gửi hàng”.",shipped:"Đơn hoàn tất khi khách bấm đã nhận, hoặc tự hoàn tất lúc {time} nếu không có khiếu nại đang chờ."},
+    placed:"Đặt lúc",goods:"Tiền hàng",discount:"Giảm giá",fee:"Phí giao",collect:"Thu khi giao",recipient:"Giao cho",note:"Khách ghi chú",reason:"Lý do",said:"Shop đã nhắn",
+    feeLabel:"Phí giao hàng (đồng)",feeHint:"Nhập 0 nếu miễn phí. Giá món hàng giữ nguyên.",messageLabel:"Lời nhắn cho khách (không bắt buộc)",messageHint:"VD: giao trong 2 ngày",accept:"Nhận đơn và gửi giá cuối",
+    shipLabel:"Đơn vị giao, mã vận đơn (không bắt buộc)",ship:"Đã gửi hàng",reject:"Không nhận đơn này",rejectAgreed:"Không giao được đơn này",undelivered:"Giao không thành công",reasonLabel:"Lý do, khách sẽ đọc được",confirmReject:"Từ chối đơn",confirmUndelivered:"Báo giao không thành công",
+    complaint:"Khách khiếu nại",replyLabel:"Trả lời khách",reply:"Gửi trả lời",replied:"Shop đã trả lời",mailFailed:"Email gửi khách chưa đi được. Hệ thống sẽ thử lại, shop nên gọi khách.",
+    done:{accept:"Đã gửi giá cuối cho khách. Khi khách đồng ý, đơn chuyển sang “Cần gửi hàng”.",ship:"Đã báo khách là hàng đang được giao.",reject:"Đã đóng đơn và báo lý do cho khách.",reply:"Đã gửi trả lời cho khách."},
+    errors:{order_changed:"Đơn vừa thay đổi, có thể khách đã hủy hoặc quá hạn. Xem lại trạng thái bên dưới.",order_not_found:"Không tìm thấy đơn này.",invalid_input:"Kiểm tra lại số tiền hoặc nội dung vừa nhập."},failed:"Chưa lưu được. Tải lại trang rồi thử lại."
   },
   orders:{
     title:'Khách đặt hàng ở đâu',badge:{showmeout:'Qua ShowMeOut',website:'Trên web của shop'},

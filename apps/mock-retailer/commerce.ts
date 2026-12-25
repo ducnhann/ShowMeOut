@@ -16,6 +16,7 @@ const checkoutView = (row: Record<string, unknown>) => ({ id: row.id, cartId: ro
   revision: row.revision, currency: row.currency, total: Number(row.total), expiresAt: row.continuation_expires_at,
   ...(row.cart ? { cart: row.cart } : {}), ...(row.seller_id ? { seller: { id: row.seller_id, name: row.seller_name } } : {}),
   ...(row.source_cart_id ? { sourceCartId: row.source_cart_id } : {}),
+  ...(row.pay_on_delivery ? { payOnDelivery: true } : {}),
   ...(row.continue_url ? { continueUrl: row.continue_url } : {}), ...(row.order_id ? { orderId: row.order_id } : {}) });
 async function continuationUrl(db: Pool | PoolClient, checkout: Record<string, unknown>, hostedOrigin: string) {
   if (checkout.continuation_redeemed_at) return `${hostedOrigin}/checkout/${checkout.id}`;
@@ -127,7 +128,7 @@ export async function priceLines(db: PoolClient, requested: { variantId: string;
     sellerId: sellers[index]!.id, promoted: promoted[index]! })), sellers } as const;
 }
 
-async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: string): Promise<Outcome> {
+async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: string, payOnDelivery: boolean): Promise<Outcome> {
   if (input.type === 'create_cart') {
     await db.query("UPDATE carts SET status='canceled',revision=revision+1,updated_at=now() WHERE owner_key=$1 AND status='active' AND expires_at<=now()", [input.ownerKey]);
     const priced = await priceLines(db, input.items);
@@ -219,9 +220,9 @@ async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: str
         JSON.stringify(keptVoucher.results), JSON.stringify(keptVoucher.promotions), input.cartId]);
     }
     const continuation = randomBytes(32).toString('base64url');
-    const inserted = await db.query(`INSERT INTO checkouts(cart_id,owner_key,status,currency,total,buyer_subject,continuation_hash,continuation_expires_at,seller_id,seller_name)
-      VALUES($1,$2,'requires_buyer','VND',$3,$4,$5,now()+interval '30 minutes',$6,$7) ON CONFLICT(cart_id) DO NOTHING RETURNING *`,
-    [target.id, input.ownerKey, target.total, input.buyerSubject ?? null, createHash('sha256').update(continuation).digest('hex'), seller.id, seller.name]);
+    const inserted = await db.query(`INSERT INTO checkouts(cart_id,owner_key,status,currency,total,buyer_subject,continuation_hash,continuation_expires_at,seller_id,seller_name,pay_on_delivery)
+      VALUES($1,$2,'requires_buyer','VND',$3,$4,$5,now()+interval '30 minutes',$6,$7,$8) ON CONFLICT(cart_id) DO NOTHING RETURNING *`,
+    [target.id, input.ownerKey, target.total, input.buyerSubject ?? null, createHash('sha256').update(continuation).digest('hex'), seller.id, seller.name, payOnDelivery]);
     if (!inserted.rowCount) return failed('checkout_exists');
     const checkedOut = (await db.query("UPDATE carts SET status='checked_out',revision=revision+1,updated_at=now() WHERE id=$1 RETURNING *", [target.id])).rows[0];
     return { status: 'succeeded', checkout: { ...checkoutView(inserted.rows[0]),
@@ -282,7 +283,7 @@ async function returnLines(db: PoolClient, ownerKey: string, cartId: string) {
     VALUES($1,'active','VND',$2,$3,$4,$3::bigint-$4::bigint,$5,$6,$7,$8) RETURNING *`, [ownerKey, ...values, own.expires_at])).rows[0];
 }
 
-export async function executeRetailerOperation(pool: Pool, raw: unknown, hostedOrigin = 'https://retailer.example') {
+export async function executeRetailerOperation(pool: Pool, raw: unknown, hostedOrigin = 'https://retailer.example', payOnDelivery = false) {
   const input = RetailerOperationSchema.parse(raw);
   const { operationId, ...intent } = input;
   const hash = createHash('sha256').update(JSON.stringify(intent)).digest('hex');
@@ -300,7 +301,7 @@ export async function executeRetailerOperation(pool: Pool, raw: unknown, hostedO
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended('retailer:capacity',0))");
     if (Number((await db.query('SELECT count(*) FROM retailer_operations')).rows[0].count) > 50000) throw new AppError('retailer_capacity_reached', 503);
     const cartCapacity = input.type === 'create_cart' && Number((await db.query('SELECT count(*) FROM carts')).rows[0].count) >= 10000;
-    const outcome = cartCapacity ? failed('retailer_capacity_reached') : await apply(db, input, hostedOrigin);
+    const outcome = cartCapacity ? failed('retailer_capacity_reached') : await apply(db, input, hostedOrigin, payOnDelivery);
     await db.query('UPDATE retailer_operations SET outcome=$1 WHERE operation_id=$2', [outcome, operationId]);
     await db.query('COMMIT');
     return outcome;
@@ -314,9 +315,9 @@ export async function lookupRetailerOperation(pool: Pool, operationId: string, o
   return row?.outcome as Outcome | undefined ?? null;
 }
 
-export function registerRetailerCommerce(app: FastifyInstance, pool: Pool, allowTestFaults = false, hostedOrigin = 'https://retailer.example') {
+export function registerRetailerCommerce(app: FastifyInstance, pool: Pool, allowTestFaults = false, hostedOrigin = 'https://retailer.example', payOnDelivery = false) {
   app.post('/commerce/operations', async (request, reply) => {
-    const outcome = await executeRetailerOperation(pool, request.body, hostedOrigin);
+    const outcome = await executeRetailerOperation(pool, request.body, hostedOrigin, payOnDelivery);
     if (allowTestFaults && request.headers['x-test-fault'] === 'drop_after_commit') {
       reply.hijack(); reply.raw.destroy(); return;
     }
@@ -345,9 +346,10 @@ export function registerRetailerCommerce(app: FastifyInstance, pool: Pool, allow
   });
   app.get('/commerce/orders/:id', async request => {
     const { id } = request.params as { id: string }; const ownerKey = String((request.query as { ownerKey?: string }).ownerKey ?? '');
-    const row = (await pool.query('SELECT id,checkout_id,status,currency,total,revision,created_at FROM orders WHERE id=$1 AND owner_key=$2', [id, ownerKey])).rows[0];
+    const row = (await pool.query(`SELECT o.id,o.checkout_id,o.status,o.currency,o.total,o.revision,o.created_at,c.stage,c.code,c.shipping_fee FROM orders o
+      LEFT JOIN cod_orders c ON c.order_id=o.id WHERE o.id=$1 AND o.owner_key=$2`, [id, ownerKey])).rows[0];
     if (!row) throw new AppError('order_not_found', 404);
-    const { checkout_id, ...order } = row;
-    return { ...order, checkoutId: checkout_id, total: Number(order.total) };
+    const { checkout_id, stage, code, shipping_fee, ...order } = row;
+    return { ...order, checkoutId: checkout_id, total: Number(order.total), ...(stage ? { stage, code } : {}), ...(shipping_fee === null ? {} : { shippingFee: Number(shipping_fee) }) };
   });
 }

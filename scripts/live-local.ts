@@ -7,7 +7,7 @@ import { apiServer } from '../apps/api/server.ts';
 import { approveMapping, importedOffers } from '../apps/api/catalog.ts';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
 import { seedBuyer } from '../apps/mock-retailer/hosted.ts';
-import { retailerOperations, catalogSource,retailerCheckoutPolicy,retailerStorePolicies } from '../apps/api/retailer.ts';
+import { retailerOperations, catalogSource,retailerCheckoutPolicy,retailerStorePolicies,retailerCodOrders } from '../apps/api/retailer.ts';
 import { enqueueImport, runSourceJob } from '../apps/worker/jobs.ts';
 import { scheduleDue } from '../apps/worker/scheduler.ts';
 import { registryResolver } from '../apps/api/catalog-sources.ts';
@@ -24,6 +24,9 @@ import {platformProfile} from '../apps/demo-client/ucp.ts';
 import {bootstrapShops} from './shop-demo-bootstrap.ts';
 import {heycupieAddress,openSite,registerHeycupie,shopsAt} from './heycupie-setup.ts';
 import {heycupiePort} from '../apps/heycupie/server.ts';
+import {smtpMailer} from '../apps/mock-retailer/mailer.ts';
+import {mailboxPort,testMailbox} from '../apps/mock-retailer/mailbox.ts';
+import {shopEmail} from '../apps/api/shops.ts';
 import {heycupieCode} from '../packages/contracts/heycupie-shop.ts';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -110,7 +113,10 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
     const manual=shopMode?await shopSources(pg.adminUrl,hostedOrigin!,adapterToken):undefined;
     const shops = manual??(process.env.LIVE_SHOPS === '0' ? undefined : await startShopDatabases(pg.adminUrl, shopsAt(heycupie)));
     const registry=registryResolver(pool,scope,sourceKeys,shops?.sources);
-    const retailer = retailerServer(retailerDb, retailerToken, { hostedOrigin: anyCommerce ? hostedOrigin : undefined, shops: shops?.catalogs,demoSources:manual,importedShops:importedOffers(pool,scope) });
+    // Orders at shops without a website are confirmed by email (ADR 0014). Without SMTP settings the emails stay on this computer.
+    const smtp=anyCommerce?smtpMailer(process.env):undefined,mailbox=anyCommerce&&!smtp?testMailbox():undefined;
+    const retailer = retailerServer(retailerDb, retailerToken, { hostedOrigin: anyCommerce ? hostedOrigin : undefined, shops: shops?.catalogs,demoSources:manual,importedShops:importedOffers(pool,scope),
+      payOnDelivery: anyCommerce ? { mailer: smtp ?? mailbox!.mailer, portalOrigin: process.env.PORTAL_ORIGIN?.trim() || undefined, shopEmail: seller => shopEmail(pool, scope, seller) } : undefined });
     let terminal:ReturnType<typeof shopConsole>|undefined;
     let site: Awaited<ReturnType<typeof openSite>> | undefined;
     let api: ReturnType<typeof apiServer> | undefined; let portal: Awaited<ReturnType<typeof retailerPortal>> | undefined; let refresh: NodeJS.Timeout | undefined; let importPoll: NodeJS.Timeout | undefined; let refreshing = false;
@@ -131,6 +137,7 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
       else if (!same) await seedRetailer(retailerDb, marketplaceRetailerItems(assetOrigin, latest.revision + 1), latest.revision + 1);
       if (anyCommerce && process.env.DEMO_BUYER_SUBJECT && process.env.DEMO_BUYER_SECRET) await seedBuyer(retailerDb, process.env.DEMO_BUYER_SUBJECT!, process.env.DEMO_BUYER_SECRET!);
       signal?.throwIfAborted();
+      if (mailbox) { await mailbox.listen(); console.log(`Test mailbox: http://127.0.0.1:${mailboxPort} shows the emails to buyers and shops. Fill in SMTP_HOST in .env to send real email.`); }
       const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: anyCommerce ? 3101 : 0 });
       if(manual&&shopMode){
         await writeFile(join(dataRoot,'adapter-token.txt'),adapterToken,{mode:0o600});
@@ -189,7 +196,7 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
       const commerceRetailer = anyCommerce ? retailerOperations(retailerOrigin, retailerToken, true, hostedOrigin!) : undefined;
       let verified = false;
       api = apiServer(pool, { origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, scope, sourceKeys, operatorSubjects, superAdminSubjects, authenticate, ucp, catalogSource:source, shopSources: shops?.sources, guestShopping: anyCommerce,
-        checkoutPolicy:retailerCheckoutPolicy(retailerOrigin,retailerToken,true),storePolicies:retailerStorePolicies(retailerOrigin,retailerToken,true),
+        checkoutPolicy:retailerCheckoutPolicy(retailerOrigin,retailerToken,true),storePolicies:retailerStorePolicies(retailerOrigin,retailerToken,true),codOrders:anyCommerce?retailerCodOrders(retailerOrigin,retailerToken,true):undefined,
         commerce: commerceEnabled ? { retailer: commerceRetailer! } : undefined,
         ucpCommerce: ucpCommerceEnabled ? { retailer: commerceRetailer!, clients: [] } : undefined,
         webCatalogReady: seededDemo ? async () => verified && demoCatalogAvailable(pool, scope) : undefined,
@@ -264,7 +271,7 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
     } finally {
       if (refresh) clearInterval(refresh); if (importPoll) clearInterval(importPoll);
       terminal?.close();
-      await site?.close(); await portal?.close(); await api?.close(); await retailer.close(); await shops?.close();
+      await site?.close(); await portal?.close(); await api?.close(); await retailer.close(); await mailbox?.close(); await shops?.close();
     }
   } finally {
     try { await Promise.all([pool.end(), retailerDb.end()]); }

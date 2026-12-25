@@ -29,6 +29,10 @@ const shop = (row: Record<string, any>): Shop => ShopSchema.parse({ sellerId: ro
   website: row.website ?? null, industry: row.industry ?? null, catalogSize: row.catalog_size ?? null, taxCode: row.tax_code ?? null, orderMode: row.order_mode });
 const actorHash = (label: string) => createHash('sha256').update(label).digest('hex');
 
+// Where a shop hears about its orders. Shops of the shared feed never registered, so they have no address.
+export const shopEmail = (pool: Pool, scope: Scope, seller: string) => scoped(pool, scope, async db =>
+  (await db.query("SELECT email FROM shops WHERE seller_id=$1 AND state='active'", [seller])).rows[0]?.email as string | undefined);
+
 export async function registerShop(pool: Pool, scope: Scope, subject: string, input: unknown) {
   const form = ShopRegistrationSchema.parse(input);
   const standing = await operatorAccess(pool, scope, subject);

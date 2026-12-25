@@ -12,4 +12,4 @@ This extends [ADR 0007](0007-retailer-hosted-checkout.md) and [ADR 0011](0011-ca
 
 Two edges are accepted. A line that is already in a cart when its shop switches to website mode is refused as `variant_unavailable` if the shop is priced from its import. UCP still leaves out offers whose price has expired, while the Claude view shows them with a link to the shop.
 
-[HeyCupie](../HEYCUPIE.md) is the reference shop for website mode. It has its own site, database and orders, and the commerce engine does not know it. Cash on delivery without a website, with order links and complaints, is a later step. Tests: `tests/heycupie.test.ts`, `tests/shop-without-website.test.ts`, `tests/shop-visibility.test.ts`.
+[HeyCupie](../HEYCUPIE.md) is the reference shop for website mode. It has its own site, database and orders, and the commerce engine does not know it. How a shop without a website takes orders is [ADR 0014](0014-pay-on-delivery-through-an-order-link.md). Tests: `tests/heycupie.test.ts`, `tests/shop-without-website.test.ts`, `tests/shop-visibility.test.ts`.

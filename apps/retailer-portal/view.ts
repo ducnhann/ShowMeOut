@@ -14,6 +14,7 @@ import {type FeedData,type FileData} from './file-view.ts';
 import type {OnboardingRequest} from '../api/onboarding.ts';
 import {issuedKeyView,type PushData} from './push-view.ts';
 import {ordersView} from './orders-view.ts';
+import {codOrdersView,type CodPageData} from './cod-orders-view.ts';
 import {overviewView} from './overview-view.ts';
 import {operationsView,type OperationsData} from './operations-view.ts';
 import type {Orders} from './server.ts';
@@ -35,7 +36,7 @@ export const retailerNav=()=>([['/',ui().overview],['/catalog',ui().catalogConne
 // Until a shop is approved the API refuses every page but this one, so no other tab is offered.
 export const pendingNav=()=>([['/access',ui().portalAccess]] as const);
 export const platformNav=()=>([['/platform',ui().retailers],['/platform/catalog',ui().catalogModeration],['/platform/orders',ui().allOrders],['/platform/health',ui().connectionHealth],['/access',ui().portalAccess],['/platform/audit',ui().auditLog]] as const);
-export type PlatformPageData={lock?:{id:string;name:string;reason:string};saved?:boolean;policyFailure?:{status:number;issues:string[]};recovery?:{back:string;status:number;write:boolean};steps?:{readiness?:Readiness;live?:boolean};readiness?:ReadinessData;review?:ReviewData;shopReadiness?:Parameters<typeof shopReadinessView>[0];sync?:SyncRuns;syncHealth?:{status:string;list?:SyncHealth};connect?:{contact?:string;answers:WizardAnswers;adapter?:AdapterData;requests?:OnboardingRequest[];file:FileData;feed?:FeedData};onboarding?:OnboardingRequest[];push?:PushData;issuedKey?:string;health?:import('../api/catalog-sources.ts').SourceHealth;role?:'operator'|'super_admin';shop?:string;next?:string;sellers?:PlatformSellers;shops?:ShopList;error?:string;moderation?:ModerationData;audit?:Audit;connection?:string};
+export type PlatformPageData={cod?:CodPageData;lock?:{id:string;name:string;reason:string};saved?:boolean;policyFailure?:{status:number;issues:string[]};recovery?:{back:string;status:number;write:boolean};steps?:{readiness?:Readiness;live?:boolean};readiness?:ReadinessData;review?:ReviewData;shopReadiness?:Parameters<typeof shopReadinessView>[0];sync?:SyncRuns;syncHealth?:{status:string;list?:SyncHealth};connect?:{contact?:string;answers:WizardAnswers;adapter?:AdapterData;requests?:OnboardingRequest[];file:FileData;feed?:FeedData};onboarding?:OnboardingRequest[];push?:PushData;issuedKey?:string;health?:import('../api/catalog-sources.ts').SourceHealth;role?:'operator'|'super_admin';shop?:string;next?:string;sellers?:PlatformSellers;shops?:ShopList;error?:string;moderation?:ModerationData;audit?:Audit;connection?:string};
 export type PortalState={mapping?:Mapping;preview?:{rows:{item:{title:string;variantId:string;priceMinor:number;currency:'VND';availability:string}|null;issue:string|null}[];total:number;revision:number;sampled:number};approvedId?:string;jobId?:string};
 type Source={state:string;fields:string[];origin?:string;total?:number;revision?:number;checkedAt?:string};
 export type Status={catalog:{generation:number;source_revision:string|number;activated_at:string|null}|null;imports:{id:string;received:number;accepted:number;quarantined:number;created_at:string;generation:number}[];jobs:{id:string;mapping_id:string;state:string;attempts:number;error_code:string|null;available_at?:string}[];quarantine:{import_id:string;source_id:string;reason:string}[];quarantineReasons?:{reason:string;count:number}[]};
@@ -123,7 +124,7 @@ export function portalPage(route:string,session:ClientSession|undefined,state:Po
   }
   else if(route==='/platform')content=sellersView(platform.sellers,csrf,platform.shops,platform.error,platform.syncHealth)+shopReadinessView(platform.shopReadiness)+onboardingListView(platform.onboarding,csrf);
   else if(route==='/platform/catalog')content=moderationView(platform.moderation??{query:{}},csrf,reviewView(platform.review??{},csrf));
-  else if(route==='/platform/orders')content=ordersView(orders,{path:'/platform/orders',eyebrow:ui().showmeoutPlatform,title:ui().allOrders,lead:ui().ordersOfEveryShopOnThe});
+  else if(route==='/platform/orders')content=ordersView(orders,{path:'/platform/orders',eyebrow:ui().showmeoutPlatform,title:ui().allOrders,lead:ui().ordersOfEveryShopOnThe},false,platform.cod?codOrdersView(platform.cod,csrf,true):'');
   else if(route==='/platform/health')content=operationsView(operations,{eyebrow:ui().showmeoutPlatform,title:ui().connectionHealth,refresh:'/platform/health'})+(platform.connection??'');
   else if(route==='/platform/audit')content=auditView(platform.audit);
   else if(route==='/access')content=access?(access.operators?accessView(access,csrf,platform.shop):pendingAccessView(access,csrf,session?.account)):`<section class="card"><h1>${ui().portalAccess}</h1><p role="status">${ui().accessStatusIsUnavailable}</p></section>`;
@@ -135,7 +136,7 @@ export function portalPage(route:string,session:ClientSession|undefined,state:Po
   else if(route==='/catalog'&&platform.connect)content=catalogWizard(platform.connect,platform,state,status,source.state==='connected',csrf,
     preview=>mapping(preview?'preview':'fields'),accepted,actionError);
   else if(route==='/imports')content=importsView(status,platform.health,platform.sync,!!platform.shop);
-  else if(route==='/orders')content=ordersView(orders,undefined,!!platform.shop);
+  else if(route==='/orders')content=ordersView(orders,undefined,!!platform.shop,platform.cod?codOrdersView(platform.cod,csrf,!platform.shop):'');
   else if(route==='/operations')content=operationsView(operations);
   else if(route==='/checkout'){
     content=`<div class="heading"><div><p class="eyebrow">${ui().retailerCheckout}</p><h1>${ui().checkoutRequirements}</h1><p class="muted">${ui().chooseWhatBuyersProvideAtYour}</p></div><a class="refresh" href="/checkout">${ui().refreshPolicy}</a></div>`;

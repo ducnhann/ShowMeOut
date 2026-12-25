@@ -16,10 +16,10 @@ Mỗi lượt đều đi qua các bước sau.
 1. Chủ shop đăng nhập Auth0, chọn đăng ký shop, nhập tên và mã trong bảng, điền liên hệ, đồng ý điều khoản rồi gửi. Website mẫu là `https://<mã-shop>.example`.
 2. Superadmin duyệt hồ sơ mới. Trở lại tài khoản chủ shop, chọn **Kết nối sản phẩm** và thao tác ở cột thứ ba. Xem trước dữ liệu và xác nhận nhập.
 3. Superadmin duyệt sản phẩm của đúng shop. Chủ shop lưu chính sách giao hàng và đổi trả, kiểm tra điều kiện rồi bật hiển thị với AI.
-4. Người mua tìm món đặc trưng. Thử cập nhật, chờ worker báo thành công và tìm lại trong lượt chat mới. Chọn đúng shop, áp voucher và xác nhận đơn mô phỏng trên trang retailer.
-5. Quay lại Web Agent để hệ thống đọc trạng thái đã đặt. Mở Đơn hàng trên Portal, kiểm tra đúng shop và số tiền. Chuyển hồ sơ trình duyệt sang chủ shop tiếp theo.
+4. Người mua tìm món đặc trưng. Thử cập nhật, chờ worker báo thành công và tìm lại trong lượt chat mới. Chọn đúng shop, áp voucher, điền thông tin nhận hàng, nhập mã trong email rồi gửi yêu cầu. Khi chưa cài SMTP, đọc email ở `http://127.0.0.1:3104`.
+5. Mở Đơn hàng trên Portal của shop, nhập phí giao và nhận đơn. Khách mở link trong email để đồng ý giá cuối, rồi quay lại Web Agent xem trạng thái đổi theo. Shop báo đã gửi, khách bấm **Đã nhận hàng**. Chuyển hồ sơ trình duyệt sang chủ shop tiếp theo.
 
-**Kết thúc** Tìm “Bình giữ nhiệt Coast” để so sánh hai kết quả riêng của Saigon Street Style và DailyMart. Chọn một món mỗi shop, áp bốn mã, checkout riêng một shop rồi thanh toán các shop còn lại. Các đơn đều chưa thu tiền.
+**Kết thúc** Tìm “Bình giữ nhiệt Coast” để so sánh hai kết quả riêng của Saigon Street Style và DailyMart. Chọn một món mỗi shop, áp bốn mã, checkout riêng một shop rồi thanh toán các shop còn lại. Khách trả tiền khi nhận hàng.
 
 Nếu giá Push đã quá 15 phút, gõ `push` để gửi bản mới. Giá CSV giữ 7 ngày: gõ `csv` và nhập lại file khi muốn đổi giá. Chỉ xác nhận xuất lại khi đã thực sự tạo file mới. Feed và adapter có lịch riêng, có thể phải chờ thêm trước khi giá mới xuất hiện.
 
@@ -124,13 +124,13 @@ Mở `CLIENT_ORIGIN`:
 2. Bấm nút **Category**, chọn *Shoes*, **Apply** → chỉ còn giày, và bộ lọc giữ nguyên cho câu hỏi tiếp theo.
 3. Mở một card sản phẩm → danh sách shop bán món đó → chọn shop → chọn màu, size → **Add to cart**.
 4. Trong giỏ bấm **ShowMeOut terms** → mở điều khoản của nền tảng: ShowMeOut chịu trách nhiệm gì, shop chịu trách nhiệm gì, giá và tồn kho, dữ liệu, khiếu nại. Nói rõ: điều khoản riêng của **từng shop** không nằm ở đây mà nằm ở trang thanh toán của chính shop đó.
-5. **Create checkout** → mở trang retailer ở tab mới. Ngay trên nút Confirm có khối **"&lt;tên shop&gt;'s terms"**: giao hàng, đổi trả, liên hệ và hỏi đáp **của riêng shop đó**. Giỏ nhiều shop thì mỗi trang xác nhận hiện điều khoản khác nhau — mở hai trang cạnh nhau để cho thấy. Xác nhận đơn → quay lại, giỏ tự cập nhật thành "Order placed".
+5. **Create checkout** → mở trang retailer ở tab mới. Ngay trên nút Confirm có khối **"&lt;tên shop&gt;'s terms"**: giao hàng, đổi trả, liên hệ và hỏi đáp **của riêng shop đó**. Giỏ nhiều shop thì mỗi trang xác nhận hiện điều khoản khác nhau — mở hai trang cạnh nhau để cho thấy. Điền thông tin, nhập mã trong email (hộp thư thử ở `http://127.0.0.1:3104`) và gửi yêu cầu → quay lại, giỏ tự cập nhật thành "Waiting for the shop".
 
-> **Nói gì**: "Không có thanh toán thật. AI không bao giờ tự bấm mua: mọi thay đổi đều do người dùng bấm nút, và đơn cuối cùng được xác nhận trên trang của chính cửa hàng."
+> **Nói gì**: "Không thu tiền online, khách trả khi nhận hàng. AI không bao giờ tự bấm mua: mọi thay đổi đều do người dùng bấm nút, và đơn cuối cùng được xác nhận trên trang của chính cửa hàng."
 
 ### 1.9 Quay lại portal xem kết quả
 
-Trang **Orders** và mục Sales trên Overview: đơn vừa tạo, kèm kênh (`web_agent`) và shop. Mục Bắt đầu lúc này đủ 5 dấu tích.
+Trang **Orders**, mục **Đơn cần xử lý**: nhập phí giao và nhận đơn. Mở email của khách, bấm link, đồng ý giá cuối; Portal hiện nút báo đã gửi, giỏ trong chat đổi trạng thái theo. Mục Sales trên Overview tính đơn từ lúc khách đồng ý, kèm kênh (`web_agent`) và shop. Mục Bắt đầu lúc này đủ 5 dấu tích.
 
 ---
 

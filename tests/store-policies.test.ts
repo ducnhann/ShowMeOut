@@ -9,7 +9,7 @@ import {database} from '../apps/api/db.ts';
 import {retailerServer,seedRetailer} from '../apps/mock-retailer/server.ts';
 import {channelPolicy,setChannelPolicy} from '../apps/api/retailer-settings.ts';
 import {portalFixture} from './fixtures/retailer-portal.ts';
-import {policySummary} from '../apps/mock-retailer/hosted.ts';
+import {policySummary} from '../apps/mock-retailer/page.ts';
 import {sellerStorePolicies} from '../apps/mock-retailer/store-policies.ts';
 
 const write=(policies:{revision:number;shipping:string;returns:string;contact:string;faq:{question:string;answer:string}[]},changes:Record<string,unknown>={})=>{
