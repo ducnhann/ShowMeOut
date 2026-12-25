@@ -122,7 +122,7 @@ test('the registration form sends every shop detail, and a form that is not vali
     ? (sent.push(body), { status: 200, body: { access: null } }) : undefined);
   try {
     const cookie = await signIn();
-    const shop = { shopCode: 'saigon-street', shopName: 'Saigon Street Style', contactName: 'Lan Nguyen', email: 'owner@shop.example', phone: '0901 234 567', website: 'shop.example', industry: 'fashion' };
+    const shop = { shopCode: 'saigon-street', shopName: 'Saigon Street Style', contactName: 'Lan Nguyen', email: 'owner@shop.example', phone: '0901 234 567', orderMode: 'website', website: 'shop.example', industry: 'fashion' };
     const ok = await post('access-request', cookie, { ...shop, acceptTerms: 'on' });
     assert.equal(ok.headers.location, '/access'); assert.deepEqual(sent, [{ ...shop, acceptTerms: true }]);
     // Without accepting the terms nothing is sent.
@@ -130,7 +130,8 @@ test('the registration form sends every shop detail, and a form that is not vali
     const bad = await post('access-request', cookie, { ...shop, acceptTerms: 'on', email: 'not-an-email' });
     assert.equal(bad.statusCode, 400); assert.match(bad.body, /id="email-error"/); assert.match(bad.body, /value="not-an-email"/); assert.equal(sent.length, 1);
     const missing = await post('access-request', cookie, { shopName: 'X' });
-    assert.equal(missing.statusCode, 400); assert.match(missing.body, /id="website-error"/);
+    assert.equal(missing.statusCode, 400); assert.match(missing.body, /id="orderMode-error"/);
+    assert.match((await post('access-request', cookie, { ...shop, website: '', acceptTerms: 'on' })).body, /id="website-error"/); assert.equal(sent.length, 1);
     // A wrong CSRF token stays a plain refusal, never a friendly redirect.
     const forged = await app.inject({ method: 'POST', url: '/actions/access-request', headers: { host: 'operator.example', origin: 'https://operator.example',
       'content-type': 'application/x-www-form-urlencoded', cookie }, payload: new URLSearchParams({ csrf: 'wrong', ...shop, acceptTerms: 'on' }).toString() });
@@ -141,7 +142,7 @@ test('the registration form sends every shop detail, and a form that is not vali
 test('a registration keeps what was typed when the middleware cannot be reached', async () => {
   const { app, signIn, post } = await portal(pathname => { if (pathname.startsWith('/admin/access')) throw new Error('connect ECONNREFUSED'); return undefined; });
   try {
-    const sent = await post('access-request', await signIn(), { shopName: 'Saigon Street Style', contactName: 'Lan', email: 'owner@shop.example', phone: '0901 234 567', website: 'shop.example', industry: 'fashion', acceptTerms: 'on' });
+    const sent = await post('access-request', await signIn(), { shopName: 'Saigon Street Style', contactName: 'Lan', email: 'owner@shop.example', phone: '0901 234 567', orderMode: 'website', website: 'shop.example', industry: 'fashion', acceptTerms: 'on' });
     assert.equal(sent.statusCode, 400); assert.match(sent.body, /value="Saigon Street Style"/); assert.match(sent.body, /Hãy thử lại sau ít phút/);
     assert.doesNotMatch(sent.body, /ECONNREFUSED/);
   } finally { await app.close(); }
@@ -227,7 +228,7 @@ test('policy reads are isolated and authorised drafts keep FAQ positions', async
   t.after(()=>app.close());
   const cookie=await signIn();
   assert.equal((await app.inject({url:'/policies',headers:{host:'operator.example',cookie}})).statusCode,200);
-  assert.deepEqual(calls,['/admin/access','/admin/store-policies']);
+  assert.deepEqual(calls,['/admin/access','/admin/store-policies','/admin/notices']);
   const send=(fields={})=>post('store-policies',cookie,{shipping:'Private <text>\nline',expectedRevision:'2',question4:'Where?',...fields});
   const half=await send();
   assert.equal(half.statusCode,400);
@@ -237,7 +238,7 @@ test('policy reads are isolated and authorised drafts keep FAQ positions', async
   const visible=half.body.split('<details><summary>Thêm câu hỏi')[0]!;
   assert.equal((visible.match(/class="faq"/g)??[]).length,2);
   assert.equal((half.body.match(/class="faq"/g)??[]).length,10);
-  assert.equal(calls.length,3);
+  assert.equal(calls.length,4);
   for(status of [409,502,403]){
     const res=await send({answer4:'Here'});
     assert.equal(res.statusCode,status);
@@ -314,7 +315,7 @@ test('portal never treats an unreadable import history as empty or a denied read
   assert.equal(history.statusCode,200);
   assert.match(history.body,/Chưa tải được lịch sử nhập/);
   assert.doesNotMatch(history.body,/Chưa có lần nhập/);
-  assert.deepEqual(calls,['/admin/access','/admin/imports']);
+  assert.deepEqual(calls,['/admin/access','/admin/imports','/admin/notices']);
   const policies=await app.inject({url:'/policies',headers});
   assert.equal(policies.statusCode,502);
   assert.doesNotMatch(policies.body,/action="\/actions\/store-policies"/);

@@ -16,7 +16,7 @@ Trong chế độ riêng, ba shop khác đã có sẵn. Các shop tạo sẵn d�
 
 ### Trước khi diễn
 
-- Dùng cấu hình .env của dev:full với APP_ENVIRONMENT=demo, UCP_COMMERCE_DEMO=enabled, Web Agent, Portal, Auth0 và superadmin. Bốn cổng local cần trống gồm 3100, 3101, 3200 và 3201. Chỉ chạy một stack tại một thời điểm.
+- Dùng cấu hình .env của dev:full với APP_ENVIRONMENT=demo, UCP_COMMERCE_DEMO=enabled, Web Agent, Portal, Auth0 và superadmin. Các cổng local cần trống gồm 3100, 3101, 3200, 3201 và 3104 (hộp thư thử, không dùng khi đã cài SMTP). Chỉ chạy một stack tại một thời điểm.
 - Với `MCP_COMMERCE_DEMO=enabled`, `pnpm demo:shops` tự bật kênh Claude mỗi lần khởi động phiên có sẵn dữ liệu. Phiên `demo:shops:onboard` giữ nguyên thiết lập Claude. Trong Claude, thêm URL `<PUBLIC_ORIGIN>/mcp` vào Settings → Connectors một lần và bật connector trong cuộc trò chuyện.
 - Lệnh mặc định khởi động local, không tự công khai dịch vụ. Để thao tác từ trình duyệt, cần các tên miền HTTPS trong .env trỏ đúng bốn cổng. Nếu chưa có tunnel và muốn mở ngrok, thêm `--tunnels` như `pnpm demo:shops:onboard -- all --tunnels` hoặc `pnpm demo:shops -- --tunnels`. Dùng cấu hình ngrok của dev:full. Tham số này mở dịch vụ ra Internet trong lúc chạy.
 - Chuẩn bị bốn tài khoản Auth0 chủ shop khác nhau, một superadmin và phiên khách. Dùng sáu hồ sơ trình duyệt độc lập. Mở PORTAL_ORIGIN cho các tài khoản quản trị và CLIENT_ORIGIN cho khách.
@@ -39,26 +39,30 @@ Stack tự dựng 3 database shop trong cùng Postgres local, mỗi database có
 |---|---|---|---|
 | `saigon-street` | Saigon Street Style | `showmeout_shop_saigon_street` | áo thun oversize, quần cargo, mũ bucket |
 | `hanoi-denim` | Hanoi Denim Co. | `showmeout_shop_hanoi_denim` | quần jeans, áo khoác denim, chân váy denim |
-| `dalat-knit` | Da Lat Knitwear | `showmeout_shop_dalat_knit` | cardigan len, mũ len, khăn |
+| `heycupie` | HeyCupie | `showmeout_shop_heycupie` | cardigan len, áo len, mũ len, khăn |
 
 - Mỗi shop có một feed server riêng chạy trên `127.0.0.1`. Token của feed chỉ tồn tại trong lần chạy đó, không lưu vào database của ShowMeOut.
 - Database được lưu cùng `.cache/live` và còn lại sau khi khởi động lại. Dữ liệu mẫu đổi thì được ghi thành revision mới.
-- Muốn tắt các shop này thì đặt `LIVE_SHOPS=0`.
+- `heycupie` là Da Lat Knitwear đổi tên. Shop này có web riêng ở cổng 3103, được đăng ký và bật sẵn, và khách mua trên web đó. Xem [HEYCUPIE.md](HEYCUPIE.md).
+- Muốn tắt các shop này thì đặt `LIVE_SHOPS=0`. Web HeyCupie cũng tắt theo.
 - Dữ liệu mẫu nằm ở `packages/contracts/demo-shops.ts`.
 
 ## Luồng demo
 
-1. **Đăng ký:** mở portal, bấm **Become a seller** ở trang đăng xuất và đăng nhập Auth0 bằng một tài khoản mới. Điền form với **mã shop đúng một trong 3 mã ở trên** (đừng để trống ô này), website, ngành hàng, rồi đồng ý điều khoản.
+1. **Đăng ký:** mở portal, bấm **Become a seller** ở trang đăng xuất và đăng nhập Auth0 bằng một tài khoản mới. Điền form với **mã shop `saigon-street` hoặc `hanoi-denim`** (đừng để trống ô này), chọn nơi khách đặt hàng là ShowMeOut, chọn ngành hàng, rồi đồng ý điều khoản.
 2. **Duyệt shop:** đăng nhập super admin, vào **Retailers > New shops**. Bấm Approve, hoặc Reject kèm lý do để shop sửa và gửi lại.
 3. **Workspace riêng:** tài khoản shop thấy "SHOP ADMIN · mã shop" và chỉ có Overview, Catalog connection, Orders, Store policies, Staff. Kênh AI, checkout policy và feed chung đều bị chặn.
 4. **Nối catalog:** ở Catalog connection, shop thấy nguồn của chính mình. Bấm Preview, Approve, Import, và vài giây sau import chạy xong.
 5. **Duyệt sản phẩm:** sản phẩm mới của shop ở trạng thái **Waiting for review** và chưa hiện cho người mua. Super admin vào **Catalog moderation**, lọc "Waiting for review", rồi Approve (hoặc Reject).
 6. **Chính sách và bật hiển thị:** shop điền Giao hàng và Đổi trả ở **Store policies**, rồi vào **Kiểm tra & xem thử**, xác nhận số sản phẩm và bấm **Hiển thị shop với AI**. Chưa làm bước này thì người mua chưa tìm thấy sản phẩm của shop. Shop đã chạy từ trước khi cập nhật vẫn hiển thị, không cần bấm.
-7. **Mua:** tìm sản phẩm trên web agent hoặc Claude. Giá và tồn kho khi thêm vào giỏ và checkout được đọc từ database của đúng shop đó. Đơn hàng mang mã shop nên hiện ở Orders của shop đó, không hiện ở shop khác.
-8. **Nhân viên:** người khác đăng nhập và mở mục "Xin tham gia bằng mã shop". Chủ shop duyệt họ ở tab **Staff**.
+7. **Mua:** tìm sản phẩm trên web agent hoặc Claude. Giá và tồn kho khi thêm vào giỏ và checkout được đọc từ database của đúng shop đó. Đơn hàng mang mã shop nên hiện ở Orders của shop đó, không hiện ở shop khác. Với HeyCupie, sản phẩm không vào giỏ: khách bấm **Chuyển sang trang cửa hàng** và mua tiếp ở đúng trang sản phẩm đó.
+8. **Xử lý đơn:** khách nhập thông tin, nhập mã gửi qua email rồi gửi yêu cầu. Shop mở **Orders**, mục **Đơn cần xử lý**, nhập phí giao và nhận đơn. Khách mở link trong email để đồng ý giá cuối, shop báo đã gửi, khách bấm **Đã nhận hàng**. Khi chưa cài SMTP, đọc mọi email ở hộp thư thử `http://127.0.0.1:3104`. Chi tiết: [ADR 0014](adr/0014-pay-on-delivery-through-an-order-link.md).
+9. **Nhân viên:** người khác đăng nhập và mở mục "Xin tham gia bằng mã shop". Chủ shop duyệt họ ở tab **Staff**.
 
 ## Giới hạn hiện tại
 
 - Mỗi shop chỉ giữ sản phẩm trong database riêng. Giỏ hàng, checkout và đơn hàng vẫn ở engine chung, tách theo shop.
+- Shop chỉ nhập file được tính giá theo lần nhập gần nhất, không có khuyến mãi mẫu.
+- Đơn COD không trừ tồn kho. Shop kiểm tra hàng rồi mới nhận đơn, hoặc từ chối kèm lý do.
 - Nguồn catalog của shop được khai báo khi khởi động stack, chưa nhập được từ portal.
 - Công tắc từng kênh AI và checkout policy vẫn là cài đặt chung của retailer. Mỗi shop chỉ tự bật hoặc tạm dừng việc hiển thị của mình.

@@ -10,7 +10,7 @@ export type LoginConfig = { issuer: string; clientId: string; clientSecret: stri
 export type ClientSession = { id: string; owner: string; accessToken: string; csrf: string; account: string; created?: number };
 // A place to come back to after signing in: a path on this origin with an optional anchor, never another host. Anything else is ignored.
 export function safeNext(value: unknown): string | undefined {
-  return typeof value === 'string' && value.length <= 120 && /^\/(?:[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)?(?:#[A-Za-z0-9_-]{1,40})?$/.test(value) ? value : undefined;
+  return typeof value === 'string' && value.length <= 120 && /^\/(?:[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*(?:\?(?:order|case)=[0-9a-f-]{36})?)?(?:#[A-Za-z0-9_-]{1,40})?$/.test(value) ? value : undefined;
 }
 const random = () => randomBytes(32).toString('base64url');
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');

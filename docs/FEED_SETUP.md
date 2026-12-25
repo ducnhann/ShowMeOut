@@ -21,7 +21,7 @@ Sau khi feed chạy, bạn chỉ đổi được lịch đọc và header `Autho
 
 **CSV**: giống [file mẫu](templates/catalog-template.csv). Tên cột khác được chọn một lần trong Portal.
 
-**JSON**: một mảng sản phẩm, hoặc một object như dưới đây. Tên trường theo [RETAILER_CONTRACT.md](RETAILER_CONTRACT.md), `gia_ban` là chuỗi số đồng nguyên. `revision` trong từng dòng không được dùng.
+**JSON**: một mảng sản phẩm, hoặc một object như dưới đây. Tên trường theo [RETAILER_CONTRACT.md](RETAILER_CONTRACT.md), `gia_ban` là chuỗi số đồng nguyên. `revision` trong từng dòng không được dùng. `url` không bắt buộc, trừ khi shop bán trên web riêng.
 
 ```json
 {
@@ -37,7 +37,7 @@ Sau khi feed chạy, bạn chỉ đổi được lịch đọc và header `Autho
 
 ## Thời điểm xuất file và giá
 
-Giá và tồn kho chỉ hiện trong 15 phút kể từ thời điểm xuất file. Feed đọc mỗi giờ vì vậy ẩn giá ít nhất 45 phút trong mỗi giờ, và người mua thấy "Xem giá tại cửa hàng". Muốn giá hiện liên tục, tổng thời gian từ lúc xuất, đọc đến lúc nhập xong phải dưới 15 phút.
+Giá và tồn kho hiện trong 7 ngày kể từ thời điểm xuất file. Khi giá thay đổi, hãy xuất file mới để lần đọc kế tiếp cập nhật. Quá 7 ngày, người mua thấy "Xem giá tại cửa hàng".
 
 - CSV: thêm một cột ghi thời điểm xuất, cùng một giá trị ở mọi dòng, dạng `2026-12-14T08:30:00+07:00`, rồi nhập tên cột đó trong Portal.
 - JSON: dùng `observed_at`.

@@ -3,7 +3,8 @@
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {portalPage} from '../apps/retailer-portal/view.ts';
-import {page,recipientInputs,loginInputs,itemsSummary,csrfInput} from '../apps/mock-retailer/hosted.ts';
+import {recipientInputs,loginInputs} from '../apps/mock-retailer/hosted.ts';
+import {csrfInput,itemsSummary,page} from '../apps/mock-retailer/page.ts';
 import {defaultCheckoutPolicy} from '../packages/contracts/retailer-policy.ts';
 
 const out=process.argv[2]??'output/ui-refresh/after';mkdirSync(out,{recursive:true});

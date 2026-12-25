@@ -4,8 +4,8 @@ import {mapItem,SourceItemSchema,type SourceItem} from './catalog.ts';
 
 // CSV catalogs (P1-06). Pure functions: nothing here reads a database or decides what is imported.
 export const fileLimits={bytes:10*1024*1024,rows:10000,columns:100,rowBytes:8192} as const;
-const required=['ma_san_pham','ma_bien_the','ten','gia_ban','ton_kho','url','anh'] as const;
-const optional=['ten_san_pham','danh_muc','kich_co','mau'] as const;
+const required=['ma_san_pham','ma_bien_the','ten','gia_ban','ton_kho','anh'] as const;
+const optional=['url','ten_san_pham','danh_muc','kich_co','mau'] as const;
 export const fileFields=[...required,...optional] as const;
 export type FileField=typeof fileFields[number];
 const header=z.string().min(1).max(200),label=z.string().trim().min(1).max(80);
@@ -107,7 +107,7 @@ export function mapFileRow(headers:string[],cells:string[],map:FileColumns):{id?
   const options={...(value('kich_co')?{kich_co:value('kich_co')}:{}),...(value('mau')?{mau:value('mau')}:{})};
   const row={ma_san_pham:value('ma_san_pham'),ma_bien_the:value('ma_bien_the'),ten:value('ten'),gia_ban:price??'0',tien_te:'VND' as const,
     ...Object.fromEntries(['rating','review_count','rating_updated_at'].filter(key=>headers.includes(key)).map(key=>[key,cells[headers.indexOf(key)]])),
-    ton_kho:ton_kho??'tam_het' as const,url:value('url'),anh:value('anh'),
+    ton_kho:ton_kho??'tam_het' as const,anh:value('anh'),...(value('url')?{url:value('url')}:{}),
     ...(value('ten_san_pham')?{ten_san_pham:value('ten_san_pham')}:{}),...(value('danh_muc')?{danh_muc:value('danh_muc')}:{}),
     ...(Object.keys(options).length?{thuoc_tinh:options}:{})};
   return checked(row,found.success?found.data:undefined,errors);
@@ -125,7 +125,7 @@ function checked(row:Record<string,unknown>,id:string|undefined,errors:{field:st
     if(!errors.some(e=>e.field===field))errors.push({field,code:'invalid_value'});
   }else try{mapItem(parsed.data)}catch{
     // The schema accepts http links. Only HTTPS without credentials can be shown to shoppers.
-    for(const field of ['url','anh'] as const){const u=URL.parse(parsed.data[field]);if(u?.protocol!=='https:'||u.username||u.password)errors.push({field,code:'https_required'})}
+    for(const field of ['url','anh'] as const){const address=parsed.data[field],u=address===undefined?undefined:URL.parse(address);if(address!==undefined&&(u?.protocol!=='https:'||u.username||u.password))errors.push({field,code:'https_required'})}
     if(wholeVnd(parsed.data.gia_ban)!==parsed.data.gia_ban)errors.push({field:'gia_ban',code:'invalid_price'});
     if(!errors.length)errors.push({field:'',code:'invalid_value'});
   }

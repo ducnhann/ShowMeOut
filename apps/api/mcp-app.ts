@@ -66,7 +66,11 @@ const itemOutput = z.object({ id: z.string(), title: z.string(), priceMinor: z.n
   availability: z.string(), snapshotFresh: z.boolean(), productId: z.string().optional(),
   rating: ratingSchema.optional(), studio: z.boolean().optional(),
   // Only when the price is not current: the shop's own page, where the shopper reads it.
-  retailerUrl: z.string().optional(), ...lookFields });
+  retailerUrl: z.string().optional(),
+  // This shop sells on its own website: no cart here, and shopPage is the exact product page there.
+  buyAtShop: z.boolean().optional(), shopPage: z.string().optional(),
+  // Shown, but not for sale at the moment, and why.
+  saleBlocked: z.string().optional(), ...lookFields });
 const cartOutput = z.object({ id: z.string(), status: z.string(), revision: z.number(), currency: z.string(),
   subtotal: z.number(), discount: z.number(), total: z.number(),
   // catalogId is the canonical catalog id the view needs to send replace_cart; absent when it could not be resolved.
@@ -76,7 +80,9 @@ const cartOutput = z.object({ id: z.string(), status: z.string(), revision: z.nu
   // Automatic bundle promotions the retailer applied; they are part of discount.
   promotions: z.array(z.object({ code: z.string(), title: z.string(), amount: z.number() })).optional() });
 const checkoutOutput = z.object({ id: z.string(), status: z.string(), total: z.number(), currency: z.string(), expiresAt: z.string(),
-  continueUrl: z.string().optional(), seller: z.object({ id: z.string(), name: z.string() }).optional() });
+  continueUrl: z.string().optional(), seller: z.object({ id: z.string(), name: z.string() }).optional(),
+  // The buyer pays on delivery: that page sends the shop a request, and the order then has a stage.
+  payOnDelivery: z.boolean().optional() });
 export const viewOutputSchema = z.object({
   v: z.literal(1), kind: z.enum(['products', 'product', 'cart', 'checkout', 'checkouts', 'status']),
   items: z.array(itemOutput).optional(),
@@ -90,7 +96,7 @@ export const viewOutputSchema = z.object({
   // The bill split per seller (kind 'checkout' carrying more than one, or the view's own 'checkouts'): one checkout and its lines per
   // seller; error names a step that could not be done.
   checkouts: z.array(z.object({ checkout: checkoutOutput, cart: cartOutput.optional() })).optional(),
-  order: z.object({ id: z.string() }).optional(), state: z.string().optional(), error: z.string().optional(),
+  order: z.object({ id: z.string(), stage: z.string().optional(), code: z.string().optional(), shippingFee: z.number().optional(), total: z.number().optional() }).optional(), state: z.string().optional(), error: z.string().optional(),
   // Said to the model after an empty search, in the part of the result hosts do pass on (the view ignores it).
   notice: z.string().optional(),
 });
@@ -99,14 +105,14 @@ export const viewTool = { ...dataTool, _meta: appToolMeta };
 type Look = { productTitle?: string; category?: string; imageUrl?: string; options?: { size?: string; color?: string };
   seller?: { id: string; name: string }; delivery?: { feeMinor: number | null; minDays: number; maxDays: number } };
 type ItemLike = Look & { id: string; title: string; priceMinor: number | null; currency: string; availability: string; snapshotFresh: boolean;
-  productId?: string; retailerUrl?: string; rating?: z.infer<typeof ratingSchema> };
+  productId?: string; retailerUrl?: string; buyAtShop?: boolean; shopPage?: string; saleBlocked?: string; rating?: z.infer<typeof ratingSchema> };
 // What the catalog knows about a cart line (see catalogLinesByRetailerVariant); structurally a CatalogLine.
 export type LineInfo = Look & { id: string; productId?: string };
 type CartLike = { id: string; status: string; revision: number; currency: string; subtotal: number; discount: number; total: number;
   items: { variantId: string; title: string; quantity: number; unitPrice: number }[]; vouchers: { code: string; status: string }[];
   promotions?: { code: string; title: string; amount: number }[] };
 type CheckoutLike = { id: string; status: string; total: number; currency: string; expiresAt: string; continueUrl?: string; orderId?: string;
-  seller?: { id: string; name: string }; cart?: CartLike };
+  payOnDelivery?: true; seller?: { id: string; name: string }; cart?: CartLike };
 
 // Display-only copy of the offer facts: only https pictures are passed on, and nothing here is a credential.
 function picture(url?: string): { imageUrl?: string; photo?: string } {
@@ -127,7 +133,8 @@ const item = (value: ItemLike) => {
   return { id: value.id, title: value.title, priceMinor: value.snapshotFresh ? value.priceMinor : null, currency: value.currency,
     availability: value.availability, snapshotFresh: value.snapshotFresh, ...(value.productId ? { productId: value.productId } : {}),
     ...(rating ? { rating } : {}), ...(photo && studioPhotos.has(photo) ? { studio: true } : {}),
-    ...(!value.snapshotFresh && value.retailerUrl?.startsWith('https://') && value.retailerUrl.length <= 2048 ? { retailerUrl: value.retailerUrl } : {}), ...facts };
+    ...(!value.snapshotFresh && !value.buyAtShop && value.retailerUrl?.startsWith('https://') && value.retailerUrl.length <= 2048 ? { retailerUrl: value.retailerUrl } : {}),
+    ...(value.buyAtShop ? { buyAtShop: true, ...(value.shopPage ? { shopPage: value.shopPage } : {}) } : {}), ...(value.saleBlocked ? { saleBlocked: value.saleBlocked } : {}), ...facts };
 };
 const cart = (value: CartLike, lines?: ReadonlyMap<string, LineInfo>) => ({ id: value.id, status: value.status, revision: value.revision, currency: value.currency,
   subtotal: value.subtotal, discount: value.discount, total: value.total,
@@ -152,14 +159,18 @@ export const productView = (value: ItemLike): View => ({ v: 1, kind: 'product', 
 // The core returns validated retailer records typed as plain objects; these builders narrow them (and copy only the shown fields).
 export const cartView = (raw: unknown, lines?: ReadonlyMap<string, LineInfo>): View => ({ v: 1, kind: 'cart', cart: cart(raw as CartLike, lines) });
 export const checkoutView = (raw: unknown, lines?: ReadonlyMap<string, LineInfo>): View => {
-  const value = raw as { checkout: CheckoutLike; order?: { id: string } };
+  const value = raw as { checkout: CheckoutLike; order?: { id: string; stage?: string; code?: string; shippingFee?: number; total?: number } };
   const seller = value.checkout.seller;
   return { v: 1, kind: 'checkout',
     checkout: { id: value.checkout.id, status: value.checkout.status, total: value.checkout.total, currency: value.checkout.currency,
       expiresAt: value.checkout.expiresAt, ...(value.checkout.continueUrl ? { continueUrl: value.checkout.continueUrl } : {}),
+      ...(value.checkout.payOnDelivery ? { payOnDelivery: true } : {}),
       ...(seller ? { seller: { id: seller.id, name: seller.name } } : {}) },
     ...(value.checkout.cart ? { cart: cart(value.checkout.cart, lines) } : {}),
-    ...(value.order ? { order: { id: String(value.order.id) } } : {}) };
+    ...(value.order ? { order: { id: String(value.order.id), ...(value.order.stage ? { stage: value.order.stage } : {}),
+      ...(value.order.code ? { code: value.order.code } : {}), ...(value.order.shippingFee === undefined ? {} : { shippingFee: value.order.shippingFee }),
+        // The shop may have lowered it since the checkout.
+        ...(value.order.total === undefined ? {} : { total: value.order.total }) } } : {}) };
 };
 // Mutation and recovery results: show the cart or checkout when the retailer confirmed one, otherwise a short state line.
 type OperationLike = { state?: string; outcome?: unknown; more?: { state?: string; outcome?: unknown }[] };

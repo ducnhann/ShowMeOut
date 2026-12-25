@@ -1,6 +1,6 @@
 # Protocol notes for current work — 2026-10-03
 
-Read for M1 reuse or M3/M4 protocol work. [Full research/source register](history/PROTOCOL_RESEARCH_FULL_2026-10-03.md) preserves fetched-byte hashes, detailed source comparisons and historical Google/Shopify research. Current scope is MCP/MCP Apps hosted handoff; UCP hosted handoff or native sandbox checkout. Google transfer/wire integration is outside scope.
+Read for M1 reuse or M3/M4 protocol work. Current scope is MCP/MCP Apps hosted handoff; UCP hosted handoff or native sandbox checkout. Google transfer/wire integration is outside scope.
 
 ## Pinned UCP and checkout reuse
 

@@ -63,7 +63,7 @@ test('a new shop answers two questions, uploads a file, reviews it and imports i
   assert.match(upload,/<input required type="datetime-local" name="exportedAt">/);
   const advised=await f.page('/catalog?system=kiotviet&frequency=often');
   await keep('advice',advised);
-  assert.match(advised,/id="recommendation"/);assert.match(advised,/người mua thường sẽ thấy “Xem giá tại cửa hàng”/);
+  assert.match(advised,/id="recommendation"/);assert.match(advised,/hãy nhập file mới mỗi khi đổi giá/);
   assert.match(await f.page('/'),/chưa kết nối nguồn sản phẩm/);
   const template=await f.page('/catalog/file/template.csv');
   assert.equal(template,await readFile(new URL('../docs/templates/catalog-template.csv',import.meta.url),'utf8'));

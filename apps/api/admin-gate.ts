@@ -29,7 +29,7 @@ export const ADMIN_ROUTES: Record<string, Kind[]> = {
   'GET /admin/catalog-file':['shop'], 'POST /admin/catalog-file':['shop'], 'PUT /admin/catalog-file/:id/columns':['shop'],
   'GET /admin/catalog-file/:id/preview':['shop'], 'GET /admin/catalog-file/:id/rows':['shop'],
   'POST /admin/catalog-file/:id/approve-mapping':['shop'], 'POST /admin/catalog-file/:id/confirm':['shop'],
-  'GET /admin/readiness':['shop'], 'GET /admin/readiness/issues':['shop'], 'GET /admin/readiness/issues.csv':['shop'], 'POST /admin/agent-preview':['shop'], 'POST /admin/shop-visibility': ['shop'], 'POST /admin/shop-terms':['shop'],
+  'GET /admin/readiness':['shop'], 'GET /admin/readiness/issues':['shop'], 'GET /admin/readiness/issues.csv':['shop'], 'POST /admin/agent-preview':['shop'], 'POST /admin/shop-visibility': ['shop'], 'POST /admin/shop-orders': ['shop'], 'POST /admin/shop-terms':['shop'],
   'GET /admin/platform/readiness':PLATFORM, 'GET /admin/platform/review':PLATFORM, 'POST /admin/platform/review':PLATFORM,
   'GET /admin/source-health': ['shop'], 'GET /admin/platform/shops/:shop/source-health': PLATFORM,
   'GET /admin/sync-runs':['shop'], 'GET /admin/sync-runs/:id/quarantine':['shop'], 'GET /admin/sync-runs/:id/quarantine.csv':['shop'],
@@ -40,6 +40,14 @@ export const ADMIN_ROUTES: Record<string, Kind[]> = {
   'GET /admin/operators': ['shop', 'super'], 'GET /admin/operators/history': ['shop', 'super'], 'PUT /admin/operators': ['shop', 'super'],
   // Scoped to the shop for a shop operator (orders, sales and store policies of that shop only; an empty catalog until P3).
   'GET /admin/orders': ALL, 'GET /admin/sales': ALL, 'GET /admin/store-policies': ALL, 'PUT /admin/store-policies': ['shop', 'staff'],
+  // Orders paid on delivery: a shop's own, the staff's all, and for the super admin those of shops that nobody signs in for.
+  'GET /admin/cod-orders': ALL, 'GET /admin/cod-orders/:id': ALL, 'POST /admin/cod-orders/:id': ALL,
+  // Complaints: the super admin's list and decisions. A shop answers its own, and sees the photos of its own.
+  'GET /admin/complaints': PLATFORM, 'GET /admin/complaints/:id': PLATFORM, 'POST /admin/complaints/:id': ALL, 'GET /admin/case-photos/:id': ALL,
+  'GET /admin/notices': ALL, 'POST /admin/notices/read': ALL,
+  // How a shop sells: its settings for orders paid on delivery, or its own website.
+  'GET /admin/shop-checkout': ['shop'], 'GET /admin/shop-logo': ['shop'], 'POST /admin/shop-checkout': ['shop'],
+  'GET /admin/shop-website': ['shop'], 'POST /admin/shop-website/verify': ['shop'], 'POST /admin/shop-website/try': ['shop'],
   'GET /admin/source': ALL, 'GET /admin/imports': ALL, 'GET /admin/mappings': ALL,
   // Catalog connection: each source's own (a shop its own source, mappings and imports; the retailer's staff the shared feed).
   'POST /admin/source/preview': ['shop', 'staff'], 'POST /admin/mappings/preview': ['shop', 'staff'], 'POST /admin/mappings': ['shop', 'staff'], 'POST /admin/imports': ['shop', 'staff'],

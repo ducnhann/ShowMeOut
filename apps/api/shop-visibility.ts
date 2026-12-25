@@ -7,6 +7,7 @@ import {AppError} from '../../packages/contracts/errors.ts';
 import {assess} from '../../packages/contracts/readiness.ts';
 import {lockShop} from './catalog-sources.ts';
 import {scoped} from './db.ts';
+import {orderModes,WebsiteSchema} from '../../packages/contracts/shop-profile.ts';
 import {ownPolicies,readinessFacts,type SellerPolicies} from './readiness.ts';
 
 // The shop's own switch (P1-17). Which channels are open at all stays with the super admin.
@@ -34,6 +35,28 @@ export function registerShopVisibility(app:FastifyInstance,pool:Pool,scope:Scope
       await db.query("INSERT INTO platform_events(tenant_id,environment,kind,target,state,reason,actor_hash) VALUES($1,$2,'seller',$3,$4,$5,$6)",
         [scope.tenant,scope.environment,seller,change.state==='live'?'visible':'hidden',change.state==='live'?'Shop tự bật hiển thị với AI':'Shop tự tạm dừng hiển thị với AI',createHash('sha256').update(actor).digest('hex')]);
       return {state:change.state};
+    });
+  });
+  // Where buyers finish an order (ADR 0013, ADR 0016). A website given here is the one that product links are compared with from now on. It has to be
+  // verified before buyers are sent there, and selling through ShowMeOut starts with the shop's settings (/admin/shop-checkout).
+  app.post('/admin/shop-orders',async req=>{
+    const {seller,actor}=operator(req),change=z.strictObject({mode:z.enum(orderModes),website:WebsiteSchema.optional()}).parse(req.body);
+    return scoped(pool,scope,async db=>{
+      await lockShop(db,scope,seller);
+      const now=(await db.query('SELECT order_mode,website,website_verified,hosted_ready FROM shops WHERE seller_id=$1',[seller])).rows[0],website=change.website??now.website as string|null;
+      if(change.mode==='website'&&!website)throw new AppError('website_required',409);
+      if(change.mode==='website'&&now.order_mode!=='website'&&now.website_verified!==website){
+        // Kept, so that the shop can verify it, while buyers go on where they are.
+        if(now.website===website)throw new AppError('website_not_verified',409);
+        await db.query('UPDATE shops SET website=$2 WHERE seller_id=$1',[seller,website]);
+        return {mode:now.order_mode,website};
+      }
+      if(change.mode==='showmeout'&&now.order_mode!=='showmeout'&&!now.hosted_ready)throw new AppError('shop_checkout_incomplete',409);
+      if(now.order_mode===change.mode&&now.website===website)return {mode:change.mode,website};
+      await db.query('UPDATE shops SET order_mode=$2,website=$3 WHERE seller_id=$1',[seller,change.mode,website]);
+      await db.query("INSERT INTO platform_events(tenant_id,environment,kind,target,state,reason,actor_hash) VALUES($1,$2,'seller',$3,'active',$4,$5)",
+        [scope.tenant,scope.environment,seller,change.mode==='website'?'Shop chuyển khách sang web '+website:'Shop nhận đơn qua ShowMeOut',createHash('sha256').update(actor).digest('hex')]);
+      return {mode:change.mode,website};
     });
   });
 }

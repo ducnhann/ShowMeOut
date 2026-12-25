@@ -1,11 +1,12 @@
 import type {TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import {shopFixture} from './catalog-source.ts';
+import type {ApiConfig} from '../../apps/api/server.ts';
 import {fileFields} from '../../packages/contracts/catalog-file.ts';
 
 export type Cells=Partial<Record<typeof fileFields[number],string>>;
-export async function fileFixture(t:TestContext){
-  const f=await shopFixture(t);
+export async function fileFixture(t:TestContext,apiOptions?:Partial<ApiConfig>){
+  const f=await shopFixture(t,undefined,apiOptions);
   const host=new URL(f.apiOrigin).host;
   const row=(n:number,change:Cells={}):Cells=>({ma_san_pham:'P'+n,ma_bien_the:'V'+n,ten:'Áo thun '+n,gia_ban:String(100000+n),ton_kho:'con_hang',
     url:'https://shop.example/p'+n,anh:'https://shop.example/p'+n+'.jpg',...change});

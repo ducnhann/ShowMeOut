@@ -8,9 +8,11 @@ import { fileLimits } from '../../packages/contracts/catalog-file.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import type { CompleteSnapshot } from './catalog.ts';
 import { RetailerOperationSchema, RetailerOutcomeSchema, RetailerCartSchema, RetailerCheckoutSchema,
-  RetailerOrderSchema, type RetailerOperation } from '../../packages/contracts/commerce.ts';
+  CodChangesSchema, RetailerOrderSchema, type RetailerOperation } from '../../packages/contracts/commerce.ts';
 import type { RetailerCommerce } from './operations.ts';
 import {CheckoutPolicySchema,CheckoutPolicyWriteSchema} from '../../packages/contracts/retailer-policy.ts';
+import {CaseFileSchema,CasePageSchema,CaseSchema,CodOrderSchema,NoticeListSchema,OrderPageSchema,type CaseAction,type CaseQuery,type CodScope,type OrderQuery,type ShopAction} from '../../packages/contracts/cod-orders.ts';
+import {ShopCheckoutViewSchema,type ShopCheckoutAction} from '../../packages/contracts/shop-checkout.ts';
 import {StorePoliciesSchema,StorePoliciesWriteSchema} from '../../packages/contracts/store-policies.ts';
 
 const blocked = new BlockList();
@@ -51,7 +53,7 @@ async function connection(url: URL, allowLocal: boolean) {
   const pinned: LookupFunction = (_hostname, _options, callback) => callback(null, selected.address, selected.family);
   return { send: url.protocol === 'https:' ? httpsRequest : httpRequest, options: { family: selected.family, lookup: pinned } };
 }
-async function requestJson(url: URL, token: string, allowLocal = false, method: 'GET' | 'POST' | 'PUT' = 'GET', body?: unknown) {
+async function requestJson(url: URL, token: string, allowLocal = false, method: 'GET' | 'POST' | 'PUT' = 'GET', body?: unknown, limit = 1024 * 1024) {
   const { send, options } = await connection(url, allowLocal);
   const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body));
   return new Promise((resolve, reject) => {
@@ -67,7 +69,7 @@ async function requestJson(url: URL, token: string, allowLocal = false, method: 
       let size = 0; const chunks: Buffer[] = [];
       response.on('data', (chunk: Buffer) => {
         size += chunk.length;
-        if (size > 1024 * 1024) request.destroy(new AppError('source_payload_limit', 502));
+        if (size > limit) request.destroy(new AppError('source_payload_limit', 502));
         else chunks.push(chunk);
       });
       response.on('end', () => { try { resolve({ status: response.statusCode, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) }); } catch { reject(new AppError('invalid_source_json', 502)); } });
@@ -109,6 +111,21 @@ export async function readFeed(url:URL,{authorization,etag,lastModified}:{author
   });
 }
 
+// A public page of a shop's website: its status, where it redirects to, and the first few characters. Never followed and never kept.
+export type PageAnswer={status:number;location?:string;text:string};
+export async function readPage(url:URL,timeout=5000):Promise<PageAnswer>{
+  const signal=AbortSignal.timeout(timeout);
+  const {send,options}=await Promise.race([connection(url,false),new Promise<never>((_,late)=>signal.addEventListener('abort',()=>late(signal.reason),{once:true}))]);
+  return new Promise((resolve,reject)=>{
+    const request=send(url,{method:'GET',...options,signal,headers:{accept:'text/html, text/plain;q=0.9, */*;q=0.1','accept-encoding':'identity','user-agent':'ShowMeOut-link-check'}},response=>{
+      let size=0;const chunks:Buffer[]=[],done=()=>resolve({status:response.statusCode??0,...(response.headers.location?{location:response.headers.location}:{}),text:Buffer.concat(chunks).subarray(0,1024).toString('utf8')});
+      response.on('data',(chunk:Buffer)=>{size+=chunk.length;chunks.push(chunk);if(size>=1024){done();request.destroy()}});
+      response.on('end',done);response.on('error',reject);
+    });
+    request.on('error',reject);request.end();
+  });
+}
+
 export function retailerCheckoutPolicy(origin:string,token:string,allowLocal=false){
   const base=catalogSource({CATALOG_SOURCE_ORIGIN:origin,CATALOG_SOURCE_TOKEN:token})!;
   const call=async(method:'GET'|'PUT',body?:unknown)=>{
@@ -135,6 +152,38 @@ export function retailerStorePolicies(origin:string,token:string,allowLocal=fals
   };
   return {read:()=>call('GET'),write:(body:unknown)=>call('PUT',StorePoliciesWriteSchema.parse(body)),
     readSeller:(sellerId:string)=>seller(sellerId,'GET'),writeSeller:(sellerId:string,body:unknown)=>seller(sellerId,'PUT',StorePoliciesWriteSchema.parse(body))};
+}
+
+// Refusals of the retailer that a person can act on. Anything else says only that the retailer did not answer.
+const codRefusals=new Set(['order_changed','order_not_found','adjust_lines_mismatch','adjust_only_lower','adjust_nothing_changed','adjust_nothing_left','nudge_too_soon','case_changed','case_not_found','case_not_allowed','case_full','photo_not_found',
+  'shop_checkout_conflict','shop_checkout_incomplete','email_code_wrong','email_code_expired','email_code_wait','email_code_limit','email_code_failed','logo_unreadable','logo_not_found','invalid_request']);
+// Orders paid on delivery (ADR 0016), kept by the retailer with each shop's settings for them. A retailer that does not take such orders
+// has no such address and answers 404.
+export function retailerCodOrders(origin:string,token:string,allowLocal=false){
+  const base=catalogSource({CATALOG_SOURCE_ORIGIN:origin,CATALOG_SOURCE_TOKEN:token})!;
+  async function call<T>(schema:ZodType<T>,path:string,body?:unknown):Promise<T>{
+    const response=await requestJson(new URL('/commerce/'+path,base.origin),base.token,allowLocal,body===undefined?'GET':'POST',body,8*1024*1024) as {status:number;body:{error?:unknown}|null};
+    if(response.status===200)return parseRetailer(schema,response.body);
+    const code=response.body?.error;
+    throw typeof code==='string'&&codRefusals.has(code)?new AppError(code,response.status):new AppError('cod_orders_unavailable',502);
+  }
+  const missing=async <T>(work:Promise<T>)=>{try{return await work}catch(error){if(error instanceof AppError&&error.code==='cod_orders_unavailable')return undefined;throw error}};
+  const settings=(seller:string)=>{if(!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(seller))throw new AppError('invalid_seller',400);return 'shop-checkout/'+seller};
+  return {
+    list:(query:OrderQuery,scope:CodScope)=>call(OrderPageSchema,'cod-orders/list',{query,scope}),
+    read:(id:string,scope:CodScope)=>call(CodOrderSchema,`cod-orders/${id}/read`,{scope}),
+    act:(id:string,scope:CodScope,action:ShopAction,actor:string)=>call(CodOrderSchema,'cod-orders/'+id,{scope,action,actor}),
+    changes:async(after:number)=>(await missing(call(CodChangesSchema,'cod-orders/changes?after='+after)))?.changes??[],
+    cases:(query:CaseQuery)=>call(CasePageSchema,'cod-cases/list',query),
+    caseFile:(id:string)=>call(CaseFileSchema,'cod-cases/'+id),
+    // Without a scope ShowMeOut acts, not a shop.
+    caseAct:(id:string,action:CaseAction,actor:string,scope?:CodScope)=>call(CaseSchema,'cod-cases/'+id,{action,actor,...(scope?{scope}:{})}),
+    photo:async(id:string,by:{scope:CodScope}|{admin:true})=>(await call(z.strictObject({image:z.string()}),'cod-photos/'+id,by)).image,
+    notices:(audience:'shop'|'admin',scope:CodScope,read=false,limit=50)=>call(NoticeListSchema,'cod-notices',{audience,scope,read,limit}),
+    logo:async(seller:string)=>(await call(z.strictObject({image:z.string()}),settings(seller)+'/logo')).image,
+    settings:(seller:string)=>call(ShopCheckoutViewSchema,settings(seller)),
+    change:(seller:string,name:string,actor:string,change:ShopCheckoutAction)=>call(ShopCheckoutViewSchema,settings(seller),{name,actor,change}),
+  };
 }
 
 export function retailerOperations(origin: string, token: string, allowLocal = false, hostedOrigin = 'https://retailer.example'): RetailerCommerce {

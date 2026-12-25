@@ -16,6 +16,7 @@ const checkoutView = (row: Record<string, unknown>) => ({ id: row.id, cartId: ro
   revision: row.revision, currency: row.currency, total: Number(row.total), expiresAt: row.continuation_expires_at,
   ...(row.cart ? { cart: row.cart } : {}), ...(row.seller_id ? { seller: { id: row.seller_id, name: row.seller_name } } : {}),
   ...(row.source_cart_id ? { sourceCartId: row.source_cart_id } : {}),
+  ...(row.pay_on_delivery ? { payOnDelivery: true } : {}),
   ...(row.continue_url ? { continueUrl: row.continue_url } : {}), ...(row.order_id ? { orderId: row.order_id } : {}) });
 async function continuationUrl(db: Pool | PoolClient, checkout: Record<string, unknown>, hostedOrigin: string) {
   if (checkout.continuation_redeemed_at) return `${hostedOrigin}/checkout/${checkout.id}`;
@@ -26,17 +27,19 @@ async function continuationUrl(db: Pool | PoolClient, checkout: Record<string, u
 }
 type Seller = { id: string; name: string };
 // What pricing needs to know about one cart line: its amount, category (for bundles) and seller.
-type FactLine = { quantity: number; unitPrice: number; category?: string; sellerId: string };
+// promoted: the bundled demo sellers' own promotions apply. A registered shop's price is never cut by a promotion it did not make.
+type FactLine = { quantity: number; unitPrice: number; category?: string; sellerId: string; promoted: boolean };
 // Bundle promotions first, then SAVE10 on what is left; the cart discount is their sum. Both are worked out per seller, as if each
 // seller's lines were their own bill: checking out one seller of a multi-seller cart then never changes what another seller's
 // lines cost, and the parts of a split cart always add up to the cart they came from. Promotions of the same kind are listed once.
 const discounts = (codes: string[], lines: FactLine[]) => {
   const unique = [...new Set(codes.map(code => code.toUpperCase()))];
   const applied = new Map<string,number>();
-  if(unique.includes('SAVE10'))applied.set('SAVE10',0);
+  if(unique.includes('SAVE10')&&(!lines.length||lines.some(line=>line.promoted)))applied.set('SAVE10',0);
   const merged = new Map<string, Promotion>(); let discount = 0;
   for (const sellerId of new Set(lines.map(line => line.sellerId))) {
     const own = lines.filter(line => line.sellerId === sellerId);
+    if (!own[0]!.promoted) continue;
     const promotions = bundlePromotions(own);
     const subtotal = own.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
     const automatic = promotions.reduce((sum, promotion) => sum + promotion.amount, 0);
@@ -58,21 +61,31 @@ const sellerOf = (item: SourceItem | undefined): Seller => item?.nguoi_ban ? { i
 // so a line of that shop is priced from that shop's own database, at that shop's price and stock, and sold under that shop's name.
 export type ShopCatalog = { name: string; items: () => Promise<SourceItem[] | undefined>;voucher?:{code:string;minimum:number;expires:number} };
 let shopCatalogs: Record<string, ShopCatalog> = {};
-export function useShopCatalogs(value: Record<string, ShopCatalog>) { shopCatalogs = value; }
+// Every other registered shop has no database here: its lines are priced from what it imported into ShowMeOut (ADR 0013).
+export type ImportedOffer = Pick<SourceItem, 'ten' | 'gia_ban' | 'ton_kho' | 'danh_muc'> & { current: boolean };
+export type ImportedShops = (shop: string, id: string) => Promise<{ name: string; item?: ImportedOffer } | undefined>;
+let importedShops: ImportedShops | undefined;
+export function useShopCatalogs(value: Record<string, ShopCatalog>, imported?: ImportedShops) { shopCatalogs = value; importedShops = imported; }
 const SHOP_OFFER = /^(.+)@([a-z0-9][a-z0-9-]{2,39})$/;
 // The source row and seller of one variant id: the shared feed's own, or a registered shop's.
-async function resolve(variantId: string, shared: () => Promise<SourceItem[] | undefined>): Promise<{ item?: SourceItem; seller: Seller } | { error: string }> {
+async function resolve(variantId: string, shared: () => Promise<SourceItem[] | undefined>):
+  Promise<{ item?: Omit<ImportedOffer, 'current'>; current?: boolean; seller: Seller; promoted: boolean } | { error: string }> {
   const match = SHOP_OFFER.exec(variantId);
   const shop = match ? shopCatalogs[match[2]!] : undefined;
   if (match && shop) {
     const items = await shop.items();
     if (!items) return { error: 'catalog_unavailable' };
-    return { item: items.find(row => row.ma_bien_the === match[1]), seller: { id: match[2]!, name: shop.name } };
+    return { item: items.find(row => row.ma_bien_the === match[1]), seller: { id: match[2]!, name: shop.name }, promoted: true };
+  }
+  if (match && importedShops) {
+    const found = await importedShops(match[2]!, match[1]!).catch(() => null);
+    if (found === null) return { error: 'catalog_unavailable' };
+    if (found) return { item: found.item, current: found.item?.current, seller: { id: match[2]!, name: found.name }, promoted: false };
   }
   const items = await shared();
   if (!items) return { error: 'catalog_unavailable' };
   const item = items.find(row => row.ma_bien_the === variantId);
-  return { item, seller: sellerOf(item) };
+  return { item, seller: sellerOf(item), promoted: true };
 }
 // The facts of lines already in a cart, at the prices the cart holds. Unlike priceLines this does not revalidate price or stock, so
 // the lines of one seller can be looked at without another seller's stale line failing them.
@@ -82,7 +95,7 @@ async function storedFacts(db: PoolClient, lines: { variantId: string; quantity:
   for (const line of lines) {
     const found = await resolve(line.variantId, () => shared ??= sourceItems(db));
     if ('error' in found) return found;
-    facts.push({ quantity: line.quantity, unitPrice: Number(line.unitPrice), category: mapCategory(found.item?.danh_muc).category, sellerId: found.seller.id });
+    facts.push({ quantity: line.quantity, unitPrice: Number(line.unitPrice), category: mapCategory(found.item?.danh_muc).category, sellerId: found.seller.id, promoted: found.promoted });
   }
   return facts;
 }
@@ -92,13 +105,14 @@ export async function priceLines(db: PoolClient, requested: { variantId: string;
 > {
   if (new Set(requested.map(line => line.variantId)).size !== requested.length) return { error: 'duplicate_variant' } as const;
   let shared: Promise<SourceItem[] | undefined> | undefined;
-  const lines = []; const categories: (string | undefined)[] = []; const sellers: Seller[] = [];
+  const lines = []; const categories: (string | undefined)[] = []; const promoted: boolean[] = []; const sellers: Seller[] = [];
   let subtotal = 0;
   for (const input of requested) {
     const found = await resolve(input.variantId, () => shared ??= sourceItems(db));
     if ('error' in found) return { error: found.error } as const;
     const item = found.item;
     if (!item) return { error: 'variant_not_found' } as const;
+    if (found.current === false) return { error: 'variant_unavailable' } as const;
     if (item.ton_kho !== 'con_hang') return { error: 'out_of_stock' } as const;
     const unitPrice = Number(item.gia_ban);
     if (!Number.isSafeInteger(unitPrice) || unitPrice < 0) return { error: 'invalid_price' } as const;
@@ -108,17 +122,45 @@ export async function priceLines(db: PoolClient, requested: { variantId: string;
     const seller = found.seller;
     lines.push({ variantId: input.variantId, title: seller.id !== defaultSeller.id ? `${item.ten} · ${seller.name}` : item.ten, quantity: input.quantity, unitPrice });
     categories.push(mapCategory(item.danh_muc).category);
-    sellers.push(seller);
+    sellers.push(seller); promoted.push(found.promoted);
   }
   return { lines, subtotal, facts: lines.map((line, index) => ({ quantity: line.quantity, unitPrice: line.unitPrice, category: categories[index],
-    sellerId: sellers[index]!.id })), sellers } as const;
+    sellerId: sellers[index]!.id, promoted: promoted[index]! })), sellers } as const;
 }
 
-async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: string): Promise<Outcome> {
+// Why a shop takes no new orders right now, for shops whose orders are paid on delivery (ADR 0016). Nothing: it does.
+export type SaleGate = (db: PoolClient, seller: string) => Promise<string | undefined>;
+async function closedShop(db: PoolClient, gate: SaleGate | undefined, sellers: Seller[]) {
+  for (const id of new Set(sellers.map(seller => seller.id))) { const why = await gate?.(db, id); if (why) return why; }
+  return undefined;
+}
+// The lines of an open checkout at today's price and stock. quantities: what the buyer changed on the order page, 0 to drop a line.
+// The cart and the checkout are only written when something is different.
+export async function repriceCheckout(db: PoolClient, checkout: { id: string; cart_id: string; seller_id: string }, gate?: SaleGate, quantities?: Record<string, number>): Promise<{ error: string } | { changed: boolean }> {
+  const cart = (await db.query('SELECT * FROM carts WHERE id=$1 FOR UPDATE', [checkout.cart_id])).rows[0];
+  const wanted = (cart.items as { variantId: string; quantity: number }[]).map(line => ({ variantId: line.variantId, quantity: quantities?.[line.variantId] ?? line.quantity })).filter(line => line.quantity > 0);
+  if (!wanted.length) return { error: 'empty_checkout' };
+  const priced = await priceLines(db, wanted);
+  if ('error' in priced) return { error: priced.error };
+  if (priced.sellers.some(seller => seller.id !== checkout.seller_id)) return { error: 'seller_mismatch' };
+  const why = await closedShop(db, gate, priced.sellers);
+  if (why) return { error: why };
+  const voucher = discounts((cart.voucher_codes ?? []) as string[], priced.facts);
+  const shape = (lines: { variantId: string; quantity: number; unitPrice: number }[]) => JSON.stringify(lines.map(line => [line.variantId, line.quantity, Number(line.unitPrice)]));
+  if (shape(cart.items) === shape(priced.lines) && Number(cart.discount) === voucher.discount) return { changed: false };
+  await db.query(`UPDATE carts SET items=$1,subtotal=$2,discount=$3,total=$2::bigint-$3::bigint,voucher_codes=$4,voucher_results=$5,promotions=$6,revision=revision+1,updated_at=now() WHERE id=$7`,
+    [JSON.stringify(priced.lines), priced.subtotal, voucher.discount, JSON.stringify(voucher.codes), JSON.stringify(voucher.results), JSON.stringify(voucher.promotions), checkout.cart_id]);
+  await db.query('UPDATE checkouts SET total=$1,revision=revision+1,updated_at=now() WHERE id=$2', [priced.subtotal - voucher.discount, checkout.id]);
+  return { changed: true };
+}
+
+async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: string, payOnDelivery: boolean, gate?: SaleGate): Promise<Outcome> {
   if (input.type === 'create_cart') {
     await db.query("UPDATE carts SET status='canceled',revision=revision+1,updated_at=now() WHERE owner_key=$1 AND status='active' AND expires_at<=now()", [input.ownerKey]);
     const priced = await priceLines(db, input.items);
     if ('error' in priced) return failed(priced.error);
+    const closed = await closedShop(db, gate, priced.sellers);
+    if (closed) return failed(closed);
     const voucher = discounts(input.codes ?? [], priced.facts);
     const result = await db.query(`INSERT INTO carts(owner_key,status,currency,items,subtotal,total,discount,voucher_codes,voucher_results,promotions)
       VALUES($1,'active','VND',$2,$3,$3::bigint-$4::bigint,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING *`,
@@ -149,6 +191,8 @@ async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: str
     if (input.type === 'replace_cart') {
       const priced = await priceLines(db, input.items);
       if ('error' in priced) return failed(priced.error);
+      const closed = await closedShop(db, gate, priced.sellers);
+      if (closed) return failed(closed);
       const voucher = discounts(input.codes ?? [], priced.facts);
       const row = (await db.query(`UPDATE carts SET items=$1,subtotal=$2,discount=$4,total=$2::bigint-$4::bigint,voucher_codes=$5,voucher_results=$6,
         promotions=$7,revision=revision+1,updated_at=now() WHERE id=$3 RETURNING *`,
@@ -186,6 +230,8 @@ async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: str
     if (current.subtotal !== mine.reduce((sum: number, line: { quantity: number; unitPrice: number }) => sum + line.quantity * Number(line.unitPrice), 0))
       return failed('price_changed');
     const seller = current.sellers[0]!;
+    const closed = await closedShop(db, gate, current.sellers);
+    if (closed) return failed(closed);
     let target = cart;
     if (sellerIds.length > 1) {
       // Move this seller's lines into their own (checked-out) cart; the rest stays in the open cart as it was, with its vouchers.
@@ -206,9 +252,9 @@ async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: str
         JSON.stringify(keptVoucher.results), JSON.stringify(keptVoucher.promotions), input.cartId]);
     }
     const continuation = randomBytes(32).toString('base64url');
-    const inserted = await db.query(`INSERT INTO checkouts(cart_id,owner_key,status,currency,total,buyer_subject,continuation_hash,continuation_expires_at,seller_id,seller_name)
-      VALUES($1,$2,'requires_buyer','VND',$3,$4,$5,now()+interval '30 minutes',$6,$7) ON CONFLICT(cart_id) DO NOTHING RETURNING *`,
-    [target.id, input.ownerKey, target.total, input.buyerSubject ?? null, createHash('sha256').update(continuation).digest('hex'), seller.id, seller.name]);
+    const inserted = await db.query(`INSERT INTO checkouts(cart_id,owner_key,status,currency,total,buyer_subject,continuation_hash,continuation_expires_at,seller_id,seller_name,pay_on_delivery,channel)
+      VALUES($1,$2,'requires_buyer','VND',$3,$4,$5,now()+interval '30 minutes',$6,$7,$8,$9) ON CONFLICT(cart_id) DO NOTHING RETURNING *`,
+    [target.id, input.ownerKey, target.total, input.buyerSubject ?? null, createHash('sha256').update(continuation).digest('hex'), seller.id, seller.name, payOnDelivery, input.channel ?? null]);
     if (!inserted.rowCount) return failed('checkout_exists');
     const checkedOut = (await db.query("UPDATE carts SET status='checked_out',revision=revision+1,updated_at=now() WHERE id=$1 RETURNING *", [target.id])).rows[0];
     return { status: 'succeeded', checkout: { ...checkoutView(inserted.rows[0]),
@@ -226,6 +272,8 @@ async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: str
     if ('error' in priced) return failed(priced.error);
     // A checkout belongs to one seller (its hosted page carries that shop's name): it cannot take another seller's lines.
     if (checkout.seller_id && priced.sellers.some(seller => seller.id !== checkout.seller_id)) return failed('seller_mismatch');
+    const closed = await closedShop(db, gate, priced.sellers);
+    if (closed) return failed(closed);
     const voucher = discounts(input.codes ?? [], priced.facts);
     await db.query(`UPDATE carts SET items=$1,subtotal=$2,total=$2::bigint-$3::bigint,discount=$3,voucher_codes=$4,voucher_results=$5,
       promotions=$7,revision=revision+1,updated_at=now() WHERE id=$6`,
@@ -269,7 +317,7 @@ async function returnLines(db: PoolClient, ownerKey: string, cartId: string) {
     VALUES($1,'active','VND',$2,$3,$4,$3::bigint-$4::bigint,$5,$6,$7,$8) RETURNING *`, [ownerKey, ...values, own.expires_at])).rows[0];
 }
 
-export async function executeRetailerOperation(pool: Pool, raw: unknown, hostedOrigin = 'https://retailer.example') {
+export async function executeRetailerOperation(pool: Pool, raw: unknown, hostedOrigin = 'https://retailer.example', payOnDelivery = false, gate?: SaleGate) {
   const input = RetailerOperationSchema.parse(raw);
   const { operationId, ...intent } = input;
   const hash = createHash('sha256').update(JSON.stringify(intent)).digest('hex');
@@ -287,7 +335,7 @@ export async function executeRetailerOperation(pool: Pool, raw: unknown, hostedO
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended('retailer:capacity',0))");
     if (Number((await db.query('SELECT count(*) FROM retailer_operations')).rows[0].count) > 50000) throw new AppError('retailer_capacity_reached', 503);
     const cartCapacity = input.type === 'create_cart' && Number((await db.query('SELECT count(*) FROM carts')).rows[0].count) >= 10000;
-    const outcome = cartCapacity ? failed('retailer_capacity_reached') : await apply(db, input, hostedOrigin);
+    const outcome = cartCapacity ? failed('retailer_capacity_reached') : await apply(db, input, hostedOrigin, payOnDelivery, gate);
     await db.query('UPDATE retailer_operations SET outcome=$1 WHERE operation_id=$2', [outcome, operationId]);
     await db.query('COMMIT');
     return outcome;
@@ -301,9 +349,9 @@ export async function lookupRetailerOperation(pool: Pool, operationId: string, o
   return row?.outcome as Outcome | undefined ?? null;
 }
 
-export function registerRetailerCommerce(app: FastifyInstance, pool: Pool, allowTestFaults = false, hostedOrigin = 'https://retailer.example') {
+export function registerRetailerCommerce(app: FastifyInstance, pool: Pool, allowTestFaults = false, hostedOrigin = 'https://retailer.example', payOnDelivery = false, gate?: SaleGate) {
   app.post('/commerce/operations', async (request, reply) => {
-    const outcome = await executeRetailerOperation(pool, request.body, hostedOrigin);
+    const outcome = await executeRetailerOperation(pool, request.body, hostedOrigin, payOnDelivery, gate);
     if (allowTestFaults && request.headers['x-test-fault'] === 'drop_after_commit') {
       reply.hijack(); reply.raw.destroy(); return;
     }
@@ -332,9 +380,10 @@ export function registerRetailerCommerce(app: FastifyInstance, pool: Pool, allow
   });
   app.get('/commerce/orders/:id', async request => {
     const { id } = request.params as { id: string }; const ownerKey = String((request.query as { ownerKey?: string }).ownerKey ?? '');
-    const row = (await pool.query('SELECT id,checkout_id,status,currency,total,revision,created_at FROM orders WHERE id=$1 AND owner_key=$2', [id, ownerKey])).rows[0];
+    const row = (await pool.query(`SELECT o.id,o.checkout_id,o.status,o.currency,o.total,o.revision,o.created_at,c.stage,c.code,c.shipping_fee FROM orders o
+      LEFT JOIN cod_orders c ON c.order_id=o.id WHERE o.id=$1 AND o.owner_key=$2`, [id, ownerKey])).rows[0];
     if (!row) throw new AppError('order_not_found', 404);
-    const { checkout_id, ...order } = row;
-    return { ...order, checkoutId: checkout_id, total: Number(order.total) };
+    const { checkout_id, stage, code, shipping_fee, ...order } = row;
+    return { ...order, checkoutId: checkout_id, total: Number(order.total), ...(stage ? { stage, code } : {}), ...(shipping_fee === null ? {} : { shippingFee: Number(shipping_fee) }) };
   });
 }

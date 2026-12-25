@@ -31,14 +31,14 @@ test('restricted words are whole words, with accents, and colours or toys do not
 
 test('blockers, warnings and the step follow the facts',()=>{
   const ready=assess(facts()).readiness;
-  assert.deepEqual([ready.blockers,ready.warnings,ready.score,ready.band,stepOf(ready)],[[],[],100,'good',7]);
-  for(const [change,code,step] of [[{approved:false},'not_approved',3],[{imported:false},'no_source',4],[{policies:{shipping:' ',returns:'x'}},'policies_missing',5],[{policies:{shipping:'x',returns:''}},'policies_missing',5],
-    [{termsAccepted:false},'terms_outdated',6],[{offers:[offer({state:'pending_review'})]},'no_approved_product',6],[{offers:[offer({priceMinor:0})]},'no_approved_product',6]] as [Partial<ReadinessFacts>,string,number][]){
+  assert.deepEqual([ready.blockers,ready.warnings,ready.score,ready.band,stepOf(ready)],[[],[],100,'good',8]);
+  for(const [change,code,step] of [[{approved:false},'not_approved',3],[{imported:false},'no_source',4],[{policies:{shipping:' ',returns:'x'}},'policies_missing',6],[{policies:{shipping:'x',returns:''}},'policies_missing',6],
+    [{termsAccepted:false},'terms_outdated',7],[{offers:[offer({state:'pending_review'})]},'no_approved_product',7],[{offers:[offer({priceMinor:0})]},'no_approved_product',7]] as [Partial<ReadinessFacts>,string,number][]){
     const r=assess(facts(change)).readiness;
     assert.deepEqual([r.blockers,stepOf(r)],[[code],step]);
   }
   const unread=assess(facts({policies:undefined})).readiness;
-  assert.deepEqual([unread.blockers,unread.unchecked,stepOf(unread)],[[],['policies'],5],'unread is not missing, and not ready');
+  assert.deepEqual([unread.blockers,unread.unchecked,stepOf(unread)],[[],['policies'],6],'unread is not missing, and not ready');
   const empty=assess(facts({offers:[]})).readiness;
   assert.deepEqual([empty.score,empty.band,empty.counts.offers],[null,null,0]);
   const mixed=assess(facts({website:undefined,offers:[offer(),offer({id:'V2',fresh:false,options:undefined}),offer({id:'V3',productId:'P2',state:'pending_review',title:'Bia lon 330ml'})]}));

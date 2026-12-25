@@ -5,6 +5,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { Scope } from '../../packages/contracts/catalog.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
+import { CodStageSchema, codReview, stageInChat } from '../../packages/contracts/cod-orders.ts';
 import { commerceResponseValidator, requestSchema } from '../../packages/contracts/ucp/commerce.ts';
 import { ucpValidator } from '../../packages/contracts/ucp/validate.ts';
 import { getCatalogItem, listCatalogItems } from './catalog.ts';
@@ -46,6 +47,10 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
     if (!(await validators).getSchema('https://ucp.dev/schemas/ucp.json#/$defs/platform_schema')!(platform.ucp)) throw new AppError('unsupported_platform');
     return { ...owner, channel: 'web_agent' as const };
   };
+  const currentCheckout = async (owner: CommerceOwner, id: string): Promise<Row> => {
+    const { checkout, order } = await syncCheckout(pool, scope, owner, id, config.retailer);
+    return { ...checkout, ...(order ? { order } : {}) };
+  };
   const render = async (kind: 'cart' | 'checkout', owner: CommerceOwner, resource: Row, messages: Row[] = []) => {
     const ajv = await validators;
     const cart = kind === 'cart' ? resource : resource.cart ?? await readCart(pool, scope, owner, resource.cartId, config.retailer);
@@ -77,14 +82,20 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
         { type: 'terms_of_service', url: `${retailerOrigin}/policies/terms` }], expires_at: new Date(resource.expiresAt).toISOString() });
       if (status === 'requires_escalation') {
         response.continue_url = resource.continueUrl;
-        response.messages.push({ type: 'error', code: 'buyer_review_required', content: 'Confirm this synthetic order on the retailer page. No payment is collected or processed.', severity: 'requires_buyer_review' });
+        response.messages.push({ type: 'error', code: 'buyer_review_required', content: resource.payOnDelivery ? codReview[0] :
+          'Confirm this synthetic order on the retailer page. No payment is collected or processed.', severity: 'requires_buyer_review' });
         if (!response.continue_url) throw new AppError('checkout_handoff_unavailable', 503);
       }
       if (status === 'incomplete') response.messages.push({ type: 'error', code: 'checkout_expired',
         content: 'This checkout has expired. Start a new cart.', severity: 'unrecoverable' });
-      if (resource.orderId) response.order = { id: resource.orderId, permalink_url: `${retailerOrigin}/orders/${resource.orderId}` };
-      if (status === 'completed') response.messages.push({ type: 'info', code: 'order_placed_unpaid',
-        content: 'Synthetic order placed. No payment was collected or processed.' });
+      if (resource.orderId) response.order = { id: resource.orderId, ...(resource.order?.code ? { label: resource.order.code } : {}), permalink_url: `${retailerOrigin}/orders/${resource.orderId}` };
+      const stage = CodStageSchema.safeParse(resource.order?.stage).data;
+      if (status === 'completed') response.messages.push(stage ? { type: 'info', code: `cod_${stage}`, content: stageInChat[stage].about[0] } :
+        { type: 'info', code: 'order_placed_unpaid', content: 'Synthetic order placed. No payment was collected or processed.' });
+      // Delivery depends on the address, and the shop may have lowered the order since the checkout: only the order knows both.
+      if (resource.order?.shippingFee !== undefined) response.totals = [...response.totals.slice(0, -1),
+        ...(resource.order.total < cart.total ? [{ type: 'items_discount', amount: resource.order.total - cart.total }] : []),
+        { type: 'fulfillment', amount: resource.order.shippingFee }, { type: 'total', amount: resource.order.total + resource.order.shippingFee }];
     }
     const validate = commerceResponseValidator(ajv, kind, discount);
     if (!validate(response)) throw new Error(`Invalid locked commerce response: ${JSON.stringify(validate.errors)}`);
@@ -129,7 +140,7 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
             [owner.subject, owner.client, owned.cart, operationId(`${owned.operation_id}:cart`)])).rowCount;
         });
         const load = async () => kind === 'cart' ? await readCart(pool, scope, owner, id!, config.retailer) :
-          (await syncCheckout(pool, scope, owner, id!, config.retailer)).checkout;
+          await currentCheckout(owner, id!);
         if (action === 'read') {
           const resource = await load(); reply.header('etag', '"' + resource.revision + '"');
           return render(kind, owner, resource);
@@ -179,6 +190,8 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
             if (line.quantity > 20 || line.parent_id || (line.item.quantity_unit &&
               (line.item.quantity_unit.unit !== 'C62' || (line.item.quantity_unit.scale ?? 0) !== 0))) throw new AppError('unsupported_quantity');
             const variant = await getCatalogItem(pool, scope, uuid.parse(line.item.id), 'web_agent');
+            if (variant.buyAtShop) throw new AppError('buy_at_shop', 409);
+            if (variant.saleBlocked) throw new AppError('shop_checkout_not_ready', 409);
             result.push({ variantId: variant.retailerVariantId, quantity: line.quantity });
           }
           return result;
@@ -224,7 +237,7 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
               { type: 'update_checkout', checkoutId: id!, expectedRevision: revision, items: await mappedLines(), codes: codes(current.cart) };
           });
           if (outcome.status === 'succeeded') {
-            resource = kind === 'cart' ? outcome.cart : (await syncCheckout(pool, scope, owner, outcome.checkout.id, config.retailer)).checkout;
+            resource = kind === 'cart' ? outcome.cart : await currentCheckout(owner, outcome.checkout.id);
             // A canceled checkout's lines went back to the shopper's open cart.
             if (kind === 'checkout' && action === 'cancel' && 'cart' in outcome && outcome.cart)
               messages = [{ type: 'info', code: 'items_returned_to_cart', content: 'Its items are back in your cart.' }];

@@ -1,10 +1,12 @@
 import {demoRating} from './demo-rating.ts';
 import type { SourceItem } from './catalog.ts';
+import { heycupieShop } from './heycupie-shop.ts';
 
 // Three demo shops that register on ShowMeOut themselves ("Become a seller") and keep their products in their own databases.
 // Each row is in the retailer feed's own format; ShowMeOut names the offers for the shop when it imports them. `photo` names a
-// photograph from assets/products: these shops have no site of their own, so a client shows it from the files it ships.
-export type DemoShop = { code: string; name: string; items: (revision: number) => SourceItem[] };
+// photograph from assets/products: these shops have no site of their own, so a client shows it from the files it ships. HeyCupie does have
+// one (apps/heycupie). formerly: the code a shop had before, whose saved database it takes over.
+export type DemoShop = { code: string; name: string; formerly?: string; items: (revision: number) => SourceItem[] };
 const offers = (shop: string, revision: number, products: { id: string; name: string; category: string; price: number; colour: string; photo: string; sizes: string[]; out?: string[] }[]) =>
   products.flatMap(product => product.sizes.map(size => ({
     ma_san_pham: product.id, ma_bien_the: `${product.id}-${size}`, ten: `${product.name} ${size}`, ten_san_pham: product.name,
@@ -22,9 +24,5 @@ export const demoShops: DemoShop[] = [
     { id: 'hd-denim-jacket', name: 'Denim jacket', category: 'tops', price: 599000, colour: 'denim blue', photo: 'jacket-02-denim-blue', sizes: ['M', 'L'] },
     { id: 'hd-denim-skirt', name: 'Denim midi skirt', category: 'bottoms', price: 389000, colour: 'navy', photo: 'skirt-04-navy', sizes: ['S', 'M'] },
   ]) },
-  { code: 'dalat-knit', name: 'Da Lat Knitwear', items: revision => offers('dalat-knit', revision, [
-    { id: 'dk-wool-cardigan', name: 'Wool cardigan', category: 'tops', price: 520000, colour: 'cream', photo: 'cardigan-01-cream', sizes: ['S', 'M', 'L'] },
-    { id: 'dk-knit-beanie', name: 'Knit beanie', category: 'accessories', price: 99000, colour: 'burgundy', photo: 'cap-04-burgundy', sizes: ['F'] },
-    { id: 'dk-scarf', name: 'Chunky scarf', category: 'accessories', price: 159000, colour: 'grey', photo: 'scarf-02-grey', sizes: ['F'] },
-  ]) },
+  heycupieShop(),
 ];

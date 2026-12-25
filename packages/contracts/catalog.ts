@@ -17,7 +17,8 @@ export const SourceItemSchema = z.object({
   ma_san_pham: z.string().trim().min(1).max(120), ma_bien_the: z.string().trim().min(1).max(120),
   ten: z.string().trim().min(1).max(200), gia_ban: z.string().max(30),
   tien_te: z.literal('VND'), ton_kho: z.enum(['con_hang', 'tam_het']),
-  url: z.url().max(2048), anh: z.url().max(2048),
+  // A shop without a website has no page for its product. One that sells on its own website needs it (ADR 0013).
+  url: z.url().max(2048).optional(), anh: z.url().max(2048),
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   // Optional offer facts (retailer-rest-v1). A product (ma_san_pham) can have several offers: one per size/colour and seller,
   // each with its own variant id, price and delivery. Options are explicit fields, never parsed from titles.
@@ -34,7 +35,8 @@ export const SourceItemSchema = z.object({
     .strict().refine(delivery => delivery.ngay_toi_thieu <= delivery.ngay_toi_da, 'Delivery range is inverted').optional(),
 }).strict();
 export type SourceItem = z.infer<typeof SourceItemSchema>;
-export const catalogTTL = { live: { commercial: 900, descriptive: 86400 }, manual: { commercial: 900, descriptive: 7*86400 } } as const;
+// A file is only as new as the shop's last export: its prices stand for a week, and the shop answers for them (ADR 0013).
+export const catalogTTL = { live: { commercial: 900, descriptive: 86400 }, manual: { commercial: 7*86400, descriptive: 7*86400 }, push: { commercial: 900, descriptive: 7*86400 } } as const;
 export const observationSchema = z.iso.datetime({offset:true});
 export function observationTime(value:string,receipt=Date.now()){
   const time=Date.parse(observationSchema.parse(value));
@@ -71,7 +73,7 @@ export const defaultMapping = V1MappingSchema.parse({ version: 1, fields: {
 export type CatalogItem = {
   rating?:z.infer<typeof ratingSchema>;
   productId: string; variantId: string; title: string; priceMinor: number; currency: 'VND';
-  availability: 'in_stock' | 'out_of_stock'; url: string; imageUrl: string; sourceRevision: number;
+  availability: 'in_stock' | 'out_of_stock'; url?: string; imageUrl: string; sourceRevision: number;
   // category is the system category (system-taxonomy.ts); sourceCategory is the retailer's word when it differs; googleCategory
   // is the Google Product Taxonomy node it is anchored to.
   productTitle?: string; category?: string; sourceCategory?: string; googleCategory?: { id: number; path: string }; attributes?: { type: string; occasions: string[]; season: string; audience: string; material: string; fit: string; description: string };
@@ -105,19 +107,20 @@ export function mapItem(input: unknown, mapping: Mapping = defaultMapping, categ
       ma_san_pham:value(fields.productId),ma_bien_the:value(fields.variantId),ten:value(fields.title),
       gia_ban:typeof price==='number' && Number.isSafeInteger(price) && price>=0 ? String(price) : price,
       tien_te:value(fields.currency),ton_kho:stock===mapping.availabilityValues.inStock?'con_hang':stock===mapping.availabilityValues.outOfStock?'tam_het':undefined,
-      url:value(fields.url),anh:value(fields.imageUrl),revision:typeof revision==='string' && /^(0|[1-9]\d*)$/.test(revision)?Number(revision):revision};
+      url:fact(fields.url),anh:value(fields.imageUrl),revision:typeof revision==='string' && /^(0|[1-9]\d*)$/.test(revision)?Number(revision):revision};
   }
   const row = SourceItemSchema.parse(normalized);
   const rating=ratingSchema.safeParse({score:row.rating,count:row.review_count,updatedAt:row.rating_updated_at});
   const price = vnd(row.gia_ban);
   for (const address of [row.url, row.anh]) {
+    if (address === undefined) continue;
     const url = new URL(address);
     if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Unsafe product URL');
   }
   return {
     productId: row.ma_san_pham, variantId: row.ma_bien_the, title: row.ten,
     priceMinor: price, currency: row.tien_te, availability: row.ton_kho === 'con_hang' ? 'in_stock' : 'out_of_stock',
-    url: row.url, imageUrl: row.anh, sourceRevision: row.revision,
+    ...(row.url ? { url: row.url } : {}), imageUrl: row.anh, sourceRevision: row.revision,
     ...(rating.success?{rating:rating.data}:{}),
     ...(row.ten_san_pham ? { productTitle: row.ten_san_pham } : {}),
     ...(() => {

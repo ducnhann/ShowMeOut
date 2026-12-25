@@ -2,26 +2,25 @@
 
 ShowMeOut connects one independent retailer HTTP API to MCP and UCP using an approved catalog mapping, PostgreSQL import and shared commerce core.
 
-**Current:** operator portal for scoped channel controls, catalog onboarding, retailer checkout requirements and synthetic order metrics; public catalog when its channel is enabled; opt-in privately owned guest cart/vouchers; retailer-hosted guest/account checkout, explicit confirmation and status polling; an MCP Apps view (product cards, cart, retailer checkout handoff) for hosts that render `ui://` resources. Checkout completion means synthetic order placement with no payment collected. Auth0 protects operators, not shoppers.
+**Current:** operator portal for scoped channel controls, catalog onboarding, retailer checkout requirements and synthetic order metrics; public catalog when its channel is enabled; opt-in privately owned guest cart/vouchers; retailer-hosted guest/account checkout, explicit confirmation and status polling; an MCP Apps view (product cards, cart, retailer checkout handoff) for hosts that render `ui://` resources. A shop without a website takes orders paid on delivery: request, delivery fee, buyer's agreement, shipping and receipt, all through an emailed order link ([ADR 0014](docs/adr/0014-pay-on-delivery-through-an-order-link.md)). Nothing is paid online. Auth0 protects operators, not shoppers.
 
 **Delivered UI:** integrated UCP chat, validated catalog cards, direct cart/voucher/hosted-checkout/recovery and upright cards in horizontal rows. **Planned separately:** stable hosting for the Claude connector. Native payment is not implemented. Google-reference basket transfer is outside scope.
 
 ## Start here
 
-Read [HANDOFF.md](HANDOFF.md) for current status/next work. Load other documents only for the task:
+Open work is listed in [the backlog](docs/BACKLOG.md). Load other documents only for the task:
 
 | Task | Read |
 |---|---|
 | Install/run/services/environment | [CONTRIBUTING](CONTRIBUTING.md) |
-| Delivery and acceptance | [phased plan](SHOWMEOUT_PHASED_IMPLEMENTATION_PLAN.md) |
-| Architecture/product boundaries | [production plan](RETAIL_COMMERCE_MIDDLEWARE_PRODUCTION_PLAN.md) |
-| Parallel contribution | [ownership](docs/DEVELOPER_OWNERSHIP.md), [UI contracts](docs/UI_CONTRACTS.md) |
+| Architecture/product boundaries | [ADRs](docs/adr/), starting from [standing constraints](docs/adr/0015-standing-architecture-constraints.md) |
+| Presentation seam | [UI contracts](docs/UI_CONTRACTS.md) |
 | Live guest browser/Claude setup | [guest acceptance](docs/GUEST_SHOPPING_TEST.md) |
 | MCP Apps view in real Claude (`pnpm dev:claude`) | [Claude acceptance](docs/CLAUDE_APPS_ACCEPTANCE.md) |
 | Commerce adapter | [retailer contract](docs/RETAILER_CONTRACT.md) |
 | Release/restore/shutdown | [runbook](docs/RELEASE_RUNBOOK.md) |
 
-R1–R4, corrected whole-MVP review, Gemini continuation/privacy and UI3 are accepted locally; [delivery](docs/jarvis/DELIVERY.md) preserves exact product/QC provenance. [M2 integration](docs/jarvis/reports/M2-coder.md) combines accepted product and planning docs; independent integration QC precedes Jarvis's primary-master update. Older audit snapshots are historical. Real Auth0/Claude-host, remote Ubuntu CI and production deployment remain separate external checks; no remote publication is claimed.
+Real Auth0/Claude-host, remote Ubuntu CI and production deployment remain separate external checks.
 
 New tenant/environment scopes start with MCP and UCP disabled. An authorized operator explicitly enables them at `/channels`; migration007 preserves existing scopes enabled. Channel disable blocks discovery and new dispatch while retaining owned reads, cancellation and lookup recovery. The overview shows only ShowMeOut-confirmed synthetic orders, with no payment collected, UTC 7/30/90-day windows and uncertain checkout requests separate. Missing provenance is explicit Unknown.
 
@@ -36,7 +35,7 @@ With Node 22.14–24, pnpm 11, installed dependencies and the [configured HTTPS 
 | `pnpm dev:tenant` | [Separate demo tenant](docs/DEMO_TENANT.md) using existing tunnels |
 | `pnpm dev:tenant --tunnels` | Separate demo tenant with four public ngrok tunnels |
 
-The agent listens on 3200 before the API validates the public UCP profile. The live stack starts PostgreSQL, the retailer (3101 with commerce), API (3100), worker and configured Portal (3201). Press Ctrl+C once and wait for shutdown before switching modes. Saved data survives restarts. The individual `dev:live` and `dev:ucp-client` commands remain available.
+The agent listens on 3200 before the API validates the public UCP profile. The live stack starts PostgreSQL, the retailer (3101 with commerce), API (3100), worker and configured Portal (3201). Press Ctrl+C once and wait for shutdown before switching modes. Saved data survives restarts. It also starts the [HeyCupie shop website](docs/HEYCUPIE.md) on 3103. The individual `dev:live` and `dev:ucp-client` commands remain available.
 
 For the built-in feed with `APP_ENVIRONMENT=demo`, `pnpm dev:full` and `pnpm dev` import the sample catalog at startup. They enable Web Agent with `UCP_COMMERCE_DEMO=enabled` and Claude with `MCP_COMMERCE_DEMO=enabled`. The standalone `pnpm dev:live` also enables Claude with that flag. Each restart reopens the requested channels for all visible offers in the demo tenant. Other channel settings, dedicated feeds and empty onboarding tenants retain their policy.
 

@@ -150,6 +150,8 @@ test('a first baseline waits for approval, then partial work changes only what i
   assert.deepEqual((await prices()).map(row=>row.removed),changed.map(row=>row.id===b));
   // An old observation is refused at activation, so a replay cannot extend price freshness.
   const [{commercial_expires_at:expiry}]=await sql("SELECT commercial_expires_at FROM variants WHERE source_id LIKE '%:'||$1",[a]);
+  const [{observed_at:sent}]=await sql("SELECT observed_at FROM variants WHERE source_id LIKE '%:'||$1",[a]);
+  assert.equal(expiry.getTime()-sent.getTime(),900000,'a system that pushes confirms its prices every 15 minutes');
   const old=await push({revision:106,mode:'partial',observed_at:new Date(Date.now()-600000).toISOString()},rows(106).slice(0,1));
   await assert.rejects(worker(),/older_observation/);
   assert.deepEqual([(await status(old)).state,(await status(old)).outcome_code],['rejected','older_observation']);

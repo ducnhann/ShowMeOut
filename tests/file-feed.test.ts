@@ -92,7 +92,7 @@ test('a shop connects a dated CSV feed, and an unchanged file never renews its p
   assert.equal(f.feed.requests[0]!.authorization,'Bearer feed-token-1');assert.equal(f.feed.requests[0]!.timeout,6000);
   const before=await f.variants();
   assert.deepEqual(before.map(v=>[v.id,v.price,v.observed_at.toISOString()]),[['V1',100001,at]]);
-  assert.equal(before[0]!.commercial_expires_at.getTime(),Date.parse(at)+15*60000);
+  assert.equal(before[0]!.commercial_expires_at.getTime(),Date.parse(at)+7*86400000);
 
   // The server's own word that nothing changed, the same file under a new ETag, and the same rows in another order.
   f.feed.answer=async()=>({modified:false});
@@ -201,7 +201,7 @@ test('the Portal connects a feed, explains each refusal and keeps the credential
   page=await portal.page('/catalog');
   assert.match(page,/Nguồn đang dùng[\s\S]*href="\/catalog\?method=feed"/);
   page=await portal.page('/catalog?method=feed');
-  assert.match(page,/ShowMeOut đang tự đọc file này/);assert.match(page,/ít nhất 45 phút/);
+  assert.match(page,/ShowMeOut đang tự đọc file này/);assert.match(page,/Giá và tồn kho hiện trong 7 ngày kể từ thời điểm xuất file/);
   // The running feed takes another schedule, not another way of reading or another address.
   assert.equal(await to('feed-connect',{...fields,authorization:'',refreshSeconds:'900'}),'/catalog?method=feed');
   assert.equal((await f.call(f.owner,'catalog-feed')).source.refreshSeconds,900);

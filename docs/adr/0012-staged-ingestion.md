@@ -1,6 +1,6 @@
 # Staged shop ingestion
 
-[PLAN P1-01–05](../../PLAN.md) extends [ADR 0011](0011-catalog-source-registry.md) and [ADR 0006](0006-catalog-authority.md). See the [wire contract](../INGESTION_API.md).
+This decision extends [ADR 0011](0011-catalog-source-registry.md) and [ADR 0006](0006-catalog-authority.md). See the [wire contract](../INGESTION_API.md).
 
 Staging and approval are separate. Store ordered, immutable v1 parts per source and config version. An open upload is disposable after 24 hours. A committed push baseline waits for the shop to review a sample and approve defaultMapping. Approval writes the source-bound mapping and queues the first full push in one transaction. CSV always needs a separate preview and confirmation. A different incumbent requires super-admin review and explicit full replacement with exact removals. A push key grants neither mapping nor switching rights.
 

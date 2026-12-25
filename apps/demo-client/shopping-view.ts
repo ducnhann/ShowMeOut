@@ -10,7 +10,8 @@ import type { ChatMessage } from './journal.ts';
 import { randomUUID } from 'node:crypto';
 import { responseRevision } from './commerce.ts';
 import { guestIdleMinutes } from '../../packages/contracts/guest-session.ts';
-import { checkoutsOf, type ShoppingState } from './shopping-controller.ts';
+import { checkoutsOf, liveStatus, orderStage, type ShoppingState } from './shopping-controller.ts';
+import { codReview, codStages, endedStages, lostStages, stageInChat } from '../../packages/contracts/cod-orders.ts';
 import { photoKeyPattern, productPhotos, studioPhotos } from '../../packages/contracts/product-photos.ts';
 import { categoryVi, shopCategoryLabels, shopCategoryNames } from '../../packages/contracts/product-art.ts';
 import { platformPolicyVi, platformPolicy, platformPolicyLead, platformPolicyTitle, platformPolicyVersion } from '../../packages/contracts/platform-policy.ts';
@@ -28,6 +29,10 @@ const extensionSchema = z.object({ sellerId:z.string().optional().catch(undefine
   // A name this client does not ship is dropped (not a parse failure), so the offer keeps its other facts and its illustration.
   photo: z.string().max(80).regex(photoKeyPattern).refine(value => productPhotos.has(value)).optional().catch(undefined),
   observedAt: z.string().optional(), commercialExpiresAt: z.string().optional(),
+  // This shop sells on its own website: its offers never go in the cart, and shopPage is the exact product page there.
+  buyAtShop: z.boolean().optional(), shopPage: z.string().max(2048).regex(/^https:\/\//).optional().catch(undefined),
+  // Shown, but not for sale at the moment, and why.
+  saleBlocked: z.string().max(40).optional().catch(undefined),
   delivery: z.object({ feeMinor: z.number().int().nonnegative().nullable(), minDays: z.number().int().nonnegative(), maxDays: z.number().int().nonnegative() })
     .refine(value => value.maxDays >= value.minDays).optional() });
 
@@ -45,8 +50,8 @@ export function catalogGroups(results: AgentTurnResult['results']) {
         const options = variant.options ?? [];
         const color = options.find(option => /^(color|colour|mau|m\u00e0u)$/i.test(option.name))?.label;
         return { id: variant.id, title: variant.title, price: variant.price, options, seller: variant.seller?.name, sellerId:facts.sellerId,
-          availability: variant.availability?.status, snapshotFresh: facts.snapshotFresh, delivery: facts.delivery,
-          selectable: variant.availability?.available === true && Boolean(variant.price) && facts.snapshotFresh !== false,
+          availability: variant.availability?.status, snapshotFresh: facts.snapshotFresh, delivery: facts.delivery, buyAtShop: facts.buyAtShop === true, shopPage: facts.buyAtShop ? facts.shopPage : undefined, saleBlocked: facts.saleBlocked,
+          selectable: !facts.saleBlocked && variant.availability?.available === true && Boolean(variant.price) && facts.snapshotFresh !== false,
           rating:freshRating(facts.rating),photo: Boolean(facts.photo),
           studio: Boolean(facts.photo && studioPhotos.has(facts.photo)),
           image: facts.photo ? '/assets/photos/' + facts.photo + '.jpg' :
@@ -137,7 +142,7 @@ export function renderShoppingPage(messages: ChatMessage[], csrf: string | undef
     '<div class="composer-box"><textarea id="prompt" name="prompt" maxlength="1000" rows="1" placeholder="' + tr('A blue shirt and a pair of jeans…','Áo sơ mi xanh và quần jeans…') + '" required' + off +
     '></textarea><div class="composer-tools">' + categoryPicker(Boolean(csrf)) + '<button type="submit" class="send-button" aria-label="' + tr('Send message','Gửi tin nhắn') + '"' + off + '>' + sendIcon + '</button></div></div><p id="chat-status" role="status" aria-live="polite"></p>' +
     examples +
-    '<p class="fine-print">' + tr('Demo shop: ratings are simulated. No payment is taken. ','Đánh giá và đơn hàng mô phỏng, không thu tiền. ') + policyButton() + '</p></form><div id="toast" class="toast" role="status" hidden><span></span><button type="button" class="link" data-cart-open>' + tr('View cart','Xem giỏ') + '</button></div></main>' + commerce + '<div id="cart-scrim" class="cart-scrim" data-cart-close></div>' + policyDialog() + '</div></body></html>';
+    '<p class="fine-print">' + tr('Demo shop: ratings are simulated. Nothing is paid online. ','Bản demo: đánh giá là mô phỏng, không thu tiền online. ') + policyButton() + '</p></form><div id="toast" class="toast" role="status" hidden><span></span><button type="button" class="link" data-cart-open>' + tr('View cart','Xem giỏ') + '</button></div></main>' + commerce + '<div id="cart-scrim" class="cart-scrim" data-cart-close></div>' + policyDialog() + '</div></body></html>';
 }
 export function renderCartPanel(csrf: string | undefined, pending: boolean, state?: ShoppingState, images = new Map<string, string>()) {
   const disabled = pending || state?.unavailable || !csrf;
@@ -163,6 +168,7 @@ export function renderCartPanel(csrf: string | undefined, pending: boolean, stat
     '<span class="cart-word">' + tr('Cart','Giỏ hàng') + '</span>' + (count ? '<span class="cart-badge">' + count + '</span>' : '') + (attention ? '<span class="cart-dot"></span>' : '') + '</button>';
   // The drawer: a header with the item count, the checkouts waiting for confirmation (one per shop, each with its own retailer page),
   // then one block per shop with its items, the total and the checkout button.
+  const open = checkouts.filter(checkout => checkout.body.status === 'requires_escalation'), together = open.length > 1 && open.every(checkout => waitsForOrderPage(checkout.body));
   const commerce = '<aside id="cart-drawer" class="cart-drawer" aria-label="' + tr('Cart','Giỏ hàng') + '"><section id="shopping-state" class="cart-card" aria-labelledby="cart-title" data-csrf="' + escape(csrf) + '" data-revision="' + escape(revision) + '"' + (disabled ? ' data-blocked' : '') + '>' +
     '<div class="cart-head"><div class="cart-heading"><h2 id="cart-title" tabindex="-1">' + tr('Your cart','Giỏ hàng của bạn') + '</h2>' +
     (count ? '<p>' + count + (count === 1 ? tr(' item',' sản phẩm') : tr(' items',' sản phẩm')) + (shopCount > 1 ? tr(' from ',' từ ') + shopCount + tr(' shops',' shop') : '') + '</p>' : '') +
@@ -178,8 +184,10 @@ export function renderCartPanel(csrf: string | undefined, pending: boolean, stat
     '<p id="commerce-status" role="status" aria-live="polite">' + (pending ? tr('Outcome pending. Recover the original request before another change.','Chưa rõ kết quả. Kiểm tra thao tác trước khi thay đổi giỏ.') : '') + '</p>' +
     '<button id="recover-shopping" class="primary" data-key="' + escape(state?.pending?.key) + '"' + (pending ? '' : ' hidden') + '>' + tr('Recover original request','Kiểm tra thao tác trước') + '</button>' +
     (checkouts.length ? '<div class="checkouts">' + (checkouts.length > 1 ? '<h3 class="split-note">' + tr('Your order is split into ','Đơn được chia thành ') + checkouts.length +
-      tr(' parts, one confirmation page per shop. Confirm each page in turn.',' phần. Hãy xác nhận lần lượt trên trang của từng shop.') + '</h3>' : '') +
-      checkouts.map(checkout => shoppingResource(checkout, 'checkout', disabled, images)).join('') + grandTotal(checkouts) +
+      (together ? tr(' parts, one per shop. You fill in your address once, on one page.',' phần, mỗi shop một đơn. Bạn chỉ điền địa chỉ một lần, trên một trang.') :
+      tr(' parts, one confirmation page per shop. Confirm each page in turn.',' phần. Hãy xác nhận lần lượt trên trang của từng shop.')) + '</h3>' : '') +
+      checkouts.map(checkout => shoppingResource(checkout, 'checkout', disabled, images, together)).join('') + grandTotal(checkouts) +
+      (together ? handoff(open[0]!.body.id, tr('Open the order page','Mở trang đặt hàng')) : '') +
       (items.length ? '<p class="remaining-note">' + tr('The rest is still in your cart. ','Các sản phẩm còn lại vẫn ở trong giỏ. ') + '<a class="remaining-cart" href="#cart-remaining">' + tr('View remaining cart','Xem phần còn lại') + '</a></p>' : '') + '</div>' : '') +
     (shopCount > 1 ? '<p class="cart-note cart-split">' + tr('Each shop confirms its own order. Check out one shop, or all of them at once.','Mỗi shop có một đơn riêng. Bạn có thể đặt từng shop hoặc tất cả cùng lúc.') + '</p>' : '') +
     (state?.cart && items.length ? shoppingResource(state.cart, 'cart', disabled, images) : checkouts.length || state?.unavailable ? '' :
@@ -198,11 +206,15 @@ function previousResults(results:NonNullable<ChatMessage['results']>){
   return rows.length?'<details><summary>'+tr('Review earlier results','Xem lại kết quả')+'</summary><p>'+
     tr('Earlier prices. Search again to check stock and price before buying.','Giá ở lượt tìm cũ. Tìm lại để kiểm tra giá và tồn kho trước khi mua.')+'</p><ul>'+rows.join('')+'</ul></details>':'';
 }
+// Why a shop takes no order, in words. The API only gives the code.
+const refusals:Record<string,[en:string,vi:string]>={shop_checkout_not_ready:['This shop takes no orders at the moment.','Shop hiện chưa nhận đơn.'],shop_suspended:['This shop is suspended and takes no new orders.','Shop đang bị tạm ngưng nên không nhận đơn mới.'],
+  new_orders_closed:['ShowMeOut takes no new orders at the moment.','ShowMeOut đang tạm ngưng nhận đơn mới.'],buy_at_shop:['Buy this item on the shop’s own website.','Sản phẩm này mua trên web của shop.']};
 function summaryText(text:string){
-  if(buyerLanguage()==='en')return text;
+  if(buyerLanguage()==='en')return Object.entries(refusals).find(([code])=>text.startsWith('Request rejected')&&text.includes(code))?.[1][0]??text;
   if(text.startsWith('Outcome pending'))return 'Chưa rõ kết quả. Kiểm tra thao tác trước khi tiếp tục.';
   if(text.startsWith('Checkout canceled'))return 'Đã hủy đặt hàng. Chưa thu tiền.'+(text.includes('back in your cart')?' Sản phẩm đã trở lại giỏ.':'');
   if(text.startsWith('Checkout expired'))return 'Phiên đặt hàng đã hết hạn hoặc chưa hoàn tất. Chưa thu tiền.';
+  for(const [code,said] of Object.entries(refusals))if(text.startsWith('Request rejected')&&text.includes(code))return said[1];
   if(text.startsWith('Request rejected'))return 'Yêu cầu bị từ chối. Kiểm tra lại giỏ và các đơn đã tạo trước khi thử lại.';
   if(text.startsWith('Request key conflicts'))return 'Kiểm tra thao tác trước khi gửi yêu cầu khác.';
   return text;
@@ -210,7 +222,7 @@ function summaryText(text:string){
 function routineSummary(summary: string, checkouts: NonNullable<ShoppingState['cart']>[]) {
   return ['Added to the retailer cart.', 'Cart updated.', 'Cart canceled.'].includes(summary) ||
     checkouts.length > 0 && /^(Checkout created;|Created a checkout for each)/.test(summary) ||
-    checkouts.some(checkout => checkout.body.status === 'completed') && summary === 'Order placed. No payment was collected.';
+    checkouts.some(checkout => checkout.body.status === 'completed') && ['Order placed. No payment was collected.', 'Request sent to the shop. You pay on delivery.'].includes(summary);
 }
 
 type Product = ReturnType<typeof catalogGroups>[number]['products'][number];
@@ -259,8 +271,8 @@ function productDetail(product:Product,id:string,disabled:boolean){
     const description=[ratingText(v),!v.selectable?stockLabel(v):'',days(v),!sizeOf(v)&&!colorOf(v)?v.title:''].filter(Boolean).join(' · ');
     return `<button type="button" class="shop-row" data-size="${escape(sizeOf(v))}" data-color="${escape(colorOf(v))}"
       data-seller="${escape(v.sellerId||seller)}" data-variant="${escape(v.id)}" data-title="${escape(v.title)}"
-      data-image="${escape(v.image)}" data-alt="${escape(photoAlt(product,v))}" data-stock="${escape(stockLabel(v))}"
-      aria-pressed="${v===first}"${v.selectable?'':' disabled'}${first&&sizeOf(v)===sizeOf(first)&&colorOf(v)===colorOf(first)?'':' hidden'}>
+      data-image="${escape(v.image)}" data-note="${escape(atShopText(v))}" data-alt="${escape(photoAlt(product,v))}" data-stock="${escape(stockLabel(v))}"${v.buyAtShop?` data-shop-page="${escape(v.shopPage)}"`:''}
+      aria-pressed="${v===first}"${v.selectable||v.shopPage?'':' disabled'}${first&&sizeOf(v)===sizeOf(first)&&colorOf(v)===colorOf(first)?'':' hidden'}>
       <span class="shop-avatar" aria-hidden="true">${escape([...seller][0]?.toUpperCase())}</span>
       <span class="shop-info"><strong>${escape(seller)}</strong>${description?`<small>${escape(description)}</small>`:''}</span>
       <span class="shop-price">${escape(offerPrice(v))}</span></button>`;
@@ -275,26 +287,40 @@ function productDetail(product:Product,id:string,disabled:boolean){
     ${rows?`<fieldset class="seller-options"><legend>${tr('Seller','Shop bán')}</legend>${rows}</fieldset>`:''}
     ${product.description&&product.description!==product.title?`<p>${escape(product.description)}</p>`:''}
     <small>${tr('Delivery fees are separate. Stock is not reserved.','Phí giao hàng tính riêng. Sản phẩm chưa được giữ chỗ.')}</small></div></div>
-    <div class="detail-actions"><div class="quantity"><button type="button" data-adjust="-1" aria-label="${tr('Decrease quantity','Giảm số lượng')}">−</button>
+    <div class="detail-actions"><div class="quantity"${first?.buyAtShop?' hidden':''}><button type="button" data-adjust="-1" aria-label="${tr('Decrease quantity','Giảm số lượng')}">−</button>
     <input name="quantity" aria-label="${tr('Quantity','Số lượng')}" type="number" min="1" max="20" required value="1">
     <button type="button" data-adjust="1" aria-label="${tr('Increase quantity','Tăng số lượng')}">+</button></div>
-    <button class="add-button" data-variant="${escape(first?.id)}" data-title="${escape(first?.title)}" data-key="${randomUUID()}"${disabled?' data-blocked':''}${disabled||!first?.selectable?' disabled':''}>${tr('Add to cart','Thêm vào giỏ')}</button>
-    <span class="selection-status" role="status"></span></div></dialog>`;
+    <a class="shop-link" target="_blank" rel="noopener"${first?.shopPage?` href="${escape(first.shopPage)}"`:' hidden'}>${tr('Go to the shop’s page','Mua tại cửa hàng')}</a>
+    <button class="add-button"${first?.buyAtShop?' hidden':''} data-variant="${escape(first?.id)}" data-title="${escape(first?.title)}" data-key="${randomUUID()}"${disabled?' data-blocked':''}${disabled||!first?.selectable||first.buyAtShop?' disabled':''}>${tr('Add to cart','Thêm vào giỏ')}</button>
+    <span class="selection-status" role="status">${escape(atShopText(first))}</span></div></dialog>`;
+}
+// Said beside the link: the order is made on the shop's page, where the shopper checks what they picked here.
+function atShopText(v?:Variant){
+  if(v?.saleBlocked==='checkout_not_ready')return tr('This shop takes no orders at the moment.','Shop hiện chưa nhận đơn.');
+  if(!v?.buyAtShop)return '';
+  const shop=v.seller??tr('the shop','cửa hàng');
+  if(v.saleBlocked==='website_unverified')return tr('This item is sold on the website of '+shop+', which ShowMeOut has not verified yet.','Sản phẩm này bán trên web của '+shop+', ShowMeOut chưa xác minh web này.');
+  if(!v.shopPage)return tr('This item is sold on the website of '+shop+', but the shop gave no valid link to it.','Sản phẩm này bán trên web của '+shop+', nhưng shop chưa có đường dẫn hợp lệ.');
+  const picked=[colorOf(v)&&tr('colour ','màu ')+colorOf(v),sizeOf(v)&&tr('size ','cỡ ')+sizeOf(v)].filter(Boolean).join(', ');
+  return tr('You order on the page of '+shop+'.','Bạn đặt hàng trên trang của '+shop+'.')+(picked?tr(' Check '+picked+' there before you order.',' Kiểm tra lại '+picked+' trước khi đặt.'):'');
 }
 function stockLabel(variant:Variant){
   if(variant.snapshotFresh===false||!variant.price)return tr('Check price again','Cần kiểm tra lại giá');
-  if(variant.selectable)return tr('In stock','Còn hàng');
+  if(variant.selectable||variant.saleBlocked&&variant.availability==='in_stock')return tr('In stock','Còn hàng');
   return variant.availability==='out_of_stock'?tr('Out of stock','Hết hàng'):tr('Availability unknown','Chưa rõ tồn kho');
 }
 const statusLabels = ():Record<string,string> => ({ requires_escalation: tr('Waiting for your confirmation','Chờ bạn xác nhận'), completed: tr('Order placed','Đã đặt đơn mô phỏng'), incomplete: tr('Expired','Hết hạn'), canceled: tr('Canceled','Đã hủy') });
-const totalLabels = ():Record<string,string> => ({ subtotal: tr('Subtotal','Tạm tính'), discount: tr('Discount','Giảm giá'), total: tr('Total','Tổng cộng') });
+const totalLabels = ():Record<string,string> => ({ subtotal: tr('Subtotal','Tạm tính'), discount: tr('Discount','Giảm giá'), items_discount: tr('Lowered by the shop','Shop đã giảm'), fulfillment: tr('Delivery fee','Phí giao'), total: tr('Total','Tổng cộng') });
 // A drawn arrow, not the "↑" character: a glyph sits wherever its font puts it inside the line, so it never looks centred in a circle.
 const sendIcon = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>';
 const bagIcon ='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/></svg>';
 const closeIcon = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 const trashIcon = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>';
+const openStages = codStages.filter(stage => !endedStages.includes(stage));
 function commerceMessage(message:{code?:string;content:string}){
   if(buyerLanguage()==='en')return message.content;
+  const said=[codReview,...Object.values(stageInChat).map(stage=>stage.about)].find(([en])=>en===message.content);
+  if(said)return said[1];
   switch(message.code){
     case 'buyer_review_required':return 'Xác nhận đơn mô phỏng trên trang của shop. Không thu tiền.';
     case 'checkout_expired':return 'Phiên đặt hàng đã hết hạn. Hãy tạo giỏ mới.';
@@ -308,10 +334,17 @@ function commerceMessage(message:{code?:string;content:string}){
     default:return message.content;
   }
 }
-function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'cart'|'checkout', disabled: boolean, images: Map<string, string>) {
+// A checkout that ends in an order paid on delivery. All of them share ShowMeOut's own order page.
+const waitsForOrderPage = (body: any) => body.status === 'requires_escalation' && !!body.continue_url && (body.messages ?? []).some((message: any) => message.content === codReview[0]);
+const handoff = (id: string, label: string) => '<p class="handoff"><a href="/shopping/handoff/' + escape(id) + '" class="cta-link" target="_blank" rel="noopener noreferrer">' + label + '<span class="sr">' + tr(' (new tab)',' (tab mới)') + '</span> <span aria-hidden="true">↗</span></a><small>' +
+  tr('Opens in a new tab. Come back here after you confirm: the status updates by itself. ','Mở trong tab mới. Quay lại đây sau khi xác nhận để xem trạng thái tự cập nhật. ') + '<a href="/" data-check-status>' + tr('Check now','Kiểm tra ngay') + '</a></small></p>';
+// together: the cards share one link, which stands below them.
+function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'cart'|'checkout', disabled: boolean, images: Map<string, string>, together = false) {
   const body = resource.body;
   const cart = kind === 'cart';
   const editable = cart || body.status === 'requires_escalation';
+  const stage = cart ? undefined : orderStage(body);
+  const pill = !stage ? body.status : lostStages.includes(stage) ? 'canceled' : endedStages.includes(stage) ? 'completed' : 'open';
   const amount = (value: number) => escape(money({amount:value,currency:body.currency}));
   const messages = (body.messages ?? []).map((message: any) => '<p class="cart-msg">' + escape(commerceMessage(message)) + '</p>').join('');
   // One product card per line: picture, name, unit price, a quantity stepper and Remove. A quantity change saves itself (see the script).
@@ -345,11 +378,11 @@ function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'c
   const totals = '<dl class="cart-totals">' + (body.totals ?? []).map((entry: any) => '<div class="total-' + escape(entry.type) + '"><dt>' + escape(totalLabels()[entry.type] ?? entry.type) +
     '</dt><dd>' + amount(entry.amount) + '</dd></div>').join('') + '</dl>';
   const codes = escape((body.discounts?.codes ?? []).join(','));
-  const head = cart ? '' : '<div class="checkout-head"><h4>' + tr('Checkout','Đặt hàng') + (shop ? ' · ' + escape(shop) : '') + '</h4><span class="pill pill-' + escape(body.status) + '">' +
-    escape(statusLabels()[body.status] ?? body.status) + '</span></div>';
+  const head = cart ? '' : '<div class="checkout-head"><h4>' + tr('Checkout','Đặt hàng') + (shop ? ' · ' + escape(shop) : '') + '</h4><span class="pill pill-' + escape(pill) + '">' +
+    escape(stage ? tr(...stageInChat[stage].label) : statusLabels()[body.status] ?? body.status) + '</span></div>';
   const sellerId = !cart && shops.length === 1 ? shops[0]!.id : undefined;
   return '<article class="owned-resource ' + (cart ? 'cart-body" id="cart-remaining' : 'checkout-card"' + (sellerId ? ' data-seller="' + escape(sellerId) + '" data-shop="' + escape(shop ?? tr('this shop','shop này')) + '"' : '') +
-    ' data-status="' + escape(body.status) + '" data-id="' + escape(body.id)) + '">' + head + messages +
+    ' data-status="' + escape(liveStatus(body)) + '" data-id="' + escape(body.id)) + '">' + head + messages +
     '<form class="commerce-form" id="form-' + escape(body.id) + '" data-kind="' + kind + '" data-id="' + escape(body.id) + '" data-revision="' + escape(responseRevision(resource)) + '" data-key="' + randomUUID() + '"><fieldset' + (disabled || !editable ? ' disabled' : '') + '><legend class="sr">' + tr('Retailer-confirmed items','Sản phẩm shop đã xác nhận') + (cart && shop ? tr(' from ',' từ ') + escape(shop) : '') + '</legend>' +
     groups +
     (cart ? '<details class="voucher"' + (codes ? ' open' : '') + '><summary>' + tr('Discount code','Mã giảm giá') + '</summary><div class="voucher-row"><input id="codes-' + escape(body.id) + '" name="codes" aria-label="' + tr('Discount codes, separated by commas','Mã giảm giá, cách nhau bằng dấu phẩy') + '" maxlength="400" value="' + codes + '" placeholder="SAVE10"><button class="secondary" name="action" value="update">' + tr('Apply','Áp dụng') + '</button>' +
@@ -357,13 +390,14 @@ function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'c
       '<button class="link danger empty-cart" name="action" value="cancel">' + tr('Empty cart','Xóa hết giỏ') + '</button><div class="cart-pay">' + totals +
       (shops.length <= 1 ? '<button class="primary" name="action" value="checkout">' + tr('Check out','Đặt hàng') + (total !== undefined ? ' · ' + amount(total) : '') + '</button>' :
         shops.every(group => group.id) ? '<button class="primary" name="action" value="checkout_all">' + tr('Check out all ','Đặt tại cả ') + shops.length + tr(' shops',' shop') + (total !== undefined ? ' · ' + amount(total) : '') + '</button>' : '') +
-      '<p class="pay-note">' + tr('Next: you confirm the order on the shop’s own page.','Bước tiếp theo, xác nhận đơn mô phỏng tại trang của shop.') + '</p></div>' :
+      '<p class="pay-note">' + tr('Next: enter your details and see the delivery fee on the order page.','Bước tiếp theo, điền thông tin và xem phí giao ở trang đặt hàng.') + '</p></div>' :
       totals + '<input type="hidden" name="codes" value="' + codes + '">') +
     '</fieldset></form>' +
-    (kind === 'checkout' && body.status === 'requires_escalation' && body.continue_url ? '<p class="handoff"><a href="/shopping/handoff/' + escape(body.id) + '" class="cta-link" target="_blank" rel="noopener noreferrer">' + tr('Confirm on ','Xác nhận tại ') + (shop ? escape(shop) + tr('’s','') : tr('the shop’s','shop')) + tr(' page','') + '<span class="sr">' + tr(' (new tab)',' (tab mới)') + '</span> <span aria-hidden="true">↗</span></a><small>' + tr('Opens in a new tab. Come back here after you confirm: the status updates by itself. ','Mở trong tab mới. Quay lại đây sau khi xác nhận để xem trạng thái tự cập nhật. ') + '<a href="/" data-check-status>' + tr('Check now','Kiểm tra ngay') + '</a></small></p>' : '') +
+    (!together && kind === 'checkout' && body.status === 'requires_escalation' && body.continue_url ? handoff(body.id, waitsForOrderPage(body) ? tr('Open the order page','Mở trang đặt hàng') : tr('Confirm on ','Xác nhận tại ') + (shop ? escape(shop) + tr('’s','') : tr('the shop’s','shop')) + tr(' page','')) : '') +
     // Cancelling belongs to the same form as its items, and sits after the page link because it is the rarer choice.
     (!cart && editable ? '<button class="link danger" form="form-' + escape(body.id) + '" name="action" value="cancel"' + (disabled ? ' disabled' : '') + '>' + tr('Cancel checkout','Hủy đặt hàng') + '</button>' : '') +
-    (body.status === 'completed' && body.order ? '<p class="order-done" role="status">' + tr('Order placed: ','Đã đặt đơn mô phỏng · ') + escape(body.order.id) + tr('. No payment was collected.','. Chưa thu tiền.') + '</p>' : '') +
+    (body.status === 'completed' && body.order && !stage ? '<p class="order-done" role="status">' + tr('Order placed: ','Đã đặt đơn mô phỏng · ') + escape(body.order.id) + tr('. No payment was collected.','. Chưa thu tiền.') + '</p>' : '') +
+    (stage && body.order?.label ? '<p class="order-done" role="status">' + tr('Order ','Mã đơn ') + '<strong>' + escape(body.order.label) + '</strong>' + tr('. Its link is in your email.','. Link theo dõi nằm trong email của bạn.') + '</p>' : '') +
     '</article>';
 }
 
@@ -460,6 +494,7 @@ ${shoppingProductStyles}
 .detail-options p{margin:16px 0 8px;color:var(--body-text)}
 .detail-options>small{margin-top:14px}
 .detail-actions{border-top:1px solid var(--line);flex-wrap:wrap;padding-bottom:max(16px,env(safe-area-inset-bottom))}
+.detail-actions [hidden]{display:none!important}
 .detail-actions .quantity{display:flex;border:1px solid var(--line);border-radius:12px;align-items:center;height:48px}
 .quantity input,.quantity button{width:40px;text-align:center;padding:0;background:transparent;border:none;color:inherit;height:42px}
 .quantity input{appearance:textfield;font-weight:600}.quantity button{font-size:21px}
@@ -618,9 +653,9 @@ async function refreshPanel(checkout=false,canApply=()=>true){
  document.querySelectorAll('.add-button').forEach(add=>{
   const detail=add.closest('.product-detail');
   add.toggleAttribute('data-blocked',panel.disabled);
-  add.disabled=panel.disabled||!detail.querySelector('.shop-row[aria-pressed=true]:enabled');
+  add.disabled=panel.disabled||!detail.querySelector('.shop-row[aria-pressed=true]:enabled:not([data-shop-page])');
   add.textContent=tr('Add to cart','Thêm vào giỏ');
-  detail.querySelector('.selection-status').textContent='';
+  detail.querySelector('.selection-status').textContent=detail.querySelector('.shop-row[aria-pressed=true]')?.dataset.note||'';
  });
  restoreImages();bindCart();
  if(!checkout)shop.querySelector('.cart-scroll').scrollTop=top;
@@ -707,8 +742,8 @@ document.querySelectorAll('.commerce-form').forEach(form=>{
  }else if(pollTimer!==undefined){clearInterval(pollTimer);pollTimer=undefined;}
 }
 function unfocus(){if(!shop)return;shop.classList.remove('focus-one');document.querySelectorAll('.checkout-card.focused').forEach(node=>node.classList.remove('focused'));const bar=shop.querySelector('.focus-bar');if(bar)bar.hidden=true;try{sessionStorage.removeItem(FOCUS);}catch{}}
-// Poll while a retailer confirmation is outstanding. Discard reads superseded by a cart change.
-const waitingCards=()=>[...document.querySelectorAll('.checkout-card[data-status="requires_escalation"]')];
+// Poll while a retailer confirmation is outstanding or an order paid on delivery goes on. Discard reads superseded by a cart change.
+const waitingCards=()=>[...document.querySelectorAll('.checkout-card')].filter(card=>/^(requires_escalation|completed:(${openStages.join('|')}))$/.test(card.dataset.status));
 const quiet=manual=>!commerceBusy&&!original&&!recover?.dataset.key&&(manual||!document.getElementById('prompt')?.value.trim())&&!chatBusy&&!document.querySelector('.commerce-form[data-dirty]');
 async function check(manual=false){
  if(checking||document.hidden||!waitingCards().length||(!manual&&reads>=225)||!quiet(manual))return;
@@ -750,7 +785,13 @@ function chooseOffer(panel,button){
  const add=panel.querySelector('.add-button');
  add.dataset.variant=offer.variant;
  add.dataset.title=offer.title;
- add.disabled=selected.disabled||add.hasAttribute('data-blocked')||commerceBusy||!!original||!!recover?.dataset.key;
+ // A shop that sells on its own website: the link to that exact product replaces the cart.
+ const away=offer.shopPage!==undefined,link=panel.querySelector('.shop-link');
+ add.disabled=away||selected.disabled||add.hasAttribute('data-blocked')||commerceBusy||!!original||!!recover?.dataset.key;
+ add.hidden=away;panel.querySelector('.quantity').hidden=away;
+ link.hidden=!offer.shopPage;
+ if(offer.shopPage)link.href=offer.shopPage;else link.removeAttribute('href');
+ panel.querySelector('.selection-status').textContent=offer.note||'';
 }
 function fallback(img){if(img instanceof HTMLImageElement&&!img.dataset.fallback){img.dataset.fallback='true';img.src='/assets/product-placeholder.svg';}}
 document.addEventListener('error',event=>fallback(event.target),true);

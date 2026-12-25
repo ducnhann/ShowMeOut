@@ -35,7 +35,7 @@ test('marketplace fixture: explicit options, 2-3 synthetic sellers per product a
   }
   assert([...sellers.values()].every(set => set.size >= 2 && set.size <= 3));
   // Every product URL is a valid URI even for "One size" items (a raw space fails UCP's uri format on every response that lists them).
-  assert(items.every(item => !/\s/.test(item.url) && new URL(item.url).searchParams.get('size') === item.thuoc_tinh!.kich_co));
+  assert(items.every(item => !/\s/.test(item.url!) && new URL(item.url!).searchParams.get('size') === item.thuoc_tinh!.kich_co));
   // Earlier items without offer facts stay valid; malformed offer facts are rejected.
   assert.equal(mapItem(retailerItems[0]).seller, undefined);
   const base = items[0]!;

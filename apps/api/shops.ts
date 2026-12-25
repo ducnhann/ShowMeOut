@@ -4,7 +4,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { Scope } from '../../packages/contracts/catalog.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
-import { industries, numberedCode, shopCodeFrom, ShopCodeSchema, ShopRegistrationSchema, shopSizes, shopTermsVersion } from '../../packages/contracts/shop-profile.ts';
+import { industries, numberedCode, orderModes, shopCodeFrom, ShopCodeSchema, ShopRegistrationSchema, shopSizes, shopTermsVersion } from '../../packages/contracts/shop-profile.ts';
 import type { Principal } from './auth.ts';
 import { briefLocks, scoped } from './db.ts';
 import { operatorAccess } from './operators.ts';
@@ -17,7 +17,7 @@ export const ShopSchema = z.object({ sellerId: z.string(), name: z.string(), con
   state: z.enum(['pending', 'active', 'rejected']), reason: z.string().nullable(), owner: z.string(), termsVersion: z.string(),
   requestedAt: z.string().datetime(), decidedAt: z.string().datetime().nullable(),
   // Empty for shops registered before the form asked for them.
-  website: z.string().nullable(), industry: z.enum(industries).nullable(), catalogSize: z.enum(shopSizes).nullable(), taxCode: z.string().nullable() }).strict();
+  website: z.string().nullable(), industry: z.enum(industries).nullable(), catalogSize: z.enum(shopSizes).nullable(), taxCode: z.string().nullable(), orderMode: z.enum(orderModes) }).strict();
 export type Shop = z.infer<typeof ShopSchema>;
 export const ShopListSchema = z.object({ shops: z.array(ShopSchema.extend({health:SourceHealthSchema.optional()})).max(200) }).strict();
 export const ShopDecisionSchema = z.object({ sellerId: ShopCodeSchema, state: z.enum(['active', 'rejected']), reason: z.string().trim().min(1).max(300).optional() }).strict()
@@ -26,8 +26,16 @@ export const ShopDecisionSchema = z.object({ sellerId: ShopCodeSchema, state: z.
 const shop = (row: Record<string, any>): Shop => ShopSchema.parse({ sellerId: row.seller_id, name: row.name, contactName: row.contact_name, email: row.email,
   phone: row.phone, state: row.state, reason: row.reason ?? null, owner: row.owner_subject, termsVersion: row.terms_version,
   requestedAt: new Date(row.requested_at).toISOString(), decidedAt: row.decided_at ? new Date(row.decided_at).toISOString() : null,
-  website: row.website ?? null, industry: row.industry ?? null, catalogSize: row.catalog_size ?? null, taxCode: row.tax_code ?? null });
+  website: row.website ?? null, industry: row.industry ?? null, catalogSize: row.catalog_size ?? null, taxCode: row.tax_code ?? null, orderMode: row.order_mode });
 const actorHash = (label: string) => createHash('sha256').update(label).digest('hex');
+
+// Where a shop hears about its orders. Shops of the shared feed never registered, so they have no address.
+export const shopEmail = (pool: Pool, scope: Scope, seller: string) => scoped(pool, scope, async db =>
+  (await db.query("SELECT email FROM shops WHERE seller_id=$1 AND state='active'", [seller])).rows[0]?.email as string | undefined);
+
+// Whether a shop may take new orders as far as ShowMeOut is concerned: not suspended or locked, and approved if it registered here.
+export const shopOpen = (pool: Pool, scope: Scope, seller: string) => scoped(pool, scope, async db =>
+  !(await db.query(`SELECT 1 FROM seller_states WHERE seller_id=$1 AND state<>'active' UNION ALL SELECT 1 FROM shops WHERE seller_id=$1 AND state<>'active' LIMIT 1`, [seller])).rowCount);
 
 export async function registerShop(pool: Pool, scope: Scope, subject: string, input: unknown) {
   const form = ShopRegistrationSchema.parse(input);
@@ -47,10 +55,10 @@ export async function registerShop(pool: Pool, scope: Scope, subject: string, in
     let code = form.shopCode ?? shopCodeFrom(form.shopName);
     if (form.shopCode) { if (await taken(code)) throw new AppError('shop_code_taken', 409); }
     else for (let n = 2; await taken(code); n++) { if (n > 50) throw new AppError('shop_code_taken', 409); code = numberedCode(shopCodeFrom(form.shopName), n); }
-    const values = [subject, code, form.shopName, form.contactName, form.email, form.phone, shopTermsVersion, form.website ?? null, form.industry ?? null, form.catalogSize ?? null, form.taxCode ?? null];
-    if (mine) await db.query('UPDATE shops SET seller_id=$2,name=$3,contact_name=$4,email=$5,phone=$6,state=\'pending\',reason=NULL,terms_version=$7,terms_accepted_at=now(),website=$8,industry=$9,catalog_size=$10,tax_code=$11,requested_at=now(),decided_at=NULL,visibility=\'not_live\',visibility_changed_at=NULL WHERE owner_subject=$1', values);
-    else await db.query(`INSERT INTO shops(owner_subject,seller_id,name,contact_name,email,phone,terms_version,website,industry,catalog_size,tax_code,tenant_id,environment,terms_accepted_at)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,now())`, [...values, scope.tenant, scope.environment]);
+    const values = [subject, code, form.shopName, form.contactName, form.email, form.phone, shopTermsVersion, form.website ?? null, form.industry ?? null, form.catalogSize ?? null, form.taxCode ?? null, form.orderMode];
+    if (mine) await db.query('UPDATE shops SET seller_id=$2,name=$3,contact_name=$4,email=$5,phone=$6,state=\'pending\',reason=NULL,terms_version=$7,terms_accepted_at=now(),website=$8,industry=$9,catalog_size=$10,tax_code=$11,order_mode=$12,requested_at=now(),decided_at=NULL,visibility=\'not_live\',visibility_changed_at=NULL WHERE owner_subject=$1', values);
+    else await db.query(`INSERT INTO shops(owner_subject,seller_id,name,contact_name,email,phone,terms_version,website,industry,catalog_size,tax_code,order_mode,tenant_id,environment,terms_accepted_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,now())`, [...values, scope.tenant, scope.environment]);
     // The owner waits as an operator of that shop only; their standing shows the same details on the access page.
     // A decision made since the check above stands: an approval or a revocation is never turned back into waiting.
     const asked = await db.query(`INSERT INTO operators(tenant_id,environment,subject,email,shop_name,contact_name,phone,seller_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)

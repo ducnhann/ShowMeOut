@@ -26,7 +26,7 @@ test('order list is newest first, filtered, windowed, truncated at 100, scoped a
     const week=await orders(f.pool,f.scope,{},now);
     assert.equal(week.synthetic,true);assert.equal(week.days,7);assert.equal(week.from,'2026-10-09T00:00:00.000Z');assert.equal(week.truncated,false);
     assert.deepEqual(week.orders.map(row=>row.order_id),[rows[0][0].id,rows[1][0].id,rows[2][0].id]);
-    assert.deepEqual(week.orders[0],{order_id:rows[0][0].id,status:'placed',amount:100,currency:'VND',placed_at:rows[0][0].created_at,channel:'claude',seller_id:null,seller_name:null});
+    assert.deepEqual(week.orders[0],{order_id:rows[0][0].id,status:'placed',stage:null,amount:100,currency:'VND',placed_at:rows[0][0].created_at,channel:'claude',seller_id:null,seller_name:null});
     assert.equal(week.orders[2]!.channel,'unknown');
     assert.equal((await orders(f.pool,f.scope,{days:'30'},now)).orders.length,4);assert.equal((await orders(f.pool,f.scope,{days:'90'},now)).orders.length,5);
     assert.deepEqual((await orders(f.pool,f.scope,{days:'90',channel:'claude'},now)).orders.map(row=>row.amount),[100,400,500]);
@@ -75,7 +75,7 @@ test('Orders page fetches filtered orders through the middleware and validates t
     const placed=order(new Date(Date.now()-60000),150000);await scoped(f.pool,f.scope,db=>recordConfirmedOrder(db,f.scope,placed,'web_agent'));
     const login=await f.portal!.inject({url:'/login',headers:{host:'operator.example'}}),cookie=String(login.headers['set-cookie']).split(';')[0]!+'; __Host-portal-language=en',headers={host:'operator.example',cookie};
     const page=await f.portal!.inject({url:'/orders',headers});assert.equal(page.statusCode,200,page.body);
-    assert.match(page.body,/<h1[^>]*>Orders<\/h1>/);assert.match(page.body,/Synthetic orders; no payment collected/);assert.match(page.body,/aria-current="page">Orders</);
+    assert.match(page.body,/<h1[^>]*>Orders<\/h1>/);assert.match(page.body,/ShowMeOut collects no payment/);assert.match(page.body,/aria-current="page">Orders</);
     assert.match(page.body,new RegExp(`<td class="mono">${placed.id}</td><td>Placed</td><td>150,000 VND</td>`));assert.match(page.body,/Web agent \/ UCP/);
     assert.match(page.body,/No uncertain checkout requests in this window\./);assert(!page.body.includes('View at retailer'));
     assert(f.wireReads.some(read=>read.route==='/admin/orders'));
@@ -91,7 +91,7 @@ test('Orders view shows formatted rows, truncation and empty states',()=>{
   const base={synthetic:true as const,days:7 as const,channel:null,status:null,seller:null,sellers:[],failedCheckouts:[],from:'2026-10-09T00:00:00.000Z',to:'2026-10-15T12:00:00.000Z',truncated:false,uncertainTruncated:false};
   const empty=portalPage('/orders',undefined,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,{...base,orders:[],uncertain:[]});
   assert.match(empty,/No ShowMeOut-confirmed orders match/);assert.match(empty,/No uncertain checkout requests in this window\./);assert.match(empty,/Orders recorded before shops were saved show an unknown shop/);
-  const id=randomUUID(),full=portalPage('/orders',undefined,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,{...base,truncated:true,orders:[{order_id:id,status:'canceled',amount:1234567,currency:'VND',placed_at:'2026-10-15T11:59:00.000Z',channel:'unknown',seller_id:null,seller_name:null}],uncertain:[]});
+  const id=randomUUID(),full=portalPage('/orders',undefined,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,{...base,truncated:true,orders:[{order_id:id,status:'canceled',stage:null,amount:1234567,currency:'VND',placed_at:'2026-10-15T11:59:00.000Z',channel:'unknown',seller_id:null,seller_name:null}],uncertain:[]});
   assert.ok(full.includes(`<td class="mono">${id}</td><td>Canceled</td><td>1,234,567 VND</td><td>15/10/2026, 18:59 UTC+7</td><td>Unknown provenance</td><td>Unknown shop</td>`));assert.match(full,/Showing the newest 1 orders/);
   assert.match(portalPage('/orders',undefined,{},{state:'connected',fields:[]}),/Order tracking is unavailable/);
 });

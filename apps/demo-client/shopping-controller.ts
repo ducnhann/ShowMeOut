@@ -5,6 +5,7 @@ import type { ClientTransport } from './ucp.ts';
 import { catalogCall } from './ucp.ts';
 import { CommerceJournal, type JournalEntry } from './journal.ts';
 import { endGuest } from './guest.ts';
+import { CodStageSchema, type CodStage } from '../../packages/contracts/cod-orders.ts';
 import { bootstrapGuest, CommerceReadError, dispatchCommerce, prepareCommerce, readActiveCommerce, readCommerce, responseRevision } from './commerce.ts';
 
 type Config = { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport;
@@ -37,6 +38,14 @@ function savedState(journal: CommerceJournal, owner: string): ShoppingState {
     ...(row?.checkouts ? { checkouts: JSON.parse(String(row.checkouts)) as OwnedResource[] } : {}),
     ...(waiting ? { pending: { key: String(waiting.key) } } : {}), ...(row?.summary ? { summary: String(row.summary) } : {}) };
 }
+// An order paid on delivery goes on after its checkout is completed; its stage comes as the code of a message.
+export function orderStage(body: Record<string, any>): CodStage | undefined {
+  for (const message of body.messages ?? []) { const stage = CodStageSchema.safeParse(String(message.code ?? '').replace(/^cod_/, '')).data; if (stage && message.code === 'cod_' + stage) return stage; }
+  return undefined;
+}
+// What the page compares to see that something changed at the shop.
+export const liveStatus = (body: Record<string, any>) => { const stage = orderStage(body); return String(body.status) + (stage ? ':' + stage : ''); };
+const placedSummary = (body: Record<string, any>) => orderStage(body) ? 'Request sent to the shop. You pay on delivery.' : 'Order placed. No payment was collected.';
 const MAX_CHECKOUTS = 8;
 // Expired or canceled checkouts are over: the panel says so once (summary) instead of keeping their cards.
 const finished = (checkout: OwnedResource) => ['incomplete', 'canceled'].includes(String(checkout.body.status));
@@ -97,7 +106,7 @@ export async function loadShoppingState(journal: CommerceJournal, config: Config
     const newest = refreshed.at(-1);
     // One summary line serves the whole panel, so it only speaks while no other shop's checkout is still waiting for the shopper.
     const othersWaiting = refreshed.some(entry => entry !== newest && entry.body.status === 'requires_escalation');
-    if (newest && !state.cart && !othersWaiting && newest.body.status === 'completed' && newest.body.order) state.summary = 'Order placed. No payment was collected.';
+    if (newest && !state.cart && !othersWaiting && newest.body.status === 'completed' && newest.body.order) state.summary = placedSummary(newest.body);
     if (newest && !state.cart && !othersWaiting && newest.body.status === 'incomplete') state.summary = 'Checkout expired or incomplete. No payment was collected.';
     if (newest && !state.cart && !othersWaiting && newest.body.status === 'canceled') state.summary = 'Checkout canceled. No payment was collected.';
     state.checkouts = refreshed.filter(entry => !finished(entry)); state.checkout = state.checkouts.at(-1);
@@ -120,7 +129,7 @@ export async function loadShoppingState(journal: CommerceJournal, config: Config
 export async function checkoutStatuses(journal: CommerceJournal, config: Config, session: ClientSession) {
   const known = checkoutsOf(savedState(journal, session.owner));
   const read = await Promise.all(known.map(async entry => {
-    try { return { id: String(entry.body.id), status: String(((await readCommerce(config, session.accessToken, 'checkout', String(entry.body.id))).body as { status?: unknown }).status) }; }
+    try { return { id: String(entry.body.id), status: liveStatus((await readCommerce(config, session.accessToken, 'checkout', String(entry.body.id))).body as Record<string, any>) }; }
     catch { return undefined; }
   }));
   return read.filter((entry): entry is { id: string; status: string } => Boolean(entry));
@@ -131,8 +140,8 @@ export function shoppingContext(state: ShoppingState) {
     cart: state.cart ? { id: state.cart.body.id, revision: responseRevision(state.cart), line_items: state.cart.body.line_items, currency: state.cart.body.currency, totals: state.cart.body.totals, discounts: state.cart.body.discounts } : null,
     // One checkout per seller; each is confirmed on its own retailer page.
     checkouts: checkoutsOf(state).map(checkout => ({ id: checkout.body.id, status: checkout.body.status,
-      seller: checkout.body.line_items?.[0]?.seller?.name, order: checkout.body.order ? { id: checkout.body.order.id } : undefined })),
-    pending: Boolean(state.pending), payment: 'No payment collected',
+      seller: checkout.body.line_items?.[0]?.seller?.name, order: checkout.body.order ? { id: checkout.body.order.id, stage: orderStage(checkout.body) } : undefined })),
+    pending: Boolean(state.pending), payment: 'No payment collected online',
   });
 }
 function outcomeFor(entry: JournalEntry, response: NonNullable<JournalEntry['response']>): ShoppingOutcome {
@@ -142,7 +151,7 @@ function outcomeFor(entry: JournalEntry, response: NonNullable<JournalEntry['res
   const details = (messages ?? []).map(message => message.content ?? message.code ?? '').filter(Boolean).join(' ');
   const checkout = entry.path.startsWith('/checkout-sessions');
   const summary = rejected ? 'Request rejected. ' + details : checkout ?
-    response.body.status === 'completed' && response.body.order ? 'Order placed. No payment was collected.' :
+    response.body.status === 'completed' && response.body.order ? placedSummary(response.body) :
     response.body.status === 'canceled' ? 'Checkout canceled. ' + (messages?.some(message => message.code === 'items_returned_to_cart') ? 'Its items are back in your cart. ' : '') + 'No payment was collected.' : response.body.status === 'incomplete' ? 'Checkout expired or incomplete. No payment was collected.' : 'Checkout created; retailer review is required. No payment was collected.' :
     entry.path.endsWith('/cancel') ? 'Cart canceled.' : entry.method === 'POST' ? 'Added to the retailer cart.' : 'Cart updated.';
   return { state: rejected ? 'rejected' : 'confirmed', summary: summary + (!rejected && !checkout && details ? ' ' + details : ''), httpStatus: response.status };
@@ -202,7 +211,7 @@ async function checkoutAllShops(journal: CommerceJournal, config: Config, sessio
     if (result.state !== 'confirmed') return made ? { ...result, summary: result.summary + ' Checkouts already created stay listed; the other shops are still in the cart.' } : result;
     made++;
   }
-  const summary = 'Created a checkout for each of the ' + made + ' shops. Confirm each shop\'s page; no payment is collected.';
+  const summary = 'Created a checkout for each of the ' + made + ' shops. Confirm each shop\'s page; nothing is paid online.';
   const state = savedState(journal, session.owner); state.summary = summary; saveState(journal, session.owner, state);
   return { state: 'confirmed', summary, httpStatus: 200 };
 }

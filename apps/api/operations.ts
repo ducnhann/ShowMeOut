@@ -31,7 +31,8 @@ const slot = (intent: RetailerIntent) => intent.type === 'create_cart' ? 'cart:c
 const stateFor = (outcome: Outcome) => outcome.status === 'succeeded' ? 'succeeded' : 'failed_confirmed';
 const retailerOperation = (intent: RetailerIntent, id: string, scope: Scope, owner: CommerceOwner): RetailerOperation =>
   ({ ...intent, operationId: id, ownerKey: ownerKey(scope, owner),
-    ...(intent.type === 'create_checkout' && !owner.subject.startsWith('guest:') ? { buyerSubject: owner.subject } : {}) });
+    ...(intent.type === 'create_checkout' && !owner.subject.startsWith('guest:') ? { buyerSubject: owner.subject } : {}),
+    ...(intent.type === 'create_checkout' && owner.channel ? { channel: owner.channel } : {}) });
 
 export async function setCommerceGrant(pool: Pool, scope: Scope, owner: CommerceOwner, status: 'active' | 'revoked') {
   if (!owner.subject || !owner.client || owner.subject.length > 200 || owner.client.length > 200) throw new AppError('invalid_owner');
@@ -263,7 +264,8 @@ export async function syncCheckout(pool: Pool, scope: Scope, owner: CommerceOwne
   if (checkout.cartId !== owned.state.cartId) throw new AppError('retailer_response_rejected', 502);
   const orderId = typeof checkout.orderId === 'string' ? checkout.orderId : undefined;
   const order = orderId ? await retailer.getOrder(orderId, key) : undefined;
-  if (order && (order.checkoutId !== checkout.id || order.currency !== checkout.currency || order.total !== checkout.total))
+  // A shop may lower an order paid on delivery after the checkout. Nothing ever makes it dearer.
+  if (order && (order.checkoutId !== checkout.id || order.currency !== checkout.currency || (order.stage ? Number(order.total) > Number(checkout.total) : order.total !== checkout.total)))
     throw new AppError('retailer_response_rejected', 502);
   await scoped(pool, scope, async db => {
     await db.query(`UPDATE owned_resources SET state=$1 WHERE subject=$2 AND client_id=$3 AND kind='checkout' AND retailer_id=$4`,

@@ -1,6 +1,6 @@
 import {messages,language} from './i18n/preferences.ts';
 import type {Readiness} from '../../packages/contracts/readiness.ts';
-import {industries,numberedCode,restrictedIndustries,shopCodeFrom,shopSizes,shopTermsVersion} from '../../packages/contracts/shop-profile.ts';
+import {industries,numberedCode,orderModes,restrictedIndustries,shopCodeFrom,shopSizes,shopTermsVersion} from '../../packages/contracts/shop-profile.ts';
 import type {Shop} from '../api/shops.ts';
 import type {AccessPageData} from './access-view.ts';
 import {fill} from './i18n/vi.ts';
@@ -12,11 +12,11 @@ export const accountName=(account?:string)=>!account||account.includes('|')?mess
 
 // Where a shop stands in the seven steps. Worked out from what is true now, on every page. See docs/PORTAL_ONBOARDING.md.
 export type StepState='done'|'todo'|'fix'|'later'|'unknown';
-export function stepStates(access:'none'|'pending'|'rejected'|'revoked'|'approved',readiness?:Readiness,live=false):StepState[]{
-  const state:(StepState|'open')[]=access==='none'?['done','open','open','open','open','open','open']:access==='pending'?['done','done','open','open','open','open','open']:
-    access==='rejected'?['done','fix','open','open','open','open','open']:access==='revoked'?['done','done','fix','open','open','open','open']:
-    !readiness?['done','done','done','unknown','unknown','unknown','unknown']:
-    ['done','done',readiness.blockers.includes('not_approved')?'fix':'done',readiness.blockers.includes('no_source')?'open':'done',
+export function stepStates(access:'none'|'pending'|'rejected'|'revoked'|'approved',readiness?:Readiness,live=false,selling?:boolean):StepState[]{
+  const state:(StepState|'open')[]=access==='none'?['done','open','open','open','open','open','open','open']:access==='pending'?['done','done','open','open','open','open','open','open']:
+    access==='rejected'?['done','fix','open','open','open','open','open','open']:access==='revoked'?['done','done','fix','open','open','open','open','open']:
+    !readiness?['done','done','done','unknown','unknown','unknown','unknown','unknown']:
+    ['done','done',readiness.blockers.includes('not_approved')?'fix':'done',readiness.blockers.includes('no_source')?'open':'done',selling===undefined?'unknown':selling?'done':'open',
       readiness.unchecked.includes('policies')?'unknown':readiness.blockers.includes('policies_missing')?'open':'done',
       readiness.blockers.length?'open':readiness.unchecked.length?'unknown':'done',live?'done':readiness.unchecked.length?'later':'open'];
   // One step asks for attention. Work already done further on keeps its mark.
@@ -28,7 +28,7 @@ export function stepStates(access:'none'|'pending'|'rejected'|'revoked'|'approve
     return 'todo';
   });
 }
-const links=[undefined,undefined,undefined,'/catalog','/policies','/readiness','/readiness#visibility'];
+const links=[undefined,undefined,undefined,'/catalog','/selling','/policies','/readiness','/readiness#visibility'];
 const marks:Record<StepState,string>={done:'✓',todo:'●',fix:'!',later:'○',unknown:'?'};
 export function stepsView(states:StepState[],approved=false){
   return `<ol class="steps" lang="${language()}" aria-label="${messages().stepsTitle}">${states.map((state,n)=>{
@@ -41,7 +41,7 @@ const t=()=>(messages().access);
 type Field=keyof ReturnType<typeof t>['fields'];
 const pick=(texts:Record<string,string>,key:string,otherwise='')=>Object.hasOwn(texts,key)?texts[key]!:otherwise;
 // Requests older than the shop registry have only what the person wrote about themselves.
-const valuesOf=(shop?:Shop,self?:AccessPageData['self']):Record<string,string>=>Object.fromEntries(Object.entries({shopName:shop?.name??self?.shopName,shopCode:shop?.sellerId,website:shop?.website,industry:shop?.industry,
+const valuesOf=(shop?:Shop,self?:AccessPageData['self']):Record<string,string>=>Object.fromEntries(Object.entries({shopName:shop?.name??self?.shopName,shopCode:shop?.sellerId,orderMode:shop?.orderMode,website:shop?.website,industry:shop?.industry,
   catalogSize:shop?.catalogSize,taxCode:shop?.taxCode,contactName:shop?.contactName??self?.contactName,email:shop?.email??self?.email,phone:shop?.phone??self?.phone}).filter((entry):entry is [string,string]=>!!entry[1]));
 
 function registrationForm(data:AccessPageData,csrf:string,again:boolean,account?:string){
@@ -59,7 +59,7 @@ function registrationForm(data:AccessPageData,csrf:string,again:boolean,account?
   return `<section class="card" id="register"><h2>${again?t().againTitle:t().formTitle}</h2><p class="muted">${t().signedInAs} <strong>${escape(accountName(account))}</strong></p>${
     general?`<p class="alert" role="alert" tabindex="-1" autofocus>${general}</p>`:''}
     <form method="post" action="/actions/access-request">${csrf}<div class="fields">${input('shopName',true,'minlength="2" maxlength="120"')}${input('shopCode',false,'minlength="3" maxlength="40" autocapitalize="none"')}${
-    input('website',true,'maxlength="500" inputmode="url" placeholder="shop.example"')}${select('industry',true,industries,t().industries)}${select('catalogSize',false,shopSizes,t().sizes)}${
+    select('orderMode',true,orderModes,t().orderModes)}${input('website',false,'maxlength="500" inputmode="url" placeholder="shop.example"')}${select('industry',true,industries,t().industries)}${select('catalogSize',false,shopSizes,t().sizes)}${
     input('taxCode',false,'maxlength="14" inputmode="numeric"')}${input('contactName',true,'minlength="2" maxlength="100" autocomplete="name"')}${
     input('email',true,'type="email" maxlength="254" autocomplete="email"')}${input('phone',true,'type="tel" minlength="7" maxlength="20" autocomplete="tel"')}</div>
     ${acceptBox()}${error('acceptTerms')}<p><button>${again?t().sendAgain:t().send}</button></p></form></section>`;
@@ -80,7 +80,7 @@ export function pendingAccessView(data:AccessPageData,csrf:string,account?:strin
   const self=data.self,state=self?.state??'none',shop=data.registration;
   // Staff who asked to join a shop wait for its owner. The seven steps are the owner's.
   const staff=!!self?.sellerId&&!self.shopName&&!shop;
-  const facts=([[t().fields.shopName,self?.shopName??shop?.name],[t().fields.shopCode,self?.sellerId],[t().fields.website,shop?.website],[t().fields.industry,shop?.industry&&t().industries[shop.industry]],
+  const facts=([[t().fields.shopName,self?.shopName??shop?.name],[t().fields.shopCode,self?.sellerId],[t().fields.orderMode,shop&&t().orderModes[shop.orderMode]],[t().fields.website,shop?.website],[t().fields.industry,shop?.industry&&t().industries[shop.industry]],
     [t().fields.catalogSize,shop?.catalogSize&&t().sizes[shop.catalogSize]],[t().fields.taxCode,shop?.taxCode],[t().fields.contactName,self?.contactName],[t().fields.email,self?.email],[t().fields.phone,self?.phone]] as const)
     .filter(([,value])=>value).map(([name,value])=>`<div><dt>${name}</dt><dd>${escape(value)}</dd></div>`).join('');
   const notes=[shop?.industry&&restrictedIndustries.includes(shop.industry)?t().restrictedNote:'',shop?.catalogSize==='over_10000'?t().sizeNote:''].filter(Boolean).map(text=>`<p class="notice">${text}</p>`).join('');

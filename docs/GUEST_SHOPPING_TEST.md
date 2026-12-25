@@ -1,6 +1,6 @@
 # Guest shopping setup and acceptance — 2026-10-03
 
-> **Scope/status notice — 2026-10-03:** This guide tests the current guest/retailer-hosted interface. Future MCP Apps, integrated chat and native sandbox payment have separate [revision 4 milestones](../SHOWMEOUT_PHASED_IMPLEMENTATION_PLAN.md); they are not enabled by the existing commerce flags.
+> **Scope/status notice — 2026-10-03:** This guide tests the current guest/retailer-hosted interface. Future MCP Apps, integrated chat and native sandbox payment are not enabled by the existing commerce flags.
 
 Both synthetic commerce routes now support shopping without a buyer login or assigned Auth0 shopper role. UCP uses a browser guest cookie and MCP uses a private tool capability. The retailer collects its required shipping information or authenticates its own account only after checkout handoff. No payment is collected.
 

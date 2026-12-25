@@ -1,6 +1,7 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {portalFixture} from './retailer-portal.ts';
+import type {ApiConfig} from '../../apps/api/server.ts';
 import {loadSecretsKey} from '../../apps/api/source-secrets.ts';
 import {registryResolver} from '../../apps/api/catalog-sources.ts';
 import {runSourceJob} from '../../apps/worker/jobs.ts';
@@ -11,7 +12,7 @@ import type {FeedAnswer} from '../../apps/api/retailer.ts';
 import type {TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 
-export async function shopFixture(t:TestContext,project:(row:typeof retailerItems[number])=>unknown=row=>row){
+export async function shopFixture(t:TestContext,project:(row:typeof retailerItems[number])=>unknown=row=>row,apiOptions:Partial<ApiConfig>={}){
   const keys=loadSecretsKey({SOURCE_SECRETS_KEY:randomBytes(32).toString('base64')});
   const data={items:structuredClone(retailerItems),revision:105,observed_at:new Date().toISOString()};
   const reads:string[]=[];
@@ -31,7 +32,7 @@ export async function shopFixture(t:TestContext,project:(row:typeof retailerItem
     feed.requests.push({url:url.href,...headers,timeout});
     return feed.answer();
   };
-  const f=await portalFixture('https://operator.example',undefined,{sourceKeys:keys,sourceRead:read,feedRead,superAdminSubjects:['boss']});
+  const f=await portalFixture('https://operator.example',undefined,{sourceKeys:keys,sourceRead:read,feedRead,superAdminSubjects:['boss'],...apiOptions});
   // What a test opened on this fixture's PostgreSQL closes before the server stops.
   const closing:(()=>Promise<unknown>)[]=[];
   let stopped:Promise<void>|undefined;

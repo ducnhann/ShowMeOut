@@ -100,6 +100,9 @@ test('the Portal names the number, asks first and pauses at once; only the shop 
   assert((await shop.page('/readiness?visibility=shop_unchecked')).includes('Hãy thử lại sau ít phút'));
   assert((await shop.send('shop-visibility',{state:'live',products:'1'})).headers.location!=='/readiness#visibility','the confirmation is needed');
 
+  // Where buyers finish an order has its own page.
+  assert((await shop.page('/readiness')).includes('href="/selling"'));
+
   const {readiness}=assess({approved:true,imported:true,policies:text,termsAccepted:true,website:'shop.example',
     offers:['P1','P2'].map(id=>({id,productId:id,title:'Áo thun '+id,imageUrl:'https://shop.example/1.jpg',url:'https://shop.example/p',priceMinor:1000,availability:'in_stock' as const,fresh:true,state:'visible' as const}))});
   const channels={claude:true,web_agent:true};
@@ -107,8 +110,8 @@ test('the Portal names the number, asks first and pauses at once; only the shop 
   assert(html.includes('2 sản phẩm sẽ được AI tìm thấy')&&html.includes('name="products" value="2"')&&!html.includes('đang tắt kênh'));
   const closed=readinessView({readiness:{...readiness,blockers:['not_approved']},visibility:{state:'live',changedAt:null,channels}},'');
   assert(closed.includes('đang khóa shop')&&!closed.includes('Đang hiển thị với AI'));
-  assert.equal(stepStates('approved',readiness,true).join(' '),'done done done done done done done');
-  assert.equal(stepStates('approved',readiness,false).at(-1),'todo');
+  assert.equal(stepStates('approved',readiness,true,true).join(' '),'done done done done done done done done');
+  assert.equal(stepStates('approved',readiness,false,true).at(-1),'todo');
 });
 
 test('shops that were running when the switch arrived stay shown, others start hidden, and a replay changes nothing',{timeout:240000},async t=>{
