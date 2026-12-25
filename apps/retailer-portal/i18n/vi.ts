@@ -1,5 +1,5 @@
 import {shopTerms} from '../../../packages/contracts/shop-profile.ts';
-// The Portal's Vietnamese text. Pages take it by key, so that another language is another file with the same keys (PLAN.md P2-08).
+// The Portal's Vietnamese text. Pages take it by key, so that another language is another file with the same keys.
 export const vi={
   shopTerms,
   landing:{

@@ -2,7 +2,7 @@
 
 For the combined local stack, [use one terminal](../README.md#one-terminal-development). `pnpm dev` starts the web agent before the live API. `pnpm dev:full` also opens the four public ngrok tunnels. The separate commands below are useful for debugging.
 
-Current guest commerce is opt-in with `UCP_COMMERCE_DEMO=enabled`; follow [guest setup and acceptance](GUEST_SHOPPING_TEST.md). Shopper Auth0 is not required. This page covers the existing public catalog/forms and read-only CLI agent. [Plan revision 4](../RETAIL_COMMERCE_MIDDLEWARE_PRODUCTION_PLAN.md) adds integrated chat and both checkout journeys; native sandbox payment is not implemented. M2 retains direct retailer-cart/handoff; M4 adds native sandbox checkout as an alternative to hosted handoff. For current runtime/environment/setup boundaries and two-developer preparation, use [CONTRIBUTING.md](../CONTRIBUTING.md).
+Current guest commerce is opt-in with `UCP_COMMERCE_DEMO=enabled`; follow [guest setup and acceptance](GUEST_SHOPPING_TEST.md). Shopper Auth0 is not required. This page covers the existing public catalog/forms and read-only CLI agent. Native sandbox payment is not implemented. For current runtime/environment/setup boundaries and two-developer preparation, use [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 The ShowMeOut API publishes its business profile and generic read-only catalog over HTTPS. The separate demo client publishes a platform profile, discovers the business, negotiates the pinned catalog capabilities, and makes real UCP REST requests. Catalog reads and MCP connection need no shopper login or Auth0 token; admin routes remain protected. The planned UCP platform offers retailer-hosted checkout/handoff or native sandbox checkout. The current forms are not an exact Gemini UI or an approved consumer-shopping integration.
 
@@ -54,4 +54,4 @@ The model-driven CLI agent remains read-only. Browser commerce is separately opt
 
 ### Provider verification boundary
 
-Earlier dated model results remain in [implementation history](../HANDOFF.md); they do not establish current availability. This audit made no paid model call. Choose a current configured model and record its actual tool-call result instead of silently trusting an old default/fallback. Provider failure must produce an honest error, never fabricated catalog or commerce data.
+Earlier dated model results do not establish current availability. This audit made no paid model call. Choose a current configured model and record its actual tool-call result instead of silently trusting an old default/fallback. Provider failure must produce an honest error, never fabricated catalog or commerce data.

@@ -8,20 +8,19 @@ ShowMeOut connects one independent retailer HTTP API to MCP and UCP using an app
 
 ## Start here
 
-Read [HANDOFF.md](HANDOFF.md) for current status/next work. Load other documents only for the task:
+Open work is listed in [the backlog](docs/BACKLOG.md). Load other documents only for the task:
 
 | Task | Read |
 |---|---|
 | Install/run/services/environment | [CONTRIBUTING](CONTRIBUTING.md) |
-| Delivery and acceptance | [phased plan](SHOWMEOUT_PHASED_IMPLEMENTATION_PLAN.md) |
-| Architecture/product boundaries | [production plan](RETAIL_COMMERCE_MIDDLEWARE_PRODUCTION_PLAN.md) |
-| Parallel contribution | [ownership](docs/DEVELOPER_OWNERSHIP.md), [UI contracts](docs/UI_CONTRACTS.md) |
+| Architecture/product boundaries | [ADRs](docs/adr/), starting from [standing constraints](docs/adr/0015-standing-architecture-constraints.md) |
+| Presentation seam | [UI contracts](docs/UI_CONTRACTS.md) |
 | Live guest browser/Claude setup | [guest acceptance](docs/GUEST_SHOPPING_TEST.md) |
 | MCP Apps view in real Claude (`pnpm dev:claude`) | [Claude acceptance](docs/CLAUDE_APPS_ACCEPTANCE.md) |
 | Commerce adapter | [retailer contract](docs/RETAILER_CONTRACT.md) |
 | Release/restore/shutdown | [runbook](docs/RELEASE_RUNBOOK.md) |
 
-R1–R4, corrected whole-MVP review, Gemini continuation/privacy and UI3 are accepted locally; [delivery](docs/jarvis/DELIVERY.md) preserves exact product/QC provenance. [M2 integration](docs/jarvis/reports/M2-coder.md) combines accepted product and planning docs; independent integration QC precedes Jarvis's primary-master update. Older audit snapshots are historical. Real Auth0/Claude-host, remote Ubuntu CI and production deployment remain separate external checks; no remote publication is claimed.
+Real Auth0/Claude-host, remote Ubuntu CI and production deployment remain separate external checks.
 
 New tenant/environment scopes start with MCP and UCP disabled. An authorized operator explicitly enables them at `/channels`; migration007 preserves existing scopes enabled. Channel disable blocks discovery and new dispatch while retaining owned reads, cancellation and lookup recovery. The overview shows only ShowMeOut-confirmed synthetic orders, with no payment collected, UTC 7/30/90-day windows and uncertain checkout requests separate. Missing provenance is explicit Unknown.
 

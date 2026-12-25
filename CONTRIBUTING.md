@@ -1,10 +1,6 @@
 # Contributing to ShowMeOut
 
-**Current setup reviewed:** 2026-10-16. Start with [HANDOFF](HANDOFF.md) and the [Jarvis workflow](docs/jarvis/WORKFLOW.md). Read [ownership](docs/DEVELOPER_OWNERSHIP.md) and [UI contracts](docs/UI_CONTRACTS.md) for the assigned scope; consult the architecture plan only when changing its boundaries. Older verification counts below retain their original attribution.
-
-## Shared integration and scoped work
-
-M2 integrates accepted product `ea5cdf012f77901f0f923f2e1231c87ebb7daaa8` and planning `ff5f00c60b4f6c05329f3c3d9c50ec2e3322a8b6`; consult its [report](docs/jarvis/reports/M2-coder.md) for the reviewed merge/final SHAs. Jarvis advances primary master only after independent QC. Use the existing assigned coder/QC worktrees; the historical f43032aa baseline and proposed two-developer branches are not current assignments. Coordinate shared edits and keep contracts, presentation, integration and dependencies scoped. Private environment/databases/journals stay local. Fresh-machine installation and remote Ubuntu CI remain unverified.
+**Current setup reviewed:** 2026-10-16. Read [UI contracts](docs/UI_CONTRACTS.md) for presentation work and the [ADRs](docs/adr/) before changing a boundary. Older verification counts below keep their original dates.
 
 ## Local CI-equivalent checks
 
@@ -24,7 +20,7 @@ pnpm audit --prod --audit-level high
 
 Use the exact package-manager version in `package.json`; installation needs registry access and permission for the approved esbuild/embedded-PostgreSQL builds in `pnpm-workspace.yaml`. The existing installed dependencies worked here; **a fresh-machine install was not rerun**. Never use an unpinned upgrade to fix setup silently. CI uses Node 22 and the frozen lockfile. The reported Linux CI checksum failure is addressed by the byte-preservation fix below; a remote rerun is pending.
 
-Historical 2026-10-03 baseline results: typecheck/contracts/demo and 66 tests passed. The subsequent cleanup passed68 tests; final edits passed typecheck and20 affected tests. [Cleanup evidence](docs/evidence/2026-10-03-codebase-cleanup.json) retains that sequence; current integration counts belong to the M2 report. Tests and optional `pnpm demo` start isolated real PostgreSQL/local HTTP, seed synthetic data and stop owned services. They need no Docker, `.env`, Auth0 account, model key, browser or public domain. Keep ignored `.cache/postgres/` data isolated; never delete someone else's database for a clean run. The demo covers catalog→middleware→official MCP client, not current UI acceptance.
+Historical 2026-10-03 baseline results: typecheck/contracts/demo and 66 tests passed. The subsequent cleanup passed68 tests; final edits passed typecheck and20 affected tests. [Cleanup evidence](docs/evidence/2026-10-03-codebase-cleanup.json) retains that sequence. Tests and optional `pnpm demo` start isolated real PostgreSQL/local HTTP, seed synthetic data and stop owned services. They need no Docker, `.env`, Auth0 account, model key, browser or public domain. Keep ignored `.cache/postgres/` data isolated; never delete someone else's database for a clean run. The demo covers catalog→middleware→official MCP client, not current UI acceptance.
 
 This host's restricted Windows shell previously prevented tsx from launching (`uv_os_get_passwd ENOMEM`); the same commands pass in an authorized normal shell. Do not add runtime shims to the repository for this host limitation. A failed launch is not a failed commerce assertion.
 
@@ -53,7 +49,7 @@ The following path is source-inspected; its Docker startup and complete HTTPS se
 | Retailer operator portal | `pnpm dev:retailer-portal` | 3201; own configured HTTPS origin, middleware HTTPS origin and confidential Auth0 client |
 | Read-only agent CLI | `pnpm demo:agent -- "blue tee"` | Model key/config plus business/platform configuration; live provider execution unverified |
 
-Development entry points bind loopback and use fixed ports. Two complete live stacks cannot simply run on the same host with these defaults. Reserve the live stack for one developer; the presentation developer uses isolated fixtures/tests. Do not change another developer's tunnels, environment, databases or running services. Tests use isolated dynamically allocated local listeners. A proxy must preserve configured public Host; forwarded headers remain untrusted.
+Development entry points bind loopback and use fixed ports. Two complete live stacks cannot simply run on the same host with these defaults. Do not change another developer's tunnels, environment, databases or running services. Tests use isolated dynamically allocated local listeners. A proxy must preserve configured public Host; forwarded headers remain untrusted.
 
 The public demo uses its own file and passwords: [DEPLOY_DEMO](docs/DEPLOY_DEMO.md).
 
@@ -114,4 +110,4 @@ Deterministic tests inject synthetic login only in the test factory. They still 
 
 Run `pnpm check`, relevant existing tests, `pnpm contracts:check` when protocol/contracts change, and the full suite before integration. Existing commands require no `.env` for baseline tests. `pnpm release:verify` is the isolated restore/shutdown subset; `release:load` is a separate declared workload and is not required for pure product rendering. Do not repeatedly run release/load checks without a material change.
 
-Existing `tests/shopping-view.test.ts`, `shopping-chat.test.ts` and `shopping-agent.test.ts` cover presentation/privacy/selection boundaries; run them with `pnpm exec tsx --test tests/shopping-view.test.ts tests/shopping-chat.test.ts tests/shopping-agent.test.ts` for scoped UI work. [UI3](docs/jarvis/reports/UI3-coder.md) and [G1-fix1](docs/jarvis/reports/G1-fix1-coder.md) retain actual browser/UCP and configured-provider evidence separately. Final journey acceptance needs actual traffic/UI proof; record source, synthetic seams, skipped gates and effect counts, rather than crediting fixture tests as live acceptance.
+Existing `tests/shopping-view.test.ts`, `shopping-chat.test.ts` and `shopping-agent.test.ts` cover presentation/privacy/selection boundaries; run them with `pnpm exec tsx --test tests/shopping-view.test.ts tests/shopping-chat.test.ts tests/shopping-agent.test.ts` for scoped UI work. Final journey acceptance needs actual traffic/UI proof; record source, synthetic seams, skipped gates and effect counts, rather than crediting fixture tests as live acceptance.

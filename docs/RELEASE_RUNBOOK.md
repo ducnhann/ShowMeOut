@@ -1,6 +1,6 @@
 # Synthetic demo release and recovery runbook
 
-> **Scope/status notice — 2026-10-03:** This runbook covers the existing guest/hosted no-payment baseline. [Revision 4.2](../RETAIL_COMMERCE_MIDDLEWARE_PRODUCTION_PLAN.md) adds planned native/payment state; extend backup/reconciliation procedures when implemented. Current restore evidence does not prove recovery of those missing features. Local demo, external-host acceptance, public synthetic release and real-provider readiness are separate [phase gates](../SHOWMEOUT_PHASED_IMPLEMENTATION_PLAN.md#m5--separate-acceptance-and-readiness-levels). Authenticated polling/mock lookup remains sufficient for demo status; only selected provider requirements mandate a webhook.
+> **Scope/status notice — 2026-10-03:** This runbook covers the guest/hosted no-payment baseline. Extend backup/reconciliation procedures when native payment state is added. Current restore evidence does not prove recovery of those features. Local demo, external-host acceptance, public synthetic release and real-provider readiness are separate gates. Authenticated polling/mock lookup remains sufficient for demo status; only selected provider requirements mandate a webhook.
 
 Updated 2026-10-03. This is a single API instance, one catalog worker, one synthetic retailer and one independent UCP browser client. Middleware and retailer use separate PostgreSQL databases; the browser owns its SQLite request journal. The release tests also exercise two API instances against the same database, but the measured deployment is single-instance.
 

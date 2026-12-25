@@ -4,7 +4,7 @@ status: approved
 
 # Bind catalog imports to a shop source and change authority atomically
 
-**Target · 2026-12-13 · P0-01.** nhan approved this decision when assigning Batch B under [PLAN revision 2.3](../../PLAN.md). The [Batch A checkpoint](../jarvis/reports/catalog-A.md) tracks independent review separately. This decision extends [ADR 0006](0006-catalog-authority.md) and preserves [channel and retailer authority](0010-retailer-policy-and-channel-authority.md). It supersedes the requirement to keep all shop catalog tokens in deployment configuration. Production stays locked. No UCP contract, commerce authority or retailer database access changes.
+**Target · 2026-12-13 · P0-01.** nhan approved this decision when assigning Batch B under the catalog connection plan (revision 2.3). This decision extends [ADR 0006](0006-catalog-authority.md) and preserves [channel and retailer authority](0010-retailer-policy-and-channel-authority.md). It supersedes the requirement to keep all shop catalog tokens in deployment configuration. Production stays locked. No UCP contract, commerce authority or retailer database access changes.
 
 ## Why the current path needs to change
 

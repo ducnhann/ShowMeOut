@@ -163,4 +163,4 @@ This scope is done when a stable URL works from Claude web, the 10 tools are ver
 
 The plan has not chosen/bought hosting, installed a tunnel or changed the runtime, and has not deployed or touched Claude/Auth0 accounts. It does not require UCP chat, native payment, Directory publication or MCP Apps before the tool connection works. There is no real retailer yet, so there is no evidence of real sales or real payment.
 
-Sources and detailed account/host conditions: [research of 2026-10-10](CLAUDE_REMOTE_MCP_RESEARCH_2026-10-10.md). Repo baseline and checks before the plan: [project check](PROJECT_CHECK_2026-10-10.md).
+Sources and detailed account/host conditions: [research of 2026-10-10](CLAUDE_REMOTE_MCP_RESEARCH_2026-10-10.md).

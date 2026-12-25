@@ -1,6 +1,6 @@
 # Shopping Agent Response Guidelines
 
-**Updated:** 2026-10-14. The controlled read-only agent now uses the structured runtime instruction in `apps/demo-client/shopping-prompt.ts`. The remaining cart/chat UI and commerce requirements follow the [MVP packet](jarvis/README.md); this document does not claim that external Claude agents enforce them.
+**Updated:** 2026-10-14. The controlled read-only agent now uses the structured runtime instruction in `apps/demo-client/shopping-prompt.ts`. The remaining cart/chat UI and commerce requirements are requirements; this document does not claim that external Claude agents enforce them.
 
 ## Implemented read-only turn (A1)
 
