@@ -5,7 +5,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import { retailerItems } from '../../packages/contracts/retailer-fixture.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
-import { registerRetailerCommerce, useShopCatalogs, type ShopCatalog } from './commerce.ts';
+import { registerRetailerCommerce, useShopCatalogs, type ImportedShops, type ShopCatalog } from './commerce.ts';
 import { registerHostedCheckout,hostedFailure,secure } from './hosted.ts';
 import { admitHosted } from './admission.ts';
 import { productArt } from '../../packages/contracts/product-art.ts';
@@ -36,10 +36,11 @@ export function registerCatalogFeed(app: FastifyInstance, pool: Pool) {
   });
 }
 // shops: registered shops whose products live in their own databases; their cart lines are priced from there.
-export function retailerServer(pool: Pool, token: string, options: { allowTestFaults?: boolean; hostedOrigin?: string; shops?: Record<string, ShopCatalog>;
+// importedShops: every other registered shop, priced from what it imported into ShowMeOut.
+export function retailerServer(pool: Pool, token: string, options: { allowTestFaults?: boolean; hostedOrigin?: string; shops?: Record<string, ShopCatalog>; importedShops?: ImportedShops;
   demoSources?: {adapter:FastifyInstance; feed:()=>Promise<unknown>} } = {}) {
   if (token.length < 32) throw new Error('RETAILER_TOKEN must have at least 32 characters');
-  useShopCatalogs(options.shops ?? {});
+  useShopCatalogs(options.shops ?? {}, options.importedShops);
   const app = Fastify({ logger: false, bodyLimit: 65536, requestTimeout: 10000, trustProxy: false });
   app.setErrorHandler((error, request, reply) => {
     const code = error instanceof AppError ? error.code : 'invalid_request';

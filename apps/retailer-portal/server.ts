@@ -4,7 +4,7 @@ import {OwnReadinessSchema,ReadinessIssuesSchema,ReviewSetSchema,ShopReadinessSc
 import {AgentPreviewSchema,type ReadinessData} from './readiness-view.ts';
 import {languages,themes,withPreferences,messages,ui} from './i18n/preferences.ts';
 import type {AccessPageData} from './access-view.ts';
-import {RegistrationFormSchema,registrationFields,ShopCodeSchema} from '../../packages/contracts/shop-profile.ts';
+import {RegistrationFormSchema,registrationFields,ShopCodeSchema,WebsiteSchema} from '../../packages/contracts/shop-profile.ts';
 import path from 'node:path';
 import { z, ZodError } from 'zod';
 import { MappingSchema } from '../../packages/contracts/catalog.ts';
@@ -115,7 +115,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   const hadSession=(request:{headers:{cookie?:string}})=>/(?:^|;\s*)__Host-smo_operator=/.test(request.headers.cookie??'');
   const signInAgain=(next:string)=>'/login?next='+encodeURIComponent(next);
   const actionReturn:Record<string,string>={'push-key':'/catalog#push-api','push-revoke':'/catalog#push-api','push-approve':'/catalog#push-api','push-compare':'/catalog#push-api','switch-compare':'/catalog#switch','switch-confirm':'/catalog#switch','switch-cancel':'/catalog#connect','push-retry':'/catalog#push-api','push-skip':'/catalog#push-api',preview:'/catalog',approve:'/catalog#preview',import:'/catalog#approval','checkout-policy':'/checkout#checkout-settings',
-    channels:'/channels#channel-settings','store-policies':'/policies#store-policies','access-request':'/access','accept-terms':'/readiness#blockers','shop-visibility':'/readiness#visibility','access-decide':'/access#waiting',
+    channels:'/channels#channel-settings','store-policies':'/policies#store-policies','access-request':'/access','accept-terms':'/readiness#blockers','shop-visibility':'/readiness#visibility','shop-orders':'/readiness#orders','access-decide':'/access#waiting',
     'file-upload':'/catalog#catalog-file','file-columns':'/catalog#catalog-file','file-confirm':'/catalog#catalog-file','file-retry':'/catalog#catalog-file','file-skip':'/catalog#catalog-file',
     'adapter-connect':'/catalog#adapter','feed-connect':'/catalog#feed','onboarding-request':'/catalog#onboarding','onboarding-state':'/platform#onboarding-requests',
     'seller-state':'/platform#retailers','shop-decide':'/platform#registrations','product-state':'/platform/catalog#products','review-approve':'/platform/catalog#review'};
@@ -300,10 +300,11 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     if(standing?.role==='super_admin')return reply.redirect('/platform',303);
     const shop=standing?.sellerId;
     if(!shop)return reply.redirect(standing?'/':'/access',303);
-    const data:ReadinessData={},code=z.string().regex(/^[a-z_]{1,80}$/).optional(),back=z.looseObject({terms:code,visibility:code}).safeParse(request.query).data;
+    const data:ReadinessData={},code=z.string().regex(/^[a-z_]{1,80}$/).optional(),back=z.looseObject({terms:code,visibility:code,orders:code}).safeParse(request.query).data;
     if(back?.terms)data.termsError=back.terms;
     if(back?.visibility)data.visibilityError=back.visibility;
-    try{const {examples,visibility,...readiness}=OwnReadinessSchema.parse(await call(session.accessToken,'/admin/readiness'));data.readiness=readiness;data.examples=examples;data.visibility=visibility}catch(error){checkAccess(error)}
+    if(back?.orders)data.ordersError=back.orders;
+    try{const {examples,visibility,orders,...readiness}=OwnReadinessSchema.parse(await call(session.accessToken,'/admin/readiness'));data.readiness=readiness;data.examples=examples;data.visibility=visibility;data.orders=orders}catch(error){checkAccess(error)}
     if(form){
       data.query=form.query;
       try{data.preview=AgentPreviewSchema.parse(await call(session.accessToken,'/admin/agent-preview','POST',{query:form.query},2*1024*1024))}
@@ -365,7 +366,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   });
   // Store policy text is longer than other form fields; URL-encoded Vietnamese text takes up to nine bytes per character.
   app.post('/actions/:action',{bodyLimit:131072},async(request,reply)=>{
-    const action=z.enum(['preview','approve','import','checkout-policy','channels','store-policies','access-request','access-decide','accept-terms','shop-visibility','seller-state','product-state','review-approve','shop-decide','push-key','push-revoke','push-approve','push-compare','switch-compare','switch-confirm','switch-cancel','push-retry','push-skip','file-columns','file-confirm','file-retry','file-skip','adapter-connect','feed-connect','onboarding-request','onboarding-state']).parse((request.params as {action:string}).action);
+    const action=z.enum(['preview','approve','import','checkout-policy','channels','store-policies','access-request','access-decide','accept-terms','shop-visibility','shop-orders','seller-state','product-state','review-approve','shop-decide','push-key','push-revoke','push-approve','push-compare','switch-compare','switch-confirm','switch-cancel','push-retry','push-skip','file-columns','file-confirm','file-retry','file-skip','adapter-connect','feed-connect','onboarding-request','onboarding-state']).parse((request.params as {action:string}).action);
     const body=z.record(z.string(),z.string().max(action==='store-policies'?storePolicyLimits.shipping*2:action==='onboarding-request'?2000:action==='adapter-connect'||action==='access-request'?512:action==='feed-connect'?2048:action==='access-decide'||['shop-decide','seller-state','product-state'].includes(action)?300:200)).parse(request.body);
     const session=requireClientSession(journal,request,body.csrf,'operator');
     if(busy.has(session.owner))throw new AppError('action_in_progress',409);
@@ -381,7 +382,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       if(action!=='access-request'&&action!=='access-decide'){
         const role=standing?.role;
         if(platformAction&&role!=='super_admin')throw new AppError('super_admin_required',403);
-        if(!platformAction&&!['accept-terms','shop-visibility','store-policies','preview','approve','import'].includes(action)&&!/^(push|file|onboarding|adapter|feed|switch)-/.test(action)&&shop)throw new AppError('shop_scope_forbidden',403);
+        if(!platformAction&&!['accept-terms','shop-visibility','shop-orders','store-policies','preview','approve','import'].includes(action)&&!/^(push|file|onboarding|adapter|feed|switch)-/.test(action)&&shop)throw new AppError('shop_scope_forbidden',403);
         if(!platformAction&&role==='super_admin')throw new AppError('retailer_action_only',403);
       }
       if(action==='channels'){
@@ -525,6 +526,14 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
         try{await call(session.accessToken,'/admin/shop-visibility','POST',form.state==='live'?{state:'live',products:form.products}:{state:'paused'})}
         catch(error){if(error instanceof AppError&&error.status===409)return reply.redirect('/readiness?visibility='+error.code+'#visibility',303);throw error}
         return reply.redirect('/readiness#visibility',303);
+      }
+      if(action==='shop-orders'){
+        const form=z.discriminatedUnion('mode',[z.strictObject({csrf:z.string(),mode:z.literal('website'),website:z.string()}),z.strictObject({csrf:z.string(),mode:z.literal('showmeout')})]).parse(body);
+        const website=form.mode==='website'?WebsiteSchema.safeParse(form.website):undefined;
+        if(website&&!website.success)return reply.redirect('/readiness?orders=website_invalid#orders',303);
+        try{await call(session.accessToken,'/admin/shop-orders','POST',{mode:form.mode,...(website?{website:website.data}:{})})}
+        catch(error){if(error instanceof AppError&&error.status===409)return reply.redirect('/readiness?orders='+error.code+'#orders',303);throw error}
+        return reply.redirect('/readiness#orders',303);
       }
       if(action==='access-decide'){
         const form=z.object({csrf:z.string(),subject:z.string().min(1).max(200),state:z.enum(['approved','revoked','rejected']),reason:z.string().trim().max(300).optional()}).strict().parse(body);

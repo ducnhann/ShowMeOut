@@ -63,6 +63,10 @@ export const viewVi: Record<string, string> = {
   'ShowMeOut terms of {v}. Each shop sets its own delivery, returns and contact terms; they are on that shop’s checkout page.': 'Điều khoản ShowMeOut ngày {v}. Mỗi shop tự quy định giao hàng, đổi trả và liên hệ; thông tin nằm trên trang thanh toán của shop đó.',
   // Products.
   'Products': 'Sản phẩm', 'Product details': 'Chi tiết sản phẩm', 'Not confirmed': 'Chưa xác nhận', 'No price yet': 'Chưa có giá', 'From ': 'Từ ',
+  'This shop sells on its own website. Open the product and use the button to the shop\'s page.': 'Shop này bán trên web riêng. Mở sản phẩm và bấm nút chuyển sang trang cửa hàng.',
+  'Go to the shop\'s page': 'Chuyển sang trang cửa hàng', 'You order on the page of {shop}.': 'Bạn đặt hàng trên trang của {shop}.',
+  'Check {options} there before you order.': 'Kiểm tra lại {options} trước khi đặt.',
+  'This item is sold on the website of {shop}, but the shop gave no valid link to it.': 'Sản phẩm này bán trên web của {shop}, nhưng shop chưa có đường dẫn hợp lệ.',
   'See the price at the shop': 'Xem giá tại cửa hàng', '{n} reviews': '{n} đánh giá',
   'Prices, stock and delivery are a snapshot with an expiry; sellers and delivery fees are synthetic data. The retailer checks again when you add to the cart and when you confirm.': 'Giá, tồn kho và giao hàng là dữ liệu tại một thời điểm và có thời hạn; shop và phí giao là dữ liệu mô phỏng. Shop kiểm tra lại khi bạn thêm vào giỏ và khi bạn xác nhận.',
   'Delivery fee not confirmed': 'Chưa xác nhận phí giao', 'Free delivery': 'Miễn phí giao hàng', 'Delivery {fee}': 'Phí giao {fee}', '{fee} · estimated {days}': '{fee} · dự kiến {days}',

@@ -28,6 +28,8 @@ const extensionSchema = z.object({ sellerId:z.string().optional().catch(undefine
   // A name this client does not ship is dropped (not a parse failure), so the offer keeps its other facts and its illustration.
   photo: z.string().max(80).regex(photoKeyPattern).refine(value => productPhotos.has(value)).optional().catch(undefined),
   observedAt: z.string().optional(), commercialExpiresAt: z.string().optional(),
+  // This shop sells on its own website: its offers never go in the cart, and shopPage is the exact product page there.
+  buyAtShop: z.boolean().optional(), shopPage: z.string().max(2048).regex(/^https:\/\//).optional().catch(undefined),
   delivery: z.object({ feeMinor: z.number().int().nonnegative().nullable(), minDays: z.number().int().nonnegative(), maxDays: z.number().int().nonnegative() })
     .refine(value => value.maxDays >= value.minDays).optional() });
 
@@ -45,7 +47,7 @@ export function catalogGroups(results: AgentTurnResult['results']) {
         const options = variant.options ?? [];
         const color = options.find(option => /^(color|colour|mau|m\u00e0u)$/i.test(option.name))?.label;
         return { id: variant.id, title: variant.title, price: variant.price, options, seller: variant.seller?.name, sellerId:facts.sellerId,
-          availability: variant.availability?.status, snapshotFresh: facts.snapshotFresh, delivery: facts.delivery,
+          availability: variant.availability?.status, snapshotFresh: facts.snapshotFresh, delivery: facts.delivery, buyAtShop: facts.buyAtShop === true, shopPage: facts.buyAtShop ? facts.shopPage : undefined,
           selectable: variant.availability?.available === true && Boolean(variant.price) && facts.snapshotFresh !== false,
           rating:freshRating(facts.rating),photo: Boolean(facts.photo),
           studio: Boolean(facts.photo && studioPhotos.has(facts.photo)),
@@ -259,8 +261,8 @@ function productDetail(product:Product,id:string,disabled:boolean){
     const description=[ratingText(v),!v.selectable?stockLabel(v):'',days(v),!sizeOf(v)&&!colorOf(v)?v.title:''].filter(Boolean).join(' · ');
     return `<button type="button" class="shop-row" data-size="${escape(sizeOf(v))}" data-color="${escape(colorOf(v))}"
       data-seller="${escape(v.sellerId||seller)}" data-variant="${escape(v.id)}" data-title="${escape(v.title)}"
-      data-image="${escape(v.image)}" data-alt="${escape(photoAlt(product,v))}" data-stock="${escape(stockLabel(v))}"
-      aria-pressed="${v===first}"${v.selectable?'':' disabled'}${first&&sizeOf(v)===sizeOf(first)&&colorOf(v)===colorOf(first)?'':' hidden'}>
+      data-image="${escape(v.image)}" data-note="${escape(atShopText(v))}" data-alt="${escape(photoAlt(product,v))}" data-stock="${escape(stockLabel(v))}"${v.buyAtShop?` data-shop-page="${escape(v.shopPage)}"`:''}
+      aria-pressed="${v===first}"${v.selectable||v.shopPage?'':' disabled'}${first&&sizeOf(v)===sizeOf(first)&&colorOf(v)===colorOf(first)?'':' hidden'}>
       <span class="shop-avatar" aria-hidden="true">${escape([...seller][0]?.toUpperCase())}</span>
       <span class="shop-info"><strong>${escape(seller)}</strong>${description?`<small>${escape(description)}</small>`:''}</span>
       <span class="shop-price">${escape(offerPrice(v))}</span></button>`;
@@ -275,11 +277,20 @@ function productDetail(product:Product,id:string,disabled:boolean){
     ${rows?`<fieldset class="seller-options"><legend>${tr('Seller','Shop bán')}</legend>${rows}</fieldset>`:''}
     ${product.description&&product.description!==product.title?`<p>${escape(product.description)}</p>`:''}
     <small>${tr('Delivery fees are separate. Stock is not reserved.','Phí giao hàng tính riêng. Sản phẩm chưa được giữ chỗ.')}</small></div></div>
-    <div class="detail-actions"><div class="quantity"><button type="button" data-adjust="-1" aria-label="${tr('Decrease quantity','Giảm số lượng')}">−</button>
+    <div class="detail-actions"><div class="quantity"${first?.buyAtShop?' hidden':''}><button type="button" data-adjust="-1" aria-label="${tr('Decrease quantity','Giảm số lượng')}">−</button>
     <input name="quantity" aria-label="${tr('Quantity','Số lượng')}" type="number" min="1" max="20" required value="1">
     <button type="button" data-adjust="1" aria-label="${tr('Increase quantity','Tăng số lượng')}">+</button></div>
-    <button class="add-button" data-variant="${escape(first?.id)}" data-title="${escape(first?.title)}" data-key="${randomUUID()}"${disabled?' data-blocked':''}${disabled||!first?.selectable?' disabled':''}>${tr('Add to cart','Thêm vào giỏ')}</button>
-    <span class="selection-status" role="status"></span></div></dialog>`;
+    <a class="shop-link" target="_blank" rel="noopener"${first?.shopPage?` href="${escape(first.shopPage)}"`:' hidden'}>${tr('Go to the shop’s page','Chuyển sang trang cửa hàng')}</a>
+    <button class="add-button"${first?.buyAtShop?' hidden':''} data-variant="${escape(first?.id)}" data-title="${escape(first?.title)}" data-key="${randomUUID()}"${disabled?' data-blocked':''}${disabled||!first?.selectable||first.buyAtShop?' disabled':''}>${tr('Add to cart','Thêm vào giỏ')}</button>
+    <span class="selection-status" role="status">${escape(atShopText(first))}</span></div></dialog>`;
+}
+// Said beside the link: the order is made on the shop's page, where the shopper checks what they picked here.
+function atShopText(v?:Variant){
+  if(!v?.buyAtShop)return '';
+  const shop=v.seller??tr('the shop','cửa hàng');
+  if(!v.shopPage)return tr('This item is sold on the website of '+shop+', but the shop gave no valid link to it.','Sản phẩm này bán trên web của '+shop+', nhưng shop chưa có đường dẫn hợp lệ.');
+  const picked=[colorOf(v)&&tr('colour ','màu ')+colorOf(v),sizeOf(v)&&tr('size ','cỡ ')+sizeOf(v)].filter(Boolean).join(', ');
+  return tr('You order on the page of '+shop+'.','Bạn đặt hàng trên trang của '+shop+'.')+(picked?tr(' Check '+picked+' there before you order.',' Kiểm tra lại '+picked+' trước khi đặt.'):'');
 }
 function stockLabel(variant:Variant){
   if(variant.snapshotFresh===false||!variant.price)return tr('Check price again','Cần kiểm tra lại giá');
@@ -460,6 +471,7 @@ ${shoppingProductStyles}
 .detail-options p{margin:16px 0 8px;color:var(--body-text)}
 .detail-options>small{margin-top:14px}
 .detail-actions{border-top:1px solid var(--line);flex-wrap:wrap;padding-bottom:max(16px,env(safe-area-inset-bottom))}
+.detail-actions [hidden]{display:none!important}
 .detail-actions .quantity{display:flex;border:1px solid var(--line);border-radius:12px;align-items:center;height:48px}
 .quantity input,.quantity button{width:40px;text-align:center;padding:0;background:transparent;border:none;color:inherit;height:42px}
 .quantity input{appearance:textfield;font-weight:600}.quantity button{font-size:21px}
@@ -618,9 +630,9 @@ async function refreshPanel(checkout=false,canApply=()=>true){
  document.querySelectorAll('.add-button').forEach(add=>{
   const detail=add.closest('.product-detail');
   add.toggleAttribute('data-blocked',panel.disabled);
-  add.disabled=panel.disabled||!detail.querySelector('.shop-row[aria-pressed=true]:enabled');
+  add.disabled=panel.disabled||!detail.querySelector('.shop-row[aria-pressed=true]:enabled:not([data-shop-page])');
   add.textContent=tr('Add to cart','Thêm vào giỏ');
-  detail.querySelector('.selection-status').textContent='';
+  detail.querySelector('.selection-status').textContent=detail.querySelector('.shop-row[aria-pressed=true]')?.dataset.note||'';
  });
  restoreImages();bindCart();
  if(!checkout)shop.querySelector('.cart-scroll').scrollTop=top;
@@ -750,7 +762,13 @@ function chooseOffer(panel,button){
  const add=panel.querySelector('.add-button');
  add.dataset.variant=offer.variant;
  add.dataset.title=offer.title;
- add.disabled=selected.disabled||add.hasAttribute('data-blocked')||commerceBusy||!!original||!!recover?.dataset.key;
+ // A shop that sells on its own website: the link to that exact product replaces the cart.
+ const away=offer.shopPage!==undefined,link=panel.querySelector('.shop-link');
+ add.disabled=away||selected.disabled||add.hasAttribute('data-blocked')||commerceBusy||!!original||!!recover?.dataset.key;
+ add.hidden=away;panel.querySelector('.quantity').hidden=away;
+ link.hidden=!offer.shopPage;
+ if(offer.shopPage)link.href=offer.shopPage;else link.removeAttribute('href');
+ panel.querySelector('.selection-status').textContent=offer.note||'';
 }
 function fallback(img){if(img instanceof HTMLImageElement&&!img.dataset.fallback){img.dataset.fallback='true';img.src='/assets/product-placeholder.svg';}}
 document.addEventListener('error',event=>fallback(event.target),true);

@@ -13,7 +13,8 @@ test('an operator who is not approved sees their own standing and one way to reg
   assert.match(fresh, /<h1>Đăng ký bán hàng trên ShowMeOut<\/h1>/); assert.match(fresh, /action="\/actions\/access-request"/);
   assert(!fresh.includes('auth0|new'), 'the sign-in id means nothing to a person');
   assert.match(fresh, /<h2>Thông tin shop<\/h2>/); assert(!fresh.includes('Thông tin đã gửi'), 'nothing was sent yet');
-  for (const name of ['shopName', 'website', 'contactName', 'email', 'phone']) assert.match(fresh, new RegExp('<input name="' + name + '" required'));
+  for (const name of ['shopName', 'contactName', 'email', 'phone']) assert.match(fresh, new RegExp('<input name="' + name + '" required'));
+  assert.match(fresh, /<select name="orderMode" required/); assert.match(fresh, /<input name="website" (?!required)/, 'a shop without a website can register');
   assert.match(fresh, /<input name="shopCode" aria-describedby/, 'the code may be left empty');
   assert.match(fresh, /<li class="on" aria-current="step">2 Thông tin shop/);
   const pending = page({ subject: 'auth0|new', self: row('auth0|new', 'operator', 'pending', 'new@retailer.example') });

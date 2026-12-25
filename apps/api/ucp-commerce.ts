@@ -179,6 +179,7 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
             if (line.quantity > 20 || line.parent_id || (line.item.quantity_unit &&
               (line.item.quantity_unit.unit !== 'C62' || (line.item.quantity_unit.scale ?? 0) !== 0))) throw new AppError('unsupported_quantity');
             const variant = await getCatalogItem(pool, scope, uuid.parse(line.item.id), 'web_agent');
+            if (variant.buyAtShop) throw new AppError('buy_at_shop', 409);
             result.push({ variantId: variant.retailerVariantId, quantity: line.quantity });
           }
           return result;

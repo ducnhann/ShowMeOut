@@ -27,8 +27,9 @@ export function shopCatalog(pool: Pool, name: string): ShopCatalog {
 // Writes the shop's rows as a new snapshot revision when they changed (a saved database keeps its data between starts).
 export async function seedShop(pool: Pool, items: (revision: number) => SourceItem[]) {
   await pool.query(SHOP_SCHEMA);
-  const latest = (await pool.query('SELECT revision::int AS revision,items FROM snapshots ORDER BY revision DESC LIMIT 1')).rows[0] as { revision: number; items: unknown } | undefined;
-  if (latest && JSON.stringify(latest.items) === JSON.stringify(items(latest.revision))) return latest.revision;
+  const latest = (await pool.query('SELECT revision::int AS revision FROM snapshots ORDER BY revision DESC LIMIT 1')).rows[0] as { revision: number } | undefined;
+  // Compared by the database: jsonb does not keep the order in which the fields were written.
+  if (latest && (await pool.query('SELECT items=$2::jsonb AS same FROM snapshots WHERE revision=$1', [latest.revision, JSON.stringify(items(latest.revision))])).rows[0].same) return latest.revision;
   const revision = (latest?.revision ?? 0) + 1;
   await pool.query('INSERT INTO snapshots(revision,items) VALUES($1,$2)', [revision, JSON.stringify(items(revision))]);
   return revision;

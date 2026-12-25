@@ -35,6 +35,7 @@
     "dev:view": "tsx scripts/view-playground.ts",
     "dev:ucp-client": "node --env-file=.env --import tsx apps/demo-client/main.ts",
     "dev:retailer-portal": "node --env-file=.env --import tsx apps/retailer-portal/main.ts",
+    "dev:heycupie": "node --env-file=.env --import tsx apps/heycupie/main.ts",
     "demo:agent": "node --env-file=.env --import tsx apps/demo-client/agent.ts",
     "demo": "tsx scripts/demo.ts",
     "release:load": "tsx scripts/release-load.ts",

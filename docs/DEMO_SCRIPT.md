@@ -21,7 +21,7 @@ Mỗi lượt đều đi qua các bước sau.
 
 **Kết thúc** Tìm “Bình giữ nhiệt Coast” để so sánh hai kết quả riêng của Saigon Street Style và DailyMart. Chọn một món mỗi shop, áp bốn mã, checkout riêng một shop rồi thanh toán các shop còn lại. Các đơn đều chưa thu tiền.
 
-Nếu giá CSV hoặc Push đã quá 15 phút, gõ `csv` và nhập lại file vừa xuất hoặc gõ `push` để gửi bản mới. Chỉ xác nhận xuất lại khi đã thực sự tạo file mới. Feed và adapter có lịch riêng, có thể phải chờ thêm trước khi giá mới xuất hiện.
+Nếu giá Push đã quá 15 phút, gõ `push` để gửi bản mới. Giá CSV giữ 7 ngày: gõ `csv` và nhập lại file khi muốn đổi giá. Chỉ xác nhận xuất lại khi đã thực sự tạo file mới. Feed và adapter có lịch riêng, có thể phải chờ thêm trước khi giá mới xuất hiện.
 
 Các phần dưới đây mô tả stack cũ và các môi trường khác. Giới hạn checkout ở mục B–F của stack cũ không áp dụng cho bốn mã shop trên.
 
@@ -186,7 +186,7 @@ Hai lệnh trên cần thêm `PUBLIC_ORIGIN` và `RETAILER_HOSTED_ORIGIN`. Chún
 
 ### D. Giá hết hạn
 
-Giá và tồn kho chỉ hiện 15 phút sau lần shop xác nhận cuối. Shop adapter tự đọc lại nên luôn còn hạn. Shop CSV và Push không gửi lại thì sau 15 phút hiện **Xem giá tại cửa hàng** thay cho giá.
+Giá và tồn kho chỉ hiện 15 phút sau lần shop xác nhận cuối. Shop adapter tự đọc lại nên luôn còn hạn. Shop Push không gửi lại thì sau 15 phút hiện **Xem giá tại cửa hàng** thay cho giá. Giá từ file CSV giữ 7 ngày.
 
 ### E. Feed theo lịch (Demo v2)
 
@@ -221,7 +221,7 @@ Ngày, commit, và từng bước đã chạy thật: đăng ký, kết nối, c
 
 **"Dữ liệu sản phẩm lấy ở đâu?"** Từ nguồn đọc-chỉ của retailer, qua một adapter HTTP. Middleware không giữ credential database của họ.
 
-**"Giá có chính xác không?"** Giá và tồn kho là ảnh chụp có hạn (15 phút). Hết hạn thì ẩn giá đi chứ không đoán, và retailer luôn kiểm lại giá khi thêm vào giỏ.
+**"Giá có chính xác không?"** Giá và tồn kho là ảnh chụp có hạn (15 phút, riêng shop nhập file là 7 ngày). Hết hạn thì ẩn giá đi chứ không đoán, và retailer luôn kiểm lại giá khi thêm vào giỏ.
 
 **"AI có tự mua không?"** Không. Agent chỉ đọc catalog và hướng dẫn; mọi thao tác thay đổi đều do người dùng bấm, đơn hàng xác nhận trên trang retailer.
 

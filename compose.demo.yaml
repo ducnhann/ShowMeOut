@@ -98,7 +98,9 @@ services:
     <<: *app
     command: [node, --import, tsx, apps/mock-retailer/main.ts]
     environment:
-      <<: *commerce
+      <<: [*commerce, *scope]
+      # Prices the shops that only imported a file.
+      CATALOG_DATABASE_URL: postgres://showmeout_app:${APP_DB_PASSWORD:?}@127.0.0.1:5432/showmeout
       RETAILER_DATABASE_URL: postgres://retailer_app:${RETAILER_DB_PASSWORD:?}@127.0.0.1:5432/showmeout_retailer
       RETAILER_TOKEN: ${RETAILER_TOKEN:?}
     depends_on:

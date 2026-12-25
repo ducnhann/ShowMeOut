@@ -36,7 +36,7 @@ With Node 22.14–24, pnpm 11, installed dependencies and the [configured HTTPS 
 | `pnpm dev:tenant` | [Separate demo tenant](docs/DEMO_TENANT.md) using existing tunnels |
 | `pnpm dev:tenant --tunnels` | Separate demo tenant with four public ngrok tunnels |
 
-The agent listens on 3200 before the API validates the public UCP profile. The live stack starts PostgreSQL, the retailer (3101 with commerce), API (3100), worker and configured Portal (3201). Press Ctrl+C once and wait for shutdown before switching modes. Saved data survives restarts. The individual `dev:live` and `dev:ucp-client` commands remain available.
+The agent listens on 3200 before the API validates the public UCP profile. The live stack starts PostgreSQL, the retailer (3101 with commerce), API (3100), worker and configured Portal (3201). Press Ctrl+C once and wait for shutdown before switching modes. Saved data survives restarts. It also starts the [HeyCupie shop website](docs/HEYCUPIE.md) on 3103. The individual `dev:live` and `dev:ucp-client` commands remain available.
 
 For the built-in feed with `APP_ENVIRONMENT=demo`, `pnpm dev:full` and `pnpm dev` import the sample catalog at startup. They enable Web Agent with `UCP_COMMERCE_DEMO=enabled` and Claude with `MCP_COMMERCE_DEMO=enabled`. The standalone `pnpm dev:live` also enables Claude with that flag. Each restart reopens the requested channels for all visible offers in the demo tenant. Other channel settings, dedicated feeds and empty onboarding tenants retain their policy.
 

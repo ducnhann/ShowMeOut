@@ -10,11 +10,11 @@ const escape=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'
 const money=(value:number)=>vnd(value);
 // Only what the cards show. The whole answer is printed below them as the AI gets it.
 export const AgentPreviewSchema=z.object({waiting:z.array(z.string()).max(1000),items:z.array(z.looseObject({id:z.string(),title:z.string(),priceMinor:z.number().nullable(),availability:z.enum(['in_stock','out_of_stock','unknown']),
-  retailerUrl:z.string(),imageUrl:z.string().optional(),options:z.object({size:z.string().optional(),color:z.string().optional()}).optional()})).max(1000)});
-export type ReadinessData={readiness?:Readiness;query?:string;preview?:z.infer<typeof AgentPreviewSchema>;error?:string;termsError?:string;examples?:string[];visibility?:z.infer<typeof OwnReadinessSchema>['visibility'];visibilityError?:string};
+  retailerUrl:z.string().optional(),imageUrl:z.string().optional(),options:z.object({size:z.string().optional(),color:z.string().optional()}).optional()})).max(1000)});
+export type ReadinessData={readiness?:Readiness;query?:string;preview?:z.infer<typeof AgentPreviewSchema>;error?:string;termsError?:string;examples?:string[];visibility?:z.infer<typeof OwnReadinessSchema>['visibility'];visibilityError?:string;orders?:z.infer<typeof OwnReadinessSchema>['orders'];ordersError?:string};
 // A code from the address bar may be any word, "constructor" too.
 const message=(errors:Record<string,string>,code:string,otherwise:string)=>Object.hasOwn(errors,code)?errors[code]:otherwise;
-const link=(url:string,text:string)=>/^https:\/\//i.test(url)?`<a href="${escape(url)}" rel="noreferrer noopener" target="_blank">${text}</a>`:'';
+const link=(url:string|undefined,text:string)=>url&&/^https:\/\//i.test(url)?`<a href="${escape(url)}" rel="noreferrer noopener" target="_blank">${text}</a>`:'';
 
 const t=()=>(messages().readiness);
 const fixes:Partial<Record<Readiness['blockers'][number]|Readiness['warnings'][number]['code'],string>>={not_approved:'/access',no_source:'/catalog',policies_missing:'/policies',no_approved_product:'/imports',prices_hidden:'/catalog',
@@ -31,7 +31,15 @@ function visibilityView(r:Readiness,{state,changedAt,channels}:NonNullable<Readi
     ready?form(`<input type="hidden" name="state" value="live"><input type="hidden" name="products" value="${r.counts.approvedProducts}"><label class="toggle"><input type="checkbox" name="seen" required> <span>${fill(v.confirm,{n:r.counts.approvedProducts})}</span></label><p><button>${state==='paused'?v.resume:v.turnOn}</button></p>`):
     `<p><button disabled>${state==='paused'?v.resume:v.turnOn}</button></p>`}</section>`;
 }
-export function readinessView({readiness:r,query,preview,error,termsError,examples=[],visibility,visibilityError}:ReadinessData,csrf:string){
+// Where buyers finish an order (ADR 0013).
+function ordersView({mode,website}:NonNullable<ReadinessData['orders']>,csrf:string,error?:string){
+  const o=messages().orders,at=escape(website);
+  const form=(to:string,body:string,label:string)=>`<form method="post" action="/actions/shop-orders">${csrf}<input type="hidden" name="mode" value="${to}">${body}<p><button class="secondary">${label}</button></p></form>`;
+  const address=`<label>${o.website}<input name="website" required maxlength="200" inputmode="url" placeholder="shop.example" value="${at}"></label>`;
+  return `<section class="card" id="orders"><div class="split"><h2>${o.title}</h2><span class="badge">${o.badge[mode]}</span></div>${error?`<p class="alert" role="alert">${message(o.errors,error,o.failed)}</p>`:''}<p role="status">${
+    fill(o.now[mode],{website:at})}</p>${mode==='website'?`<p class="muted">${fill(o.links,{website:at})}</p>`+form('website',address,o.saveWebsite)+form('showmeout','',o.toShowmeout):form('website',address,o.toWebsite)}<p class="muted">${o.about}</p></section>`;
+}
+export function readinessView({readiness:r,query,preview,error,termsError,examples=[],visibility,visibilityError,orders,ordersError}:ReadinessData,csrf:string){
   const fix=(code:keyof typeof fixes)=>fixes[code]?` <a href="${fixes[code]}">${t().fix}</a>`:'';
   const heading=`<div class="heading"><div><p class="eyebrow">${t().eyebrow}</p><h1>${escape(t().title)}</h1><p class="muted">${t().lead}</p></div><a class="refresh" href="/readiness">${t().refresh}</a></div>`;
   const checks=!r?`<section class="card"><p role="status">${t().unavailable}</p></section>`:
@@ -51,7 +59,7 @@ export function readinessView({readiness:r,query,preview,error,termsError,exampl
     `<h3>${t().cards} · ${fill(t().found,{n:preview.items.length})}</h3>${preview.items.map(card).join('')}<details><summary>${t().data}</summary><pre class="mono" style="white-space:pre-wrap">${escape(JSON.stringify(preview.items,null,2))}</pre></details>`;
   return `<div lang="${language()}" class="readiness">${heading}${checks}<section class="card" id="preview"><h2>${t().previewTitle}</h2><p class="muted">${t().previewNote}</p>
     <form class="window-form" method="post" action="/readiness#preview">${csrf}<label style="flex:1">${t().query}<input name="query" required maxlength="200" placeholder="${t().example}" value="${escape(query)}"></label><button>${t().search}</button></form>${
-    examples.length?`<p class="muted">${t().tryOne} ${examples.map(e=>form(e,e)).join(' ')}</p>`:''}${result}</section>${shown}</div>`;
+    examples.length?`<p class="muted">${t().tryOne} ${examples.map(e=>form(e,e)).join(' ')}</p>`:''}${result}</section>${orders?ordersView(orders,csrf,ordersError):''}${shown}</div>`;
 }
 
 const p=()=>(messages().platform);

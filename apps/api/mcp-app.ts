@@ -66,7 +66,9 @@ const itemOutput = z.object({ id: z.string(), title: z.string(), priceMinor: z.n
   availability: z.string(), snapshotFresh: z.boolean(), productId: z.string().optional(),
   rating: ratingSchema.optional(), studio: z.boolean().optional(),
   // Only when the price is not current: the shop's own page, where the shopper reads it.
-  retailerUrl: z.string().optional(), ...lookFields });
+  retailerUrl: z.string().optional(),
+  // This shop sells on its own website: no cart here, and shopPage is the exact product page there.
+  buyAtShop: z.boolean().optional(), shopPage: z.string().optional(), ...lookFields });
 const cartOutput = z.object({ id: z.string(), status: z.string(), revision: z.number(), currency: z.string(),
   subtotal: z.number(), discount: z.number(), total: z.number(),
   // catalogId is the canonical catalog id the view needs to send replace_cart; absent when it could not be resolved.
@@ -99,7 +101,7 @@ export const viewTool = { ...dataTool, _meta: appToolMeta };
 type Look = { productTitle?: string; category?: string; imageUrl?: string; options?: { size?: string; color?: string };
   seller?: { id: string; name: string }; delivery?: { feeMinor: number | null; minDays: number; maxDays: number } };
 type ItemLike = Look & { id: string; title: string; priceMinor: number | null; currency: string; availability: string; snapshotFresh: boolean;
-  productId?: string; retailerUrl?: string; rating?: z.infer<typeof ratingSchema> };
+  productId?: string; retailerUrl?: string; buyAtShop?: boolean; shopPage?: string; rating?: z.infer<typeof ratingSchema> };
 // What the catalog knows about a cart line (see catalogLinesByRetailerVariant); structurally a CatalogLine.
 export type LineInfo = Look & { id: string; productId?: string };
 type CartLike = { id: string; status: string; revision: number; currency: string; subtotal: number; discount: number; total: number;
@@ -127,7 +129,8 @@ const item = (value: ItemLike) => {
   return { id: value.id, title: value.title, priceMinor: value.snapshotFresh ? value.priceMinor : null, currency: value.currency,
     availability: value.availability, snapshotFresh: value.snapshotFresh, ...(value.productId ? { productId: value.productId } : {}),
     ...(rating ? { rating } : {}), ...(photo && studioPhotos.has(photo) ? { studio: true } : {}),
-    ...(!value.snapshotFresh && value.retailerUrl?.startsWith('https://') && value.retailerUrl.length <= 2048 ? { retailerUrl: value.retailerUrl } : {}), ...facts };
+    ...(!value.snapshotFresh && !value.buyAtShop && value.retailerUrl?.startsWith('https://') && value.retailerUrl.length <= 2048 ? { retailerUrl: value.retailerUrl } : {}),
+    ...(value.buyAtShop ? { buyAtShop: true, ...(value.shopPage ? { shopPage: value.shopPage } : {}) } : {}), ...facts };
 };
 const cart = (value: CartLike, lines?: ReadonlyMap<string, LineInfo>) => ({ id: value.id, status: value.status, revision: value.revision, currency: value.currency,
   subtotal: value.subtotal, discount: value.discount, total: value.total,

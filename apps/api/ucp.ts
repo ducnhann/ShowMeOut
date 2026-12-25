@@ -40,13 +40,15 @@ function error(capability: string, code: string, content: string, status = 400) 
 }
 function variant(item: Item, inputs?: { id: string; match: string }[]) {
   return { id: item.id, sku: item.retailerVariantId, title: item.title, description: { plain: item.title },
-    price: { amount: item.priceMinor, currency: item.currency }, url: item.retailerUrl,
+    price: { amount: item.priceMinor, currency: item.currency }, ...(item.retailerUrl ? { url: item.retailerUrl } : {}),
     availability: { available: item.availability === 'in_stock', status: item.availability },
     ...(item.options ? { options: Object.entries(item.options).map(([name, label]) => ({ name, label })) } : {}),
     ...(item.seller ? { seller: { name: item.seller.name } } : {}),
     metadata: { showmeout: { snapshotFresh: item.snapshotFresh, observedAt: item.observedAt, commercialExpiresAt: item.commercialExpiresAt,
       ...(item.rating?{rating:item.rating}:{}),
       ...(item.category ? { category: item.category } : {}), ...(item.attributes ? { attributes: item.attributes } : {}), ...(item.seller ? { sellerId: item.seller.id } : {}),
+      // This shop sells on its own website: the offer cannot go in a cart here, and shopPage is where the buyer goes instead.
+      ...(item.buyAtShop ? { buyAtShop: true, ...(item.shopPage ? { shopPage: item.shopPage } : {}) } : {}),
       // The name of a real photograph both ends of the demo ship, so a client can show it from its own origin.
       ...(photoNameOf(String(item.imageUrl ?? '')) ? { photo: photoNameOf(String(item.imageUrl))! } : {}),
       ...(item.delivery ? { delivery: item.delivery } : {}) } },
@@ -56,7 +58,7 @@ function product(items: Item[], inputs?: Map<string, { id: string; match: string
   const prices = items.map(item => item.priceMinor as number);
   const first = items[0]!;
   return { id: first.productId, title: first.productTitle ?? first.title,
-    description: { plain: first.attributes?.description ?? first.productTitle ?? first.title }, url: first.retailerUrl,
+    description: { plain: first.attributes?.description ?? first.productTitle ?? first.title }, ...(first.retailerUrl ? { url: first.retailerUrl } : {}),
     price_range: { min: { amount: Math.min(...prices), currency: first.currency }, max: { amount: Math.max(...prices), currency: first.currency } },
     media: [{ type: 'image', url: first.imageUrl, alt_text: first.title }],
     // The system category every shop is mapped to (UCP search_filters.categories matches this value), the Google Product Taxonomy

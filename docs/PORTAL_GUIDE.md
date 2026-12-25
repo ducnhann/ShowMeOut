@@ -138,7 +138,7 @@ Khi giá không còn mới, người mua thấy **Xem giá tại cửa hàng** k
 
 1. Lưu file từ Excel ở dạng **CSV UTF-8**, hoặc bắt đầu từ file mẫu. Tối đa 10 MB, 10.000 dòng, 100 cột.
 2. Chọn cách áp dụng. Mặc định chỉ cập nhật sản phẩm có trong file. **Thay toàn bộ catalog** sẽ gỡ sản phẩm không có trong file, và mã đã gỡ không dùng lại được.
-3. Nhập thời điểm xuất file theo giờ Việt Nam. Giá và tồn kho chỉ hiện trong 15 phút kể từ thời điểm này. Nếu chọn **Tôi không biết thời điểm xuất file**, giá và tồn kho đang có giữ nguyên, còn sản phẩm mới chưa hiện giá.
+3. Nhập thời điểm xuất file theo giờ Việt Nam. Giá và tồn kho hiện trong 7 ngày kể từ thời điểm này. Nếu chọn **Tôi không biết thời điểm xuất file**, giá và tồn kho đang có giữ nguyên, còn sản phẩm mới chưa hiện giá.
 4. Nếu tên cột khác file mẫu, chọn cột cho từng thông tin. Lựa chọn được nhớ cho lần sau.
 5. Xem trước số sản phẩm mới, thay đổi, giữ nguyên, bị gỡ và dòng lỗi. Có thể tải danh sách lỗi và danh sách bị gỡ. Dòng lỗi không được nhập, sản phẩm đã có giữ thông tin cũ.
 6. Bấm **Xác nhận nhập**. Trước bước này không có gì thay đổi. Nếu catalog đổi sau lần xem trước, hệ thống yêu cầu xem lại.
@@ -205,7 +205,7 @@ Văn bản này hiện ở **trang checkout của shop**, trước khi khách x�
 
 Trang duy nhất mà người **chưa được duyệt** cũng mở được.
 
-- **Become a seller**: trang đăng xuất có link "Become a seller". Shop mới đăng nhập rồi điền form **Đăng ký shop trên ShowMeOut**: tên shop, website (HTTPS), ngành hàng, người liên hệ, email, điện thoại và đồng ý [điều khoản cho shop](PORTAL_ONBOARDING.md). **Mã shop** (3 đến 40 ký tự a-z, 0-9, dấu gạch) để trống thì hệ thống tạo từ tên shop. Số sản phẩm và mã số thuế không bắt buộc. Điều khoản đọc được ở `/terms` mà không cần đăng nhập.
+- **Become a seller**: trang đăng xuất có link "Become a seller". Shop mới đăng nhập rồi điền form **Đăng ký shop trên ShowMeOut**: tên shop, khách đặt hàng ở đâu (qua ShowMeOut hoặc trên web của shop), website (HTTPS, chỉ bắt buộc khi bán trên web của shop), ngành hàng, người liên hệ, email, điện thoại và đồng ý [điều khoản cho shop](PORTAL_ONBOARDING.md). **Mã shop** (3 đến 40 ký tự a-z, 0-9, dấu gạch) để trống thì hệ thống tạo từ tên shop. Số sản phẩm và mã số thuế không bắt buộc. Điều khoản đọc được ở `/terms` mà không cần đăng nhập.
 - Super admin duyệt shop mới ở tab **Retailers**, mục **New shops**: Approve hoặc Reject kèm lý do. Approve làm shop thành *active* và chủ shop thành operator của riêng shop đó (phần chỉ thấy dữ liệu shop mình làm ở bước sau). Ở Portal access, hàng của chủ shop đang chờ chỉ có link "Decide under Retailers".
 - **Thanh 7 bước** hiện ngay trên trang: 1 Tài khoản → 2 Thông tin shop → 3 Chờ duyệt → 4 Kết nối sản phẩm → 5 Chính sách → 6 Kiểm tra & xem thử → 7 Bật kênh AI. Sau khi được duyệt, thanh này có ở Overview, Catalog connection, Store policies và Kiểm tra & xem thử.
 - Form thiếu hoặc sai thì hiện lại ngay, giữ nguyên những gì đã gõ và ghi lỗi cạnh từng ô. Gửi xong, trang hiện *Đang chờ ShowMeOut duyệt*, thông tin đã gửi và file CSV mẫu để chuẩn bị.

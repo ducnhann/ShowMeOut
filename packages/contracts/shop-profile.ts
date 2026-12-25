@@ -6,6 +6,9 @@ import {websiteHost} from './readiness.ts';
 export const industries=['fashion','shoes','bags','cosmetics','sports','home','electronics','mother_baby','books','food','other','alcohol','tobacco','medicine','weapons','adult'] as const;
 // Allowed to register. ShowMeOut looks at each case.
 export const restrictedIndustries:readonly string[]=['alcohol','tobacco','medicine','weapons','adult'];
+// Where a buyer finishes an order: in ShowMeOut's cart, or on the product's page on the shop's own website. See ADR 0013.
+export const orderModes=['showmeout','website'] as const;
+export type OrderMode=typeof orderModes[number];
 export const shopSizes=['under_1000','under_10000','over_10000'] as const;
 
 // A public https address, written with or without its scheme. Only the host is kept. It is never requested.
@@ -22,11 +25,13 @@ export const WebsiteSchema=z.string().trim().max(500).transform((value,ctx)=>{
 });
 export const ShopCodeSchema=z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{2,39}$/);
 const registration={shopCode:ShopCodeSchema.optional(),shopName:z.string().trim().min(2).max(120),contactName:z.string().trim().min(2).max(100),email:z.string().trim().email().max(254),
-  phone:z.string().trim().regex(/^\+?[0-9 .()-]{7,20}$/),website:WebsiteSchema,industry:z.enum(industries),catalogSize:z.enum(shopSizes).optional(),
+  phone:z.string().trim().regex(/^\+?[0-9 .()-]{7,20}$/),orderMode:z.enum(orderModes),website:WebsiteSchema.optional(),industry:z.enum(industries),catalogSize:z.enum(shopSizes).optional(),
   taxCode:z.string().trim().regex(/^[0-9]{10}(-?[0-9]{3})?$/).optional()};
-export const RegistrationFormSchema=z.strictObject({...registration,acceptTerms:z.literal('on')});
+// Only a shop that sells on its own website must have one.
+const hasWebsite=(form:{orderMode?:OrderMode;website?:string})=>form.orderMode!=='website'||!!form.website,websiteMissing={message:'website_required',path:['website']};
+export const RegistrationFormSchema=z.strictObject({...registration,acceptTerms:z.literal('on')}).refine(hasWebsite,websiteMissing);
 // Programs that registered shops before the form asked for more still may.
-export const ShopRegistrationSchema=z.strictObject({...registration,website:registration.website.optional(),industry:registration.industry.optional(),acceptTerms:z.literal(true)});
+export const ShopRegistrationSchema=z.strictObject({...registration,orderMode:registration.orderMode.default('showmeout'),industry:registration.industry.optional(),acceptTerms:z.literal(true)}).refine(hasWebsite,websiteMissing);
 export const registrationFields=Object.keys(RegistrationFormSchema.shape) as (keyof typeof RegistrationFormSchema.shape)[];
 
 export const shopCodeFrom=(name:string)=>{

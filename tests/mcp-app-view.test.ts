@@ -478,6 +478,26 @@ const OFFER = (n: number) => `6666666${n}-6666-4666-8666-666666666666`;
 const polo = () => ({ v: 1, kind: 'products', items: [
   offer(OFFER(1), 'M', 'a', 219000), offer(OFFER(2), 'M', 'b', 234000), offer(OFFER(3), 'L', 'a', 219000),
   offer(OFFER(4), 'L', 'b', 234000, { availability: 'out_of_stock' })] });
+test('MCP App view: an offer sold on the shop\'s own website opens that exact product there, and never goes in the cart', async () => {
+  const at = (n: number, color: string, extra: object = {}) => offer(OFFER(n), 'M', 'a', 219000, { options: { size: 'M', color }, buyAtShop: true, shopPage: 'https://a.example/p/polo?sku=' + color, ...extra });
+  const view = mountView(); await connected(view);
+  view.notify('ui/notifications/tool-result', { structuredContent: productsView([at(1, 'white'), at(2, 'black')] as Parameters<typeof productsView>[0]) });
+  openCard(view); if (shopRows(view).length) chooseShop(view, 'Mây Studio');
+  for (const label of ['Add to cart', 'Buy now', 'One more']) assert(!button(view, label), label);
+  const go = () => view.app.find(node => node.tag === 'button' && node.textContent === 'Go to the shop\'s page')!;
+  go().fire('click'); await tick();
+  assert.equal(last(view.posted, 'ui/open-link').params!.url, 'https://a.example/p/polo?sku=white');
+  assert.match(view.text(), /You order on the page of Mây Studio\./);
+  view.app.find(node => node.tag === 'button' && node.attributes['aria-label'] === 'Color black' || node.tag === 'button' && node.textContent === 'black')!.fire('click');
+  go().fire('click'); await tick();
+  assert.equal(last(view.posted, 'ui/open-link').params!.url, 'https://a.example/p/polo?sku=black');
+  assert(!view.posted.some(message => message.method === 'tools/call' && message.params!.name === 'prepare_mutation'));
+
+  const unlinked = mountView(); await connected(unlinked);
+  unlinked.notify('ui/notifications/tool-result', { structuredContent: productsView([at(1, 'white', { shopPage: undefined })] as Parameters<typeof productsView>[0]) });
+  openCard(unlinked); if (shopRows(unlinked).length) chooseShop(unlinked, 'Mây Studio');
+  assert.match(unlinked.text(), /the shop gave no valid link to it/); assert(!button(unlinked, 'Add to cart'));
+});
 const sellerRows = (view: View) => all(view, node => node.attributes.role === 'radio');
 const shopRows = (view: View) => all(view, node => /\bshop\b/.test(node.className) && /\bseller\b/.test(node.className));
 const chooseShop = (view: View, name: string) => {

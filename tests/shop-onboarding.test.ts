@@ -40,11 +40,12 @@ test('a new shop registers in the Portal: nothing typed is lost, the code is mad
   assert(!fresh.includes('name="joinShop" required')||fresh.indexOf('id="register"')<fresh.indexOf('id="join"'),'joining comes after registering');
   assert((await f.portal!.inject({url:'/terms',headers:{host:'operator.example'}})).body.includes('Dự án trình diễn'),'the terms can be read before signing in');
 
-  const form={shopName:'Fashion Store',shopCode:'',website:'https://www.lan.example.com/shop',industry:'alcohol',catalogSize:'over_10000',taxCode:'0312345678-001',contactName:'Lan <b>',email:'lan@lan.example.com',phone:'0901 234 567',acceptTerms:'on'};
+  const form={shopName:'Fashion Store',shopCode:'',orderMode:'website',website:'https://www.lan.example.com/shop',industry:'alcohol',catalogSize:'over_10000',taxCode:'0312345678-001',contactName:'Lan <b>',email:'lan@lan.example.com',phone:'0901 234 567',acceptTerms:'on'};
   const bad=await lan.send('access-request',{...form,website:'http://lan.example.com',phone:'1'});
   assert.equal(bad.statusCode,400);
   assert(bad.body.includes('Nhập địa chỉ website')&&bad.body.includes('Số điện thoại có từ')&&!bad.body.includes('Chọn ngành hàng chính.'));
   assert(bad.body.includes('value="Lan &lt;b&gt;"')&&bad.body.includes('<option value="alcohol" selected>'),'what was typed comes back, escaped');
+  assert((await lan.send('access-request',{...form,website:''})).body.includes('Nhập địa chỉ website'),'a shop that sells on its website names it');
   const {acceptTerms:_,...refused}=form;
   assert((await lan.send('access-request',refused)).body.includes('Cần đồng ý điều khoản'));
   const taken=await lan.send('access-request',{...form,shopCode:f.seller});
@@ -68,8 +69,8 @@ test('a new shop registers in the Portal: nothing typed is lost, the code is mad
   assert(rejected.includes('Thiếu giấy phép')&&rejected.includes('Sửa và gửi lại')&&rejected.includes('value="lan.example.com"'));
   assert.equal((await lan.send('access-request',{...form,shopCode:'fashion-store',industry:'fashion'})).headers.location,'/access');
   await boss.send('shop-decide',{sellerId:'fashion-store',state:'active'});
-  const [row]=await f.sql("SELECT website,industry,catalog_size,tax_code,terms_version,terms_accepted_at IS NOT NULL AS accepted FROM shops WHERE seller_id='fashion-store'");
-  assert.deepEqual(row,{website:'lan.example.com',industry:'fashion',catalog_size:'over_10000',tax_code:'0312345678-001',terms_version:shopTermsVersion,accepted:true});
+  const [row]=await f.sql("SELECT order_mode,website,industry,catalog_size,tax_code,terms_version,terms_accepted_at IS NOT NULL AS accepted FROM shops WHERE seller_id='fashion-store'");
+  assert.deepEqual(row,{order_mode:'website',website:'lan.example.com',industry:'fashion',catalog_size:'over_10000',tax_code:'0312345678-001',terms_version:shopTermsVersion,accepted:true});
 
   // Another tenant sees none of it.
   assert.deepEqual(await scoped(f.pool,{tenant:randomUUID(),environment:'test'},async db=>(await db.query('SELECT seller_id FROM shops')).rows),[]);

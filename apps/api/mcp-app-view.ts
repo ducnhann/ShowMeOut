@@ -211,6 +211,7 @@ textarea,input[readonly]{width:100%;margin-top:6px}
     seller_not_in_cart: 'This seller has no items left in the cart. Reload the cart.',
     ownership_denied: 'This cart or operation does not belong to the current shopping session. Ask Claude to reuse the current shopping session.',
     grant_inactive: 'Shopping is paused for this session.',
+    buy_at_shop: 'This shop sells on its own website. Open the product and use the button to the shop\'s page.',
     variant_unavailable: 'The product is out of stock or its price is not up to date. Search for the product again.',
     not_found: 'This product or cart was not found.',
     operation_not_found: 'This operation was not found.',
@@ -615,7 +616,7 @@ textarea,input[readonly]{width:100%;margin-top:6px}
   // The view searches through the same search_products tool Claude uses (a tool_call), so a new search replaces what this view
   // shows instead of adding another card to the chat. "Back to shop" on every screen leads here or to the last results.
   // The shop's own categories. Spelled out because this page is one static string; a test keeps them equal to shopCategoryNames.
-  var PLATFORM_POLICY = {"title":"ShowMeOut terms","lead":"What ShowMeOut is responsible for, and what each shop is responsible for.","version":"2026-11-16","sections":[{"title":"What ShowMeOut does","lines":["ShowMeOut is a shopping assistant over the catalogues of shops that join the platform. We show products, keep your basket and hand you to the shop to confirm the order.","We never sell anything ourselves. The sales contract is between you and the shop you buy from."]},{"title":"Orders and payment","lines":["Adding to the basket reserves nothing. An order exists only after you confirm it on the shop’s own page.","This is a synthetic demonstration: no payment is taken and no real goods are shipped."]},{"title":"Prices and availability","lines":["Prices and stock are snapshots from the shop, refreshed regularly. The shop checks both again before it accepts an order, so the price on its page is the one that counts.","When a snapshot is older than fifteen minutes we hide the price instead of showing one we cannot stand behind."]},{"title":"Delivery, returns and exchanges","lines":["Each shop sets its own delivery fee, delivery time and return window. You see that shop’s terms on its checkout page before you confirm.","Requests to return or exchange go to the shop that sold the item. ShowMeOut passes nothing on for you."]},{"title":"Your data","lines":["Shopping as a guest needs no account. Your conversation and basket live in your browser session and are deleted when it ends.","Recipient details are typed on the shop’s page and go to that shop. The assistant never asks for card numbers, passwords or one-time codes."]},{"title":"The assistant","lines":["The assistant answers from what the catalogue states. It can be wrong about anything the catalogue does not say, so treat its words as help, not as a promise.","It never buys for you: every change to the basket and every order is a button you press yourself."]},{"title":"Complaints","lines":["About a product, a delivery or a refund: contact the shop, whose details are on its checkout page.","About ShowMeOut itself: support@showmeout.example."]}]};
+  var PLATFORM_POLICY = {"title":"ShowMeOut terms","lead":"What ShowMeOut is responsible for, and what each shop is responsible for.","version":"2026-12-25","sections":[{"title":"What ShowMeOut does","lines":["ShowMeOut is a shopping assistant over the catalogues of shops that join the platform. We show products, keep your basket and hand you to the shop to confirm the order.","We never sell anything ourselves. The sales contract is between you and the shop you buy from."]},{"title":"Orders and payment","lines":["Adding to the basket reserves nothing. An order exists only after you confirm it on the shop’s own page.","This is a synthetic demonstration: no payment is taken and no real goods are shipped."]},{"title":"Prices and availability","lines":["Prices and stock are snapshots from the shop, refreshed regularly. The shop checks both again before it accepts an order, so the price on its page is the one that counts.","We hide a price once its snapshot is too old: fifteen minutes for a connected shop, seven days for a shop that imports a file."]},{"title":"Delivery, returns and exchanges","lines":["Each shop sets its own delivery fee, delivery time and return window. You see that shop’s terms on its checkout page before you confirm.","Requests to return or exchange go to the shop that sold the item. ShowMeOut passes nothing on for you."]},{"title":"Your data","lines":["Shopping as a guest needs no account. Your conversation and basket live in your browser session and are deleted when it ends.","Recipient details are typed on the shop’s page and go to that shop. The assistant never asks for card numbers, passwords or one-time codes."]},{"title":"The assistant","lines":["The assistant answers from what the catalogue states. It can be wrong about anything the catalogue does not say, so treat its words as help, not as a promise.","It never buys for you: every change to the basket and every order is a button you press yourself."]},{"title":"Complaints","lines":["About a product, a delivery or a refund: contact the shop, whose details are on its checkout page.","About ShowMeOut itself: support@showmeout.example."]}]};
   var PLATFORM_POLICY_VI = ${JSON.stringify(policyVi)};
   var CATEGORY_NAMES = ['tops', 'bottoms', 'dresses', 'socks', 'shoes', 'accessories'];
   var CATEGORY_LABELS = { tops: 'Tops', bottoms: 'Bottoms', dresses: 'Dresses & skirts', socks: 'Socks', shoes: 'Shoes', accessories: 'Accessories' };
@@ -865,13 +866,15 @@ textarea,input[readonly]{width:100%;margin-top:6px}
   function canSell(it) { return !!it && it.availability === 'in_stock' && it.snapshotFresh === true && typeof it.priceMinor === 'number'; }
   // A price that is not current is never shown. The shopper reads it on the shop's own page instead.
   function atShop() { return t('See the price at the shop'); }
-  function priceAtShop(it) { return !!it && it.snapshotFresh === false && typeof it.retailerUrl === 'string' && /^https:\/\//.test(it.retailerUrl); }
+  function shopUrl(it) { var url = it && (it.buyAtShop === true ? it.shopPage : it.retailerUrl); return typeof url === 'string' && /^https:\/\//.test(url) ? url : null; }
+  function priceAtShop(it) { return !!it && it.snapshotFresh === false && !!shopUrl(it); }
   function shopPriceButton(it, cls, name) {
-    var b = button(atShop(), cls, function () { openLink(it.retailerUrl); }, atShop() + ': ' + name);
+    var b = button(atShop(), cls, function () { openLink(shopUrl(it)); }, atShop() + ': ' + name);
     b.addEventListener('keydown', function (e) { if (e && e.stopPropagation) e.stopPropagation(); });
     b.addEventListener('click', function (e) { if (e && e.stopPropagation) e.stopPropagation(); });
     return b;
   }
+  // A shop that sells on its own website: its offers never go in the cart, and the link leads to that exact product there.
   function productName(it) { return typeof it.productTitle === 'string' ? it.productTitle : typeof it.title === 'string' ? it.title : ''; }
   function shortDate(days) { return new Date(Date.now() + days * 86400000).toLocaleDateString(region(), { day: 'numeric', month: 'short' }); }
   function window_(minDays, maxDays) { return minDays === maxDays ? shortDate(minDays) : shortDate(minDays) + ' – ' + shortDate(maxDays); }
@@ -1211,6 +1214,17 @@ textarea,input[readonly]{width:100%;margin-top:6px}
       } else if (state.shop !== null && it && !canSell(it)) {
         add(options, el('p', 'muted note', priceAtShop(it) ? t('ShowMeOut has no current price or stock for this from {shop}. The shop\'s page shows them.', { shop: shop.name }) :
           t('This colour and size is not available from {shop} right now. Try another one.', { shop: shop.name })));
+      }
+      if (it && it.buyAtShop === true) {
+        var shopName = it.seller && it.seller.name ? it.seller.name : t('the retailer');
+        var picked = optionText(it);
+        if (shopUrl(it)) {
+          add(body, add(el('div', 'detail-actions'), button(t('Go to the shop\'s page'), 'add-button', function () { openLink(shopUrl(it)); }, t('Go to the shop\'s page') + ' - ' + name)));
+          add(body, el('p', 'muted note', t('You order on the page of {shop}.', { shop: shopName }) + (picked ? ' ' + t('Check {options} there before you order.', { options: picked }) : '')));
+        } else add(body, el('p', 'muted note', t('This item is sold on the website of {shop}, but the shop gave no valid link to it.', { shop: shopName })));
+        add(body, shopLink(false));
+        if (state.zoom) add(body, lightbox(it, name));
+        return;
       }
       var dock = el('div', 'detail-actions');
       var less = button('−', 'ghost mini', function () { events.notification('quantity', { by: -1 }); }, t('One less'));

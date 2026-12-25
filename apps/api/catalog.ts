@@ -12,6 +12,7 @@ import { AppError } from '../../packages/contracts/errors.ts';
 import { requireChannel, type Channel } from './retailer-settings.ts';
 import { scoped } from './db.ts';
 import { NOT_TAKEN_DOWN, VISIBLE_OFFER } from './platform-admin.ts';
+import { shopPage } from '../../packages/contracts/readiness.ts';
 import { systemCategories, systemTaxonomy, type SystemCategory } from '../../packages/contracts/system-taxonomy.ts';
 
 // shop: a registered shop's own mapping, for its own source; undefined: the shared feed's mapping.
@@ -180,7 +181,8 @@ export async function activate(pool: Pool, scope: Scope, mappingId: string, expe
       const replay=await db.query('SELECT FROM imports WHERE seller_id=$1 AND undated_hash=$2 LIMIT 1',[shop!.id,undatedHash]);
       if(replay.rowCount)throw new AppError('undated_replay',409);
     }
-    const ttl=catalogTTL[family];
+    // A system that pushes confirms its prices as often as it likes. A file is a price list, which its shop replaces when it changes.
+    const ttl=catalogTTL[!file&&source?.kind==='push_api'?'push':family];
     const commercialExpiry=new Date(observed?observed.getTime()+ttl.commercial*1000:0);
     const descriptionExpiry=new Date((observed?.getTime()??received)+(source?.config.descriptiveDays*86400||ttl.descriptive)*1000);
     const generation = expectedGeneration + 1;
@@ -290,16 +292,26 @@ export async function searchCatalog(pool: Pool, scope: Scope, query: string, lim
       products AS (SELECT product_id, min(source_id) AS first FROM matched GROUP BY product_id ORDER BY first LIMIT $2)
       SELECT matched.* FROM matched JOIN products USING (product_id) ORDER BY products.first, matched.source_id LIMIT 600`,
     [terms, limit, bounds.min ?? null, bounds.max ?? null, wanted.length ? wanted : null, ...(own === undefined ? [] : [shopSourcePrefix(own)])]);
-    return result.rows.map(publicItem);
+    const websites = await websiteShops(db);
+    return result.rows.map(row => publicItem(row, websites));
   });
 }
-function publicItem(row: { item: CatalogItem; id: string; product_id: string; fresh: boolean; observed_at: Date|null; commercial_expires_at: Date; mapping_id: string; generation: number }) {
+// The shops whose buyers finish on the shop's own website, with that website (ADR 0013). Read apart from the offers: under row
+// security a join compares every offer with every shop.
+async function websiteShops(db: PoolClient) {
+  return new Map((await db.query("SELECT seller_id,website FROM shops WHERE order_mode='website'")).rows.map(row => [row.seller_id as string, row.website as string]));
+}
+function publicItem(row: { item: CatalogItem; source_id: string; id: string; product_id: string; fresh: boolean; observed_at: Date|null; commercial_expires_at: Date; mapping_id: string; generation: number }, websites: ReadonlyMap<string, string>) {
   const item = row.item as CatalogItem;
+  const website = row.source_id.startsWith('shop:') ? websites.get(row.source_id.split(':')[1]!) : undefined;
+  const page = website && shopPage(item.url, website);
   return { id: row.id, productId: row.product_id, title: item.title, retailerVariantId: item.variantId,
     ...(item.rating?{rating:freshRating(item.rating)}:{}),
     priceMinor: row.fresh ? item.priceMinor : null, currency: item.currency, availability: row.fresh ? item.availability : 'unknown',
     snapshotFresh: row.fresh, observedAt: row.observed_at??undefined, commercialExpiresAt: row.commercial_expires_at,
     mappingId: row.mapping_id, generation: row.generation, retailerUrl: item.url, imageUrl: item.imageUrl,
+    // Never sold through ShowMeOut's cart. shopPage is missing when the shop's link does not lead to its own website.
+    ...(website ? { buyAtShop: true, ...(page ? { shopPage: page } : {}) } : {}),
     // Offer facts when the retailer supplies them. The delivery fee is commercial, so it is suppressed with the price when stale.
     ...(item.productTitle ? { productTitle: item.productTitle } : {}), ...(item.category ? { category: item.category } : {}), ...(item.attributes ? { attributes: item.attributes } : {}),
     ...(item.sourceCategory ? { sourceCategory: item.sourceCategory } : {}), ...(item.googleCategory ? { googleCategory: item.googleCategory } : {}),
@@ -309,12 +321,25 @@ function publicItem(row: { item: CatalogItem; id: string; product_id: string; fr
 export async function getCatalogItem(pool: Pool, scope: Scope, id: string, channel?: Channel) {
   return scoped(pool, scope, async db => {
     if (channel) await requireChannel(db, channel);
-    const result = await db.query(`SELECT canonical_id AS id,product_id,item,mapping_id,generation,observed_at,commercial_expires_at,
+    const result = await db.query(`SELECT canonical_id AS id,product_id,source_id,item,mapping_id,generation,observed_at,commercial_expires_at,
       commercial_expires_at>now() AS fresh FROM variants WHERE canonical_id=$1 AND tombstone_revision IS NULL AND descriptive_expires_at>now() AND ${VISIBLE_OFFER}`, [id]);
     if (!result.rowCount) throw new AppError('not_found', 404);
-    return publicItem(result.rows[0]);
+    return publicItem(result.rows[0], await websiteShops(db));
   });
 }
+
+// How the commerce engine prices a registered shop that keeps no database with it: from what the shop imported (ADR 0013). The shop is
+// known even when the offer is not on sale, so a line already in a cart keeps its seller.
+export const importedOffers = (pool: Pool, scope: Scope) => (shop: string, id: string) => scoped(pool, scope, async db => {
+  const seller = (await db.query("SELECT name,order_mode FROM shops WHERE seller_id=$1 AND state='active'", [shop])).rows[0];
+  if (!seller) return undefined;
+  const row = (await db.query(`SELECT item,commercial_expires_at>now() AND descriptive_expires_at>now() AS fresh FROM variants
+    WHERE source_id=$1 AND tombstone_revision IS NULL AND ${VISIBLE_OFFER}`, [shopSourcePrefix(shop) + id])).rows[0];
+  if (!row) return { name: seller.name as string };
+  const item = row.item as CatalogItem;
+  return { name: seller.name as string, item: { ten: item.title, gia_ban: String(item.priceMinor), ton_kho: item.availability === 'in_stock' ? 'con_hang' as const : 'tam_het' as const,
+    danh_muc: item.category, current: row.fresh as boolean && seller.order_mode === 'showmeout' } };
+});
 
 // What the cart view shows about a cart line besides the retailer's own fields: the canonical catalog id (replace_cart takes
 // canonical ids, cart lines carry the retailer's variant id) and the offer facts that draw the line (picture, options, seller).
@@ -353,12 +378,13 @@ export async function listCatalogItems(pool: Pool, scope: Scope, channel?: Chann
   return scoped(pool, scope, async db => {
     if (channel) await requireChannel(db, channel);
     // ponytail: bounded full scan serves the 60-variant demo; use product-key pagination when the catalog grows.
-    const result = await db.query(`SELECT canonical_id AS id, product_id, item, mapping_id, generation, observed_at,
+    const result = await db.query(`SELECT canonical_id AS id, product_id, source_id, item, mapping_id, generation, observed_at,
       commercial_expires_at, commercial_expires_at>now() AS fresh
       FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND ${VISIBLE_OFFER}
       ORDER BY product_id, source_id LIMIT 10001`);
     if (result.rows.length > 10000) throw new AppError('catalog_too_large', 503);
-    return result.rows.map(publicItem);
+    const websites = await websiteShops(db);
+    return result.rows.map(row => publicItem(row, websites));
   });
 }
 

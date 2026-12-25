@@ -20,8 +20,8 @@ type Method='csv'|'kiotviet'|'feed'|'adapter'|'help'|'push';
 //   Own database             the read-only adapter (docs/ADAPTER_SETUP.md), with our help if needed.
 //   Software with exports    the address of its export file, or the file itself.
 //   Excel or nothing         CSV.
-// Prices from a file are shown for 15 minutes after the export, so a shop whose prices change daily or more often is told that
-// shoppers will usually read "Xem giá tại cửa hàng".
+// Prices from a file are used for 7 days after the export, so a shop whose prices change daily or more often is told to import again
+// whenever they do.
 export function recommend(system:System,frequency:keyof ReturnType<typeof frequencies>):{use:Method[];later:Method[];priceWarning:boolean}{
   const use:Method[]=system==='database'?['adapter','help']:['kiotviet','sapo','haravan','shopify'].includes(system)?['csv','help']:system==='export'?['feed','csv']:['csv'];
   return {use,later:system==='kiotviet'?['kiotviet']:[],priceWarning:use.includes('csv')&&frequency!=='weekly'};

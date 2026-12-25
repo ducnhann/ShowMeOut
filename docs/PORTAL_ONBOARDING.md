@@ -41,7 +41,8 @@ Trước khi được duyệt, thanh bên trái chỉ có **Portal access** (P1-
 │ Đăng ký shop trên ShowMeOut                             │
 │ Đăng nhập bằng  Lan Nguyễn · lan@…    [Đăng xuất]        │
 │ Tên shop *            Mã shop                           │
-│ Website của shop *    Ngành hàng chính *  [chọn ▾]      │
+│ Khách đặt hàng ở đâu *  [chọn ▾]   Website của shop     │
+│ Ngành hàng chính *  [chọn ▾]                            │
 │ Số sản phẩm ước tính  Mã số thuế                        │
 │ Người liên hệ *       Email *             Điện thoại *  │
 │ ☐ Tôi đồng ý Điều khoản ShowMeOut cho kênh AI (bản …)   │
@@ -54,7 +55,8 @@ Trước khi được duyệt, thanh bên trái chỉ có **Portal access** (P1-
 | --- | --- | --- |
 | Tên shop * | 2–120 ký tự | |
 | Mã shop | 3–40 ký tự `a-z 0-9 -`. Để trống thì tạo từ tên: bỏ dấu, chữ thường, nối bằng dấu gạch | "Mã này đại diện cho shop trong tìm kiếm, đơn hàng và chính sách. Để trống để ShowMeOut tạo từ tên shop." |
-| Website * | Địa chỉ HTTPS công khai. Chỉ lưu tên miền | "Dùng để đối chiếu đường dẫn sản phẩm." |
+| Khách đặt hàng ở đâu * | Qua ShowMeOut, hoặc trên web của shop | "Đổi được sau trong Portal." |
+| Website | Địa chỉ HTTPS công khai. Chỉ lưu tên miền. Bắt buộc khi khách mua trên web của shop | "Bắt buộc nếu khách mua trên web của shop…" |
 | Ngành hàng chính * | Một mục trong danh sách | |
 | Số sản phẩm ước tính | Dưới 1.000 · 1.000–10.000 · Trên 10.000 | |
 | Mã số thuế | 10 số, hoặc 10 số và 3 số chi nhánh. Không bắt buộc, không xác minh | |
@@ -84,7 +86,7 @@ Thông báo:
 
 ## Bước 6: Kiểm tra và xem thử
 
-Quy tắc nằm ở `packages/contracts/readiness.ts`. Phân loại **hợp lệ** khi có tên, ảnh HTTPS, giá lớn hơn 0 và đường dẫn HTTPS.
+Quy tắc nằm ở `packages/contracts/readiness.ts`. Phân loại **hợp lệ** khi có tên, ảnh HTTPS và giá lớn hơn 0. Đường dẫn được để trống, nếu có thì phải là HTTPS. Shop bán trên web riêng cần đường dẫn thuộc website đã khai ([ADR 0013](adr/0013-where-a-buyer-finishes-an-order.md)), đổi ở mục **Khách đặt hàng ở đâu** của trang này.
 
 | Mã | Câu hiện cho shop | Nút "Sửa" |
 | --- | --- | --- |

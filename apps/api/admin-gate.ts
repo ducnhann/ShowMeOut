@@ -29,7 +29,7 @@ export const ADMIN_ROUTES: Record<string, Kind[]> = {
   'GET /admin/catalog-file':['shop'], 'POST /admin/catalog-file':['shop'], 'PUT /admin/catalog-file/:id/columns':['shop'],
   'GET /admin/catalog-file/:id/preview':['shop'], 'GET /admin/catalog-file/:id/rows':['shop'],
   'POST /admin/catalog-file/:id/approve-mapping':['shop'], 'POST /admin/catalog-file/:id/confirm':['shop'],
-  'GET /admin/readiness':['shop'], 'GET /admin/readiness/issues':['shop'], 'GET /admin/readiness/issues.csv':['shop'], 'POST /admin/agent-preview':['shop'], 'POST /admin/shop-visibility': ['shop'], 'POST /admin/shop-terms':['shop'],
+  'GET /admin/readiness':['shop'], 'GET /admin/readiness/issues':['shop'], 'GET /admin/readiness/issues.csv':['shop'], 'POST /admin/agent-preview':['shop'], 'POST /admin/shop-visibility': ['shop'], 'POST /admin/shop-orders': ['shop'], 'POST /admin/shop-terms':['shop'],
   'GET /admin/platform/readiness':PLATFORM, 'GET /admin/platform/review':PLATFORM, 'POST /admin/platform/review':PLATFORM,
   'GET /admin/source-health': ['shop'], 'GET /admin/platform/shops/:shop/source-health': PLATFORM,
   'GET /admin/sync-runs':['shop'], 'GET /admin/sync-runs/:id/quarantine':['shop'], 'GET /admin/sync-runs/:id/quarantine.csv':['shop'],

@@ -155,7 +155,7 @@ test('export times only move forward, and an identical newer file needs an audit
   assert.equal(again.repeated.observedAt,p.exportedAt);
   assert.equal((await f.confirm(back,{previewId:again.previewId},409)).error,'attestation_required');
   const shown=(await f.variants())[0]!;
-  assert.equal(shown.commercial_expires_at.getTime()-shown.observed_at.getTime(),900000);
+  assert.equal(shown.commercial_expires_at.getTime()-shown.observed_at.getTime(),7*86400000,'a price list stays valid for a week');
 });
 
 test('a file replaces a live source only in full, after the shop agrees to the exact removals',async t=>{

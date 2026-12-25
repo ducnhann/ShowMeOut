@@ -4,7 +4,7 @@ import { liveDataRoot, localPostgres, persistentPostgres } from './local-postgre
 import { database, scoped } from '../apps/api/db.ts';
 import { authenticator } from '../apps/api/auth.ts';
 import { apiServer } from '../apps/api/server.ts';
-import { approveMapping } from '../apps/api/catalog.ts';
+import { approveMapping, importedOffers } from '../apps/api/catalog.ts';
 import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
 import { seedBuyer } from '../apps/mock-retailer/hosted.ts';
 import { retailerOperations, catalogSource,retailerCheckoutPolicy,retailerStorePolicies } from '../apps/api/retailer.ts';
@@ -22,6 +22,9 @@ import {shopSources} from './shop-demo-sources.ts';
 import {shopConsole} from './shop-demo-actions.ts';
 import {platformProfile} from '../apps/demo-client/ucp.ts';
 import {bootstrapShops} from './shop-demo-bootstrap.ts';
+import {heycupieAddress,openSite,registerHeycupie,shopsAt} from './heycupie-setup.ts';
+import {heycupiePort} from '../apps/heycupie/server.ts';
+import {heycupieCode} from '../packages/contracts/heycupie-shop.ts';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createHmac} from 'node:crypto';
@@ -46,6 +49,7 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
     try{return MappingSchema.parse(JSON.parse(raw));}catch{throw new Error('Invalid trusted catalog mapping configuration');}
   })();
   const hostedOrigin = process.env.RETAILER_HOSTED_ORIGIN?.trim();
+  const heycupie = heycupieAddress();
   if (anyCommerce && !hostedOrigin) {
     throw new Error('Commerce demo requires RETAILER_HOSTED_ORIGIN');
   }
@@ -104,10 +108,11 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
     // its catalog from its own database, and checkout prices its lines from there.
     const adapterToken=createHmac('sha256',retailerToken).update('dailymart').digest('hex');
     const manual=shopMode?await shopSources(pg.adminUrl,hostedOrigin!,adapterToken):undefined;
-    const shops = manual??(process.env.LIVE_SHOPS === '0' ? undefined : await startShopDatabases(pg.adminUrl));
+    const shops = manual??(process.env.LIVE_SHOPS === '0' ? undefined : await startShopDatabases(pg.adminUrl, shopsAt(heycupie)));
     const registry=registryResolver(pool,scope,sourceKeys,shops?.sources);
-    const retailer = retailerServer(retailerDb, retailerToken, { hostedOrigin: anyCommerce ? hostedOrigin : undefined, shops: shops?.catalogs,demoSources:manual });
+    const retailer = retailerServer(retailerDb, retailerToken, { hostedOrigin: anyCommerce ? hostedOrigin : undefined, shops: shops?.catalogs,demoSources:manual,importedShops:importedOffers(pool,scope) });
     let terminal:ReturnType<typeof shopConsole>|undefined;
+    let site: Awaited<ReturnType<typeof openSite>> | undefined;
     let api: ReturnType<typeof apiServer> | undefined; let portal: Awaited<ReturnType<typeof retailerPortal>> | undefined; let refresh: NodeJS.Timeout | undefined; let importPoll: NodeJS.Timeout | undefined; let refreshing = false;
     try {
       signal?.throwIfAborted();
@@ -162,6 +167,16 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
           await enableDemoChannels(pool, scope, demoChannels);
           console.log(`[catalog] Imported ${imported.accepted} variants · ${imported.quarantined} quarantined`);
         }
+      }
+      // The shop's own website reads and writes the database that ShowMeOut imports the shop from.
+      const store = manual ? undefined : shops?.stores.get(heycupieCode);
+      if (store) {
+        site = await openSite(store, heycupie, fresh ? undefined : dataRoot);
+        await site.listen({ host: '127.0.0.1', port: heycupiePort });
+        console.log(`HeyCupie website: http://127.0.0.1:${heycupiePort}, for ${heycupie}. Product links in ShowMeOut lead to that address.`);
+        // A catalog that starts empty is filled from the Portal, this shop included.
+        if (mapping && await registerHeycupie(pool, { scope, sourceKeys, shopSources: shops!.sources, storePolicies: retailerStorePolicies(retailerOrigin, retailerToken, true) }, heycupie,
+          async () => { await scheduleDue(pool, scope, registry); while (await runJob()); })) console.log('[catalog] HeyCupie is registered and shown to AI channels.');
       }
       if (demoChannels.claude || (shopMode === 'ready' && commerceEnabled))
         console.log(`[catalog] Claude channel enabled · connector ${new URL('/mcp', PUBLIC_ORIGIN).href}`);
@@ -249,7 +264,7 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
     } finally {
       if (refresh) clearInterval(refresh); if (importPoll) clearInterval(importPoll);
       terminal?.close();
-      await portal?.close(); await api?.close(); await retailer.close(); await shops?.close();
+      await site?.close(); await portal?.close(); await api?.close(); await retailer.close(); await shops?.close();
     }
   } finally {
     try { await Promise.all([pool.end(), retailerDb.end()]); }

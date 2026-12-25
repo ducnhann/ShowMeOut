@@ -48,6 +48,7 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
       const mapped = [];
       for (const item of raw.items) {
         const variant = await getCatalogItem(pool, scope, item.variantId, 'claude');
+        if (variant.buyAtShop) throw new AppError('buy_at_shop', 409);
         if (!variant.snapshotFresh || variant.availability !== 'in_stock') throw new AppError('variant_unavailable', 409);
         mapped.push({ variantId: variant.retailerVariantId, quantity: item.quantity });
       }

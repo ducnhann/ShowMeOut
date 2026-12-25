@@ -26,17 +26,19 @@ async function continuationUrl(db: Pool | PoolClient, checkout: Record<string, u
 }
 type Seller = { id: string; name: string };
 // What pricing needs to know about one cart line: its amount, category (for bundles) and seller.
-type FactLine = { quantity: number; unitPrice: number; category?: string; sellerId: string };
+// promoted: the bundled demo sellers' own promotions apply. A registered shop's price is never cut by a promotion it did not make.
+type FactLine = { quantity: number; unitPrice: number; category?: string; sellerId: string; promoted: boolean };
 // Bundle promotions first, then SAVE10 on what is left; the cart discount is their sum. Both are worked out per seller, as if each
 // seller's lines were their own bill: checking out one seller of a multi-seller cart then never changes what another seller's
 // lines cost, and the parts of a split cart always add up to the cart they came from. Promotions of the same kind are listed once.
 const discounts = (codes: string[], lines: FactLine[]) => {
   const unique = [...new Set(codes.map(code => code.toUpperCase()))];
   const applied = new Map<string,number>();
-  if(unique.includes('SAVE10'))applied.set('SAVE10',0);
+  if(unique.includes('SAVE10')&&(!lines.length||lines.some(line=>line.promoted)))applied.set('SAVE10',0);
   const merged = new Map<string, Promotion>(); let discount = 0;
   for (const sellerId of new Set(lines.map(line => line.sellerId))) {
     const own = lines.filter(line => line.sellerId === sellerId);
+    if (!own[0]!.promoted) continue;
     const promotions = bundlePromotions(own);
     const subtotal = own.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
     const automatic = promotions.reduce((sum, promotion) => sum + promotion.amount, 0);
@@ -58,21 +60,31 @@ const sellerOf = (item: SourceItem | undefined): Seller => item?.nguoi_ban ? { i
 // so a line of that shop is priced from that shop's own database, at that shop's price and stock, and sold under that shop's name.
 export type ShopCatalog = { name: string; items: () => Promise<SourceItem[] | undefined>;voucher?:{code:string;minimum:number;expires:number} };
 let shopCatalogs: Record<string, ShopCatalog> = {};
-export function useShopCatalogs(value: Record<string, ShopCatalog>) { shopCatalogs = value; }
+// Every other registered shop has no database here: its lines are priced from what it imported into ShowMeOut (ADR 0013).
+export type ImportedOffer = Pick<SourceItem, 'ten' | 'gia_ban' | 'ton_kho' | 'danh_muc'> & { current: boolean };
+export type ImportedShops = (shop: string, id: string) => Promise<{ name: string; item?: ImportedOffer } | undefined>;
+let importedShops: ImportedShops | undefined;
+export function useShopCatalogs(value: Record<string, ShopCatalog>, imported?: ImportedShops) { shopCatalogs = value; importedShops = imported; }
 const SHOP_OFFER = /^(.+)@([a-z0-9][a-z0-9-]{2,39})$/;
 // The source row and seller of one variant id: the shared feed's own, or a registered shop's.
-async function resolve(variantId: string, shared: () => Promise<SourceItem[] | undefined>): Promise<{ item?: SourceItem; seller: Seller } | { error: string }> {
+async function resolve(variantId: string, shared: () => Promise<SourceItem[] | undefined>):
+  Promise<{ item?: Omit<ImportedOffer, 'current'>; current?: boolean; seller: Seller; promoted: boolean } | { error: string }> {
   const match = SHOP_OFFER.exec(variantId);
   const shop = match ? shopCatalogs[match[2]!] : undefined;
   if (match && shop) {
     const items = await shop.items();
     if (!items) return { error: 'catalog_unavailable' };
-    return { item: items.find(row => row.ma_bien_the === match[1]), seller: { id: match[2]!, name: shop.name } };
+    return { item: items.find(row => row.ma_bien_the === match[1]), seller: { id: match[2]!, name: shop.name }, promoted: true };
+  }
+  if (match && importedShops) {
+    const found = await importedShops(match[2]!, match[1]!).catch(() => null);
+    if (found === null) return { error: 'catalog_unavailable' };
+    if (found) return { item: found.item, current: found.item?.current, seller: { id: match[2]!, name: found.name }, promoted: false };
   }
   const items = await shared();
   if (!items) return { error: 'catalog_unavailable' };
   const item = items.find(row => row.ma_bien_the === variantId);
-  return { item, seller: sellerOf(item) };
+  return { item, seller: sellerOf(item), promoted: true };
 }
 // The facts of lines already in a cart, at the prices the cart holds. Unlike priceLines this does not revalidate price or stock, so
 // the lines of one seller can be looked at without another seller's stale line failing them.
@@ -82,7 +94,7 @@ async function storedFacts(db: PoolClient, lines: { variantId: string; quantity:
   for (const line of lines) {
     const found = await resolve(line.variantId, () => shared ??= sourceItems(db));
     if ('error' in found) return found;
-    facts.push({ quantity: line.quantity, unitPrice: Number(line.unitPrice), category: mapCategory(found.item?.danh_muc).category, sellerId: found.seller.id });
+    facts.push({ quantity: line.quantity, unitPrice: Number(line.unitPrice), category: mapCategory(found.item?.danh_muc).category, sellerId: found.seller.id, promoted: found.promoted });
   }
   return facts;
 }
@@ -92,13 +104,14 @@ export async function priceLines(db: PoolClient, requested: { variantId: string;
 > {
   if (new Set(requested.map(line => line.variantId)).size !== requested.length) return { error: 'duplicate_variant' } as const;
   let shared: Promise<SourceItem[] | undefined> | undefined;
-  const lines = []; const categories: (string | undefined)[] = []; const sellers: Seller[] = [];
+  const lines = []; const categories: (string | undefined)[] = []; const promoted: boolean[] = []; const sellers: Seller[] = [];
   let subtotal = 0;
   for (const input of requested) {
     const found = await resolve(input.variantId, () => shared ??= sourceItems(db));
     if ('error' in found) return { error: found.error } as const;
     const item = found.item;
     if (!item) return { error: 'variant_not_found' } as const;
+    if (found.current === false) return { error: 'variant_unavailable' } as const;
     if (item.ton_kho !== 'con_hang') return { error: 'out_of_stock' } as const;
     const unitPrice = Number(item.gia_ban);
     if (!Number.isSafeInteger(unitPrice) || unitPrice < 0) return { error: 'invalid_price' } as const;
@@ -108,10 +121,10 @@ export async function priceLines(db: PoolClient, requested: { variantId: string;
     const seller = found.seller;
     lines.push({ variantId: input.variantId, title: seller.id !== defaultSeller.id ? `${item.ten} · ${seller.name}` : item.ten, quantity: input.quantity, unitPrice });
     categories.push(mapCategory(item.danh_muc).category);
-    sellers.push(seller);
+    sellers.push(seller); promoted.push(found.promoted);
   }
   return { lines, subtotal, facts: lines.map((line, index) => ({ quantity: line.quantity, unitPrice: line.unitPrice, category: categories[index],
-    sellerId: sellers[index]!.id })), sellers } as const;
+    sellerId: sellers[index]!.id, promoted: promoted[index]! })), sellers } as const;
 }
 
 async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: string): Promise<Outcome> {

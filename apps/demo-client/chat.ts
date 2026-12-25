@@ -66,7 +66,7 @@ async function validatedRead(path: 'search' | 'product', value: unknown) {
 // input tokens per minute, so the shopper read "busy" on every try.
 const MODEL_PRODUCTS_PER_READ = 12;
 type UcpVariant = { id?: string; price?: { amount?: number }; availability?: { available?: boolean };
-  options?: { name?: string; label?: string }[]; seller?: { name?: string } };
+  options?: { name?: string; label?: string }[]; seller?: { name?: string }; metadata?: { showmeout?: { buyAtShop?: boolean; shopPage?: string } } };
 type UcpProduct = { id?: string; title?: string; description?: { plain?: string }; price_range?: { min?: { amount?: number; currency?: string }; max?: { amount?: number } };
   categories?: { value?: string; taxonomy?: string }[]; tags?: string[]; variants?: UcpVariant[] };
 const distinct = (values: (string | undefined)[]) => [...new Set(values.filter((value): value is string => Boolean(value)))];
@@ -80,6 +80,8 @@ function modelProduct(product: UcpProduct) {
     ...(product.tags?.length ? { tags: product.tags } : {}),
     priceVnd: { min: product.price_range?.min?.amount, max: product.price_range?.max?.amount },
     colors: option('color'), sizes: option('size'), sellers: distinct(variants.map(variant => variant.seller?.name)),
+    // These sellers sell on their own website: no cart here, the product card links to the exact page.
+    ...(variants.some(variant => variant.metadata?.showmeout?.buyAtShop) ? { boughtOnWebsiteOf: distinct(variants.filter(variant => variant.metadata?.showmeout?.buyAtShop).map(variant => variant.seller?.name)) } : {}),
     inStock: variants.some(variant => variant.availability?.available !== false) };
 }
 export function modelView(response: Record<string, unknown>): Record<string, unknown> {

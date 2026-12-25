@@ -3,7 +3,7 @@
 // returns and contact text lives with that shop and appears on its checkout page, where the buyer confirms the order.
 // Plain text only: every title and line is rendered with textContent, never as markup.
 export type PlatformPolicySection = { title: string; lines: string[] };
-export const platformPolicyVersion = '2026-11-16';
+export const platformPolicyVersion = '2026-12-25';
 export const platformPolicyTitle = 'ShowMeOut terms';
 export const platformPolicyLead = 'What ShowMeOut is responsible for, and what each shop is responsible for.';
 export const platformPolicy: PlatformPolicySection[] = [
@@ -15,7 +15,7 @@ export const platformPolicy: PlatformPolicySection[] = [
     'This is a synthetic demonstration: no payment is taken and no real goods are shipped.'] },
   { title: 'Prices and availability', lines: [
     'Prices and stock are snapshots from the shop, refreshed regularly. The shop checks both again before it accepts an order, so the price on its page is the one that counts.',
-    'When a snapshot is older than fifteen minutes we hide the price instead of showing one we cannot stand behind.'] },
+    'We hide a price once its snapshot is too old: fifteen minutes for a connected shop, seven days for a shop that imports a file.'] },
   { title: 'Delivery, returns and exchanges', lines: [
     'Each shop sets its own delivery fee, delivery time and return window. You see that shop’s terms on its checkout page before you confirm.',
     'Requests to return or exchange go to the shop that sold the item. ShowMeOut passes nothing on for you.'] },
@@ -39,7 +39,7 @@ export const platformPolicyVi: PlatformPolicySection[] = [
     'Đây là bản mô phỏng. Không thu tiền và không giao hàng thật.'] },
   { title: 'Giá và tồn kho', lines: [
     'Shop cập nhật giá và tồn kho theo từng đợt và kiểm tra lại trước khi nhận đơn. Giá trên trang của shop là giá cuối cùng.',
-    'ShowMeOut ẩn giá khi dữ liệu đã quá 15 phút.'] },
+    'ShowMeOut ẩn giá khi dữ liệu đã quá cũ: 15 phút với shop kết nối trực tiếp, 7 ngày với shop nhập file.'] },
   { title: 'Giao hàng và đổi trả', lines: [
     'Mỗi shop quy định phí, thời gian giao và thời hạn đổi trả. Xem chính sách trên trang shop trước khi xác nhận.',
     'Gửi yêu cầu đổi trả trực tiếp cho shop đã bán hàng. ShowMeOut không chuyển tiếp yêu cầu.'] },

@@ -26,6 +26,7 @@ export const shoppingProductStyles = `
 .shop-row[aria-pressed=true]{border-color:var(--focus);box-shadow:inset 0 0 0 1px var(--focus);background:var(--tint)}
 .shop-avatar{display:grid;place-items:center;flex:none;width:34px;height:34px;background:var(--soft);border-radius:10px;font-weight:700}
 .shop-info{flex:1;min-width:0}.shop-info small{font-size:12px;line-height:1.35}.shop-price{font-size:14px;font-weight:600}
-.detail-actions .add-button{flex:1;min-height:48px;font-weight:650;border:0;border-radius:12px;background:var(--buy);color:var(--buy-text)}
-.detail-actions .add-button:enabled:hover{background:var(--buy-hover)}
+.detail-actions .add-button,.detail-actions .shop-link{flex:1;min-height:48px;font-weight:650;border:0;border-radius:12px;background:var(--buy);color:var(--buy-text)}
+.detail-actions .shop-link{display:flex;align-items:center;justify-content:center;padding:0 16px;text-align:center;text-decoration:none}
+.detail-actions .add-button:enabled:hover,.detail-actions .shop-link:hover{background:var(--buy-hover)}
 `;

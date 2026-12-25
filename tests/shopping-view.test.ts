@@ -453,21 +453,42 @@ test('all shops for the chosen size and color are accessible, including unavaila
   assert.match(crowdedPage(1),/data-value="One size"/);
 });
 
+test('an offer sold on the shop\'s own website gives a link to that product, in a new tab, and nothing for the cart',()=>{
+  const page=(facts:object)=>{const response=crowdedResponse(1);Object.assign(response.products[0]!.variants[0]!.metadata.showmeout,facts);
+    return renderShoppingPage([{role:'model',text:'Here',results:[{query:'tote',response}]}],'csrf',false,true).match(/<dialog class="product-detail"[\s\S]*?<\/dialog>/)![0];};
+  const there=page({buyAtShop:true,shopPage:'https://shop.example/p/tote?sku=A&utm_source=showmeout'});
+  assert.match(there,/<a class="shop-link" target="_blank" rel="noopener" href="https:\/\/shop\.example\/p\/tote\?sku=A&amp;utm_source=showmeout">Go to the shop’s page<\/a>/);
+  assert.match(there,/<button class="add-button" hidden[^>]* disabled>/);assert.match(there,/<div class="quantity" hidden>/);
+  assert.match(there,/Check colour Cream, size One size there before you order\./);
+  // Without a link on the shop's own site there is neither a link nor a cart, and the page says why.
+  for(const facts of [{buyAtShop:true},{buyAtShop:true,shopPage:'javascript:alert(1)'}]){
+    const none=page(facts);assert.match(none,/<a class="shop-link"[^>]* hidden>/);assert(!none.includes('javascript:'));
+    assert.match(none,/<button class="add-button" hidden/);assert.match(none,/the shop gave no valid link to it/);
+  }
+  assert.match(page({shopPage:'https://shop.example/p'}),/<a class="shop-link"[^>]* hidden>/,'a shop that sells through ShowMeOut keeps the cart');
+});
+
 test('the picker changes only the selected offer, preserves compatible choices and blocks unavailable purchases',()=>{
   const choice=(axis:string,value:string)=>({dataset:{axis,value},pressed:'false',getAttribute(){return this.pressed},setAttribute(_:string,value:string){this.pressed=value}});
   const size=choice('size','42'),color=choice('color','grey'),missing=choice('size','44');
   const rows=[['39','black','A'],['42','black','A'],['42','grey','A'],['42','grey','B'],['44','grey','A']].map(([size,color,seller],index)=>({
     dataset:{size,color,seller,variant:'v'+index,title:'Shoe',image:color,stock:'Stock'},disabled:index===4,hidden:index>0,pressed:index?'false':'true',
     getAttribute(){return this.pressed},setAttribute(_:string,value:string){this.pressed=value},querySelector:()=>({textContent:String(index)})}));
-  const add={dataset:{variant:'v0'},disabled:false,hasAttribute:()=>false},image={dataset:{},getAttribute:()=>'',src:''},price={textContent:''};
+  Object.assign(rows[3]!.dataset,{shopPage:'https://b.example/p/shoe?sku=42-grey',note:'You order on the page of B.'});
+  const add={dataset:{variant:'v0'},disabled:false,hidden:false,hasAttribute:()=>false},image={dataset:{},getAttribute:()=>'',src:''},price={textContent:''};
+  const link={hidden:true,href:'',removeAttribute(){this.href=''}},note={textContent:''},quantity={hidden:false};
   const panel={querySelectorAll:(selector:string)=>selector==='.shop-row'?rows:[size,color,missing],
-    querySelector:(selector:string)=>selector==='.detail-image'?image:selector==='.add-button'?add:selector==='.detail-price'?price:{}};
+    querySelector:(selector:string)=>selector==='.detail-image'?image:selector==='.add-button'?add:selector==='.detail-price'?price:selector==='.shop-link'?link:selector==='.selection-status'?note:selector==='.quantity'?quantity:{}};
   const document={getElementById:()=>null,querySelectorAll:()=>[],addEventListener:()=>{}};
   const {chooseOffer}=runInNewContext(shoppingScript+';({chooseOffer})',{document,requestAnimationFrame:()=>0});
   chooseOffer(panel,size);assert.equal(add.dataset.variant,'v1');
   chooseOffer(panel,color);assert.equal(image.src,'grey');assert.equal(add.dataset.variant,'v2');
   assert.deepEqual(rows.filter(row=>!row.hidden).map(row=>row.dataset.seller),['A','B']);
+  assert.deepEqual([link.hidden,add.hidden,quantity.hidden],[true,false,false]);
+  // Shop B sells on its own website: the link to that exact product takes the place of the cart, and goes away with the shop.
   chooseOffer(panel,rows[3]);assert.equal(add.dataset.variant,'v3');assert.equal(price.textContent,'3');
+  assert.deepEqual([link.hidden,link.href,add.hidden,add.disabled,quantity.hidden,note.textContent],[false,'https://b.example/p/shoe?sku=42-grey',true,true,true,'You order on the page of B.']);
+  chooseOffer(panel,rows[2]);assert.deepEqual([link.hidden,link.href,add.hidden,add.disabled,note.textContent],[true,'',false,false,'']);
   chooseOffer(panel,missing);assert.equal(add.disabled,true);
   chooseOffer(panel,size);assert.equal(add.disabled,false);
 });

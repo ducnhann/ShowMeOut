@@ -51,6 +51,8 @@ const mcpInstructions = (commerce: boolean) => 'ShowMeOut searches the catalog o
   ' If a search finds nothing, report that and stop. Do not retry with synonyms or offer unrelated products.' +
   ' Open the interactive shop with search_products once, using all requested terms in that call. Each model call opens a new card.' +
   ' For follow-ups use the results already returned or direct the shopper to Search inside the existing card. Do not repeat a successful search.' +
+  ' An offer with buyAtShop is sold on that shop\'s own website: never put it in a cart. Give the shopper its shopPage link, unchanged, for the colour and size they chose;' +
+  ' they order there and ShowMeOut does not see that order. Without a shopPage, say the shop has no valid link for it.' +
   ' Search understands Vietnamese and English: pass the shopper\'s own product words without translating them, and set language to the language they write in.' +
   (commerce ? ' Guest shopping: call start_shopping_session once when a cart is needed and no session exists. Call it with {}. Use search_products for product searches.' +
     ' Keep shoppingSession private, pass it to later tools including search_products and get_product, and never restart a valid session.' +
