@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { localPostgres } from '../scripts/local-postgres.ts';
 import { startShopDatabases } from '../scripts/shop-databases.ts';
-import { registerHeycupie, shopsAt } from '../scripts/heycupie-setup.ts';
+import { registerHeycupie, shopsAt, siteReader } from '../scripts/heycupie-setup.ts';
 import { database, scoped } from '../apps/api/db.ts';
 import { apiServer } from '../apps/api/server.ts';
 import { searchCatalog, importedOffers } from '../apps/api/catalog.ts';
@@ -18,6 +18,7 @@ import { heycupieCode, heycupieShop } from '../packages/contracts/heycupie-shop.
 import { demoShops, type DemoShop } from '../packages/contracts/demo-shops.ts';
 import { expandedRetailerItems } from '../packages/contracts/retailer-fixture.ts';
 import { shopPage } from '../packages/contracts/readiness.ts';
+import { websiteProof } from '../packages/contracts/shop-checkout.ts';
 import type { Scope } from '../packages/contracts/catalog.ts';
 import { setChannelPolicy } from '../apps/api/retailer-settings.ts';
 
@@ -112,7 +113,7 @@ test('ShowMeOut lists HeyCupie, sends buyers to the exact page, and follows the 
   const scope: Scope = { tenant: randomUUID(), environment: 'demo' }, token = randomUUID() + randomUUID(), keys = loadSecretsKey({ SOURCE_SECRETS_KEY: randomBytes(32).toString('base64') });
   const shops = await startShopDatabases(pg.adminUrl, shopsAt(origin)), store = shops.stores.get(heycupieCode)!;
   assert(!shops.catalogs[heycupieCode], 'the commerce engine has no copy of this shop');
-  const registry = registryResolver(pool, scope, keys, shops.sources), site = heycupieSite(store, { origin, adminPassword: password });
+  const registry = registryResolver(pool, scope, keys, shops.sources), site = heycupieSite(store, { origin, adminPassword: password, proof: websiteProof(scope.tenant, heycupieCode) });
   const retailer = retailerServer(retailerDb, token, { hostedOrigin: 'https://retailer.example', shops: shops.catalogs, importedShops: importedOffers(pool, scope) });
   await seedRetailer(retailerDb, expandedRetailerItems, 2);
   const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: 0 }), storePolicies = retailerStorePolicies(retailerOrigin, token, true);
@@ -125,7 +126,7 @@ test('ShowMeOut lists HeyCupie, sends buyers to the exact page, and follows the 
     await scheduleDue(pool, scope, registry); while (await runSourceJob(pool, scope, { registry, allowLocal: true, fixtures: shops.sources }));
   };
   await scoped(pool, scope, async db => { await db.query('INSERT INTO tenants VALUES($1,$2)', [scope.tenant, scope.environment]); await db.query('INSERT INTO catalogs(tenant_id,environment) VALUES($1,$2)', [scope.tenant, scope.environment]); });
-  const setup = { scope, sourceKeys: keys, storePolicies, shopSources: shops.sources };
+  const setup = { scope, sourceKeys: keys, storePolicies, shopSources: shops.sources, websiteRead: siteReader(site) };
   assert.equal(await registerHeycupie(pool, setup, origin, refresh), true);
   assert.equal(await registerHeycupie(pool, setup, origin, refresh), false, 'nothing to do at the next start');
   await setChannelPolicy(pool, scope, { expectedRevision: 1, channels: { claude: true, web_agent: true } }, 'test').catch(() => undefined);
@@ -165,6 +166,8 @@ test('ShowMeOut lists HeyCupie, sends buyers to the exact page, and follows the 
   assert.equal((await find()).find(item => item.id === wanted.id)!.shopPage, wanted.shopPage);
 
   // The same shop taking orders through ShowMeOut instead: sold at the price it imported, without the demo shops' promotions.
+  assert.equal((await act({ mode: 'showmeout' })).json().error, 'shop_checkout_incomplete', 'not before its delivery settings are in use');
+  await scoped(pool, scope, db => db.query('UPDATE shops SET hosted_ready=true'));
   assert.deepEqual((await act({ mode: 'showmeout' })).json(), { mode: 'showmeout', website: 'heycupie.cv' });
   assert.equal((await find())[0]!.buyAtShop, undefined);
   const prepared = await add(); assert(!prepared.error, prepared.error);

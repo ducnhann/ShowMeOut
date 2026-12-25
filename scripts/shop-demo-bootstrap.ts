@@ -8,20 +8,20 @@ import {profiles,csvFor} from '../packages/contracts/shop-demo-data.ts';
 import {adapterMapping,type shopSources} from './shop-demo-sources.ts';
 
 // Bootstrap only the pre-approved shops. This private Fastify instance never listens on a port.
-export async function bootstrapShops(pool:Pool,config:Pick<ApiConfig,'scope'|'sourceKeys'|'storePolicies'|'sourceRead'|'feedRead'> & {mcpEnabled?:boolean},
+export async function bootstrapShops(pool:Pool,config:Pick<ApiConfig,'scope'|'sourceKeys'|'storePolicies'|'sourceRead'|'feedRead'|'codOrders'> & {mcpEnabled?:boolean},
   shops:Awaited<ReturnType<typeof shopSources>>,mode:string,origin:string,token:string,worker:()=>Promise<unknown>){
   if(config.scope.environment!=='demo')throw Error('Requires a demo tenant');
   const existing=await scoped(pool,config.scope,async db=>{
     const args=[config.scope.tenant,config.scope.environment];
     await db.query('INSERT INTO tenants VALUES ($1,$2) ON CONFLICT DO NOTHING',args);
     await db.query('INSERT INTO catalogs(tenant_id,environment) VALUES ($1,$2) ON CONFLICT DO NOTHING',args);
-    return (await db.query(`SELECT seller_id,state,visibility,owner_subject,EXISTS (
+    return (await db.query(`SELECT seller_id,state,visibility,owner_subject,hosted_ready,EXISTS (
       SELECT FROM variants WHERE starts_with(source_id,'shop:'||shops.seller_id||':') AND tombstone_revision IS NULL
       AND item->>'imageUrl' LIKE '%.jpg' AND commercial_expires_at > now()+interval '5 minutes') AS fresh FROM shops`)).rows;
   });
   await enableDemoChannels(pool,config.scope,{web_agent:true,claude:mode==='ready' && config.mcpEnabled===true});
   console.table(existing,['seller_id','state','visibility','fresh']);
-  const pending=profiles.filter(p=>mode!=='all' && mode!==p.code && !existing.some(s=>s.seller_id===p.code&&s.fresh&&s.visibility==='live'));
+  const pending=profiles.filter(p=>mode!=='all' && mode!==p.code && !existing.some(s=>s.seller_id===p.code&&s.fresh&&s.visibility==='live'&&(s.hosted_ready||!config.codOrders)));
   if(!pending.length)return;
   const host='bootstrap.example',boss='demo:admin';
   const app=apiServer(pool,{...config,origin:'https://'+host,issuer:'https://identity.example/',superAdminSubjects:[boss],
@@ -35,6 +35,8 @@ export async function bootstrapShops(pool:Pool,config:Pick<ApiConfig,'scope'|'so
         return result.json();
       }
       const previous=existing.find(s=>s.seller_id===p.code);
+      // Its delivery settings come with the demo (seedShopSettings). Reading them tells the catalog that buyers can order here.
+      if(previous&&config.codOrders)await call('shop-checkout');
       if(previous){
         if(previous.owner_subject!==owner||previous.state!=='active'||previous.visibility!=='live')
           throw Error('Incomplete fixture '+p.code+'. Reset only this demo mode: pnpm demo:shops:reset -- '+mode);
@@ -47,6 +49,7 @@ export async function bootstrapShops(pool:Pool,config:Pick<ApiConfig,'scope'|'so
       }else{
         await call('access/request',{shopCode:p.code,shopName:p.name,contactName:'Demo Owner',email:p.code+'@example.com',phone:'0901234567',acceptTerms:true});
         await call('platform/shops',{sellerId:p.code,state:'active'},'PUT',boss);
+        if(config.codOrders)await call('shop-checkout');
       }
       const items=(await shops.catalogs[p.code]!.items())!;
       if(p.kind==='csv'||p.kind==='feed'){

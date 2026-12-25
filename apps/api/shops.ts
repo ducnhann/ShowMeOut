@@ -33,6 +33,10 @@ const actorHash = (label: string) => createHash('sha256').update(label).digest('
 export const shopEmail = (pool: Pool, scope: Scope, seller: string) => scoped(pool, scope, async db =>
   (await db.query("SELECT email FROM shops WHERE seller_id=$1 AND state='active'", [seller])).rows[0]?.email as string | undefined);
 
+// Whether a shop may take new orders as far as ShowMeOut is concerned: not suspended or locked, and approved if it registered here.
+export const shopOpen = (pool: Pool, scope: Scope, seller: string) => scoped(pool, scope, async db =>
+  !(await db.query(`SELECT 1 FROM seller_states WHERE seller_id=$1 AND state<>'active' UNION ALL SELECT 1 FROM shops WHERE seller_id=$1 AND state<>'active' LIMIT 1`, [seller])).rowCount);
+
 export async function registerShop(pool: Pool, scope: Scope, subject: string, input: unknown) {
   const form = ShopRegistrationSchema.parse(input);
   const standing = await operatorAccess(pool, scope, subject);

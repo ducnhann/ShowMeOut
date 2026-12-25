@@ -830,15 +830,16 @@ test('MCP App view: an order paid on delivery shows its stage and the final pric
   view.notify('ui/notifications/tool-input', { arguments: { shoppingSession: SESSION } });
   const order = (status: string, more: object) => view.notify('ui/notifications/tool-result', { structuredContent: { v: 1, kind: 'checkout',
     checkout: { id: ITEM, status, total: 150000, currency: 'VND', expiresAt: '2026-10-20T12:00:00Z', payOnDelivery: true, seller: { id: 'vesna', name: 'VESNA' } }, ...more } });
-  order('requires_buyer', {}); assert.match(view.text(), /confirm your email/); assert.doesNotMatch(view.text(), /synthetic order/);
-  order('completed', { order: { id: 'order-7', stage: 'requested', code: 'HC-7' } });
-  assert.match(view.text(), /Waiting for the shop/); assert.match(view.text(), /Order number HC-7/); assert.match(view.text(), /Delivery fee The shop will tell you/); assert.doesNotMatch(view.text(), /Pay on delivery/);
+  order('requires_buyer', {}); assert.match(view.text(), /full amount with delivery before you order/); assert.doesNotMatch(view.text(), /synthetic order/);
+  order('completed', { order: { id: 'order-7', stage: 'requested', code: 'HC-7', shippingFee: 25000, total: 150000 } });
+  assert.match(view.text(), /Waiting for the shop/); assert.match(view.text(), /Order number HC-7/); assert.match(view.text(), /Pay on delivery 175[,.]000/);
   button(view, 'Check order status').fire('click');
   assert.deepEqual(await nextCall(view, 'get_checkout'), { shoppingSession: SESSION, id: ITEM });
-  order('completed', { order: { id: 'order-7', stage: 'awaiting_buyer', code: 'HC-7', shippingFee: 25000 } });
-  assert.match(view.text(), /Waiting for your answer/); assert.match(view.text(), /Pay on delivery 175[,.]000/);
+  // The shop sent less, and the buyer agreed: the view follows the order, not the checkout it came from.
+  order('completed', { order: { id: 'order-7', stage: 'preparing', code: 'HC-7', shippingFee: 25000, total: 100000 } });
+  assert.match(view.text(), /The shop is preparing it/); assert.match(view.text(), /Pay on delivery 125[,.]000/);
   order('completed', { order: { id: 'order-7', stage: 'rejected', code: 'HC-7' } });
-  assert.match(view.text(), /You pay nothing/); assert.doesNotMatch(view.text(), /The shop will tell you|Pay on delivery/);
+  assert.match(view.text(), /You pay nothing/); assert.doesNotMatch(view.text(), /Pay on delivery/);
 });
 
 test('MCP App view: picking size, seller and quantity is a notification (local only); adding is a tool_call; a view without tool access sends a prompt', async () => {

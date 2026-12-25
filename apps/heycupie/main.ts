@@ -9,7 +9,7 @@ const setting=(name:string)=>process.env[name]?.trim()||undefined;
 const url=setting('HEYCUPIE_DATABASE_URL');
 if(!url)throw new Error('HEYCUPIE_DATABASE_URL is required');
 const origin=setting('HEYCUPIE_ORIGIN')??heycupieOrigin,pool=database(url);
-const app=heycupieSite(pool,{origin,adminPassword:setting('HEYCUPIE_ADMIN_PASSWORD'),feedToken:setting('HEYCUPIE_FEED_TOKEN')});
+const app=heycupieSite(pool,{origin,adminPassword:setting('HEYCUPIE_ADMIN_PASSWORD'),feedToken:setting('HEYCUPIE_FEED_TOKEN'),proof:setting('HEYCUPIE_VERIFICATION')});
 await prepareStore(pool);
 await seedShop(pool,await withOwnChanges(pool,heycupieShop(origin).items));
 await app.listen({host:'127.0.0.1',port:heycupiePort});

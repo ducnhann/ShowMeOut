@@ -14,8 +14,8 @@ import { CommerceJournal } from '../demo-client/journal.ts';
 import { clientSession, registerClientLogin, requireClientSession, safeNext, type ClientSession, type LoginConfig } from '../demo-client/auth.ts';
 import { landingPhotos } from './landing-view.ts';
 import { portalPage, type PlatformPageData, type PortalState } from './view.ts';
-import {codQuery,CodPageSchema,type CodPageData} from './cod-orders-view.ts';
-import {CodStageSchema,ShopActionSchema} from '../../packages/contracts/cod-orders.ts';
+import {registerCommercePages,type Who} from './commerce-pages.ts';
+import {NoticeListSchema} from '../../packages/contracts/cod-orders.ts';
 import {loadOperations,type OperationsData} from './operations-view.ts';
 import {ProductQuerySchema,AuditSchema,PlatformProductsSchema,PlatformSellersSchema,QualitySchema} from '../api/platform-admin.ts';
 import {connectionView} from './platform-view.ts';
@@ -39,12 +39,6 @@ const statusSchema=z.object({catalog:z.object({generation:z.number(),source_revi
   jobs:z.array(z.object({id:z.string().uuid(),mapping_id:z.string().uuid(),state:z.enum(['pending','running','succeeded','dead']),attempts:z.number(),error_code:z.string().nullable(),available_at:z.string().optional()})).max(20),
   quarantine:z.array(z.object({import_id:z.string().uuid(),source_id:z.string().max(120),reason:z.string().max(200)})).max(100),
   quarantineReasons:z.array(z.object({reason:z.string().max(200),count:z.number().int().nonnegative()})).max(50).optional()});
-const channelSchema=z.enum(['claude','web_agent','unknown']),isoSchema=z.string().datetime();
-const ordersSchema=z.object({synthetic:z.literal(true),days:z.union([z.literal(7),z.literal(30),z.literal(90)]),channel:channelSchema.nullable(),status:z.enum(['placed','canceled']).nullable(),seller:z.string().max(64).nullable(),sellers:z.array(z.object({id:z.string().max(64),name:z.string().max(120)}).strict()).max(50),from:isoSchema,to:isoSchema,
-  orders:z.array(z.object({order_id:z.string().uuid(),status:z.enum(['placed','canceled']),stage:CodStageSchema.nullable(),amount:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),currency:z.literal('VND'),placed_at:isoSchema,channel:channelSchema,seller_id:z.string().max(64).nullable(),seller_name:z.string().max(120).nullable()}).strict()).max(100),truncated:z.boolean(),
-  uncertain:z.array(z.object({id:z.string().uuid(),state:z.enum(['executing','unknown_outcome']),channel:channelSchema,dispatched_at:isoSchema}).strict()).max(100),uncertainTruncated:z.boolean(),
-  failedCheckouts:z.array(z.object({error:z.string().regex(/^[a-z][a-z0-9_]{0,119}$/),channel:channelSchema,count:z.number().int().positive(),last_at:isoSchema}).strict()).max(50).default([])}).strict();
-export type Orders=z.infer<typeof ordersSchema>;
 const historySchema=z.object({history:z.array(z.object({subject:z.string().max(200),state:z.string().max(20),role:z.string().max(20),actor:z.string().max(64),changedAt:z.string(),reason:z.string().max(300).optional()}).strict()).max(50)}).strict();
 const storePoliciesSchema=z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policies:StorePoliciesSchema,own:z.boolean().optional()}).strict(),z.object({state:z.literal('not_configured')}).strict()]);
 const contentPolicy="default-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
@@ -71,8 +65,8 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     if(request.headers.host!==origin.host||request.headers.origin&&request.headers.origin!==origin.origin||request.method==='POST'&&request.headers.origin!==origin.origin)throw new AppError('origin_denied',403);
   });
   app.addHook('onRequest',(request,_reply,done)=>withPreferences(request.headers.cookie,done));
-  const returnTo=z.union([z.enum(['/','/access','/catalog','/imports','/orders','/channels','/checkout','/policies','/readiness','/terms','/signed-out',
-    '/platform','/platform/orders','/platform/catalog','/platform/health','/platform/audit']),z.templateLiteral(['/catalog?method=',WizardMethod])]);
+  const returnTo=z.union([z.enum(['/','/access','/catalog','/imports','/orders','/channels','/checkout','/policies','/readiness','/selling','/notices','/terms','/signed-out',
+    '/platform','/platform/orders','/platform/catalog','/platform/health','/platform/complaints','/platform/audit']),z.templateLiteral(['/catalog?method=',WizardMethod])]);
   const next=z.string().refine(value=>safeNext(value)===value).optional();
   const preference=z.union([
     z.strictObject({csrf:z.string(),returnTo,next,language:z.enum(languages)}),
@@ -92,7 +86,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     const result=await remote(new URL(route,middleware),token,method,body,maxBytes);
     if(result.status<200||result.status>=300) {
       const parsed=z.object({error:z.string().regex(/^[a-z_]{1,80}$/)}).safeParse(result.body);
-      throw new AppError(parsed.success?parsed.data.error:'middleware_request_failed',result.status===401?401:result.status===403?403:result.status===404?404:result.status===409?409:result.status>=500?502:400);
+      throw new AppError(parsed.success?parsed.data.error:'middleware_request_failed',result.status===401?401:result.status===403?403:result.status===404?404:result.status===409?409:result.status===429?429:result.status>=500?502:400);
     }
     return result.body;
   };
@@ -101,13 +95,6 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     return row?JSON.parse(String(row.state)):{};
   };
   const save=(owner:string,state:PortalState)=>journal.db.prepare('INSERT INTO portal_drafts VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET state=excluded.state').run(owner,JSON.stringify(state));
-  // The orders that wait for the shop. The page shows the rest without them when they cannot be read.
-  async function codPage(token:string,at:string,query:{cod?:CodPageData['which'];cod_done?:CodPageData['done'];cod_error?:string}):Promise<CodPageData>{
-    const which=query.cod??'open';
-    let page:CodPageData['page'];
-    try{page=CodPageSchema.parse(await call(token,'/admin/cod-orders?which='+which,'GET',undefined,2*1024*1024))}catch(error){checkAccess(error)}
-    return {path:at,which,page,done:query.cod_done,error:query.cod_error};
-  }
   const verified=new WeakMap<FastifyRequest,PlatformPageData>();
   const savedRevision=new Map<string,number>();
   const checkAccess=(error:unknown)=>{
@@ -124,11 +111,11 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   const hadSession=(request:{headers:{cookie?:string}})=>/(?:^|;\s*)__Host-smo_operator=/.test(request.headers.cookie??'');
   const signInAgain=(next:string)=>'/login?next='+encodeURIComponent(next);
   const actionReturn:Record<string,string>={'push-key':'/catalog#push-api','push-revoke':'/catalog#push-api','push-approve':'/catalog#push-api','push-compare':'/catalog#push-api','switch-compare':'/catalog#switch','switch-confirm':'/catalog#switch','switch-cancel':'/catalog#connect','push-retry':'/catalog#push-api','push-skip':'/catalog#push-api',preview:'/catalog',approve:'/catalog#preview',import:'/catalog#approval','checkout-policy':'/checkout#checkout-settings',
-    channels:'/channels#channel-settings','store-policies':'/policies#store-policies','access-request':'/access','accept-terms':'/readiness#blockers','shop-visibility':'/readiness#visibility','shop-orders':'/readiness#orders','cod-accept':'/orders#cod-orders','cod-ship':'/orders#cod-orders','cod-reject':'/orders#cod-orders','cod-reply':'/orders#cod-orders','access-decide':'/access#waiting',
+    channels:'/channels#channel-settings','store-policies':'/policies#store-policies','access-request':'/access','accept-terms':'/readiness#blockers','shop-visibility':'/readiness#visibility','cod-order':'/orders',case:'/orders','notices-read':'/notices','access-decide':'/access#waiting',
     'file-upload':'/catalog#catalog-file','file-columns':'/catalog#catalog-file','file-confirm':'/catalog#catalog-file','file-retry':'/catalog#catalog-file','file-skip':'/catalog#catalog-file',
     'adapter-connect':'/catalog#adapter','feed-connect':'/catalog#feed','onboarding-request':'/catalog#onboarding','onboarding-state':'/platform#onboarding-requests',
     'seller-state':'/platform#retailers','shop-decide':'/platform#registrations','product-state':'/platform/catalog#products','review-approve':'/platform/catalog#review'};
-  const returnFor=(url:string)=>{const path=url.split('?')[0]!;const action=/^\/actions\/([a-z-]+)$/.exec(path)?.[1];return action?actionReturn[action]??'/':safeNext(path)??'/';};
+  const returnFor=(url:string)=>{const path=url.split('?')[0]!;const action=/^\/actions\/([a-z-]+)$/.exec(path)?.[1];return action?action.startsWith('selling-')?'/selling':actionReturn[action]??'/':safeNext(path+(/\?(?:order|case)=[0-9a-f-]{36}$/.exec(url)?.[0]??''))??safeNext(path)??'/';};
   // The one page an operator who is not approved yet may open: their own standing, and, for a super admin, everyone else's.
   const accessSchema=z.object({subject:z.string().min(1).max(200),access:AccessSchema.nullable(),registration:ShopSchema.optional()}).strict();
   // A registration that could not be sent comes back with everything that was typed. Contact details never go into an address.
@@ -176,9 +163,35 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     return self.access?.state==='approved'?self.access:undefined;
   };
   const roleOf=async(token:string)=>(await standingOf(token))?.role;
+  // Only a number beside a tab. The page itself finds out whether the reader may be here.
+  const unread=async(token:string)=>{
+    try{return await within(800,call(token,'/admin/notices').then(body=>NoticeListSchema.parse(body).unread))}catch{return undefined}
+  };
+  registerCommercePages(app,{call,checkAccess,contentPolicy,unread,
+    async enter(request,reply){
+      const session=clientSession(journal,request,'operator');
+      if(!session){reply.redirect(hadSession(request)?signInAgain(returnFor(request.url)):'/signed-out');return undefined}
+      const standing=await standingOf(session.accessToken);
+      if(!standing){reply.redirect('/access');return undefined}
+      const who:Who={session,standing,...(standing.role==='operator'&&standing.sellerId?{shop:standing.sellerId}:{})};
+      verified.set(request,{role:standing.role,shop:who.shop});
+      return who;
+    },
+    async act(request,csrf,run){
+      const session=requireClientSession(journal,request,csrf,'operator');
+      if(busy.has(session.owner))throw new AppError('action_in_progress',409);
+      busy.add(session.owner);
+      try{
+        const standing=await standingOf(session.accessToken);
+        if(!standing)throw new AppError('operator_not_bound',403);
+        const shop=standing.role==='operator'?standing.sellerId??undefined:undefined;
+        verified.set(request,{role:standing.role,shop});
+        return await run({session,standing,...(shop?{shop}:{})});
+      }finally{busy.delete(session.owner)}
+    }});
   // The registered shop an approved operator works for: their workspace is that shop's alone (admin-gate.ts in the API).
   // The ShowMeOut super admin's own pages. A retailer operator who opens one is sent to their own workspace.
-  for(const route of ['/platform','/platform/catalog','/platform/orders','/platform/health','/platform/audit'])app.get(route,async(request,reply)=>{
+  for(const route of ['/platform','/platform/catalog','/platform/health','/platform/audit'])app.get(route,async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
     if(!session)return reply.redirect(hadSession(request)?signInAgain(returnFor(request.url)):'/signed-out');
     if(await roleOf(session.accessToken)!=='super_admin')return reply.redirect('/');
@@ -186,7 +199,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     // A thousand shops with their health do not fit the usual limit.
     const optional=async<T>(path:string,schema:z.ZodType<T>,maxBytes=1024*1024):Promise<T|undefined>=>{try{return schema.parse(await call(session.accessToken,path,'GET',undefined,maxBytes));}catch(error){checkAccess(error);return undefined;}};
     const platform:PlatformPageData={role:'super_admin'};
-    let orders:Orders|undefined,operations:OperationsData|undefined;
+    let operations:OperationsData|undefined;
     if(route==='/platform'){
       const status=z.object({sync:z.enum(['',...healthStates]).optional()}).catch({}).parse(request.query).sync??'';
       platform.syncHealth={status,list:await optional('/admin/platform/sync-health?sort=stalest'+(status?'&status='+status:''),SyncHealthSchema)};
@@ -200,23 +213,18 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       platform.moderation={query,products:await optional('/admin/platform/products'+(search.size?'?'+search:''),PlatformProductsSchema),quality:await optional('/admin/platform/quality',QualitySchema),
         feedErrors:(await optional('/admin/imports',statusSchema))?.quarantineReasons};
     }
-    if(route==='/platform/orders'){
-      const query=z.object({days:z.enum(['7','30','90']).optional(),channel:z.enum(['','claude','web_agent','unknown']).optional(),status:z.enum(['','placed','canceled']).optional(),seller:z.string().regex(/^(|unknown|[a-z0-9][a-z0-9_-]{0,63})$/).optional(),...codQuery}).strict().parse(request.query);
-      orders=await optional('/admin/orders?'+new URLSearchParams(Object.entries({days:query.days??'7',channel:query.channel,status:query.status,seller:query.seller}).filter((entry):entry is [string,string]=>Boolean(entry[1]))),ordersSchema);
-      platform.cod=await codPage(session.accessToken,route,query);
-    }
     if(route==='/platform/health'){
       operations=await loadOperations(path=>call(session.accessToken,path));
       const source=await optional('/admin/source',sourceSchema),status=await optional('/admin/imports',statusSchema);
       platform.connection=connectionView(source,status);
     }
     if(route==='/platform/audit')platform.audit=await optional('/admin/platform/audit',AuditSchema);
-    return reply.type('text/html').send(portalPage(route,session,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,orders,undefined,operations,undefined,platform));
+    return reply.type('text/html').send(portalPage(route,session,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,undefined,undefined,operations,undefined,{...platform,unread:await unread(session.accessToken)}));
   });
   // Retailer tabs that used to exist: Operations now belongs to the platform.
   app.get('/platform/channels',async(_request,reply)=>reply.redirect('/platform'));
   app.get('/operations',async(_request,reply)=>reply.redirect('/platform/health'));
-  for(const route of ['/','/catalog','/imports','/orders','/checkout','/channels','/policies'])app.get(route,async(request,reply)=>{
+  for(const route of ['/','/catalog','/imports','/checkout','/channels','/policies'])app.get(route,async(request,reply)=>{
     const session=clientSession(journal,request,'operator');
     if(!session)return reply.redirect(hadSession(request)?signInAgain(returnFor(request.url)):'/signed-out');
     // The super admin runs the platform, not a shop: none of the retailer's pages or actions are theirs.
@@ -226,11 +234,11 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     if(!standing)return reply.redirect('/access');
     verified.set(request,{role:standing.role,shop});
     // A shop's workspace: overview, its catalog, its orders and its store policies. Settings shared by every shop are not theirs.
-    if(shop&&!['/','/catalog','/imports','/orders','/policies'].includes(route))return reply.redirect('/');
+    if(shop&&!['/','/catalog','/imports','/policies'].includes(route))return reply.redirect('/');
     const {system,frequency,method:selected,error:fileError,adapter:adapterError,feed:feedError,switch:switchError,...rest}=route==='/catalog'?z.looseObject({error:z.string().regex(/^[a-z_]{1,80}$/).optional(),adapter:z.string().regex(/^[a-z_]{1,80}$/).optional(),feed:z.string().regex(/^[a-z_]{1,80}$/).optional(),switch:z.string().regex(/^[a-z_]{1,80}$/).optional()}).extend(WizardQuery.shape).parse(request.query):request.query as Record<string,undefined>;
     const method=selected??(adapterError?'adapter':feedError?'feed':fileError?'csv':system||frequency?'choose':undefined);
     const wizard={...(method?{method}:{}),...(system?{system}:{}),...(frequency?{frequency}:{})};
-    const query=z.object({days:z.enum(['7','30','90']).optional(),...(route==='/orders'?{channel:z.enum(['','claude','web_agent','unknown']).optional(),status:z.enum(['','placed','canceled']).optional(),seller:z.string().regex(/^(|unknown|[a-z0-9][a-z0-9_-]{0,63})$/).optional(),...codQuery}:{})}).strict().parse(route==='/catalog'?rest:request.query);
+    const query=z.object({days:z.enum(['7','30','90']).optional()}).strict().parse(route==='/catalog'?rest:request.query);
     const catalog=shop&&route==='/catalog';
     const readAdapter=!method||method==='fields'||method==='review'||method==='adapter';
     const optional=async<T>(path:string,schema:z.ZodType<T>):Promise<T|undefined>=>{try{return schema.parse(await call(session.accessToken,path));}catch(error){checkAccess(error);return undefined;}};
@@ -251,7 +259,6 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       readiness:{catalogActivated:!!status?.catalog?.activated_at,sourceState:source.state,checkoutState:route==='/channels'?(await optional('/admin/checkout-policy',z.object({state:z.enum(['connected','not_configured'])})))?.state:undefined,
         commerceControls:route==='/channels'?(await optional('/admin/commerce-controls',z.object({controls:z.array(z.object({capability:z.enum(['cart','checkout']),writesEnabled:z.boolean()})).max(10)})))?.controls:undefined}}:undefined;
     const sales=overview?await optional('/admin/sales?days='+(query.days??'7'),SalesSchema):undefined;
-    const orders=route==='/orders'?ordersSchema.parse(await call(session.accessToken,'/admin/orders?'+new URLSearchParams(Object.entries({days:query.days??'7',channel:query.channel,status:query.status,seller:query.seller}).filter((entry):entry is [string,string]=>Boolean(entry[1]))))):undefined;
     const health=shop&&['/','/catalog','/imports'].includes(route)?await within(1500,optional('/admin/source-health',SourceHealthSchema)):undefined;
     const sync=shop&&route==='/imports'?await within(1500,optional('/admin/sync-runs',SyncRunsSchema)):undefined;
     // On a direct visit, resume unfinished work. Each subsequent screen reads just its own settings.
@@ -270,10 +277,10 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
         adapter:adapter&&{...adapter,...(adapterError?{error:adapterError}:{}),...(switchError?{switchError}:{})}};
       push={keys:keys?.keys,snapshots:snapshots?.snapshots};
     }
-    const steps=shop&&['/','/catalog','/policies'].includes(route)?await within(1500,optional('/admin/readiness',OwnReadinessSchema)).then(readiness=>({readiness,live:readiness?.visibility.state==='live'})):undefined;
+    const steps=shop&&['/','/catalog','/policies'].includes(route)?await within(1500,optional('/admin/readiness',OwnReadinessSchema)).then(readiness=>({readiness,live:readiness?.visibility.state==='live',selling:readiness?.orders.ready})):undefined;
     const saved=storePolicies?.state==='connected'&&savedRevision.get(session.id)===storePolicies.policies.revision;
     if(storePolicies)savedRevision.delete(session.id);
-    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,[],undefined,policy,channels,sales,undefined,orders,storePolicies,undefined,undefined,{role:'operator',saved,...(route==='/orders'?{cod:await codPage(session.accessToken,route,query as Parameters<typeof codPage>[2])}:{}),...(shop?{shop,health,push,connect,sync,...(steps?{steps}:{})}:{})}));
+    return reply.type('text/html').send(portalPage(route,session,load(session.owner),source,status,[],undefined,policy,channels,sales,undefined,undefined,storePolicies,undefined,undefined,{role:'operator',saved,unread:await unread(session.accessToken),...(shop?{shop,health,push,connect,sync,...(steps?{steps}:{})}:{})}));
   });
   const fileData=async(token:string):Promise<FileData>=>{
     let file:FileData['file']|null;
@@ -310,17 +317,16 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
     if(standing?.role==='super_admin')return reply.redirect('/platform',303);
     const shop=standing?.sellerId;
     if(!shop)return reply.redirect(standing?'/':'/access',303);
-    const data:ReadinessData={},code=z.string().regex(/^[a-z_]{1,80}$/).optional(),back=z.looseObject({terms:code,visibility:code,orders:code}).safeParse(request.query).data;
+    const data:ReadinessData={},code=z.string().regex(/^[a-z_]{1,80}$/).optional(),back=z.looseObject({terms:code,visibility:code}).safeParse(request.query).data;
     if(back?.terms)data.termsError=back.terms;
     if(back?.visibility)data.visibilityError=back.visibility;
-    if(back?.orders)data.ordersError=back.orders;
     try{const {examples,visibility,orders,...readiness}=OwnReadinessSchema.parse(await call(session.accessToken,'/admin/readiness'));data.readiness=readiness;data.examples=examples;data.visibility=visibility;data.orders=orders}catch(error){checkAccess(error)}
     if(form){
       data.query=form.query;
       try{data.preview=AgentPreviewSchema.parse(await call(session.accessToken,'/admin/agent-preview','POST',{query:form.query},2*1024*1024))}
       catch(error){checkAccess(error);data.error=error instanceof AppError?error.code:'portal_request_failed'}
     }
-    return reply.type('text/html').send(portalPage('/readiness',session,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,{role:'operator',shop,readiness:data,steps:{readiness:data.readiness,live:data.visibility?.state==='live'}}));
+    return reply.type('text/html').send(portalPage('/readiness',session,{},{state:'connected',fields:[]},undefined,[],undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,{role:'operator',shop,readiness:data,steps:{readiness:data.readiness,live:data.visibility?.state==='live',selling:data.orders?.ready},unread:await unread(session.accessToken)}));
   };
   app.get('/readiness',readinessPage);app.post('/readiness',readinessPage);
   app.get('/readiness/issues.csv',async(request,reply)=>{
@@ -376,8 +382,8 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   });
   // Store policy text is longer than other form fields; URL-encoded Vietnamese text takes up to nine bytes per character.
   app.post('/actions/:action',{bodyLimit:131072},async(request,reply)=>{
-    const action=z.enum(['preview','approve','import','checkout-policy','channels','store-policies','access-request','access-decide','accept-terms','shop-visibility','shop-orders','cod-accept','cod-ship','cod-reject','cod-reply','seller-state','product-state','review-approve','shop-decide','push-key','push-revoke','push-approve','push-compare','switch-compare','switch-confirm','switch-cancel','push-retry','push-skip','file-columns','file-confirm','file-retry','file-skip','adapter-connect','feed-connect','onboarding-request','onboarding-state']).parse((request.params as {action:string}).action);
-    const body=z.record(z.string(),z.string().max(action==='store-policies'?storePolicyLimits.shipping*2:action==='onboarding-request'?2000:action==='adapter-connect'||action==='access-request'?512:action==='feed-connect'?2048:action==='access-decide'||['shop-decide','seller-state','product-state'].includes(action)?300:action.startsWith('cod-')?2000:200)).parse(request.body);
+    const action=z.enum(['preview','approve','import','checkout-policy','channels','store-policies','access-request','access-decide','accept-terms','shop-visibility','seller-state','product-state','review-approve','shop-decide','push-key','push-revoke','push-approve','push-compare','switch-compare','switch-confirm','switch-cancel','push-retry','push-skip','file-columns','file-confirm','file-retry','file-skip','adapter-connect','feed-connect','onboarding-request','onboarding-state']).parse((request.params as {action:string}).action);
+    const body=z.record(z.string(),z.string().max(action==='store-policies'?storePolicyLimits.shipping*2:action==='onboarding-request'?2000:action==='adapter-connect'||action==='access-request'?512:action==='feed-connect'?2048:action==='access-decide'||['shop-decide','seller-state','product-state'].includes(action)?300:200)).parse(request.body);
     const session=requireClientSession(journal,request,body.csrf,'operator');
     if(busy.has(session.owner))throw new AppError('action_in_progress',409);
     busy.add(session.owner);
@@ -392,9 +398,8 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
       if(action!=='access-request'&&action!=='access-decide'){
         const role=standing?.role;
         if(platformAction&&role!=='super_admin')throw new AppError('super_admin_required',403);
-        const orderAction=action.startsWith('cod-');
-        if(!platformAction&&!orderAction&&!['accept-terms','shop-visibility','shop-orders','store-policies','preview','approve','import'].includes(action)&&!/^(push|file|onboarding|adapter|feed|switch)-/.test(action)&&shop)throw new AppError('shop_scope_forbidden',403);
-        if(!platformAction&&!orderAction&&role==='super_admin')throw new AppError('retailer_action_only',403);
+        if(!platformAction&&!['accept-terms','shop-visibility','store-policies','preview','approve','import'].includes(action)&&!/^(push|file|onboarding|adapter|feed|switch)-/.test(action)&&shop)throw new AppError('shop_scope_forbidden',403);
+        if(!platformAction&&role==='super_admin')throw new AppError('retailer_action_only',403);
       }
       if(action==='channels'){
         if(Object.keys(body).some(key=>!['csrf','expectedRevision','claude','web_agent','returnTo'].includes(key))||(body.returnTo!==undefined&&body.returnTo!=='/channels')||['claude','web_agent'].some(key=>body[key]!==undefined&&body[key]!=='on'))throw new AppError('invalid_input');
@@ -537,24 +542,6 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
         try{await call(session.accessToken,'/admin/shop-visibility','POST',form.state==='live'?{state:'live',products:form.products}:{state:'paused'})}
         catch(error){if(error instanceof AppError&&error.status===409)return reply.redirect('/readiness?visibility='+error.code+'#visibility',303);throw error}
         return reply.redirect('/readiness#visibility',303);
-      }
-      if(action.startsWith('cod-')){
-        const step=action.slice(4) as NonNullable<CodPageData['done']>,at=standing?.role==='super_admin'?'/platform/orders':'/orders';
-        const {csrf:_,id,revision,shippingFee,...text}=body;
-        const change=ShopActionSchema.safeParse({action:step,...text,...(revision===undefined?{}:{revision:Number(revision)}),...(shippingFee===undefined?{}:{shippingFee:shippingFee.trim()?Number(shippingFee):NaN})});
-        const failed=(code:string)=>reply.redirect(at+'?cod_error='+code+'#cod-orders',303);
-        if(!change.success)return failed('invalid_input');
-        try{await call(session.accessToken,'/admin/cod-orders/'+z.uuid().parse(id),'POST',change.data)}
-        catch(error){if(error instanceof AppError&&[404,409].includes(error.status))return failed(error.code);throw error}
-        return reply.redirect(at+'?cod_done='+step+'#cod-orders',303);
-      }
-      if(action==='shop-orders'){
-        const form=z.discriminatedUnion('mode',[z.strictObject({csrf:z.string(),mode:z.literal('website'),website:z.string()}),z.strictObject({csrf:z.string(),mode:z.literal('showmeout')})]).parse(body);
-        const website=form.mode==='website'?WebsiteSchema.safeParse(form.website):undefined;
-        if(website&&!website.success)return reply.redirect('/readiness?orders=website_invalid#orders',303);
-        try{await call(session.accessToken,'/admin/shop-orders','POST',{mode:form.mode,...(website?{website:website.data}:{})})}
-        catch(error){if(error instanceof AppError&&error.status===409)return reply.redirect('/readiness?orders='+error.code+'#orders',303);throw error}
-        return reply.redirect('/readiness#orders',303);
       }
       if(action==='access-decide'){
         const form=z.object({csrf:z.string(),subject:z.string().min(1).max(200),state:z.enum(['approved','revoked','rejected']),reason:z.string().trim().max(300).optional()}).strict().parse(body);

@@ -140,7 +140,7 @@ test('a shop with its own database: imported from it, hidden until reviewed, the
     assert.deepEqual(await cargo(), []);
     await scoped(pool, scope, db => db.query("UPDATE product_moderation SET state='visible',reason='Reviewed' WHERE product_id=$1", ['ss-cargo-pants@saigon-street']));
     assert.deepEqual(await cargo(), [], 'reviewed, but the shop has not turned itself on');
-    await scoped(pool, scope, db => db.query("UPDATE shops SET visibility='live' WHERE seller_id=$1", [street.code]));
+    await scoped(pool, scope, db => db.query("UPDATE shops SET visibility='live',hosted_ready=true WHERE seller_id=$1", [street.code]));
     const found = await cargo();
     assert(found.length > 0, 'approved: the shop\'s product is found');
     assert(found.every(item => item.seller!.name === street.name && item.priceMinor === 349000));

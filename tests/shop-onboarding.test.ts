@@ -18,17 +18,19 @@ test('a website is kept as a public https host, and a shop code is made from any
 test('each step follows the facts, and only one asks for attention',()=>{
   const facts=(change:Partial<Readiness>={}):Readiness=>({blockers:[],unchecked:[],warnings:[],score:null,band:null,topIssues:[],counts:{offers:0,valid:0,products:0,approvedProducts:0,waitingProducts:0},...change});
   for(const [states,expected] of [
-    [stepStates('none'),'done todo later later later later later'],
-    [stepStates('pending'),'done done todo later later later later'],
-    [stepStates('rejected'),'done fix later later later later later'],
-    [stepStates('revoked'),'done done fix later later later later'],
-    [stepStates('approved'),'done done done unknown unknown unknown unknown'],
-    [stepStates('approved',facts({blockers:['no_source','no_approved_product','policies_missing']})),'done done done todo later later later'],
-    [stepStates('approved',facts({blockers:['no_source','no_approved_product']})),'done done done todo done later later'],
-    [stepStates('approved',facts({blockers:['no_approved_product']})),'done done done done done todo later'],
-    [stepStates('approved',facts({unchecked:['policies']})),'done done done done unknown unknown later'],
-    [stepStates('approved',facts({blockers:['not_approved']})),'done done fix done done later later'],
-    [stepStates('approved',facts()),'done done done done done done todo']
+    [stepStates('none'),'done todo later later later later later later'],
+    [stepStates('pending'),'done done todo later later later later later'],
+    [stepStates('rejected'),'done fix later later later later later later'],
+    [stepStates('revoked'),'done done fix later later later later later'],
+    [stepStates('approved'),'done done done unknown unknown unknown unknown unknown'],
+    [stepStates('approved',facts({blockers:['no_source','no_approved_product','policies_missing']}),false,false),'done done done todo later later later later'],
+    [stepStates('approved',facts({blockers:['no_source','no_approved_product']}),false,true),'done done done todo done done later later'],
+    [stepStates('approved',facts({blockers:['no_approved_product']}),false,true),'done done done done done done todo later'],
+    // A shop can be shown before it can sell.
+    [stepStates('approved',facts(),true,false),'done done done done todo done done done'],
+    [stepStates('approved',facts({unchecked:['policies']}),false,true),'done done done done done unknown unknown later'],
+    [stepStates('approved',facts({blockers:['not_approved']}),false,true),'done done fix done done done later later'],
+    [stepStates('approved',facts(),false,true),'done done done done done done done todo']
   ] as [string[],string][])assert.equal(states.join(' '),expected);
 });
 
@@ -134,8 +136,8 @@ test('an approved shop sees the same step bar on its setup pages, and it follows
   await f.sql('UPDATE shops SET terms_version=$2,visibility=\'not_live\' WHERE seller_id=$1',[f.seller,shopTermsVersion]);
   const shop=f.portalFor(f.owner);
   const bar=async(path:string)=>{const html=await shop.page(path);return [...(/<ol class="steps"[\s\S]*?<\/ol>/.exec(html)?.[0]??'').matchAll(/<li class="(done|on|)"/g)].map(m=>m[1]||'-').join(' ')};
-  assert.match(await shop.page('/catalog'),/<details><summary>Bước 4\/7 · Kết nối sản phẩm/);
-  for(const path of ['/','/catalog','/policies','/readiness'])assert.equal(await bar(path),'done done done on - - -',path);
+  assert.match(await shop.page('/catalog'),/<details><summary>Bước 4\/8 · Kết nối sản phẩm/);
+  for(const path of ['/','/catalog','/policies','/readiness'])assert.equal(await bar(path),'done done done on - - - -',path);
   for(const path of ['/orders','/imports'])assert.equal(await bar(path),'',path);
   const home=await shop.page('/');
   assert(home.includes('<h1>Tổng quan</h1>')&&home.includes('chưa kết nối nguồn sản phẩm')&&!home.includes('href="/channels"'));

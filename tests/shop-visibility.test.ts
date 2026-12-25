@@ -100,17 +100,8 @@ test('the Portal names the number, asks first and pauses at once; only the shop 
   assert((await shop.page('/readiness?visibility=shop_unchecked')).includes('Hãy thử lại sau ít phút'));
   assert((await shop.send('shop-visibility',{state:'live',products:'1'})).headers.location!=='/readiness#visibility','the confirmation is needed');
 
-  // Where buyers finish an order: the shop says so itself, and names its website first.
-  await f.sql('UPDATE shops SET website=NULL');
-  assert((await shop.page('/readiness')).includes('Khách thêm sản phẩm của shop vào giỏ và đặt hàng qua ShowMeOut.'));
-  assert.equal((await shop.send('shop-orders',{mode:'website',website:'http://shop.example'})).headers.location,'/readiness?orders=website_invalid#orders');
-  assert((await shop.page('/readiness?orders=website_invalid')).includes('Nhập địa chỉ website công khai dùng HTTPS'));
-  assert.equal((await shop.send('shop-orders',{mode:'website',website:'https://www.shop.example/ao'})).headers.location,'/readiness#orders');
-  assert((await shop.page('/readiness')).includes('mở đúng trang sản phẩm trên shop.example.'));
-  assert((await boss.page('/platform/audit')).includes('Shop chuyển khách sang web shop.example'));
-  assert.equal((await shop.send('shop-orders',{mode:'website',website:'shop.example'},'wrong')).statusCode,403);
-  assert.equal((await shop.send('shop-orders',{mode:'showmeout'})).headers.location,'/readiness#orders');
-  assert.deepEqual(await f.sql('SELECT order_mode,website FROM shops'),[{order_mode:'showmeout',website:'shop.example'}]);
+  // Where buyers finish an order has its own page.
+  assert((await shop.page('/readiness')).includes('href="/selling"'));
 
   const {readiness}=assess({approved:true,imported:true,policies:text,termsAccepted:true,website:'shop.example',
     offers:['P1','P2'].map(id=>({id,productId:id,title:'Áo thun '+id,imageUrl:'https://shop.example/1.jpg',url:'https://shop.example/p',priceMinor:1000,availability:'in_stock' as const,fresh:true,state:'visible' as const}))});
@@ -119,8 +110,8 @@ test('the Portal names the number, asks first and pauses at once; only the shop 
   assert(html.includes('2 sản phẩm sẽ được AI tìm thấy')&&html.includes('name="products" value="2"')&&!html.includes('đang tắt kênh'));
   const closed=readinessView({readiness:{...readiness,blockers:['not_approved']},visibility:{state:'live',changedAt:null,channels}},'');
   assert(closed.includes('đang khóa shop')&&!closed.includes('Đang hiển thị với AI'));
-  assert.equal(stepStates('approved',readiness,true).join(' '),'done done done done done done done');
-  assert.equal(stepStates('approved',readiness,false).at(-1),'todo');
+  assert.equal(stepStates('approved',readiness,true,true).join(' '),'done done done done done done done done');
+  assert.equal(stepStates('approved',readiness,false,true).at(-1),'todo');
 });
 
 test('shops that were running when the switch arrived stay shown, others start hidden, and a replay changes nothing',{timeout:240000},async t=>{

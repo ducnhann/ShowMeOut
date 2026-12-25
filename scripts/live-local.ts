@@ -5,7 +5,8 @@ import { database, scoped } from '../apps/api/db.ts';
 import { authenticator } from '../apps/api/auth.ts';
 import { apiServer } from '../apps/api/server.ts';
 import { approveMapping, importedOffers } from '../apps/api/catalog.ts';
-import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
+import { retailerServer, seedRetailer, seedShopSettings } from '../apps/mock-retailer/server.ts';
+import { orderSettings } from '../apps/mock-retailer/mailer.ts';
 import { seedBuyer } from '../apps/mock-retailer/hosted.ts';
 import { retailerOperations, catalogSource,retailerCheckoutPolicy,retailerStorePolicies,retailerCodOrders } from '../apps/api/retailer.ts';
 import { enqueueImport, runSourceJob } from '../apps/worker/jobs.ts';
@@ -22,11 +23,12 @@ import {shopSources} from './shop-demo-sources.ts';
 import {shopConsole} from './shop-demo-actions.ts';
 import {platformProfile} from '../apps/demo-client/ucp.ts';
 import {bootstrapShops} from './shop-demo-bootstrap.ts';
-import {heycupieAddress,openSite,registerHeycupie,shopsAt} from './heycupie-setup.ts';
+import {websiteProof} from '../packages/contracts/shop-checkout.ts';
+import {heycupieAddress,openSite,registerHeycupie,shopsAt,siteReader} from './heycupie-setup.ts';
 import {heycupiePort} from '../apps/heycupie/server.ts';
 import {smtpMailer} from '../apps/mock-retailer/mailer.ts';
 import {mailboxPort,testMailbox} from '../apps/mock-retailer/mailbox.ts';
-import {shopEmail} from '../apps/api/shops.ts';
+import {shopEmail,shopOpen} from '../apps/api/shops.ts';
 import {heycupieCode} from '../packages/contracts/heycupie-shop.ts';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -113,10 +115,10 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
     const manual=shopMode?await shopSources(pg.adminUrl,hostedOrigin!,adapterToken):undefined;
     const shops = manual??(process.env.LIVE_SHOPS === '0' ? undefined : await startShopDatabases(pg.adminUrl, shopsAt(heycupie)));
     const registry=registryResolver(pool,scope,sourceKeys,shops?.sources);
-    // Orders at shops without a website are confirmed by email (ADR 0014). Without SMTP settings the emails stay on this computer.
+    // Orders at shops without a website are confirmed by email (ADR 0016). Without SMTP settings the emails stay on this computer.
     const smtp=anyCommerce?smtpMailer(process.env):undefined,mailbox=anyCommerce&&!smtp?testMailbox():undefined;
     const retailer = retailerServer(retailerDb, retailerToken, { hostedOrigin: anyCommerce ? hostedOrigin : undefined, shops: shops?.catalogs,demoSources:manual,importedShops:importedOffers(pool,scope),
-      payOnDelivery: anyCommerce ? { mailer: smtp ?? mailbox!.mailer, portalOrigin: process.env.PORTAL_ORIGIN?.trim() || undefined, shopEmail: seller => shopEmail(pool, scope, seller) } : undefined });
+      payOnDelivery: anyCommerce ? { mailer: smtp ?? mailbox!.mailer, ...orderSettings(process.env), shopEmail: seller => shopEmail(pool, scope, seller), shopOpen: seller => shopOpen(pool, scope, seller) } : undefined });
     let terminal:ReturnType<typeof shopConsole>|undefined;
     let site: Awaited<ReturnType<typeof openSite>> | undefined;
     let api: ReturnType<typeof apiServer> | undefined; let portal: Awaited<ReturnType<typeof retailerPortal>> | undefined; let refresh: NodeJS.Timeout | undefined; let importPoll: NodeJS.Timeout | undefined; let refreshing = false;
@@ -138,6 +140,8 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
       if (anyCommerce && process.env.DEMO_BUYER_SUBJECT && process.env.DEMO_BUYER_SECRET) await seedBuyer(retailerDb, process.env.DEMO_BUYER_SUBJECT!, process.env.DEMO_BUYER_SECRET!);
       signal?.throwIfAborted();
       if (mailbox) { await mailbox.listen(); console.log(`Test mailbox: http://127.0.0.1:${mailboxPort} shows the emails to buyers and shops. Fill in SMTP_HOST in .env to send real email.`); }
+      // The shops that come with the demo have nobody to fill in their delivery settings. A shop that someone registers does it in the Portal.
+      if (anyCommerce) await seedShopSettings(retailerDb, manual && Object.fromEntries(Object.entries(manual.catalogs).filter(([code]) => shopMode !== 'all' && shopMode !== code)));
       const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: anyCommerce ? 3101 : 0 });
       if(manual&&shopMode){
         await writeFile(join(dataRoot,'adapter-token.txt'),adapterToken,{mode:0o600});
@@ -155,7 +159,7 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
           if(url.href!==demoOrigin+'/demo-feed.json')throw Error('Unexpected feed');
           return {modified:true as const,body:Buffer.from(JSON.stringify(await manual.feed()))};
         }:undefined;
-        await bootstrapShops(pool,{scope,sourceKeys,mcpEnabled:commerceEnabled,storePolicies:retailerStorePolicies(retailerOrigin,retailerToken,true),sourceRead,feedRead},
+        await bootstrapShops(pool,{scope,sourceKeys,mcpEnabled:commerceEnabled,storePolicies:retailerStorePolicies(retailerOrigin,retailerToken,true),codOrders:anyCommerce?retailerCodOrders(retailerOrigin,retailerToken,true):undefined,sourceRead,feedRead},
           manual,shopMode,demoOrigin,adapterToken,()=>runSourceJob(pool,scope,{registry,read:sourceRead,readFeed:feedRead}));
         if(localShops)console.log('Local fixtures ready. Portal login, shop connections and Web Agent require the configured HTTPS tunnels. Add --tunnels to start ngrok.');
       }
@@ -178,11 +182,11 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
       // The shop's own website reads and writes the database that ShowMeOut imports the shop from.
       const store = manual ? undefined : shops?.stores.get(heycupieCode);
       if (store) {
-        site = await openSite(store, heycupie, fresh ? undefined : dataRoot);
+        site = await openSite(store, heycupie, fresh ? undefined : dataRoot, websiteProof(scope.tenant, heycupieCode));
         await site.listen({ host: '127.0.0.1', port: heycupiePort });
         console.log(`HeyCupie website: http://127.0.0.1:${heycupiePort}, for ${heycupie}. Product links in ShowMeOut lead to that address.`);
         // A catalog that starts empty is filled from the Portal, this shop included.
-        if (mapping && await registerHeycupie(pool, { scope, sourceKeys, shopSources: shops!.sources, storePolicies: retailerStorePolicies(retailerOrigin, retailerToken, true) }, heycupie,
+        if (mapping && await registerHeycupie(pool, { scope, sourceKeys, shopSources: shops!.sources, storePolicies: retailerStorePolicies(retailerOrigin, retailerToken, true), websiteRead: siteReader(site) }, heycupie,
           async () => { await scheduleDue(pool, scope, registry); while (await runJob()); })) console.log('[catalog] HeyCupie is registered and shown to AI channels.');
       }
       if (demoChannels.claude || (shopMode === 'ready' && commerceEnabled))

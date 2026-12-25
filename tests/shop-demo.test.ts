@@ -87,6 +87,8 @@ test('four independent imports through moderation, search, cart and hosted confi
   await start('all');
   await scoped(pool,scope,db=>db.query("UPDATE variants SET commercial_expires_at=now()"));
   await start('ready');
+  // This engine has no order mail, so it confirms simulated orders and holds no delivery settings.
+  await scoped(pool,scope,db=>db.query('UPDATE shops SET hosted_ready=true'));
   const client=retailerOperations(local,secret,true,origin);
   const platformProfileUrl='https://agent.example/.well-known/ucp';
   const api=apiServer(pool,{...config,origin:'https://business.example',issuer:'https://identity.example/',guestShopping:true,superAdminSubjects:['boss'],

@@ -4,6 +4,13 @@ export type Mail={to:string;subject:string;text:string;html:string};
 export type Mailer=(mail:Mail)=>Promise<void>;
 // Addresses that can never receive mail (RFC 2606), such as those of the sample shops. A bounce for each would hurt the sender.
 const reserved=/(@|\.)(example|invalid|test|localhost)$|@example\.(com|net|org)$/i;
+// Settings of the order mail that the deployment gives. COD_NEW_ORDERS=off stops new orders; the ones already placed go on as before.
+export function orderSettings(env:NodeJS.ProcessEnv){
+  const adminEmails=(env.SUPER_ADMIN_EMAILS??'').split(',').map(value=>value.trim()).filter(Boolean),switched=env.COD_NEW_ORDERS?.trim()||'on';
+  if(adminEmails.some(value=>!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)))throw new Error('SUPER_ADMIN_EMAILS must be email addresses separated by commas');
+  if(switched!=='on'&&switched!=='off')throw new Error('COD_NEW_ORDERS must be on or off');
+  return {portalOrigin:env.PORTAL_ORIGIN?.trim()||undefined,adminEmails,newOrders:switched==='on'};
+}
 // Every mail provider speaks SMTP, so the deployment picks one in its own settings. Without SMTP_HOST there is no mailer.
 export function smtpMailer(env:NodeJS.ProcessEnv):Mailer|undefined{
   const read=(key:string)=>env[key]?.trim()||undefined;

@@ -128,11 +128,39 @@ export async function priceLines(db: PoolClient, requested: { variantId: string;
     sellerId: sellers[index]!.id, promoted: promoted[index]! })), sellers } as const;
 }
 
-async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: string, payOnDelivery: boolean): Promise<Outcome> {
+// Why a shop takes no new orders right now, for shops whose orders are paid on delivery (ADR 0016). Nothing: it does.
+export type SaleGate = (db: PoolClient, seller: string) => Promise<string | undefined>;
+async function closedShop(db: PoolClient, gate: SaleGate | undefined, sellers: Seller[]) {
+  for (const id of new Set(sellers.map(seller => seller.id))) { const why = await gate?.(db, id); if (why) return why; }
+  return undefined;
+}
+// The lines of an open checkout at today's price and stock. quantities: what the buyer changed on the order page, 0 to drop a line.
+// The cart and the checkout are only written when something is different.
+export async function repriceCheckout(db: PoolClient, checkout: { id: string; cart_id: string; seller_id: string }, gate?: SaleGate, quantities?: Record<string, number>): Promise<{ error: string } | { changed: boolean }> {
+  const cart = (await db.query('SELECT * FROM carts WHERE id=$1 FOR UPDATE', [checkout.cart_id])).rows[0];
+  const wanted = (cart.items as { variantId: string; quantity: number }[]).map(line => ({ variantId: line.variantId, quantity: quantities?.[line.variantId] ?? line.quantity })).filter(line => line.quantity > 0);
+  if (!wanted.length) return { error: 'empty_checkout' };
+  const priced = await priceLines(db, wanted);
+  if ('error' in priced) return { error: priced.error };
+  if (priced.sellers.some(seller => seller.id !== checkout.seller_id)) return { error: 'seller_mismatch' };
+  const why = await closedShop(db, gate, priced.sellers);
+  if (why) return { error: why };
+  const voucher = discounts((cart.voucher_codes ?? []) as string[], priced.facts);
+  const shape = (lines: { variantId: string; quantity: number; unitPrice: number }[]) => JSON.stringify(lines.map(line => [line.variantId, line.quantity, Number(line.unitPrice)]));
+  if (shape(cart.items) === shape(priced.lines) && Number(cart.discount) === voucher.discount) return { changed: false };
+  await db.query(`UPDATE carts SET items=$1,subtotal=$2,discount=$3,total=$2::bigint-$3::bigint,voucher_codes=$4,voucher_results=$5,promotions=$6,revision=revision+1,updated_at=now() WHERE id=$7`,
+    [JSON.stringify(priced.lines), priced.subtotal, voucher.discount, JSON.stringify(voucher.codes), JSON.stringify(voucher.results), JSON.stringify(voucher.promotions), checkout.cart_id]);
+  await db.query('UPDATE checkouts SET total=$1,revision=revision+1,updated_at=now() WHERE id=$2', [priced.subtotal - voucher.discount, checkout.id]);
+  return { changed: true };
+}
+
+async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: string, payOnDelivery: boolean, gate?: SaleGate): Promise<Outcome> {
   if (input.type === 'create_cart') {
     await db.query("UPDATE carts SET status='canceled',revision=revision+1,updated_at=now() WHERE owner_key=$1 AND status='active' AND expires_at<=now()", [input.ownerKey]);
     const priced = await priceLines(db, input.items);
     if ('error' in priced) return failed(priced.error);
+    const closed = await closedShop(db, gate, priced.sellers);
+    if (closed) return failed(closed);
     const voucher = discounts(input.codes ?? [], priced.facts);
     const result = await db.query(`INSERT INTO carts(owner_key,status,currency,items,subtotal,total,discount,voucher_codes,voucher_results,promotions)
       VALUES($1,'active','VND',$2,$3,$3::bigint-$4::bigint,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING *`,
@@ -163,6 +191,8 @@ async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: str
     if (input.type === 'replace_cart') {
       const priced = await priceLines(db, input.items);
       if ('error' in priced) return failed(priced.error);
+      const closed = await closedShop(db, gate, priced.sellers);
+      if (closed) return failed(closed);
       const voucher = discounts(input.codes ?? [], priced.facts);
       const row = (await db.query(`UPDATE carts SET items=$1,subtotal=$2,discount=$4,total=$2::bigint-$4::bigint,voucher_codes=$5,voucher_results=$6,
         promotions=$7,revision=revision+1,updated_at=now() WHERE id=$3 RETURNING *`,
@@ -200,6 +230,8 @@ async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: str
     if (current.subtotal !== mine.reduce((sum: number, line: { quantity: number; unitPrice: number }) => sum + line.quantity * Number(line.unitPrice), 0))
       return failed('price_changed');
     const seller = current.sellers[0]!;
+    const closed = await closedShop(db, gate, current.sellers);
+    if (closed) return failed(closed);
     let target = cart;
     if (sellerIds.length > 1) {
       // Move this seller's lines into their own (checked-out) cart; the rest stays in the open cart as it was, with its vouchers.
@@ -220,9 +252,9 @@ async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: str
         JSON.stringify(keptVoucher.results), JSON.stringify(keptVoucher.promotions), input.cartId]);
     }
     const continuation = randomBytes(32).toString('base64url');
-    const inserted = await db.query(`INSERT INTO checkouts(cart_id,owner_key,status,currency,total,buyer_subject,continuation_hash,continuation_expires_at,seller_id,seller_name,pay_on_delivery)
-      VALUES($1,$2,'requires_buyer','VND',$3,$4,$5,now()+interval '30 minutes',$6,$7,$8) ON CONFLICT(cart_id) DO NOTHING RETURNING *`,
-    [target.id, input.ownerKey, target.total, input.buyerSubject ?? null, createHash('sha256').update(continuation).digest('hex'), seller.id, seller.name, payOnDelivery]);
+    const inserted = await db.query(`INSERT INTO checkouts(cart_id,owner_key,status,currency,total,buyer_subject,continuation_hash,continuation_expires_at,seller_id,seller_name,pay_on_delivery,channel)
+      VALUES($1,$2,'requires_buyer','VND',$3,$4,$5,now()+interval '30 minutes',$6,$7,$8,$9) ON CONFLICT(cart_id) DO NOTHING RETURNING *`,
+    [target.id, input.ownerKey, target.total, input.buyerSubject ?? null, createHash('sha256').update(continuation).digest('hex'), seller.id, seller.name, payOnDelivery, input.channel ?? null]);
     if (!inserted.rowCount) return failed('checkout_exists');
     const checkedOut = (await db.query("UPDATE carts SET status='checked_out',revision=revision+1,updated_at=now() WHERE id=$1 RETURNING *", [target.id])).rows[0];
     return { status: 'succeeded', checkout: { ...checkoutView(inserted.rows[0]),
@@ -240,6 +272,8 @@ async function apply(db: PoolClient, input: RetailerOperation, hostedOrigin: str
     if ('error' in priced) return failed(priced.error);
     // A checkout belongs to one seller (its hosted page carries that shop's name): it cannot take another seller's lines.
     if (checkout.seller_id && priced.sellers.some(seller => seller.id !== checkout.seller_id)) return failed('seller_mismatch');
+    const closed = await closedShop(db, gate, priced.sellers);
+    if (closed) return failed(closed);
     const voucher = discounts(input.codes ?? [], priced.facts);
     await db.query(`UPDATE carts SET items=$1,subtotal=$2,total=$2::bigint-$3::bigint,discount=$3,voucher_codes=$4,voucher_results=$5,
       promotions=$7,revision=revision+1,updated_at=now() WHERE id=$6`,
@@ -283,7 +317,7 @@ async function returnLines(db: PoolClient, ownerKey: string, cartId: string) {
     VALUES($1,'active','VND',$2,$3,$4,$3::bigint-$4::bigint,$5,$6,$7,$8) RETURNING *`, [ownerKey, ...values, own.expires_at])).rows[0];
 }
 
-export async function executeRetailerOperation(pool: Pool, raw: unknown, hostedOrigin = 'https://retailer.example', payOnDelivery = false) {
+export async function executeRetailerOperation(pool: Pool, raw: unknown, hostedOrigin = 'https://retailer.example', payOnDelivery = false, gate?: SaleGate) {
   const input = RetailerOperationSchema.parse(raw);
   const { operationId, ...intent } = input;
   const hash = createHash('sha256').update(JSON.stringify(intent)).digest('hex');
@@ -301,7 +335,7 @@ export async function executeRetailerOperation(pool: Pool, raw: unknown, hostedO
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended('retailer:capacity',0))");
     if (Number((await db.query('SELECT count(*) FROM retailer_operations')).rows[0].count) > 50000) throw new AppError('retailer_capacity_reached', 503);
     const cartCapacity = input.type === 'create_cart' && Number((await db.query('SELECT count(*) FROM carts')).rows[0].count) >= 10000;
-    const outcome = cartCapacity ? failed('retailer_capacity_reached') : await apply(db, input, hostedOrigin, payOnDelivery);
+    const outcome = cartCapacity ? failed('retailer_capacity_reached') : await apply(db, input, hostedOrigin, payOnDelivery, gate);
     await db.query('UPDATE retailer_operations SET outcome=$1 WHERE operation_id=$2', [outcome, operationId]);
     await db.query('COMMIT');
     return outcome;
@@ -315,9 +349,9 @@ export async function lookupRetailerOperation(pool: Pool, operationId: string, o
   return row?.outcome as Outcome | undefined ?? null;
 }
 
-export function registerRetailerCommerce(app: FastifyInstance, pool: Pool, allowTestFaults = false, hostedOrigin = 'https://retailer.example', payOnDelivery = false) {
+export function registerRetailerCommerce(app: FastifyInstance, pool: Pool, allowTestFaults = false, hostedOrigin = 'https://retailer.example', payOnDelivery = false, gate?: SaleGate) {
   app.post('/commerce/operations', async (request, reply) => {
-    const outcome = await executeRetailerOperation(pool, request.body, hostedOrigin, payOnDelivery);
+    const outcome = await executeRetailerOperation(pool, request.body, hostedOrigin, payOnDelivery, gate);
     if (allowTestFaults && request.headers['x-test-fault'] === 'drop_after_commit') {
       reply.hijack(); reply.raw.destroy(); return;
     }

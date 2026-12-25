@@ -92,9 +92,10 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
       const stage = CodStageSchema.safeParse(resource.order?.stage).data;
       if (status === 'completed') response.messages.push(stage ? { type: 'info', code: `cod_${stage}`, content: stageInChat[stage].about[0] } :
         { type: 'info', code: 'order_placed_unpaid', content: 'Synthetic order placed. No payment was collected or processed.' });
-      // The shop named the delivery fee after the checkout, so only the order knows it.
+      // Delivery depends on the address, and the shop may have lowered the order since the checkout: only the order knows both.
       if (resource.order?.shippingFee !== undefined) response.totals = [...response.totals.slice(0, -1),
-        { type: 'fulfillment', amount: resource.order.shippingFee }, { type: 'total', amount: cart.total + resource.order.shippingFee }];
+        ...(resource.order.total < cart.total ? [{ type: 'items_discount', amount: resource.order.total - cart.total }] : []),
+        { type: 'fulfillment', amount: resource.order.shippingFee }, { type: 'total', amount: resource.order.total + resource.order.shippingFee }];
     }
     const validate = commerceResponseValidator(ajv, kind, discount);
     if (!validate(response)) throw new Error(`Invalid locked commerce response: ${JSON.stringify(validate.errors)}`);
@@ -190,6 +191,7 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
               (line.item.quantity_unit.unit !== 'C62' || (line.item.quantity_unit.scale ?? 0) !== 0))) throw new AppError('unsupported_quantity');
             const variant = await getCatalogItem(pool, scope, uuid.parse(line.item.id), 'web_agent');
             if (variant.buyAtShop) throw new AppError('buy_at_shop', 409);
+            if (variant.saleBlocked) throw new AppError('shop_checkout_not_ready', 409);
             result.push({ variantId: variant.retailerVariantId, quantity: line.quantity });
           }
           return result;

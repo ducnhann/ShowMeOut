@@ -25,7 +25,8 @@ import { registerUcpCommerce } from './ucp-commerce.ts';
 import { commerceCapabilities } from '../../packages/contracts/ucp/commerce.ts';
 import { commerceControls, setCommerceControl } from './commerce-controls.ts';
 import type {CatalogSource,retailerCheckoutPolicy,retailerCodOrders,retailerStorePolicies} from './retailer.ts';
-import {registerCodOrders,scheduleOrderSync} from './cod-orders.ts';
+import {registerCodOrders,registerShopCheckoutAdmin,scheduleOrderSync} from './cod-orders.ts';
+import {registerShopWebsite,type WebsiteReader} from './shop-website.ts';
 import { registerRetailerAdmin } from './retailer-admin.ts';
 import { operationsSummary } from './operations-summary.ts';
 import { REQUEST_LIMIT_PER_MINUTE } from '../../packages/contracts/operations.ts';
@@ -53,7 +54,7 @@ const mcpInstructions = (commerce: boolean) => 'ShowMeOut searches the catalog o
   ' Open the interactive shop with search_products once, using all requested terms in that call. Each model call opens a new card.' +
   ' For follow-ups use the results already returned or direct the shopper to Search inside the existing card. Do not repeat a successful search.' +
   ' An offer with buyAtShop is sold on that shop\'s own website: never put it in a cart. Give the shopper its shopPage link, unchanged, for the colour and size they chose;' +
-  ' they order there and ShowMeOut does not see that order. Without a shopPage, say the shop has no valid link for it.' +
+  ' they order there and ShowMeOut does not see that order. An offer with saleBlocked is shown but cannot be bought right now: say so and give no link for it.' +
   ' Search understands Vietnamese and English: pass the shopper\'s own product words without translating them, and set language to the language they write in.' +
   (commerce ? ' Guest shopping: call start_shopping_session once when a cart is needed and no session exists. Call it with {}. Use search_products for product searches.' +
     ' Keep shoppingSession private, pass it to later tools including search_products and get_product, and never restart a valid session.' +
@@ -61,8 +62,8 @@ const mcpInstructions = (commerce: boolean) => 'ShowMeOut searches the catalog o
     ' lines plus the new ones, otherwise create_cart. Never create a second cart. On revision_conflict read get_active_cart again and retry.' +
     ' The bill is split per seller: when the cart holds lines from several sellers, create one checkout per seller (create_checkout with its' +
     ' sellerId); each has its own retailer page. The buyer confirms each order on that retailer page; you never place it.' +
-    ' With payOnDelivery that page sends the shop a request: the shop answers the buyer by email with the delivery fee, and the buyer agrees or cancels' +
-    ' through that email. get_checkout returns the stage of the order; never state a fee, date or link it does not contain.' : '') +
+    ' With payOnDelivery that page is ShowMeOut\'s own: it holds the checkouts of every shop at once, so give one continueUrl. The buyer types the delivery details there,' +
+    ' sees the full amount with delivery and orders; never ask for name, phone, address, email or the code in the chat. get_checkout returns the stage of the order; never state a fee, date or link it does not contain.' : '') +
   ' Before filtering by category, call list_categories and choose only category names it returns; a kind of product it does not list is' +
   ' not in this catalog. Never turn the shopper\'s own words into a category. For delivery, returns, payment, data or complaints call' +
   ' get_showmeout_policy and answer from ShowMeOut\'s terms; each shop\'s own delivery fee and return window are on its checkout page.';
@@ -87,6 +88,8 @@ export type ApiConfig = {
   sourceKeys?:SecretsKey;
   sourceRead?:typeof import('./retailer.ts').readJson;
   feedRead?:typeof import('./retailer.ts').readFeed;
+  // How a shop's website is read when it is verified. Set by the demo, whose shop website runs on the same computer.
+  websiteRead?:WebsiteReader;
   guestShopping?: boolean;
   origin: string; issuer: string; scope: Scope;
   authenticate: (authorization: string | undefined, scope: string) => Promise<Principal>;
@@ -190,7 +193,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
       // Asking for access, and reading one's own standing, are the only routes an unapproved signed-in person may use. Asking is
       // a POST but needs no write scope: it changes nothing but the request itself.
       const selfRoute=(request.method==='GET'&&path==='/admin/access')||(request.method==='POST'&&path==='/admin/access/request');
-      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/store-policies','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/cod-orders','/admin/operations-summary','/admin/access','/admin/operators','/admin/operators/history','/admin/imports','/admin/commerce-controls','/admin/shopping-status',...PLATFORM_READ_ROUTES].includes(path)||['/admin/ingestion-keys','/admin/ingest-snapshots','/admin/catalog-file','/admin/catalog-file/:id/rows','/admin/catalog-source','/admin/catalog-source/removals','/admin/catalog-feed','/admin/onboarding-requests','/admin/platform/onboarding-requests','/admin/source-health','/admin/readiness','/admin/readiness/issues','/admin/readiness/issues.csv','/admin/platform/readiness','/admin/platform/review','/admin/sync-runs','/admin/sync-runs/:id/quarantine','/admin/sync-runs/:id/quarantine.csv','/admin/platform/sync-health','/admin/platform/shops/:shop/source-health','/admin/platform/shops/:shop/catalog-source'].includes(request.routeOptions.url??'')||/^\/admin\/(mappings|imports)\/[0-9a-f-]{36}$/i.test(path));
+      const read=request.method==='GET'&&(['/admin/capabilities','/admin/source','/admin/mappings','/admin/checkout-policy','/admin/store-policies','/admin/channels','/admin/channels/history','/admin/sales','/admin/orders','/admin/cod-orders','/admin/complaints','/admin/notices','/admin/shop-checkout','/admin/shop-logo','/admin/shop-website','/admin/operations-summary','/admin/access','/admin/operators','/admin/operators/history','/admin/imports','/admin/commerce-controls','/admin/shopping-status',...PLATFORM_READ_ROUTES].includes(path)||['/admin/cod-orders/:id','/admin/complaints/:id','/admin/case-photos/:id','/admin/ingestion-keys','/admin/ingest-snapshots','/admin/catalog-file','/admin/catalog-file/:id/rows','/admin/catalog-source','/admin/catalog-source/removals','/admin/catalog-feed','/admin/onboarding-requests','/admin/platform/onboarding-requests','/admin/source-health','/admin/readiness','/admin/readiness/issues','/admin/readiness/issues.csv','/admin/platform/readiness','/admin/platform/review','/admin/sync-runs','/admin/sync-runs/:id/quarantine','/admin/sync-runs/:id/quarantine.csv','/admin/platform/sync-health','/admin/platform/shops/:shop/source-health','/admin/platform/shops/:shop/catalog-source'].includes(request.routeOptions.url??'')||/^\/admin\/(mappings|imports)\/[0-9a-f-]{36}$/i.test(path));
       // Auth0 proves who this is; the operators table says what they may do. A brand-new Auth0 account carries no role, so
       // demanding an Auth0 permission here would keep an approved operator out of their own workspace.
       const principal=await config.authenticate(request.headers.authorization,'');
@@ -211,7 +214,9 @@ export function apiServer(pool: Pool, config: ApiConfig) {
         throw new AppError(kindOf(standing)==='shop'?'shop_scope_forbidden':'admin_route_forbidden',403);
       verifiedAdmins.set(request,principal);
     }
-    const client = createHash('sha256').update(request.ip).digest('hex');
+    // Everyone in the Portal reaches this API from the Portal's own address, so an operator is counted by account instead.
+    const operator = verifiedAdmins.get(request)?.subject;
+    const client = createHash('sha256').update(operator ? 'operator:' + operator : request.ip).digest('hex');
     const allowed = await scoped(pool, config.scope, async db => {
       await db.query("DELETE FROM request_limits WHERE window_start<now()-interval '2 minutes'");
       const row = await db.query(`INSERT INTO request_limits VALUES ($1,$2,$3,date_trunc('minute',now()),1)
@@ -232,6 +237,8 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   registerSyncRuns(app,pool,config.scope,shopOperator,superAdminPrincipal);
   registerReadiness(app,pool,config.scope,shopOperator,superAdminPrincipal,config.storePolicies);
   registerShopVisibility(app,pool,config.scope,shopOperator,config.storePolicies);
+  registerShopWebsite(app,pool,config.scope,shopOperator,config.websiteRead);
+  registerShopCheckoutAdmin(app,pool,config.scope,shopOperator,config.codOrders);
   registerOnboarding(app,pool,config.scope,shopOperator,r=>superAdminPrincipal(r).subject);
   app.get('/health', async () => ({ status: 'ok', release: 'catalog-slice', mcpAuth: 'none', commerce: config.commerce ? 'demo_enabled' : 'blocked', ucpCommerce: config.ucpCommerce ? 'demo_enabled' : 'blocked' }));
   app.get('/ready', async (_request, reply) => {

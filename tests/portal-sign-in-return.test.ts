@@ -228,7 +228,7 @@ test('policy reads are isolated and authorised drafts keep FAQ positions', async
   t.after(()=>app.close());
   const cookie=await signIn();
   assert.equal((await app.inject({url:'/policies',headers:{host:'operator.example',cookie}})).statusCode,200);
-  assert.deepEqual(calls,['/admin/access','/admin/store-policies']);
+  assert.deepEqual(calls,['/admin/access','/admin/store-policies','/admin/notices']);
   const send=(fields={})=>post('store-policies',cookie,{shipping:'Private <text>\nline',expectedRevision:'2',question4:'Where?',...fields});
   const half=await send();
   assert.equal(half.statusCode,400);
@@ -238,7 +238,7 @@ test('policy reads are isolated and authorised drafts keep FAQ positions', async
   const visible=half.body.split('<details><summary>Thêm câu hỏi')[0]!;
   assert.equal((visible.match(/class="faq"/g)??[]).length,2);
   assert.equal((half.body.match(/class="faq"/g)??[]).length,10);
-  assert.equal(calls.length,3);
+  assert.equal(calls.length,4);
   for(status of [409,502,403]){
     const res=await send({answer4:'Here'});
     assert.equal(res.statusCode,status);
@@ -315,7 +315,7 @@ test('portal never treats an unreadable import history as empty or a denied read
   assert.equal(history.statusCode,200);
   assert.match(history.body,/Chưa tải được lịch sử nhập/);
   assert.doesNotMatch(history.body,/Chưa có lần nhập/);
-  assert.deepEqual(calls,['/admin/access','/admin/imports']);
+  assert.deepEqual(calls,['/admin/access','/admin/imports','/admin/notices']);
   const policies=await app.inject({url:'/policies',headers});
   assert.equal(policies.statusCode,502);
   assert.doesNotMatch(policies.body,/action="\/actions\/store-policies"/);

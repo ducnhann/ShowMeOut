@@ -25,12 +25,13 @@ export const restrictedWord=(...texts:(string|undefined)[])=>pattern.exec(texts.
   .replace(/\p{Cf}/gu,'').replace(/(?<=\p{L})[\p{Pd}_](?=\p{L})/gu,' ').replace(/\s+/gu,' ').replace(harmless,' '))?.[1];
 
 export const websiteHost=(value:string)=>value.trim().toLowerCase().replace(/^www\./,'');
-export const sameSite=(url:string,website:string)=>{try{const host=websiteHost(new URL(url).hostname),own=websiteHost(website);return host===own||host.endsWith('.'+own)}catch{return false}};
+// The exact host, with or without www. A subdomain can belong to someone else.
+export const sameSite=(url:string,website:string)=>{try{return websiteHost(new URL(url).hostname)===websiteHost(website)}catch{return false}};
 // The product's own page on the shop's website, where the buyer of a shop that sells there is sent. Nothing when the link leads anywhere else.
 export function shopPage(url?:string,website?:string|null){
   if(!url||!website||url.length>1900||!https(url)||!sameSite(url,website))return undefined;
   const page=new URL(url);
-  if(page.username||page.password)return undefined;
+  if(page.username||page.password||page.port)return undefined;
   page.searchParams.set('utm_source','showmeout');
   return page.href;
 }
@@ -85,7 +86,7 @@ export function assess(facts:ReadinessFacts){
     counts:{offers:rows.length,valid:facts.offers.filter(sells).length,products:groups.length,approvedProducts:groups.length-waiting,waitingProducts:waiting}};
   return {readiness,rows:rows.filter(row=>row.issues.length).sort((a,b)=>a.score-b.score||(a.id<b.id?-1:1))};
 }
-// Where the shop stands in the seven steps of docs/PORTAL_ONBOARDING.md. Computed, never stored.
-export const stepOf=({blockers,unchecked}:Pick<Readiness,'blockers'|'unchecked'>)=>blockers.includes('not_approved')?3:blockers.includes('no_source')?4:blockers.includes('policies_missing')||unchecked.length?5:blockers.length?6:7;
+// Where the shop stands in the eight steps of docs/PORTAL_ONBOARDING.md. Computed, never stored. selling: buyers can buy, one way or the other.
+export const stepOf=({blockers,unchecked}:Pick<Readiness,'blockers'|'unchecked'>,selling=true)=>blockers.includes('not_approved')?3:blockers.includes('no_source')?4:!selling?5:blockers.includes('policies_missing')||unchecked.length?6:blockers.length?7:8;
 // A product ShowMeOut may approve together with others: every variant is complete and no word asks for a closer look.
 export const meetsStandard=(offers:Pick<ReadinessOffer,'title'|'productTitle'|'details'|'imageUrl'|'priceMinor'|'url'|'sourceCategory'>[])=>offers.length>0&&offers.every(o=>validOffer(o)&&!restrictedWord(o.title,o.productTitle,o.sourceCategory,o.details));

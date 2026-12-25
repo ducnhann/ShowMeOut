@@ -48,7 +48,7 @@ function variant(item: Item, inputs?: { id: string; match: string }[]) {
       ...(item.rating?{rating:item.rating}:{}),
       ...(item.category ? { category: item.category } : {}), ...(item.attributes ? { attributes: item.attributes } : {}), ...(item.seller ? { sellerId: item.seller.id } : {}),
       // This shop sells on its own website: the offer cannot go in a cart here, and shopPage is where the buyer goes instead.
-      ...(item.buyAtShop ? { buyAtShop: true, ...(item.shopPage ? { shopPage: item.shopPage } : {}) } : {}),
+      ...(item.buyAtShop ? { buyAtShop: true, ...(item.shopPage ? { shopPage: item.shopPage } : {}) } : {}), ...(item.saleBlocked ? { saleBlocked: item.saleBlocked } : {}),
       // The name of a real photograph both ends of the demo ship, so a client can show it from its own origin.
       ...(photoNameOf(String(item.imageUrl ?? '')) ? { photo: photoNameOf(String(item.imageUrl))! } : {}),
       ...(item.delivery ? { delivery: item.delivery } : {}) } },

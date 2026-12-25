@@ -292,26 +292,36 @@ export async function searchCatalog(pool: Pool, scope: Scope, query: string, lim
       products AS (SELECT product_id, min(source_id) AS first FROM matched GROUP BY product_id ORDER BY first LIMIT $2)
       SELECT matched.* FROM matched JOIN products USING (product_id) ORDER BY products.first, matched.source_id LIMIT 600`,
     [terms, limit, bounds.min ?? null, bounds.max ?? null, wanted.length ? wanted : null, ...(own === undefined ? [] : [shopSourcePrefix(own)])]);
-    const websites = await websiteShops(db);
-    return result.rows.map(row => publicItem(row, websites));
+    const selling = await sellingFacts(db);
+    return result.rows.map(row => publicItem(row, selling));
   });
 }
 // The shops whose buyers finish on the shop's own website, with that website (ADR 0013). Read apart from the offers: under row
 // security a join compares every offer with every shop.
 async function websiteShops(db: PoolClient) {
-  return new Map((await db.query("SELECT seller_id,website FROM shops WHERE order_mode='website'")).rows.map(row => [row.seller_id as string, row.website as string]));
+  return new Map((await db.query("SELECT seller_id,website,website_verified=website AS verified FROM shops WHERE order_mode='website'")).rows.map(row => [row.seller_id as string, { site: row.website as string, verified: row.verified === true }]));
 }
-function publicItem(row: { item: CatalogItem; source_id: string; id: string; product_id: string; fresh: boolean; observed_at: Date|null; commercial_expires_at: Date; mapping_id: string; generation: number }, websites: ReadonlyMap<string, string>) {
+type SellingFacts = { websites: Awaited<ReturnType<typeof websiteShops>>; closed: ReadonlySet<string>; dead: ReadonlySet<string> };
+// closed: shops that sell through ShowMeOut but have not finished their settings. dead: product pages that did not open when the shop tried them.
+async function sellingFacts(db: PoolClient): Promise<SellingFacts> {
+  const websites = await websiteShops(db);
+  return { websites, closed: new Set((await db.query("SELECT seller_id FROM shops WHERE order_mode='showmeout' AND NOT hosted_ready")).rows.map(row => row.seller_id as string)),
+    dead: new Set(websites.size ? (await db.query('SELECT seller_id,url FROM shop_link_failures')).rows.map(row => row.seller_id + ' ' + row.url) : []) };
+}
+function publicItem(row: { item: CatalogItem; source_id: string; id: string; product_id: string; fresh: boolean; observed_at: Date|null; commercial_expires_at: Date; mapping_id: string; generation: number }, selling: SellingFacts) {
   const item = row.item as CatalogItem;
-  const website = row.source_id.startsWith('shop:') ? websites.get(row.source_id.split(':')[1]!) : undefined;
-  const page = website && shopPage(item.url, website);
+  const shop = row.source_id.startsWith('shop:') ? row.source_id.split(':')[1]! : undefined, website = shop ? selling.websites.get(shop) : undefined;
+  // Why this offer cannot be bought although it can be seen. Being shown does not depend on it.
+  const saleBlocked = shop && selling.closed.has(shop) ? 'checkout_not_ready' as const : !website ? undefined : !website.verified ? 'website_unverified' as const :
+    !shopPage(item.url, website.site) ? 'no_link' as const : selling.dead.has(shop + ' ' + item.url) ? 'link_failed' as const : undefined;
+  const page = website && !saleBlocked ? shopPage(item.url, website.site) : undefined;
   return { id: row.id, productId: row.product_id, title: item.title, retailerVariantId: item.variantId,
     ...(item.rating?{rating:freshRating(item.rating)}:{}),
     priceMinor: row.fresh ? item.priceMinor : null, currency: item.currency, availability: row.fresh ? item.availability : 'unknown',
     snapshotFresh: row.fresh, observedAt: row.observed_at??undefined, commercialExpiresAt: row.commercial_expires_at,
     mappingId: row.mapping_id, generation: row.generation, retailerUrl: item.url, imageUrl: item.imageUrl,
-    // Never sold through ShowMeOut's cart. shopPage is missing when the shop's link does not lead to its own website.
-    ...(website ? { buyAtShop: true, ...(page ? { shopPage: page } : {}) } : {}),
+    // Never sold through ShowMeOut's cart. shopPage is missing when saleBlocked says why.
+    ...(website ? { buyAtShop: true, ...(page ? { shopPage: page } : {}) } : {}), ...(saleBlocked ? { saleBlocked } : {}),
     // Offer facts when the retailer supplies them. The delivery fee is commercial, so it is suppressed with the price when stale.
     ...(item.productTitle ? { productTitle: item.productTitle } : {}), ...(item.category ? { category: item.category } : {}), ...(item.attributes ? { attributes: item.attributes } : {}),
     ...(item.sourceCategory ? { sourceCategory: item.sourceCategory } : {}), ...(item.googleCategory ? { googleCategory: item.googleCategory } : {}),
@@ -324,7 +334,7 @@ export async function getCatalogItem(pool: Pool, scope: Scope, id: string, chann
     const result = await db.query(`SELECT canonical_id AS id,product_id,source_id,item,mapping_id,generation,observed_at,commercial_expires_at,
       commercial_expires_at>now() AS fresh FROM variants WHERE canonical_id=$1 AND tombstone_revision IS NULL AND descriptive_expires_at>now() AND ${VISIBLE_OFFER}`, [id]);
     if (!result.rowCount) throw new AppError('not_found', 404);
-    return publicItem(result.rows[0], await websiteShops(db));
+    return publicItem(result.rows[0], await sellingFacts(db));
   });
 }
 
@@ -383,8 +393,8 @@ export async function listCatalogItems(pool: Pool, scope: Scope, channel?: Chann
       FROM variants WHERE tombstone_revision IS NULL AND descriptive_expires_at>now() AND ${VISIBLE_OFFER}
       ORDER BY product_id, source_id LIMIT 10001`);
     if (result.rows.length > 10000) throw new AppError('catalog_too_large', 503);
-    const websites = await websiteShops(db);
-    return result.rows.map(row => publicItem(row, websites));
+    const selling = await sellingFacts(db);
+    return result.rows.map(row => publicItem(row, selling));
   });
 }
 

@@ -7,6 +7,7 @@ import {boundHttpWork} from '../../packages/contracts/admission.ts';
 import {AppError} from '../../packages/contracts/errors.ts';
 import {heycupieOrigin,productPath} from '../../packages/contracts/heycupie-shop.ts';
 import {matchesSearch,parseCatalogQuery} from '../../packages/contracts/search.ts';
+import {websiteProofPath} from '../../packages/contracts/shop-checkout.ts';
 import {normalizeSearch} from '../../packages/contracts/catalog.ts';
 import {readProductPhoto} from '../../packages/contracts/product-photo-file.ts';
 import {registerCatalogFeed} from '../mock-retailer/server.ts';
@@ -29,7 +30,9 @@ const cartOf=(request:FastifyRequest):CartLine[]=>{
 const keepCart=(reply:FastifyReply,cart:CartLine[])=>setCookie(reply,cartCookie,cart.map(({id,quantity})=>id+'~'+quantity).join('.'),cart.length?30*86400:0);
 const text=(product:Product)=>normalizeSearch([product.name,product.category,product.material,product.fit,...new Set(product.offers.map(offer=>offer.colour))].join(' '));
 
-export type HeyCupieOptions={origin?:string;adminPassword?:string;feedToken?:string};
+export type HeyCupieOptions={origin?:string;adminPassword?:string;feedToken?:string;
+  // The line that shows ShowMeOut that this website belongs to the shop heycupie.
+  proof?:string};
 export function heycupieSite(pool:Pool,options:HeyCupieOptions={}){
   const site=new URL(options.origin??heycupieOrigin);
   if(site.protocol!=='https:'||site.href!==site.origin+'/')throw new Error('HEYCUPIE_ORIGIN must be an HTTPS origin such as https://heycupie.cv');
@@ -83,6 +86,7 @@ export function heycupieSite(pool:Pool,options:HeyCupieOptions={}){
   const forever='public, max-age=31536000, immutable';
   app.get('/health',async()=>({ok:true,service:'heycupie'}));
   app.get('/favicon.svg',async(_request,reply)=>reply.type('image/svg+xml').header('cache-control','public, max-age=86400').send(heart.replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" color="#e8743b" ')));
+  if(options.proof){const proof=options.proof;app.get(websiteProofPath,async(_request,reply)=>reply.type('text/plain').send(proof+'\n'))}
   app.get('/robots.txt',async(_request,reply)=>reply.type('text/plain').send(`User-agent: *\nDisallow: /cart\nDisallow: /checkout\nDisallow: /orders/\nDisallow: /admin\nSitemap: ${site.origin}/sitemap.xml\n`));
   app.get('/sitemap.xml',async(_request,reply)=>{
     const paths=['/','/products',...(await readCatalog(pool)).products.map(product=>productPath(product.id))];

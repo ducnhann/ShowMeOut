@@ -41,7 +41,13 @@ export const ADMIN_ROUTES: Record<string, Kind[]> = {
   // Scoped to the shop for a shop operator (orders, sales and store policies of that shop only; an empty catalog until P3).
   'GET /admin/orders': ALL, 'GET /admin/sales': ALL, 'GET /admin/store-policies': ALL, 'PUT /admin/store-policies': ['shop', 'staff'],
   // Orders paid on delivery: a shop's own, the staff's all, and for the super admin those of shops that nobody signs in for.
-  'GET /admin/cod-orders': ALL, 'POST /admin/cod-orders/:id': ALL,
+  'GET /admin/cod-orders': ALL, 'GET /admin/cod-orders/:id': ALL, 'POST /admin/cod-orders/:id': ALL,
+  // Complaints: the super admin's list and decisions. A shop answers its own, and sees the photos of its own.
+  'GET /admin/complaints': PLATFORM, 'GET /admin/complaints/:id': PLATFORM, 'POST /admin/complaints/:id': ALL, 'GET /admin/case-photos/:id': ALL,
+  'GET /admin/notices': ALL, 'POST /admin/notices/read': ALL,
+  // How a shop sells: its settings for orders paid on delivery, or its own website.
+  'GET /admin/shop-checkout': ['shop'], 'GET /admin/shop-logo': ['shop'], 'POST /admin/shop-checkout': ['shop'],
+  'GET /admin/shop-website': ['shop'], 'POST /admin/shop-website/verify': ['shop'], 'POST /admin/shop-website/try': ['shop'],
   'GET /admin/source': ALL, 'GET /admin/imports': ALL, 'GET /admin/mappings': ALL,
   // Catalog connection: each source's own (a shop its own source, mappings and imports; the retailer's staff the shared feed).
   'POST /admin/source/preview': ['shop', 'staff'], 'POST /admin/mappings/preview': ['shop', 'staff'], 'POST /admin/mappings': ['shop', 'staff'], 'POST /admin/imports': ['shop', 'staff'],

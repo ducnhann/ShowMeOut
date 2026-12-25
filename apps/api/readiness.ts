@@ -17,14 +17,17 @@ import {stable} from './source-approval.ts';
 import type {retailerStorePolicies} from './retailer.ts';
 import {checkLimit} from './shop-source.ts';
 
+// A shop can sell once its website is verified, or once its settings for orders are in use.
+const SELLING="(CASE order_mode WHEN 'website' THEN coalesce(website=website_verified,false) ELSE hosted_ready END)";
 type Policies=ReturnType<typeof retailerStorePolicies>;
 export type SellerPolicies=Pick<Policies,'readSeller'>;
 export const visibilities=['not_live','live','paused'] as const;
 export const ReadinessIssuesSchema=z.strictObject({rows:z.array(z.strictObject({id:z.string(),title:z.string(),score:z.int(),issues:z.array(z.enum(issueCodes))})).max(10000)});
 export const OwnReadinessSchema=ReadinessSchema.extend({examples:z.array(z.string()).max(3),
   visibility:z.strictObject({state:z.enum(visibilities),changedAt:z.string().nullable(),channels:ChannelPolicySchema.shape.channels}),
-  orders:z.strictObject({mode:z.enum(orderModes),website:z.string().nullable()})});
-export const ShopReadinessSchema=z.strictObject({shops:z.array(z.strictObject({sellerId:z.string(),name:z.string(),visibility:z.enum(visibilities),readiness:ReadinessSchema.nullable()})).max(200)});
+  // ready: buyers can buy. Apart from being shown, which needs none of it.
+  orders:z.strictObject({mode:z.enum(orderModes),website:z.string().nullable(),ready:z.boolean()})});
+export const ShopReadinessSchema=z.strictObject({shops:z.array(z.strictObject({sellerId:z.string(),name:z.string(),visibility:z.enum(visibilities),selling:z.boolean(),readiness:ReadinessSchema.nullable()})).max(200)});
 
 // Live variants of one shop, without products ShowMeOut hid or removed. `searchable` leaves out those whose description has expired, as search does.
 // The two tables are joined here: under row security PostgreSQL compares every variant with every decision, seconds for a full shop.
@@ -106,8 +109,8 @@ export function registerReadiness(app:FastifyInstance,pool:Pool,scope:Scope,oper
   const empty=(value:unknown)=>z.strictObject({}).parse(value);
   app.get('/admin/readiness',async req=>{const {seller}=operator(req);empty(req.query);
     const [{readiness,offers},row,{channels}]=await Promise.all([shopReadiness(pool,scope,seller,policies),
-      scoped(pool,scope,async db=>(await db.query('SELECT visibility,visibility_changed_at AS at,order_mode,website FROM shops WHERE seller_id=$1',[seller])).rows[0]),channelPolicy(pool,scope)]);
-    return OwnReadinessSchema.parse({...readiness,examples:examples(offers),visibility:{state:row.visibility,changedAt:row.at?new Date(row.at).toISOString():null,channels},orders:{mode:row.order_mode,website:row.website}})});
+      scoped(pool,scope,async db=>(await db.query(`SELECT visibility,visibility_changed_at AS at,order_mode,website,${SELLING} AS selling FROM shops WHERE seller_id=$1`,[seller])).rows[0]),channelPolicy(pool,scope)]);
+    return OwnReadinessSchema.parse({...readiness,examples:examples(offers),visibility:{state:row.visibility,changedAt:row.at?new Date(row.at).toISOString():null,channels},orders:{mode:row.order_mode,website:row.website,ready:row.selling}})});
   const issues=async(req:FastifyRequest)=>{const {seller}=operator(req);empty(req.query);return ReadinessIssuesSchema.parse({rows:(await shopReadiness(pool,scope,seller,policies)).rows})};
   app.get('/admin/readiness/issues',issues);
   app.get('/admin/readiness/issues.csv',async(req,reply)=>reply.type('text/csv; charset=utf-8').header('content-disposition','attachment; filename="issues.csv"')
@@ -130,7 +133,7 @@ export function registerReadiness(app:FastifyInstance,pool:Pool,scope:Scope,oper
   let approvals=0;
   app.get('/admin/platform/readiness',async req=>{
     superAdmin(req);empty(req.query);
-    const shops=await scoped(pool,scope,async db=>(await db.query("SELECT seller_id,name,visibility FROM shops WHERE state='active' ORDER BY name,seller_id LIMIT 200")).rows);
+    const shops=await scoped(pool,scope,async db=>(await db.query(`SELECT seller_id,name,visibility,${SELLING} AS selling FROM shops WHERE state='active' ORDER BY name,seller_id LIMIT 200`)).rows);
     const before=approvals,now=Date.now(),kept=new Map([...recent].filter(([,row])=>row.until>now).map(([seller,row])=>[seller,row.readiness]));
     const own=policies&&await readPolicies(policies,shops.map(s=>s.seller_id as string).filter(s=>!kept.has(s)),POLICY_MS);
     const known=await scoped(pool,scope,statesOf),end=Date.now()+READ_MS;
@@ -145,7 +148,7 @@ export function registerReadiness(app:FastifyInstance,pool:Pool,scope:Scope,oper
       if(readiness&&approvals===before)recent.set(seller,{until:Date.now()+(readiness.unchecked.length?KEEP_MS/6:KEEP_MS),readiness});
       return readiness;
     };
-    for(let i=0;i<shops.length;i+=4)result.push(...await Promise.all(shops.slice(i,i+4).map(async s=>({sellerId:s.seller_id,name:s.name,visibility:s.visibility,readiness:await read(s.seller_id)}))));
+    for(let i=0;i<shops.length;i+=4)result.push(...await Promise.all(shops.slice(i,i+4).map(async s=>({sellerId:s.seller_id,name:s.name,visibility:s.visibility,selling:s.selling,readiness:await read(s.seller_id)}))));
     return ShopReadinessSchema.parse({shops:result});
   });
   const code=z.string().regex(/^[a-z0-9][a-z0-9-]{2,39}$/);
