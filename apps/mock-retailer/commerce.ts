@@ -62,7 +62,7 @@ const sellerOf = (item: SourceItem | undefined): Seller => item?.nguoi_ban ? { i
 export type ShopCatalog = { name: string; items: () => Promise<SourceItem[] | undefined>;voucher?:{code:string;minimum:number;expires:number} };
 let shopCatalogs: Record<string, ShopCatalog> = {};
 // Every other registered shop has no database here: its lines are priced from what it imported into ShowMeOut (ADR 0013).
-export type ImportedOffer = Pick<SourceItem, 'ten' | 'gia_ban' | 'ton_kho' | 'danh_muc'> & { current: boolean };
+export type ImportedOffer = Pick<SourceItem, 'ten' | 'gia_ban' | 'ton_kho' | 'danh_muc'> & { current: boolean; anh?: string };
 export type ImportedShops = (shop: string, id: string) => Promise<{ name: string; item?: ImportedOffer } | undefined>;
 let importedShops: ImportedShops | undefined;
 export function useShopCatalogs(value: Record<string, ShopCatalog>, imported?: ImportedShops) { shopCatalogs = value; importedShops = imported; }
@@ -86,6 +86,15 @@ async function resolve(variantId: string, shared: () => Promise<SourceItem[] | u
   if (!items) return { error: 'catalog_unavailable' };
   const item = items.find(row => row.ma_bien_the === variantId);
   return { item, seller: sellerOf(item), promoted: true };
+}
+// The picture address each variant has in its shop's catalog. A picture is decoration: whatever goes wrong here only leaves it out.
+export async function photosOf(db: Pick<PoolClient, 'query'>, variantIds: string[]): Promise<Map<string, string>> {
+  let shared: Promise<SourceItem[] | undefined> | undefined;
+  const found = await Promise.all([...new Set(variantIds)].map(async id => {
+    const row = await resolve(id, () => shared ??= sourceItems(db as PoolClient)).catch(() => undefined);
+    return [id, row && 'item' in row ? (row.item as { anh?: string } | undefined)?.anh : undefined] as const;
+  }));
+  return new Map(found.filter((row): row is readonly [string, string] => !!row[1]));
 }
 // The facts of lines already in a cart, at the prices the cart holds. Unlike priceLines this does not revalidate price or stock, so
 // the lines of one seller can be looked at without another seller's stale line failing them.

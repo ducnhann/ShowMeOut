@@ -14,7 +14,10 @@ const SCHEMA=SHOP_SCHEMA+`;
     status text NOT NULL DEFAULT 'placed' CHECK(status IN ('placed','accepted','sent','done','rejected','canceled')),
     lines jsonb NOT NULL,subtotal bigint NOT NULL,shipping bigint NOT NULL,total bigint NOT NULL,recipient jsonb NOT NULL,
     source text NOT NULL DEFAULT 'direct' CHECK(source IN ('direct','showmeout')),created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now());
-  CREATE INDEX IF NOT EXISTS site_orders_recent ON site_orders(created_at DESC)`;
+  CREATE INDEX IF NOT EXISTS site_orders_recent ON site_orders(created_at DESC);
+  CREATE TABLE IF NOT EXISTS site_mails(id bigserial PRIMARY KEY,order_id uuid NOT NULL REFERENCES site_orders ON DELETE CASCADE,status text NOT NULL,tries int NOT NULL DEFAULT 0,
+    next_at timestamptz NOT NULL DEFAULT now(),done_at timestamptz,created_at timestamptz NOT NULL DEFAULT now(),UNIQUE(order_id,status));
+  CREATE INDEX IF NOT EXISTS site_mails_waiting ON site_mails(next_at) WHERE done_at IS NULL`;
 export async function prepareStore(pool:Pool){
   await pool.query(SCHEMA);
   await pool.query('INSERT INTO site_secret(value) VALUES($1) ON CONFLICT DO NOTHING',[randomBytes(32).toString('base64url')]);
@@ -90,16 +93,17 @@ export function priceCart(catalog:Catalog,cart:CartLine[]){
 }
 
 const phone=z.string().trim().transform(value=>value.replace(/[ .()-]/g,'')).pipe(z.string().regex(/^(\+84|0)[0-9]{9,10}$/));
-export const RecipientSchema=z.strictObject({name:z.string().trim().min(2).max(100),phone,address:z.string().trim().min(8).max(300),note:z.string().trim().max(300)});
+export const RecipientSchema=z.strictObject({name:z.string().trim().min(2).max(100),phone,email:z.string().trim().max(254).pipe(z.email()),address:z.string().trim().min(8).max(300),note:z.string().trim().max(300)});
 export type Recipient=z.infer<typeof RecipientSchema>;
 export const statuses=['placed','accepted','sent','done','rejected','canceled'] as const;
 export type Status=typeof statuses[number];
-export type Order={code:string;status:Status;lines:PricedLine[];subtotal:number;shipping:number;total:number;recipient:Recipient;source:'direct'|'showmeout';createdAt:Date};
-const orderOf=(row:Record<string,any>):Order=>({code:row.code,status:row.status,lines:row.lines,subtotal:Number(row.subtotal),shipping:Number(row.shipping),total:Number(row.total),
+// Orders placed before the shop asked for an email have none.
+export type Order={code:string;status:Status;lines:PricedLine[];subtotal:number;shipping:number;total:number;recipient:Omit<Recipient,'email'>&{email?:string};source:'direct'|'showmeout';createdAt:Date};
+export const orderOf=(row:Record<string,any>):Order=>({code:row.code,status:row.status,lines:row.lines,subtotal:Number(row.subtotal),shipping:Number(row.shipping),total:Number(row.total),
   recipient:row.recipient,source:row.source,createdAt:row.created_at});
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
 // The buyer's link. Only its hash is stored. The same form sent twice makes the same link, so a double click is still one order.
-const orderToken=(secret:string,key:string)=>createHmac('sha256',secret).update('order:'+key).digest('base64url');
+export const orderToken=(secret:string,key:string)=>createHmac('sha256',secret).update('order:'+key).digest('base64url');
 const letters='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const orderCode=()=>'HC'+Array.from({length:6},()=>letters[randomInt(letters.length)]).join('');
 export type PlaceResult={token:string}|{error:'cart_changed'|'too_many_orders'};
@@ -109,10 +113,13 @@ export async function placeOrder(pool:Pool,input:{key:string;cart:CartLine[];tot
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended('heycupie:orders',0))");
     if((await db.query('SELECT 1 FROM site_orders WHERE request_key=$1',[input.key])).rowCount)return {token};
     if((await db.query("SELECT count(*)::int AS n FROM site_orders WHERE created_at>now()-interval '10 minutes'")).rows[0].n>=60)return {error:'too_many_orders'};
+    // Nobody can use this form to fill a stranger's inbox.
+    if((await db.query("SELECT count(*)::int AS n FROM site_orders WHERE created_at>now()-interval '10 minutes' AND lower(recipient->>'email')=lower($1)",[input.recipient.email])).rows[0].n>=10)return {error:'too_many_orders'};
     const priced=priceCart(await readCatalog(db),input.cart);
     // The buyer agreed to the total on the page. Any other total goes back to them first.
     if(!priced.ready||priced.lines.length!==input.cart.length||priced.total!==input.total)return {error:'cart_changed'};
-    await db.query('INSERT INTO site_orders(code,request_key,access_hash,lines,subtotal,shipping,total,recipient,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+    await db.query(`WITH placed AS (INSERT INTO site_orders(code,request_key,access_hash,lines,subtotal,shipping,total,recipient,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,status)
+      INSERT INTO site_mails(order_id,status) SELECT id,status FROM placed`,
       [orderCode(),input.key,hash(token),JSON.stringify(priced.lines),priced.subtotal,priced.shipping,priced.total,JSON.stringify(input.recipient),input.source]);
     return {token};
   });
@@ -127,6 +134,7 @@ export const shopMoves:Partial<Record<Status,Status[]>>={placed:['accepted','rej
 export async function moveOrder(pool:Pool,by:{token:string}|{code:string},to:Status){
   const buyer='token' in by,moves=buyer?buyerMoves:shopMoves;
   const from=statuses.filter(status=>moves[status]?.includes(to));
-  return Boolean((await pool.query(`UPDATE site_orders SET status=$1,updated_at=now() WHERE ${buyer?'access_hash':'code'}=$2 AND status=ANY($3)`,[to,buyer?hash(by.token):by.code,from])).rowCount);
+  return Boolean((await pool.query(`WITH moved AS (UPDATE site_orders SET status=$1,updated_at=now() WHERE ${buyer?'access_hash':'code'}=$2 AND status=ANY($3) RETURNING id,status,recipient),
+    told AS (INSERT INTO site_mails(order_id,status) SELECT id,status FROM moved WHERE recipient->>'email' IS NOT NULL ON CONFLICT DO NOTHING) SELECT 1 FROM moved`,[to,buyer?hash(by.token):by.code,from])).rowCount);
 }
 export const recentOrders=async(pool:Pool)=>(await pool.query('SELECT * FROM site_orders ORDER BY created_at DESC LIMIT 100')).rows.map(orderOf);

@@ -1,5 +1,6 @@
 import { boundHttpWork } from '../../packages/contracts/admission.ts';
 import { timingSafeEqual } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
@@ -7,7 +8,7 @@ import { retailerItems } from '../../packages/contracts/retailer-fixture.ts';
 import { AppError } from '../../packages/contracts/errors.ts';
 import { registerRetailerCommerce, useShopCatalogs, type ImportedShops, type ShopCatalog } from './commerce.ts';
 import { registerHostedCheckout,hostedFailure } from './hosted.ts';
-import { secure } from './page.ts';
+import { fontFiles, secure } from './page.ts';
 import { admitHosted } from './admission.ts';
 import { productArt } from '../../packages/contracts/product-art.ts';
 import {shopPhotos} from '../../packages/contracts/shop-demo-data.ts';
@@ -98,6 +99,17 @@ export function retailerServer(pool: Pool, token: string, options: { allowTestFa
     const items = (await pool.query('SELECT items FROM snapshots ORDER BY revision DESC LIMIT 1')).rows[0]?.items as typeof retailerItems | undefined;
     const item = items?.find(item => item.ma_bien_the === id);
     return item ?? reply.code(404).send({ error: 'not_found' });
+  });
+  app.get('/assets/fonts/:file', async (request, reply) => {
+    const { file } = request.params as { file: string };
+    if (!fontFiles.has(file)) return reply.code(404).send({ error: 'not_found' });
+    return reply.type('font/woff2').header('cache-control', 'public, max-age=31536000, immutable').header('x-content-type-options', 'nosniff').send(await readFile(new URL('../../assets/heycupie/' + file, import.meta.url)));
+  });
+  // A photograph that ships with the repository, by its name. The checkout shows goods with these from its own origin.
+  app.get('/assets/photos/:name', async (request, reply) => {
+    const { name } = request.params as { name: string };
+    if (!productPhotos.has(name)) return reply.code(404).send({ error: 'not_found' });
+    return reply.type('image/jpeg').header('cache-control', 'public, max-age=86400').header('x-content-type-options', 'nosniff').send(await readProductPhoto(name));
   });
   // The image a snapshot row names in anh: a real photograph that ships with the repo, or an illustration drawn from that row's
   // own category and colour. Either way the file must be named by a row of the current snapshot.

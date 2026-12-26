@@ -12,8 +12,10 @@ import {normalizeSearch} from '../../packages/contracts/catalog.ts';
 import {readProductPhoto} from '../../packages/contracts/product-photo-file.ts';
 import {registerCatalogFeed} from '../mock-retailer/server.ts';
 import {changeOffer,maxLines,maxQuantity,moveOrder,OfferChangeSchema,orderByToken,placeOrder,priceCart,readCatalog,recentOrders,RecipientSchema,siteSecret,statuses,type CartLine,type Product} from './store.ts';
+import {siteMails} from './mails.ts';
+import type {Mailer} from '../mock-retailer/mailer.ts';
 import {css,cssFile,fontFiles,heart,js,jsFile,knit} from './style.ts';
-import {cartPage,checkoutPage,homePage,listPage,messagePage,orderPage,ordersAdminPage,productPage,productsAdminPage,signInPage,type CheckoutForm,type Frame} from './view.ts';
+import {cartPage,checkoutPage,homePage,listPage,messagePage,orderPage,ordersAdminPage,productPage,productsAdminPage,recipientHelp,signInPage,type CheckoutForm,type Frame} from './view.ts';
 
 // HeyCupie's own website: its own address, its own database and its own orders. ShowMeOut only sends buyers here and imports the products.
 export const heycupiePort=3103;
@@ -32,7 +34,9 @@ const text=(product:Product)=>normalizeSearch([product.name,product.category,pro
 
 export type HeyCupieOptions={origin?:string;adminPassword?:string;feedToken?:string;
   // The line that shows ShowMeOut that this website belongs to the shop heycupie.
-  proof?:string};
+  proof?:string;
+  // Sends the shop's emails. Without it they wait in the database.
+  mailer?:Mailer};
 export function heycupieSite(pool:Pool,options:HeyCupieOptions={}){
   const site=new URL(options.origin??heycupieOrigin);
   if(site.protocol!=='https:'||site.href!==site.origin+'/')throw new Error('HEYCUPIE_ORIGIN must be an HTTPS origin such as https://heycupie.cv');
@@ -48,6 +52,12 @@ export function heycupieSite(pool:Pool,options:HeyCupieOptions={}){
   };
   const html=(reply:FastifyReply,page:string,status=200)=>reply.code(status).type('text/html; charset=utf-8').send(page);
 
+  const mails=options.mailer&&siteMails(pool,site.origin,options.mailer),tell=()=>void mails?.run();
+  if(mails){
+    // What an earlier run could not send.
+    const timer=setInterval(tell,30000);timer.unref();
+    app.addHook('onClose',async()=>{clearInterval(timer);await mails.run()});
+  }
   boundHttpWork(app,()=>true,1200);
   app.addContentTypeParser('application/x-www-form-urlencoded',{parseAs:'string'},(_request,body,done)=>done(null,Object.fromEntries(new URLSearchParams(String(body)))));
   app.addHook('onRequest',async(request,reply)=>{
@@ -150,20 +160,19 @@ export function heycupieSite(pool:Pool,options:HeyCupieOptions={}){
     const frame=await frameOf(request),cart=priceCart(frame.catalog,cartOf(request));
     return cart.ready?html(reply,checkoutPage(frame,cart,{values:{},errors:{},key:randomUUID()})):reply.redirect('/cart',303);
   });
-  const messages={name:'Nhập họ tên người nhận.',phone:'Nhập số điện thoại Việt Nam, ví dụ 0901234567.',address:'Nhập đủ số nhà, đường, phường và tỉnh hoặc thành phố.',note:'Ghi chú tối đa 300 ký tự.'};
   app.post('/checkout',async(request,reply)=>{
-    const body=z.object({key:z.uuid(),total:z.coerce.number().int().min(0),name:z.string().catch(''),phone:z.string().catch(''),address:z.string().catch(''),note:z.string().catch('')}).parse(request.body);
-    const values={name:body.name,phone:body.phone,address:body.address,note:body.note},recipient=RecipientSchema.safeParse(values);
+    const body=z.object({key:z.uuid(),total:z.coerce.number().int().min(0),name:z.string().catch(''),phone:z.string().catch(''),email:z.string().catch(''),address:z.string().catch(''),note:z.string().catch('')}).parse(request.body);
+    const values={name:body.name,phone:body.phone,email:body.email,address:body.address,note:body.note},recipient=RecipientSchema.safeParse(values);
     // Ids that no longer exist leave the cart here, so what the buyer sees is what gets ordered.
     const offers=(await readCatalog(pool)).offers,lines=cartOf(request).filter(row=>offers.has(row.id));
     const again=async(form:Partial<CheckoutForm>)=>{
       const frame=await frameOf(request),cart=priceCart(frame.catalog,lines);
       return cart.ready?html(reply,checkoutPage(frame,cart,{values,errors:{},key:body.key,...form}),422):reply.redirect('/cart',303);
     };
-    if(!recipient.success)return again({errors:Object.fromEntries(recipient.error.issues.map(issue=>[issue.path[0],messages[issue.path[0] as keyof typeof messages]]))});
+    if(!recipient.success)return again({errors:Object.fromEntries(recipient.error.issues.map(issue=>[issue.path[0],recipientHelp[issue.path[0] as keyof typeof recipientHelp]]))});
     const placed=await placeOrder(pool,{key:body.key,cart:lines,total:body.total,recipient:recipient.data,source:cookieOf(request,fromCookie)==='showmeout'?'showmeout':'direct'});
     if('error' in placed)return again({notice:placed.error==='cart_changed'?'Giá hoặc tồn kho vừa thay đổi. Bạn xem lại tổng tiền rồi đặt lại nhé.':'Đang có quá nhiều đơn cùng lúc. Bạn đợi vài phút rồi đặt lại nhé.'});
-    keepCart(reply,[]);
+    tell();keepCart(reply,[]);
     return reply.redirect('/orders/'+placed.token,303);
   });
   const token=(request:FastifyRequest)=>z.object({token:z.string().regex(/^[A-Za-z0-9_-]{43}$/)}).safeParse(request.params).data?.token;
@@ -177,7 +186,7 @@ export function heycupieSite(pool:Pool,options:HeyCupieOptions={}){
   for(const [path,status] of [['cancel','canceled'],['received','done']] as const)app.post('/orders/:token/'+path,async(request,reply)=>{
     const key=token(request);
     if(!key||!await orderByToken(pool,key))throw new AppError('not_found',404);
-    await moveOrder(pool,{token:key},status);
+    await moveOrder(pool,{token:key},status);tell();
     return reply.redirect('/orders/'+key,303);
   });
 
@@ -194,7 +203,7 @@ export function heycupieSite(pool:Pool,options:HeyCupieOptions={}){
       admin.addHook('preHandler',async(request,reply)=>{if(!await signedIn(request))return reply.redirect('/admin/sign-in',303)});
       admin.get('/admin',async(request,reply)=>html(reply,ordersAdminPage(await frameOf(request),await recentOrders(pool))));
       admin.post('/admin/orders/:code',async(request,reply)=>{
-        await moveOrder(pool,{code:z.object({code:z.string().max(20)}).parse(request.params).code},z.object({to:z.enum(statuses)}).parse(request.body).to);
+        await moveOrder(pool,{code:z.object({code:z.string().max(20)}).parse(request.params).code},z.object({to:z.enum(statuses)}).parse(request.body).to);tell();
         return reply.redirect('/admin',303);
       });
       admin.get<{Querystring:{saved?:string}}>('/admin/products',async(request,reply)=>{

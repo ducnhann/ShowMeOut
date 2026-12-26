@@ -348,7 +348,7 @@ export const importedOffers = (pool: Pool, scope: Scope) => (shop: string, id: s
   if (!row) return { name: seller.name as string };
   const item = row.item as CatalogItem;
   return { name: seller.name as string, item: { ten: item.title, gia_ban: String(item.priceMinor), ton_kho: item.availability === 'in_stock' ? 'con_hang' as const : 'tam_het' as const,
-    danh_muc: item.category, current: row.fresh as boolean && seller.order_mode === 'showmeout' } };
+    danh_muc: item.category, ...(item.imageUrl ? { anh: item.imageUrl } : {}), current: row.fresh as boolean && seller.order_mode === 'showmeout' } };
 });
 
 // What the cart view shows about a cart line besides the retailer's own fields: the canonical catalog id (replace_cart takes

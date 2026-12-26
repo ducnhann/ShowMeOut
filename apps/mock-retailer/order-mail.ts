@@ -11,15 +11,28 @@ export const audienceOf=(kind:MailKind)=>kind.startsWith('shop_')?'shop' as cons
 export const mailStages:Partial<Record<MailKind,CodStage>>={proposal:'awaiting_buyer',shipped:'shipped',delivered:'delivered',failed:'delivery_failed',reminder:'delivered',shop_new:'requested',shop_due_soon:'requested'};
 
 const money=(amount:number)=>formatMoney(amount,'VND',buyerLanguage());
-type Part=string|{note:string};
+// html: how a part looks when plain lines are not enough. The text version of the email always says the same.
+type Shown={text:string;html:string};
+type Part=string|{note:string}|Shown;
+const ink='#0f3431',muted='#4a6762',line='#d5e8de',pine='#0a4a44',mango='#ffbe3d',coral='#f4623f',cta='#cf3a1a',paper='#e6f5ed';
+const lined=(value:string)=>escape(value).replaceAll('\n','<br>');
+const table=(rows:string,style='')=>`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;${style}">${rows}</table>`;
+const paragraph=(value:string,style='')=>`<p style="margin:0 0 14px;${style}">${lined(value)}</p>`;
+// Mail programs know tables and inline styles, and little else.
 function compose(to:string,subject:string,parts:Part[],button?:{text:string;url:string},big?:string):Mail{
-  const lines=parts.filter(part=>typeof part!=='string'||part);
-  const text=[...lines.map(part=>typeof part==='string'?part:part.note),...(big?[big]:[]),...(button?[button.text+': '+button.url]:[]),'ShowMeOut'].join('\n\n');
-  const html=`<!doctype html><html lang="${buyerLanguage()}"><head><meta charset="utf-8"><title>${escape(subject)}</title></head><body style="margin:0;background:#f6f7f9;color:#14213d;font:16px/1.55 'Segoe UI',Roboto,Arial,sans-serif"><div style="max-width:34rem;margin:0 auto;padding:24px 16px"><div style="background:#fff;border:1px solid #d5dae3;border-radius:12px;padding:24px"><h1 style="margin:0 0 14px;font-size:22px;line-height:1.3">${escape(subject)}</h1>`+
-    lines.map(part=>typeof part==='string'?`<p style="margin:0 0 12px;white-space:pre-line">${escape(part)}</p>`:`<p style="margin:0 0 12px;color:#5b6678;font-size:14px;white-space:pre-line">${escape(part.note)}</p>`).join('')+
-    (big?`<p style="margin:18px 0;font-size:34px;font-weight:700;letter-spacing:8px">${escape(big)}</p>`:'')+
-    (button?`<p style="margin:20px 0 6px"><a href="${escape(button.url)}" style="display:inline-block;background:#1d3fa8;color:#fff;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:8px">${escape(button.text)}</a></p>`:'')+
-    `</div><p style="margin:14px 4px 0;color:#5b6678;font-size:13px">ShowMeOut</p></div></body></html>`;
+  const lines=parts.filter(part=>typeof part!=='string'||part),textOf=(part:Part)=>typeof part==='string'?part:'note' in part?part.note:part.text;
+  const text=[...lines.map(textOf),...(big?[big]:[]),...(button?[button.text+': '+button.url]:[]),'ShowMeOut'].join('\n\n');
+  const main=lines.map(part=>typeof part==='string'?paragraph(part):'html' in part?part.html:'').join(''),notes=lines.map(part=>typeof part!=='string'&&'note' in part?paragraph(part.note,`color:${muted};font-size:14px;line-height:1.5`):'').join('');
+  // What an inbox shows next to the subject. The filler keeps the rest out of it, above all a code, which would then be on a locked screen.
+  const preview=`<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${paper}">${escape(lines.length?textOf(lines[0]!).replaceAll('\n',', '):subject)}${'&#847;&zwnj;&nbsp;'.repeat(120)}</div>`;
+  const html=`<!doctype html><html lang="${buyerLanguage()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="format-detection" content="telephone=no,date=no,address=no"><title>${escape(subject)}</title></head><body style="margin:0;padding:0;background:${paper};color:${ink}">${preview}`+
+    table(`<tr><td align="center" style="padding:28px 12px 36px;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55;color:${ink}"><!--[if mso]><table role="presentation" width="560" align="center"><tr><td><![endif]--><div style="max-width:560px;margin:0 auto;text-align:left">`+
+      // The awning of the order page, in plain table cells.
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;table-layout:fixed"><tr>${Array.from({length:14},(_,index)=>`<td height="14" bgcolor="${index%2?'#fff3dc':coral}" style="height:14px;font-size:0;line-height:0;background:${index%2?'#fff3dc':coral};border-radius:0 0 9px 9px">&nbsp;</td>`).join('')}</tr></table>`+
+      table(`<tr><td bgcolor="${pine}" style="padding:20px 24px;background:${pine};border-radius:20px 20px 0 0;color:#ffffff;font-size:19px;line-height:1.2;font-weight:800;letter-spacing:-.3px"><span style="display:inline-block;width:12px;height:12px;margin-right:10px;border-radius:4px;background:${mango}"></span>ShowMeOut</td></tr><tr><td bgcolor="#ffffff" style="padding:28px 24px 16px;background:#ffffff;border-radius:0 0 20px 20px"><h1 style="margin:0 0 16px;font-size:24px;line-height:1.3;font-weight:700;letter-spacing:-.3px;color:${ink}">${escape(subject)}</h1>${main}`+
+        (big?table(`<tr><td align="center" bgcolor="${mango}" style="padding:24px 8px;background:${mango};border-radius:18px"><span style="font-family:Consolas,Menlo,'Courier New',monospace;font-size:38px;line-height:1.2;font-weight:700;letter-spacing:9px;padding-left:9px;white-space:nowrap;color:${ink}">${escape(big)}</span></td></tr>`,'margin:20px 0'):'')+
+        (button?`<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:22px 0 20px"><tr><td bgcolor="${cta}" style="background:${cta};border-radius:99px"><a href="${escape(button.url)}" style="display:inline-block;padding:15px 30px;color:#ffffff;font-size:16px;line-height:1.4;font-weight:700;text-decoration:none">${escape(button.text)}</a></td></tr></table>`:'')+notes+'</td></tr>')+
+      `</div><!--[if mso]></td></tr></table><![endif]--></td></tr>`)+'</body></html>';
   return {to,subject,text,html};
 }
 // The code stays out of the subject: phones show subjects on a locked screen, and programs write them to logs.
@@ -28,9 +41,18 @@ const codeText=(to:string,code:string,line:string)=>compose(to,tr('Your ShowMeOu
 export const codeMail=(to:string,code:string)=>codeText(to,code,tr('Type this code on the order page to confirm that this email is yours.','Nhập mã này trên trang đặt hàng để xác nhận email này là của bạn.'));
 export const shopCodeMail=(to:string,code:string,shop:string)=>codeText(to,code,`Nhập mã này trong Portal để ${shop} nhận đơn hàng qua email này.`);
 
-const itemList=(items:CodOrder['items'])=>items.map(line=>`${line.quantity} × ${line.title}: ${money(line.quantity*line.unitPrice)}`).join('\n');
-const priceList=(order:{subtotal:number;discount:number;cod:number},fee:number)=>[`${tr('Goods','Tiền hàng')}: ${money(order.subtotal)}`,...(order.discount?[`${tr('Discount','Giảm giá')}: −${money(order.discount)}`]:[]),
-  `${tr('Delivery','Phí giao')}: ${fee?money(fee):tr('free','miễn phí')}`,`${tr('Pay on delivery','Trả khi nhận hàng')}: ${money(order.cod)}`].join('\n');
+type Line=[label:string,value:string];
+const listed=(rows:Line[],text:string,last=false):Shown=>({text,html:table(rows.map(([label,value],index)=>{
+  const sum=last&&index===rows.length-1,look=sum?`padding:12px 0 0;border-top:2px solid ${ink};font-weight:700;`:last?`padding:4px 0 ${index===rows.length-2?12:4}px;`:`padding:10px 0;border-bottom:1px solid ${line};`;
+  return `<tr><td valign="${sum?'middle':'top'}" style="${look}${last&&!sum?`color:${muted};`:''}">${escape(label)}</td><td align="right" valign="${sum?'middle':'top'}" style="${look}padding-left:16px;white-space:nowrap;${sum?'font-size:23px;letter-spacing:-.3px;color:${cta};':''}">${escape(value)}</td></tr>`;
+}).join(''),'margin:0 0 18px')});
+const itemList=(items:CodOrder['items']):Shown=>{const rows=items.map((line):Line=>[`${line.quantity} × ${line.title}`,money(line.quantity*line.unitPrice)]);return listed(rows,rows.map(row=>row.join(': ')).join('\n'))};
+const priceList=(order:{subtotal:number;discount:number;cod:number},fee:number):Shown=>{
+  const rows:Line[]=[[tr('Goods','Tiền hàng'),money(order.subtotal)],...(order.discount?[[tr('Discount','Giảm giá'),'−'+money(order.discount)] as Line]:[]),
+    [tr('Delivery','Phí giao'),fee?money(fee):tr('free','miễn phí')],[tr('Pay on delivery','Trả khi nhận hàng'),money(order.cod)]];
+  return listed(rows,rows.map(row=>row.join(': ')).join('\n'),true);
+};
+const label=(text:string):Shown=>({text,html:table(`<tr><td style="padding:14px 16px;background:#fff3cf;border-radius:16px;border-left:6px solid ${mango}">${lined(text)}</td></tr>`,'margin:0 0 18px')});
 // link: the buyer's private page, or the place in the Portal.
 export function orderMail(kind:MailKind,to:string,order:CodOrder,language:'vi'|'en',link?:string,entry?:Case):Mail{
   return inLanguage(audienceOf(kind)==='buyer'?language:'vi',()=>{
@@ -43,7 +65,7 @@ export function orderMail(kind:MailKind,to:string,order:CodOrder,language:'vi'|'
     const last=entry?.messages.filter(message=>message.text&&message.by!==(audienceOf(kind)==='buyer'?'buyer':'shop')).at(-1),about=entry?`${entry.code}: ${tr(...caseReasonText[entry.reason])}`:'';
     const quoted=last?(last.offer?tr(...caseWishText[last.offer])+'. ':'')+last.text:'';
     const decision=entry?.decision?[entry.decision.reason,entry.decision.remedy?tr(`The shop has to: ${entry.decision.remedy}`,`Shop phải: ${entry.decision.remedy}`):'']:[];
-    const receiver=`Người nhận: ${order.recipient.name}, ${order.recipient.phone}\n${order.recipient.address}`;
+    const receiver=label(`Người nhận: ${order.recipient.name}, ${order.recipient.phone}\n${order.recipient.address}`);
     switch(kind){
       case 'placed':return compose(to,tr(`Order ${code} sent to ${shop}`,`Đã đặt đơn ${code} tại ${shop}`),[items,price,tr('The shop now checks its stock. You can cancel until the parcel is sent.','Shop đang kiểm tra hàng. Bạn hủy được đến khi shop gửi hàng.'),keep],view);
       case 'confirmed':return compose(to,tr(`${shop} confirmed order ${code}`,`${shop} đã xác nhận đơn ${code}`),[tr('The shop is preparing your order.','Shop đang chuẩn bị hàng.'),said,price,keep],view);

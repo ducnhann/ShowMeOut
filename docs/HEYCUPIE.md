@@ -12,6 +12,13 @@ HeyCupie là shop mẫu bán trên web riêng. Web nằm ở `apps/heycupie`, c�
 |---|---|
 | `HEYCUPIE_ORIGIN` | Địa chỉ công khai của web. Để trống là `https://heycupie.cv`. Mọi đường dẫn sản phẩm trong ShowMeOut dùng địa chỉ này |
 | `HEYCUPIE_ADMIN_PASSWORD` | Mật khẩu trang `/admin`, từ 12 ký tự. Để trống thì mật khẩu được tạo sẵn trong `.cache/live/heycupie-admin.txt` |
+| `HEYCUPIE_MAIL_FROM` | Người gửi thư của shop, ví dụ `HeyCupie <shop@ten-mien.vn>`. Để trống thì dùng địa chỉ trong `MAIL_FROM` với tên HeyCupie |
+
+## Email của shop
+
+Khách phải điền email khi đặt hàng. HeyCupie tự gửi thư khi đơn được đặt, shop nhận đơn, gửi hàng, giao xong, từ chối hoặc đơn bị hủy. ShowMeOut không gửi thư cho các đơn này.
+
+Thư dùng chung cài đặt `SMTP_*` trong `.env`. Chưa cài SMTP thì `pnpm dev:live` hiện thư ở `http://127.0.0.1:3104`. Khi chạy riêng bằng `pnpm dev:heycupie` mà chưa cài SMTP, thư chưa được gửi. Thư gửi lỗi được thử lại tối đa 6 lần trong một ngày. Email của khách không được xác thực bằng mã. Mẫu thư nằm ở `apps/heycupie/mails.ts`.
 
 Giao diện nằm ở `apps/heycupie/style.ts` (màu, chữ, hiệu ứng) và `apps/heycupie/view.ts` (nội dung từng trang). Font Manrope và JetBrains Mono nằm trong `assets/heycupie`, web không tải gì từ nơi khác.
 
@@ -51,6 +58,6 @@ Muốn ShowMeOut ở máy khác đọc sản phẩm từ web này, đặt `HEYCU
 
 ## Giới hạn
 
-- Đơn là mô phỏng: không thu tiền, không giao hàng, chưa gửi email. Trang nào cũng ghi điều này ở chân trang.
+- Đơn là mô phỏng: không thu tiền, không giao hàng. Trang nào cũng ghi điều này ở chân trang.
 - Đơn đặt trên heycupie.cv không hiện trong Portal của ShowMeOut, chỉ hiện ở `/admin` của web. Đơn đến từ ShowMeOut có ghi "Từ ShowMeOut".
 - Sản phẩm mẫu nằm ở `packages/contracts/heycupie-shop.ts`. Giá và tồn kho sửa ở `/admin` được giữ khi dữ liệu mẫu thay đổi.

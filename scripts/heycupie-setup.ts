@@ -5,6 +5,7 @@ import type { Pool } from 'pg';
 import { apiServer, type ApiConfig } from '../apps/api/server.ts';
 import { scoped } from '../apps/api/db.ts';
 import type { WebsiteReader } from '../apps/api/shop-website.ts';
+import type { Mailer } from '../apps/mock-retailer/mailer.ts';
 import { heycupieSite } from '../apps/heycupie/server.ts';
 import { heycupieCode, heycupieOrigin, heycupieShop, shipping } from '../packages/contracts/heycupie-shop.ts';
 import { demoShops } from '../packages/contracts/demo-shops.ts';
@@ -31,8 +32,8 @@ async function adminPassword(folder?: string) {
   console.log('HeyCupie order page password: ' + file);
   return made;
 }
-export async function openSite(store: Pool, origin: string, folder?: string, proof?: string) {
-  return heycupieSite(store, { origin, adminPassword: await adminPassword(folder), proof });
+export async function openSite(store: Pool, origin: string, folder?: string, proof?: string, mailer?: Mailer) {
+  return heycupieSite(store, { origin, adminPassword: await adminPassword(folder), proof, mailer });
 }
 // Reads the site that runs in this process, at its public address. The demo must not depend on a tunnel that may not be open yet.
 export const siteReader = (site: Pick<Awaited<ReturnType<typeof openSite>>, 'inject'>): WebsiteReader => ({ txt: async () => [], page: async url => {

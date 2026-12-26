@@ -1,13 +1,13 @@
 import {productPath,shipping,slug} from '../../packages/contracts/heycupie-shop.ts';
 import {buyerMoves,maxQuantity,shopMoves,type Catalog,type Offer,type Order,type PricedLine,type Product,type Status,type priceCart} from './store.ts';
-import {cssFile,jsFile} from './style.ts';
+import {cssFile,jsFile,knitHeart} from './style.ts';
 
-const esc=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
+export const esc=(value:unknown)=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
 export const money=(amount:number)=>amount.toLocaleString('vi-VN')+' ₫';
 const colours:Record<string,string>={kem:'#efe6d2',xam:'#9b9da1','do-do':'#7a1f35','xanh-navy':'#24304f','nau-camel':'#b98a52',den:'#242124',be:'#cdb591',do:'#c8202b',hong:'#f2a7b5',nau:'#b5825d'};
 const swatch=(key:string)=>`style="--c:${colours[key]??'#ccc'}"`;
 const picture=(photo:string,alt:string,eager=false)=>`<img src="/images/${esc(photo)}.jpg" alt="${esc(alt)}"${eager?'':' loading="lazy"'} decoding="async">`;
-const sizeName=(size:string)=>size==='F'?'Một cỡ':size;
+export const sizeName=(size:string)=>size==='F'?'Một cỡ':size;
 const rated=(product:Product)=>product.rating?`<span class="small muted"><span aria-hidden="true">★</span> ${product.rating.score.toLocaleString('vi-VN',{minimumFractionDigits:1})} (${product.rating.count.toLocaleString('vi-VN')} đánh giá mô phỏng)</span>`:'';
 const burger='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg>';
 const searchIcon='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>';
@@ -109,29 +109,43 @@ export function cartPage(frame:Frame,cart:Priced){
 ${cart.ready?'<a class="btn" href="/checkout">Đặt hàng</a>':'<button class="btn" disabled>Đặt hàng</button>'}</aside></div></div>`});
 }
 
-export type CheckoutForm={values:Partial<Record<'name'|'phone'|'address'|'note',string>>;errors:Partial<Record<'name'|'phone'|'address'|'note',string>>;notice?:string;key:string};
+// One sentence for each box, said by the page before sending and by the server after it.
+export const recipientHelp={name:'Nhập họ tên người nhận.',phone:'Nhập số điện thoại Việt Nam, ví dụ 0901234567.',email:'Nhập email đúng, ví dụ ban@example.com.',address:'Nhập đủ số nhà, đường, phường và tỉnh hoặc thành phố.',note:'Ghi chú tối đa 300 ký tự.'};
+export type CheckoutForm={values:Partial<Record<'name'|'phone'|'email'|'address'|'note',string>>;errors:Partial<Record<'name'|'phone'|'email'|'address'|'note',string>>;notice?:string;key:string};
+const drawing=(paths:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const drawings={name:drawing('<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.8-4 3.7-6 7.5-6s6.7 2 7.5 6"/>'),phone:drawing('<path d="M6.5 3.5h3l1.5 4-2 1.600a12 12 0 0 0 5.900 5.900l1.600-2 4 1.5v3a2 2 0 0 1-2.200 2A17 17 0 0 1 4.5 5.7a2 2 0 0 1 2-2.200z"/>'),
+  email:drawing('<rect x="3" y="5.5" width="18" height="13.5" rx="3"/><path d="m4 8 8 5.5L20 8"/>'),address:drawing('<path d="M12 21s-7-6-7-11.5a7 7 0 0 1 14 0C19 15 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'),
+  note:drawing('<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M13.5 7.5l3 3"/>'),cash:drawing('<rect x="2.5" y="6" width="19" height="12" rx="3"/><circle cx="12" cy="12" r="2.7"/><path d="M6 12h.01M18 12h.01"/>')};
+const shots=(lines:PricedLine[])=>`<ul class="mini shots">${lines.map(line=>`<li>${picture(line.photo,'',true)}<span>${line.quantity} × ${esc(line.name)}<br><span class="muted small">${esc(variantText(line))}</span></span><span>${money(line.price*line.quantity)}</span></li>`).join('')}</ul>`;
 export function checkoutPage(frame:Frame,cart:Priced,form:CheckoutForm){
-  const field=(name:'name'|'phone'|'address',label:string,extra:string)=>`<div class="field"><label for="${name}">${label}</label><input id="${name}" name="${name}" required value="${esc(form.values[name])}" ${extra}${form.errors[name]?` aria-invalid="true" aria-describedby="${name}-e"`:''}>${form.errors[name]?`<span class="err" id="${name}-e">${esc(form.errors[name])}</span>`:''}</div>`;
-  return layout(frame,{title:'Đặt hàng',hidden:true,body:`<div class="wrap"><h1 class="title">Đặt hàng</h1><div class="split"><form class="form" method="post" action="/checkout" data-once>
+  const control=(name:keyof CheckoutForm['values'],label:string,made:string,hint='')=>`<div class="field in">${drawings[name]}<label for="${name}">${label}</label>${made}${hint}${form.errors[name]?`<span class="err" id="${name}-e">${esc(form.errors[name])}</span>`:''}</div>`;
+  const state=(name:keyof CheckoutForm['values'])=>form.errors[name]?` aria-invalid="true" aria-describedby="${name}-e"`:'';
+  const field=(name:'name'|'phone'|'email'|'address',label:string,extra:string,hint='')=>control(name,label,`<input id="${name}" name="${name}" required value="${esc(form.values[name])}" data-wrong="${esc(recipientHelp[name])}" ${extra}${state(name)}>`,hint);
+  return layout(frame,{title:'Đặt hàng',hidden:true,body:`<div class="wrap"><h1 class="title">Đặt hàng</h1><div class="split"><form class="form" method="post" action="/checkout" data-once novalidate>
 ${form.notice?`<p class="note bad" role="alert">${esc(form.notice)}</p>`:''}
-<p class="note">Cửa hàng trình diễn: đơn không được giao thật và không thu tiền. Bạn nên nhập thông tin thử, đừng dùng địa chỉ thật.</p>
 <input type="hidden" name="key" value="${esc(form.key)}"><input type="hidden" name="total" value="${cart.total}">
-${field('name','Họ tên người nhận','autocomplete="name" maxlength="100"')}${field('phone','Số điện thoại','type="tel" autocomplete="tel" maxlength="20"')}${field('address','Địa chỉ nhận hàng','autocomplete="street-address" maxlength="300"')}
-<div class="field"><label for="note">Ghi chú cho shop (không bắt buộc)</label><textarea id="note" name="note" maxlength="300">${esc(form.values.note)}</textarea></div>
-<p>Trả tiền khi nhận hàng (COD).</p><button class="btn">Đặt hàng, ${money(cart.total)}</button></form>
-<aside class="sum" aria-label="Đơn của bạn"><ul class="mini">${cart.lines.map(line=>`<li><span>${line.quantity} × ${esc(line.name)}<br><span class="muted small">${esc(variantText(line))}</span></span><span>${money(line.price*line.quantity)}</span></li>`).join('')}</ul>${totals(cart)}<a class="small" href="/cart">Sửa giỏ hàng</a></aside></div></div>`});
+<section class="panel"><h2>Giao cho ai, ở đâu?</h2><div class="pair">${field('name','Họ tên người nhận','autocomplete="name" minlength="2" maxlength="100"')}${field('phone','Số điện thoại','type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="0901 234 567" pattern="[ .\\(\\)\\-]*(\\+[ .\\(\\)\\-]*8[ .\\(\\)\\-]*4|0)([ .\\(\\)\\-]*[0-9]){9,10}[ .\\(\\)\\-]*"')}</div>
+${field('email','Email','type="email" autocomplete="email" maxlength="254" placeholder="ban@example.com" pattern="[^@\\s]+@[^@\\s]+\\.[^@\\s]+"','<span class="hint">HeyCupie gửi thư xác nhận và link theo dõi đơn tới đây.</span>')}
+${field('address','Địa chỉ nhận hàng','autocomplete="street-address" minlength="8" maxlength="300" placeholder="Số nhà, đường, phường, tỉnh/thành"')}
+${control('note','Ghi chú cho shop (không bắt buộc)',`<textarea id="note" name="note" maxlength="300"${state('note')}>${esc(form.values.note)}</textarea>`)}</section>
+<p class="pay">${drawings.cash}<span><b>Trả tiền khi nhận hàng</b><small>Bây giờ bạn chưa phải trả gì.</small></span></p>
+<button class="btn send">Đặt hàng, ${money(cart.total)}</button>
+<p class="small muted">Cửa hàng trình diễn: đơn không được giao thật và không thu tiền. Bạn nên nhập tên, số điện thoại và địa chỉ thử. Riêng email thì điền đúng để nhận thư.</p></form>
+<aside class="sum" aria-label="Đơn của bạn">${shots(cart.lines)}${totals(cart)}<a class="small" href="/cart">Sửa giỏ hàng</a></aside></div></div>`});
 }
 
 export const statusText:Record<Status,string>={placed:'Chờ shop nhận đơn',accepted:'Shop đang chuẩn bị',sent:'Đang giao',done:'Đã nhận hàng',rejected:'Shop đã từ chối',canceled:'Đã hủy'};
 const moveText:Record<Status,string>={placed:'',accepted:'Nhận đơn',sent:'Đã gửi hàng',done:'Đã giao xong',rejected:'Từ chối',canceled:'Hủy đơn'};
 export function orderPage(frame:Frame,order:Order,token:string){
   const steps:Status[]=['placed','accepted','sent','done'],at=steps.indexOf(order.status),moves=buyerMoves[order.status]??[];
-  return layout(frame,{title:'Đơn '+order.code,hidden:true,body:`<div class="wrap"><h1 class="title">Đơn ${esc(order.code)}</h1><p style="margin-top:8px"><b>${statusText[order.status]}</b></p>
+  const fresh=order.status==='placed',mail=order.recipient.email;
+  return layout(frame,{title:'Đơn '+order.code,hidden:true,body:`<div class="wrap">${fresh?`<div class="thanks" role="status">${knitHeart}<h1 class="title">Đã đặt đơn <span class="lit">${esc(order.code)}</span></h1><p>${mail?`HeyCupie gửi thư xác nhận tới <b>${esc(mail)}</b>. Chưa thấy thì bạn xem cả mục thư rác nhé.`:statusText.placed}</p></div>`:
+  `<h1 class="title">Đơn ${esc(order.code)}</h1><p style="margin-top:8px"><b>${statusText[order.status]}</b></p>`}
 ${at<0?'':`<ol class="track">${steps.map((status,index)=>`<li${index<=at?' class="on"':''}${index===at?' aria-current="step"':''}>${['Đã đặt','Shop nhận đơn','Đang giao','Đã nhận'][index]}</li>`).join('')}</ol>`}
-<div class="split"><div><p class="note" style="margin-bottom:22px">Lưu liên kết của trang này để xem lại đơn. Ai có liên kết cũng xem được, nên đừng chia sẻ. <button type="button" class="link" data-copy hidden>Chép liên kết</button></p>
-<h2>Giao tới</h2><p style="margin-top:8px">${esc(order.recipient.name)}, ${esc(order.recipient.phone)}<br>${esc(order.recipient.address)}${order.recipient.note?`<br><span class="muted">Ghi chú: ${esc(order.recipient.note)}</span>`:''}</p>
-${moves.map(move=>`<form method="post" action="/orders/${esc(token)}/${move==='done'?'received':'cancel'}" style="margin-top:22px"><button class="btn${move==='done'?'':' plain'}">${move==='done'?'Tôi đã nhận hàng':'Hủy đơn'}</button></form>`).join('')}</div>
-<aside class="sum" aria-label="Sản phẩm trong đơn"><ul class="mini">${order.lines.map(line=>`<li><span>${line.quantity} × ${esc(line.name)}<br><span class="muted small">${esc(variantText(line))}</span></span><span>${money(line.price*line.quantity)}</span></li>`).join('')}</ul>${totals(order)}<p class="small muted">Trả tiền khi nhận hàng.</p></aside></div></div>`});
+<div class="split"><section class="panel"><h2>Giao tới</h2><p><b>${esc(order.recipient.name)}</b>, ${esc(order.recipient.phone)}<br>${esc(order.recipient.address)}${order.recipient.note?`<br><span class="muted">Ghi chú: ${esc(order.recipient.note)}</span>`:''}</p>${mail&&!fresh?`<p>HeyCupie gửi thư về đơn này tới <b>${esc(mail)}</b>.</p>`:''}
+<p class="note">Lưu liên kết của trang này để xem lại đơn. Ai có liên kết cũng xem được, nên đừng chia sẻ. <button type="button" class="link" data-copy hidden>Chép liên kết</button></p>
+${moves.map(move=>`<form method="post" action="/orders/${esc(token)}/${move==='done'?'received':'cancel'}"><button class="btn${move==='done'?'':' plain'}">${move==='done'?'Tôi đã nhận hàng':'Hủy đơn'}</button></form>`).join('')}</section>
+<aside class="sum" aria-label="Sản phẩm trong đơn">${shots(order.lines)}${totals(order)}<p class="small muted">Trả tiền khi nhận hàng.</p></aside></div></div>`});
 }
 export const messagePage=(frame:Frame,title:string,text:string)=>layout(frame,{title,hidden:true,body:`<div class="wrap"><h1 class="title">${esc(title)}</h1><div class="empty"><p>${esc(text)}</p><a class="btn" href="/products">Xem sản phẩm</a></div></div>`});
 
@@ -141,7 +155,7 @@ export const signInPage=(frame:Frame,failed?:string)=>layout(frame,{title:'Quả
 const tabs=(on:'orders'|'products')=>`<div class="section-head" style="margin:34px 0 0"><h1 style="font-size:34px">Quản lý shop</h1><form method="post" action="/admin/sign-out"><button class="link">Đăng xuất</button></form></div>
 <nav class="tabs" aria-label="Quản lý"><a href="/admin"${on==='orders'?' aria-current="page"':''}>Đơn hàng</a><a href="/admin/products"${on==='products'?' aria-current="page"':''}>Giá và tồn kho</a></nav>`;
 export const ordersAdminPage=(frame:Frame,orders:Order[])=>layout(frame,{title:'Đơn hàng',hidden:true,body:`<div class="wrap">${tabs('orders')}${orders.length?`<div class="scroll"><table class="table"><thead><tr><th>Đơn</th><th>Sản phẩm</th><th>Người nhận</th><th>Tổng</th><th>Trạng thái</th></tr></thead><tbody>${orders.map(order=>`<tr><td><b>${esc(order.code)}</b><br><span class="muted small">${esc(order.createdAt.toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',dateStyle:'short',timeStyle:'short'}))}<br>${order.source==='showmeout'?'Từ ShowMeOut':'Vào thẳng web'}</span></td>
-<td>${order.lines.map(line=>`${line.quantity} × ${esc(line.name)} <span class="muted">(${esc(variantText(line))})</span>`).join('<br>')}</td><td>${esc(order.recipient.name)}<br>${esc(order.recipient.phone)}<br>${esc(order.recipient.address)}${order.recipient.note?`<br><span class="muted">${esc(order.recipient.note)}</span>`:''}</td><td>${money(order.total)}</td>
+<td>${order.lines.map(line=>`${line.quantity} × ${esc(line.name)} <span class="muted">(${esc(variantText(line))})</span>`).join('<br>')}</td><td>${esc(order.recipient.name)}<br>${esc(order.recipient.phone)}${order.recipient.email?`<br>${esc(order.recipient.email)}`:''}<br>${esc(order.recipient.address)}${order.recipient.note?`<br><span class="muted">${esc(order.recipient.note)}</span>`:''}</td><td>${money(order.total)}</td>
 <td>${statusText[order.status]}<div class="row" style="margin-top:8px">${(shopMoves[order.status]??[]).map(move=>`<form method="post" action="/admin/orders/${esc(order.code)}"><input type="hidden" name="to" value="${move}"><button class="btn small${move==='rejected'?' plain':''}">${moveText[move]}</button></form>`).join('')}</div></td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">Chưa có đơn nào.</p>'}</div>`});
 export const productsAdminPage=(frame:Frame,saved?:string)=>layout(frame,{title:'Giá và tồn kho',hidden:true,body:`<div class="wrap">${tabs('products')}<p class="muted" style="margin-bottom:18px">Thay đổi hiện ngay trên web này. ShowMeOut đọc cùng dữ liệu và cập nhật ở lần nhập kế tiếp.</p>${saved?`<p class="note good" role="status">Đã lưu ${esc(saved)}.</p>`:''}
 <div class="scroll"><table class="table"><thead><tr><th>Sản phẩm</th><th>Màu, cỡ</th><th>Giá và tồn kho</th></tr></thead><tbody>${frame.catalog.products.flatMap(product=>product.offers.map(offer=>`<tr id="${esc(offer.id)}"><td>${esc(product.name)}</td><td>${esc(offer.colour)} · ${esc(sizeName(offer.size))}</td>

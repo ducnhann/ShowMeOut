@@ -14,6 +14,8 @@ import { retailerServer, seedRetailer } from '../apps/mock-retailer/server.ts';
 import { runSourceJob } from '../apps/worker/jobs.ts';
 import { scheduleDue } from '../apps/worker/scheduler.ts';
 import { heycupieSite } from '../apps/heycupie/server.ts';
+import type { Mail } from '../apps/mock-retailer/mailer.ts';
+import { heycupieMailer, sender } from '../apps/heycupie/mails.ts';
 import { heycupieCode, heycupieShop } from '../packages/contracts/heycupie-shop.ts';
 import { demoShops, type DemoShop } from '../packages/contracts/demo-shops.ts';
 import { expandedRetailerItems } from '../packages/contracts/retailer-fixture.ts';
@@ -36,7 +38,7 @@ function browser(site: Site, host = 'heycupie.cv') {
   return { get: (url: string, headers?: Record<string, string>) => send('GET', url, undefined, headers), post: (url: string, form: Record<string, string>, headers?: Record<string, string>) => send('POST', url, form, headers) };
 }
 const field = (page: string, name: string) => new RegExp(`name="${name}" value="([^"]*)"`).exec(page)![1]!;
-const recipient = { name: 'Khách Thử', phone: '0901 234 567', address: '12 Đường Mẫu, Phường 1, Đà Lạt', note: '' };
+const recipient = { name: 'Khách Thử', phone: '0901 234 567', email: 'khach@mail.example', address: '12 Đường Mẫu, Phường 1, Đà Lạt', note: '' };
 
 test('a product link counts only when it leads to the shop\'s own website', () => {
   assert.equal(shopPage(origin + '/products/khan-len?color=kem', 'heycupie.cv'), origin + '/products/khan-len?color=kem&utm_source=showmeout');
@@ -93,6 +95,7 @@ test('the website sells on its own: exact product page, cart, one order per form
   assert.equal((await buyer.post('/cart/add', { variant: first.ma_bien_the, quantity: '2' })).statusCode, 303);
   const form = (await buyer.get('/checkout')).body, key = field(form, 'key'), total = field(form, 'total');
   assert.equal((await buyer.post('/checkout', { key, total, ...recipient, phone: '123' })).statusCode, 422);
+  for (const email of ['', 'khach', 'a@b.vn\r\nBcc: x@y.vn']) assert.match((await buyer.post('/checkout', { key, total, ...recipient, email })).body, /id="email-e">Nhập email đúng/);
   assert.equal((await buyer.post('/checkout', { key, total: '1', ...recipient })).statusCode, 422, 'never at a total the buyer did not see');
   const cart = await Promise.all([1, 2].map(() => buyer.post('/checkout', { key, total, ...recipient })));
   assert(cart.every(reply => reply.statusCode === 303));
@@ -173,4 +176,45 @@ test('ShowMeOut lists HeyCupie, sends buyers to the exact page, and follows the 
   const prepared = await add(); assert(!prepared.error, prepared.error);
   const { outcome } = await rpc('execute_mutation', { shoppingSession, id: prepared.id });
   assert.equal(outcome.cart.total, 177000); assert.deepEqual(outcome.cart.promotions, []);
+});
+
+test('the shop itself writes to the buyer at every step, once, and tries again after a failure', async t => {
+  const pg = await localPostgres(), shops = await startShopDatabases(pg.adminUrl, [heycupieShop(origin)]), store = shops.stores.get(heycupieCode)!;
+  const sent: Mail[] = []; let down = true;
+  const site = heycupieSite(store, { origin, adminPassword: password, mailer: async mail => { if (down) throw new Error('down'); sent.push(mail); } });
+  t.after(async () => { await site.close(); await shops.close(); await pg.postgres.stop(); });
+  const buyer = browser(site), shop = browser(site), until = async (sql: string) => {
+    for (let turn = 0; turn < 100; turn++) { if ((await store.query(sql)).rowCount) return; await new Promise(done => setTimeout(done, 50)); }
+    assert.fail(sql);
+  };
+  const item = heycupieShop(origin).items(1).find(row => row.ton_kho === 'con_hang')!;
+  await buyer.post('/cart/add', { variant: item.ma_bien_the, quantity: '1' });
+  const form = (await buyer.get('/checkout')).body, place = (await buyer.post('/checkout', { key: field(form, 'key'), total: field(form, 'total'), ...recipient, name: 'Khách <b>Thử</b>' })).headers.location!;
+  await until('SELECT 1 FROM site_mails WHERE tries=1 AND done_at IS NULL');
+  assert.equal((await buyer.get(place)).statusCode, 200, 'the order stands when the email fails');
+  assert.equal(sent.length, 0);
+  down = false; await store.query('UPDATE site_mails SET next_at=now()');
+  await shop.post('/admin/sign-in', { password });
+  const code = (await store.query('SELECT code FROM site_orders')).rows[0].code as string;
+  // The first email is late now: the order has moved on, and the next step has its own.
+  await shop.post('/admin/orders/' + code, { to: 'accepted' });
+  await until('SELECT 1 FROM site_mails HAVING count(done_at)=2');
+  assert.deepEqual(sent.map(mail => mail.subject), ['HeyCupie đang chuẩn bị đơn ' + code]);
+  await shop.post('/admin/orders/' + code, { to: 'sent' }); await until('SELECT 1 FROM site_mails HAVING count(done_at)=3');
+  await buyer.post(place + '/received', {}); await until('SELECT 1 FROM site_mails HAVING count(done_at)=4');
+  await buyer.post(place + '/received', {});
+  assert.deepEqual(sent.map(mail => mail.subject.replace(' ' + code, '')), ['HeyCupie đang chuẩn bị đơn', 'Đang giao đơn', 'Đã giao xong đơn']);
+  for (const mail of sent) {
+    assert.equal(mail.to, recipient.email); assert(mail.text.includes(origin + place)); assert(mail.html.includes(origin + place));
+    assert(!mail.html.includes('<b>Thử')); assert(!/ShowMeOut/.test(mail.text));
+  }
+});
+
+test('the emails carry the name of the shop', () => {
+  assert.equal(heycupieMailer({}), undefined);
+  const smtp = { SMTP_HOST: 'smtp.mail.example', SMTP_USER: 'orders@mail.example', SMTP_PASSWORD: 'secret' };
+  assert(heycupieMailer(smtp));
+  assert.equal(sender({ ...smtp, MAIL_FROM: 'ShowMeOut <orders@mail.example>' }), 'HeyCupie <orders@mail.example>');
+  assert.equal(sender(smtp), 'HeyCupie <orders@mail.example>');
+  assert.equal(sender({ ...smtp, HEYCUPIE_MAIL_FROM: 'Shop <a@b.example>' }), 'Shop <a@b.example>');
 });

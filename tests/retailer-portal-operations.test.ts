@@ -68,7 +68,7 @@ test('operations page renders each unreadable fact as unavailable without hiding
     assert.equal(page.statusCode,200);
     assert(calls.includes('https://api.example/health')&&calls.includes('https://api.example/ready'));
     assert.match(page.body,/>Not ready<\/span>/);assert.match(page.body,/Readiness \(database reachable\)<\/p><p role="status">Unavailable · <span class="mono">internal_error<\/span>/);
-    assert(page.body.includes(`<td class="mono">${hash('<script>op</script>')}</td>`));assert(!page.body.includes('script'));
+    assert(page.body.includes(`<td class="mono">${hash('<script>op</script>')}</td>`));assert(!page.body.replace('<script src="/assets/fields.js" defer></script>','').includes('script'));
     assert.match(page.body,/<td>checkout<\/td><td><span class="badge ok">Enabled<\/span><\/td><td>Never changed \(default\)<\/td><td class="mono">—<\/td>/);
     assert.match(page.body,/id="shopping-status"><h2>Guest shopping<\/h2><p role="status">Unavailable · <span class="mono">insufficient_scope<\/span>/);
     assert.match(page.body,/Change history could not be loaded/);

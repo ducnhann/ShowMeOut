@@ -41,7 +41,7 @@ const statusSchema=z.object({catalog:z.object({generation:z.number(),source_revi
   quarantineReasons:z.array(z.object({reason:z.string().max(200),count:z.number().int().nonnegative()})).max(50).optional()});
 const historySchema=z.object({history:z.array(z.object({subject:z.string().max(200),state:z.string().max(20),role:z.string().max(20),actor:z.string().max(64),changedAt:z.string(),reason:z.string().max(300).optional()}).strict()).max(50)}).strict();
 const storePoliciesSchema=z.discriminatedUnion('state',[z.object({state:z.literal('connected'),policies:StorePoliciesSchema,own:z.boolean().optional()}).strict(),z.object({state:z.literal('not_configured')}).strict()]);
-const contentPolicy="default-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+const contentPolicy="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 export async function retailerPortal(options:{origin:string;middlewareOrigin:string;login:Omit<LoginConfig,'origin'|'scopes'|'returnPath'|'namespace'>;journalPath?:string;
   registerLogin?:typeof registerClientLogin;remote?:(endpoint:URL,token:string,method:'GET'|'POST'|'PUT',body?:unknown,maxBytes?:number)=>Promise<{status:number;body:unknown}>}) {
   let origin:URL,middleware:URL;

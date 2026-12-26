@@ -15,6 +15,7 @@ import { checkoutStatuses, loadShoppingState, performShoppingAction, recoverShop
 import { gemini, type Content, type ModelReply } from './agent.ts';
 import { registerShoppingChat } from './chat.ts';
 import { endedConversationPage, htmlTag, renderCartPanel, renderShoppingPage, shoppingScript, themeOf } from './shopping-view.ts';
+import { fieldNotesScript } from '../../packages/contracts/field-notes.ts';
 import { productArt } from '../../packages/contracts/product-art.ts';
 import { photoKeyPattern, productPhotos } from '../../packages/contracts/product-photos.ts';
 import { readProductPhoto } from '../../packages/contracts/product-photo-file.ts';
@@ -46,7 +47,7 @@ const page = (title: string, content: string, request: FastifyRequest) => {
   const session = journal ? getSession(journal, request) : undefined;
   if (session && pending(session.owner)) content = content.replace(/(<form method="post" action="\/commerce\/action">)([\s\S]*?)(<\/form>)/g,
     '$1<fieldset disabled aria-label="Shopping changes disabled while a request is pending">$2</fieldset>$3');
-  return `<!doctype html>${htmlTag(themeOf(request.headers.cookie))}<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)} · ShowMeOut UCP demo</title><style>:root{color-scheme:light dark}:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}body{font:16px system-ui;max-width:850px;margin:2rem auto;padding:0 1rem;line-height:1.5}a{color:light-dark(#0758a8,#8fc1ff)}:focus-visible{outline:3px solid light-dark(#0758a8,#8fc1ff);outline-offset:3px}form{margin:1rem 0}input,button{font:inherit;padding:.5rem}input{max-width:100%}fieldset:disabled{opacity:.6}article,details{border:1px solid #bbb;border-radius:.5rem;padding:1rem;margin:1rem 0}article img{float:right;width:7rem;height:7rem;margin-left:1rem}table{border-collapse:collapse}th,td{border:1px solid #bbb;padding:.35rem;text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere}small{color:light-dark(#555,#b3b3b3)}</style></head><body><a href="#content">Skip to content</a><h1>ShowMeOut · UCP demo</h1><p><small>Synthetic retailer · independent UCP HTTP client · public catalog</small></p>${accountBar(request)}<main id="content" tabindex="-1">${content}</main></body></html>`;
+  return `<!doctype html>${htmlTag(themeOf(request.headers.cookie))}<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)} · ShowMeOut UCP demo</title><script src="/assets/fields.js" defer></script><style>:root{color-scheme:light dark}:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}body{font:16px system-ui;max-width:850px;margin:2rem auto;padding:0 1rem;line-height:1.5}a{color:light-dark(#0758a8,#8fc1ff)}:focus-visible{outline:3px solid light-dark(#0758a8,#8fc1ff);outline-offset:3px}form{margin:1rem 0}input,button{font:inherit;padding:.5rem}input{max-width:100%}fieldset:disabled{opacity:.6}article,details{border:1px solid #bbb;border-radius:.5rem;padding:1rem;margin:1rem 0}article img{float:right;width:7rem;height:7rem;margin-left:1rem}table{border-collapse:collapse}th,td{border:1px solid #bbb;padding:.35rem;text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere}small{color:light-dark(#555,#b3b3b3)}</style></head><body><a href="#content">Skip to content</a><h1>ShowMeOut · UCP demo</h1><p><small>Synthetic retailer · independent UCP HTTP client · public catalog</small></p>${accountBar(request)}<main id="content" tabindex="-1">${content}</main></body></html>`;
 };
 const inspector = (call: Awaited<ReturnType<typeof catalogCall>>) => `<details><summary>UCP protocol exchange</summary><p>Negotiated capabilities: ${escape(call.negotiated.join(', '))}</p><pre>${escape(JSON.stringify({ businessProfile: call.profile, exchange: call.trace, platformProfile: platformProfile() }, null, 2))}</pre></details>`;
 const mappingPreview = `<details><summary>v1 mapping reference</summary><table><thead><tr><th>Canonical field</th><th>Retailer field</th></tr></thead><tbody>${Object.entries(defaultMapping.fields).map(([target, source]) => `<tr><td>${escape(target)}</td><td>${escape(source)}</td></tr>`).join('')}</tbody></table><p><small>Fixed retailer-rest-v1 mapping · VND whole amounts · version ${defaultMapping.version}</small></p></details>`;
@@ -73,7 +74,8 @@ if (journal && options.guestShopping) {
 }
 app.get('/.well-known/ucp', async () => platformProfile(commerce));
 app.get('/assets/product-placeholder.svg', async (_request, reply) => reply.type('image/svg+xml').send(productPlaceholder));
-app.get('/assets/shopping.js', async (_request, reply) => reply.type('text/javascript').send(shoppingScript));
+app.get('/assets/fields.js', async (_request, reply) => reply.type('text/javascript').send(fieldNotesScript));
+app.get('/assets/shopping.js', async (_request, reply) => reply.type('text/javascript').send(shoppingScript + fieldNotesScript));
 // The photographs this repo ships, served from this client's own origin so the page needs no remote image (its CSP is img-src 'self').
 app.get('/assets/photos/:file', async (request, reply) => {
   const parsed = z.object({ file: z.string().max(84).endsWith('.jpg') }).strict().safeParse(request.params);

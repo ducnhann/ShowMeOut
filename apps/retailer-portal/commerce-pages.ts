@@ -2,6 +2,7 @@ import type {FastifyInstance,FastifyReply,FastifyRequest} from 'fastify';
 import {z} from 'zod';
 import {adjusted,CaseActionSchema,CaseFileSchema,CasePageSchema,CodOrderSchema,CodStageSchema,NoticeListSchema,ShopActionSchema,shopReasons} from '../../packages/contracts/cod-orders.ts';
 import {AppError} from '../../packages/contracts/errors.ts';
+import {fieldNotesScript} from '../../packages/contracts/field-notes.ts';
 import {placePickerScript,wardsOf} from '../../packages/contracts/place-picker.ts';
 import {DraftSchema,policyTopics,ShopCheckoutViewSchema,type Draft,type ShopCheckoutView} from '../../packages/contracts/shop-checkout.ts';
 import {WebsiteSchema} from '../../packages/contracts/shop-profile.ts';
@@ -144,6 +145,7 @@ export function registerCommercePages(app:FastifyInstance,{call,checkAccess,cont
   });
 
   // How the shop sells.
+  app.get('/assets/fields.js',async(_request,reply)=>reply.type('text/javascript').header('cache-control','public, max-age=300').send(fieldNotesScript));
   app.get('/assets/places.js',async(_request,reply)=>reply.type('text/javascript').header('cache-control','public, max-age=300').send(placePickerScript+filterScript));
   app.get('/assets/places/:province',async(request,reply)=>{
     const {province}=z.object({province:z.string()}).parse(request.params);
@@ -158,7 +160,7 @@ export function registerCommercePages(app:FastifyInstance,{call,checkAccess,cont
       fresh??settingsOf(token).catch(error=>{checkAccess(error);notConfigured=error instanceof AppError&&error.code==='cod_orders_not_configured';return undefined})]);
     // Read after the settings: the step is done as soon as they are.
     const readiness=await optional(token,'/admin/readiness',OwnReadinessSchema);
-    return show(reply,who,'/selling',{steps:{readiness,live:readiness?.visibility.state==='live',selling:readiness?.orders.ready},page:{title:messages().selling.title,html:sellingView({mode:site?.mode??'showmeout',website:site,settings,notConfigured,query,...more},csrfOf(who))}},undefined,contentPolicy+"; img-src 'self'; script-src 'self'; connect-src 'self'");
+    return show(reply,who,'/selling',{steps:{readiness,live:readiness?.visibility.state==='live',selling:readiness?.orders.ready},page:{title:messages().selling.title,html:sellingView({mode:site?.mode??'showmeout',website:site,settings,notConfigured,query,...more},csrfOf(who))}},undefined,contentPolicy+"; img-src 'self'; connect-src 'self'");
   }
   // What a finished step says when the page comes back.
   const saved=():Record<string,string>=>{const s=messages().selling;return {email:s.email.done,activate:s.activate.done,paused:s.activate.paused,resumed:s.activate.resumed,'website-address':s.website.saved,'website-verify':s.website.verifiedNow,'website-use':s.website.used}};

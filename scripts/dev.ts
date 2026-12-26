@@ -94,7 +94,7 @@ export async function dev(args: string[], stop: AbortController) {
   const commerce = env.MCP_COMMERCE_DEMO === 'enabled' || env.UCP_COMMERCE_DEMO === 'enabled';
   const portal = env.PORTAL_ORIGIN && env.PORTAL_CLIENT_ID && env.PORTAL_CLIENT_SECRET;
   if (full && (!commerce || !portal)) throw new Error('dev:full requires commerce and Portal settings for all four tunnels.');
-  await Promise.all([...services.filter(([port]) => (port !== 3101 || commerce) && (port !== 3201 || portal)).map(([port]) => port), ...(mode ? [] : [heycupiePort]), ...(commerce && !env.SMTP_HOST?.trim() ? [mailboxPort] : [])].map(checkPort));
+  await Promise.all([...services.filter(([port]) => (port !== 3101 || commerce) && (port !== 3201 || portal)).map(([port]) => port), ...(mode ? [] : [heycupiePort]), ...((commerce || !mode) && !env.SMTP_HOST?.trim() ? [mailboxPort] : [])].map(checkPort));
   const tunnels: ReturnType<typeof openTunnel>[] = [];
   let client: Awaited<ReturnType<typeof startDemoClient>> | undefined;
   try {

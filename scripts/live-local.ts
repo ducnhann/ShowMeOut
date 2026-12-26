@@ -26,6 +26,7 @@ import {bootstrapShops} from './shop-demo-bootstrap.ts';
 import {websiteProof} from '../packages/contracts/shop-checkout.ts';
 import {heycupieAddress,openSite,registerHeycupie,shopsAt,siteReader} from './heycupie-setup.ts';
 import {heycupiePort} from '../apps/heycupie/server.ts';
+import {heycupieMailer} from '../apps/heycupie/mails.ts';
 import {smtpMailer} from '../apps/mock-retailer/mailer.ts';
 import {mailboxPort,testMailbox} from '../apps/mock-retailer/mailbox.ts';
 import {shopEmail,shopOpen} from '../apps/api/shops.ts';
@@ -116,7 +117,8 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
     const shops = manual??(process.env.LIVE_SHOPS === '0' ? undefined : await startShopDatabases(pg.adminUrl, shopsAt(heycupie)));
     const registry=registryResolver(pool,scope,sourceKeys,shops?.sources);
     // Orders at shops without a website are confirmed by email (ADR 0016). Without SMTP settings the emails stay on this computer.
-    const smtp=anyCommerce?smtpMailer(process.env):undefined,mailbox=anyCommerce&&!smtp?testMailbox():undefined;
+    const smtp=anyCommerce?smtpMailer(process.env):undefined,cupieMailer=manual||!shops?undefined:heycupieMailer(process.env),
+      mailbox=anyCommerce&&!smtp||shops&&!manual&&!cupieMailer?testMailbox():undefined;
     const retailer = retailerServer(retailerDb, retailerToken, { hostedOrigin: anyCommerce ? hostedOrigin : undefined, shops: shops?.catalogs,demoSources:manual,importedShops:importedOffers(pool,scope),
       payOnDelivery: anyCommerce ? { mailer: smtp ?? mailbox!.mailer, ...orderSettings(process.env), shopEmail: seller => shopEmail(pool, scope, seller), shopOpen: seller => shopOpen(pool, scope, seller) } : undefined });
     let terminal:ReturnType<typeof shopConsole>|undefined;
@@ -182,7 +184,7 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
       // The shop's own website reads and writes the database that ShowMeOut imports the shop from.
       const store = manual ? undefined : shops?.stores.get(heycupieCode);
       if (store) {
-        site = await openSite(store, heycupie, fresh ? undefined : dataRoot, websiteProof(scope.tenant, heycupieCode));
+        site = await openSite(store, heycupie, fresh ? undefined : dataRoot, websiteProof(scope.tenant, heycupieCode), cupieMailer ?? mailbox?.mailer);
         await site.listen({ host: '127.0.0.1', port: heycupiePort });
         console.log(`HeyCupie website: http://127.0.0.1:${heycupiePort}, for ${heycupie}. Product links in ShowMeOut lead to that address.`);
         // A catalog that starts empty is filled from the Portal, this shop included.
