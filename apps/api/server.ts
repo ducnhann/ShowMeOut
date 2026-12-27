@@ -345,7 +345,7 @@ export function apiServer(pool: Pool, config: ApiConfig) {
     z.object({}).strict().parse(request.query);
     let standing = access.get(request);
     // A sample store's owner signs in for the first time: the store becomes theirs (apps/api/demo-store-owners.ts).
-    if ((!standing || standing.state === 'pending' && !standing.sellerId) && await config.claimDemoStore?.(request.headers.authorization!, principal.subject))
+    if ((!standing || standing.state !== 'approved' && !standing.sellerId) && await config.claimDemoStore?.(request.headers.authorization!, principal.subject))
       standing = await operatorAccess(pool, config.scope, principal.subject);
     // Someone may have registered a shop, been refused, and work for another shop now: only the shop they stand for belongs here.
     const own = standing?.sellerId ? await ownShop(pool, config.scope, principal.subject) : undefined;

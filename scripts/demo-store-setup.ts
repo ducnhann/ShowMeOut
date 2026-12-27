@@ -11,13 +11,28 @@ export async function retireSharedFeed(pool:Pool,config:Pick<ApiConfig,'scope'>)
     WHERE tombstone_revision IS NULL AND NOT starts_with(source_id,'shop:')`)).rowCount??0);
 }
 
-// The address a store's notices and new orders go to, unless the store has set its own in the Portal.
+// The address a store's notices and new orders go to, unless its owner has set another in the Portal. A changed address moves the
+// store: the account that took it over with the old one lets go, and the next sign-in with the new one takes it.
 export async function setStoreEmails(pool:Pool,retailer:Pool,config:Pick<ApiConfig,'scope'>,emails:Map<string,string>){
+  const moved:string[]=[];
   for(const [code,email] of emails){
+    const shop=await scoped(pool,config.scope,async db=>(await db.query(`SELECT s.email,s.owner_subject,o.decided_by='demo-store-email' AS claimed FROM shops s
+      LEFT JOIN operators o ON o.subject=s.owner_subject WHERE s.seller_id=$1`,[code])).rows[0]) as {email:string;owner_subject:string;claimed:boolean|null}|undefined;
+    const placeholder=placeholderOwner(code),unowned=!shop||shop.owner_subject===placeholder;
+    // Nobody has been in the Portal for a store without an owner, so whatever address it has came from here.
+    const old=[code+'@shops.example',code+'@example.com',...(shop?[shop.email]:[])];
     await retailer.query(`UPDATE seller_checkouts SET order_email=$2,order_email_verified_at=now(),updated_at=now()
-      WHERE seller_id=$1 AND order_email=$1||'@shops.example'`,[code,email]);
-    await scoped(pool,config.scope,db=>db.query("UPDATE shops SET email=$2 WHERE seller_id=$1 AND owner_subject=$3",[code,email,placeholderOwner(code)]));
+      WHERE seller_id=$1 AND order_email<>$2 AND ($3 OR order_email=ANY($4))`,[code,email,unowned,old]);
+    await retailer.query(`UPDATE seller_store_policies SET contact=$2,revision=revision+1,updated_at=now()
+      WHERE seller_id=$1 AND contact<>$2 AND ($3 OR contact=ANY($4))`,[code,email,unowned,old]);
+    if(!shop||shop.email===email||!unowned&&!shop.claimed)continue;
+    await scoped(pool,config.scope,async db=>{
+      await db.query('UPDATE shops SET email=$2,owner_subject=$3 WHERE seller_id=$1',[code,email,placeholder]);
+      if(!unowned)await db.query(`UPDATE operators SET state='revoked',seller_id=NULL,decided_at=now(),decision_reason='The store moved to another address.' WHERE subject=$1`,[shop.owner_subject]);
+    });
+    moved.push(code);
   }
+  return moved;
 }
 
 // Each store goes through the same steps as any shop, with a placeholder owner until its real one signs in: registration,

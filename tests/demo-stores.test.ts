@@ -82,4 +82,25 @@ test('the sample stores replace the shared feed, keep one product across stores 
   assert.equal((await call('second','/admin/access')).access,null,'a store has one owner');
   assert.equal((await call('may','/admin/cod-orders')).state,'connected');
   assert.equal((await call('admin','/admin/cod-orders')).error,'admin_route_forbidden');
+
+  // The addresses change in .env: at the next start a store that was taken over, and one that was not, both follow.
+  accounts.next={sub:'next',email:'next@mail.example',email_verified:true};
+  const contact=async(code:string)=>(await retailerDb.query('SELECT contact FROM seller_store_policies WHERE seller_id=$1',[code])).rows[0].contact;
+  const change=async(value:string)=>{
+    emails.clear();for(const [code,email] of demoStoreEmails(value))emails.set(code,email);
+    return setStoreEmails(pool,retailerDb,{scope},emails);
+  };
+  assert.deepEqual(await change('may-studio=next@mail.example,street-style=other@mail.example'),['may-studio','street-style']);
+  for(const [code,email] of emails)assert.deepEqual([await orderEmailOf(retailerDb,code),await contact(code)],[email,email]);
+  const left=(await call('may','/admin/access')).access;
+  assert.deepEqual([left.state,left.sellerId],['revoked',undefined],'the old address no longer opens the store');
+  assert.equal((await call('next','/admin/access')).access.sellerId,'may-studio');
+  assert.deepEqual(await change('may-studio=next@mail.example,street-style=other@mail.example'),[],'an unchanged address moves nothing');
+  assert.equal((await call('next','/admin/access')).access.state,'approved');
+  // An address the owner chose in the Portal stays; the old account may get the store back.
+  await retailerDb.query("UPDATE seller_checkouts SET order_email='own@mail.example' WHERE seller_id='may-studio'");
+  assert.deepEqual(await change('may-studio=may@mail.example,street-style=other@mail.example'),['may-studio']);
+  assert.equal(await orderEmailOf(retailerDb,'may-studio'),'own@mail.example');
+  const back=(await call('may','/admin/access')).access;
+  assert.deepEqual([back.state,back.sellerId,back.reason],['approved','may-studio',undefined]);
 });

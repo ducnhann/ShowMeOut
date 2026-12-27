@@ -35,7 +35,7 @@ export function demoStoreClaim(pool:Pool,scope:Scope,issuer:string,emails:Map<st
       if(!taken.rowCount)return false;
       await db.query(`INSERT INTO operators(tenant_id,environment,subject,email,seller_id,role,state,decided_at,decided_by)
         VALUES($1,$2,$3,$4,$5,'operator','approved',now(),'demo-store-email')
-        ON CONFLICT(tenant_id,environment,subject) DO UPDATE SET email=excluded.email,seller_id=excluded.seller_id,state='approved',decided_at=now(),decided_by='demo-store-email'
+        ON CONFLICT(tenant_id,environment,subject) DO UPDATE SET email=excluded.email,seller_id=excluded.seller_id,state='approved',decided_at=now(),decided_by='demo-store-email',decision_reason=NULL
         WHERE operators.role<>'super_admin'`,[scope.tenant,scope.environment,subject,email,code]);
       return true;
     });

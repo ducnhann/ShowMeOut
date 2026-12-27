@@ -154,7 +154,8 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
       // The shops that come with the demo have nobody to fill in their delivery settings. A shop that someone registers does it in the Portal.
       if (anyCommerce && ownStores) {
         await seedDemoCheckouts(retailerDb, demoStores.map(store => ({ id: store.code, name: store.name, fee: store.fee })));
-        await setStoreEmails(pool, retailerDb, { scope }, storeEmails);
+        const moved = await setStoreEmails(pool, retailerDb, { scope }, storeEmails);
+        if (moved.length) console.log('[stores] New owner address: ' + moved.join(', '));
       } else if (anyCommerce) await seedShopSettings(retailerDb, manual && Object.fromEntries(Object.entries(manual.catalogs).filter(([code]) => shopMode !== 'all' && shopMode !== code)));
       const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: anyCommerce ? 3101 : 0 });
       if(manual&&shopMode){

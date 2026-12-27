@@ -37,6 +37,7 @@ ShowMeOut có một super admin quản lý chung. Mỗi retailer tự đăng ký
 1. Trong `.env`, đặt `DEMO_STORE_EMAILS=may-studio=...,street-style=...,saigon-basics=...` với ba email khác nhau và khác email super admin, rồi khởi động lại stack.
 2. Mở Portal bằng hồ sơ trình duyệt riêng, đăng ký hoặc đăng nhập Auth0 bằng email đó. Nếu tạo bằng mật khẩu, bấm link xác thực trong thư của Auth0 trước.
 3. Portal mở thẳng cửa hàng. Đơn mới được gửi về email đó khi đã cài SMTP.
+4. Đổi email: sửa `DEMO_STORE_EMAILS` rồi khởi động lại. Cửa hàng rời tài khoản cũ, và lần đăng nhập đầu bằng email mới sẽ nhận nó. Email nhận đơn cũng đổi theo, trừ khi chủ shop đã tự đặt email khác trong Portal.
 
 ## Khi chạy `pnpm dev:live`
 
