@@ -161,9 +161,9 @@ test('real UCP HTTP active cart, preconditions, replay and one-cart admission', 
   const staleKey = randomUUID(); assert.equal((await request('PUT', '/carts/'+id, { line_items: lines(4) }, staleKey, '"1"')).status, 412);
   assert.equal((await scoped(pool, scope, db => db.query('SELECT count(*)::int AS n FROM ucp_requests WHERE key=$1', [staleKey]))).rows[0].n, 0);
   assert.equal((await request('GET', '/carts/'+id, undefined, randomUUID(), undefined, foreign)).status, 403);
-  const voucher = await request('PUT', '/carts/'+id, { line_items: lines(2), discounts: { codes: ['SAVE10','SALE10'] } }, randomUUID(), '"2"');
-  assert(voucher.body.discounts.applied.some((entry: {code?:string}) => entry.code === 'SAVE10')); assert(voucher.body.messages.some((message: {code:string}) => message.code === 'discount_code_not_applied'));
-  const checkout = await request('POST', '/checkout-sessions', { cart_id: id, line_items: [] }, randomUUID(), voucher.etag!);
+  // There are no discount codes: a client that still sends one is refused, and the cart stays as it was.
+  assert.equal((await request('PUT', '/carts/'+id, { line_items: lines(2), discounts: { codes: ['SAVE10'] } }, randomUUID(), '"2"')).status, 400);
+  const checkout = await request('POST', '/checkout-sessions', { cart_id: id, line_items: [] }, randomUUID(), '"2"');
   assert.equal(checkout.status, 201); assert.equal(checkout.body.status, 'requires_escalation'); assert(!checkout.body.order);
   assert.deepEqual((await request('GET', '/active-cart')).body, { cart: null });
   await t.test('controller merges one cart, fences stale tabs and recovers lost replies by original key', async () => {
@@ -206,13 +206,10 @@ test('real UCP HTTP active cart, preconditions, replay and one-cart admission', 
       // Independent boundary cases start a fresh limiter window in this disposable database.
       await scoped(pool,scope,db=>db.query('DELETE FROM shopping_limits'));
       let state=await loadShoppingState(journal,config,session);
-      const edit=async(action:'update'|'cancel'|'checkout',items?:{variantId:string;quantity:number}[],codes?:string[])=>{
-        const result=await performShoppingAction(journal,config,session,{action,key:randomUUID(),kind:'cart',id:state.cart!.body.id,expectedRevision:Number(state.cart!.etag!.slice(1,-1)),...(items?{items}:{}),...(codes?{codes}:{})});
+      const edit=async(action:'update'|'cancel'|'checkout',items?:{variantId:string;quantity:number}[])=>{
+        const result=await performShoppingAction(journal,config,session,{action,key:randomUUID(),kind:'cart',id:state.cart!.body.id,expectedRevision:Number(state.cart!.etag!.slice(1,-1)),...(items?{items}:{})});
         state=await loadShoppingState(journal,config,session);return result;
       };
-      assert.equal((await edit('update',undefined,['SAVE10'])).state,'confirmed');assert.equal(state.cart!.body.totals.at(-1).amount,405000);
-      const rejected=await edit('update',undefined,['SALE10']);assert.equal(rejected.state,'rejected');assert(rejected.summary.includes('SALE10'));assert(!rejected.summary.includes('Added'));
-      assert.equal((await edit('update',undefined,[])).state,'confirmed');assert.deepEqual(state.cart!.body.discounts.codes,[]);
       assert.equal((await edit('update',[{variantId:variant.id,quantity:0}])).state,'confirmed');assert.equal(state.cart!.body.line_items.length,0);
       assert.equal((await performShoppingAction(journal,config,session,{...add,key:randomUUID(),expectedRevision:Number(state.cart!.etag!.slice(1,-1))})).state,'confirmed');state=await loadShoppingState(journal,config,session);assert.equal(state.cart!.body.id,currentId);
       assert.equal((await edit('checkout')).state,'confirmed');assert(!state.cart);assert.equal(state.checkout!.body.status,'requires_escalation');assert(!state.checkout!.body.order);

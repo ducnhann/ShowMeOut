@@ -1,10 +1,10 @@
 import type { Ajv2020 } from 'ajv/dist/2020.js';
 
-export const commerceCapabilities = ['dev.ucp.shopping.cart', 'dev.ucp.shopping.checkout', 'dev.ucp.shopping.discount'];
+export const commerceCapabilities = ['dev.ucp.shopping.cart', 'dev.ucp.shopping.checkout'];
 const root = 'https://ucp.dev/schemas/shopping/';
 
 // Project the locked ucp_request annotations, including referenced nested types.
-export function requestSchema(ajv: Ajv2020, kind: 'cart' | 'checkout', action: 'create' | 'update' | 'complete', discount: boolean) {
+export function requestSchema(ajv: Ajv2020, kind: 'cart' | 'checkout', action: 'create' | 'update' | 'complete') {
   const project = (raw: any, base: string, closed = true): any => {
     if (raw.$ref) {
       const resolved = new URL(raw.$ref, base).href;
@@ -37,12 +37,9 @@ export function requestSchema(ajv: Ajv2020, kind: 'cart' | 'checkout', action: '
     // ShowMeOut extension: check out one seller's lines of a multi-seller cart (the bill is split per seller).
     schema.properties.seller_id = { type: 'string', pattern: '^[a-z0-9][a-z0-9_-]{0,63}$' };
   }
-  if (discount && action !== 'complete') {
-    schema.properties.discounts = project(ajv.getSchema(`${root}discount.json#/$defs/discounts_object`)!.schema, `${root}discount.json`);
-  }
   return schema;
 }
 
-export function commerceResponseValidator(ajv: Ajv2020, kind: 'cart' | 'checkout', discount: boolean) {
-  return ajv.getSchema(discount ? `${root}discount.json#/$defs/dev.ucp.shopping.${kind}` : `${root}${kind}.json`)!;
+export function commerceResponseValidator(ajv: Ajv2020, kind: 'cart' | 'checkout') {
+  return ajv.getSchema(`${root}${kind}.json`)!;
 }

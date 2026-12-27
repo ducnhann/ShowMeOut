@@ -9,9 +9,9 @@ import { guestClientSession, requireGuestClientSession, registerGuestClient } fr
 import { catalogCall, platformProfile, type ClientTransport } from './ucp.ts';
 import { defaultMapping } from '../../packages/contracts/catalog.ts';
 import { CommerceJournal } from './journal.ts';
-import { clientSession, registerClientLogin, requireClientSession, type LoginConfig } from './auth.ts';
+import { clientSession, registerClientLogin, requireClientSession, type ClientSession, type LoginConfig } from './auth.ts';
 import { bootstrapGuest, readCommerce, redactExchange, responseRevision } from './commerce.ts';
-import { checkoutStatuses, loadShoppingState, performShoppingAction, recoverShoppingAction, shoppingActionSchema, shoppingContext } from './shopping-controller.ts';
+import { checkoutStatuses, loadShoppingState, performShoppingAction, recoverShoppingAction, savedState, shoppingActionSchema, shoppingContext, type ShoppingOutcome } from './shopping-controller.ts';
 import { gemini, type Content, type ModelReply } from './agent.ts';
 import { registerShoppingChat } from './chat.ts';
 import { endedConversationPage, htmlTag, renderCartPanel, renderShoppingPage, shoppingScript, themeOf } from './shopping-view.ts';
@@ -122,7 +122,7 @@ app.get('/product/:id', async (request, reply) => {
   const cart = z.string().uuid().optional().parse((request.query as { cart?: string }).cart);
   const response = cart && session ? await readCommerce(config, session.accessToken, 'cart', cart) : undefined;
   const current = response?.body as any;
-  return reply.type('text/html').send(page(product.title, `<p><a href="/">New search</a> · <a href="/shopping">Shopping</a></p><h2>${escape(product.title)}</h2>${product.variants.map(variant => `<article><img src="/assets/product-placeholder.svg" alt="${escape(variant.title)}"><h3>${escape(variant.title)}</h3><p>Retailer SKU: ${escape(variant.sku)}</p><p>${escape(variant.price.amount.toLocaleString('vi-VN'))} ${escape(variant.price.currency)} · ${escape(variant.availability?.status)}</p>${session ? `<form method="post" action="/commerce/action"><input type="hidden" name="csrf" value="${escape(session.csrf)}"><input type="hidden" name="key" value="${randomUUID()}"><input type="hidden" name="action" value="${cart ? 'update' : 'create'}">${cart ? `<input type="hidden" name="expectedRevision" value="${responseRevision(response ?? {}) ?? ''}"><input type="hidden" name="id" value="${cart}"><input type="hidden" name="kind" value="cart"><input type="hidden" name="codes" value="${escape((current.discounts?.codes ?? []).join(','))}">${(current.line_items as any[]).filter(line => line.item.id !== variant.id).map(line => `<input type="hidden" name="quantity_${escape(line.item.id)}" value="${line.quantity}">`).join('')}` : ''}<label>${cart ? 'Total quantity in cart' : 'Quantity'} <input type="number" name="quantity_${escape(variant.id)}" value="${Math.min(20, (current?.line_items.find((line: any) => line.item.id === variant.id)?.quantity ?? 0) + 1)}" min="1" max="20" required></label><button>${cart ? 'Add to cart' : 'Create cart'}</button></form>` : commerce ? '<a href="/login">Sign in to create a cart</a>' : ''}</article>`).join('')}${inspector(call)}`, request));
+  return reply.type('text/html').send(page(product.title, `<p><a href="/">New search</a> · <a href="/shopping">Shopping</a></p><h2>${escape(product.title)}</h2>${product.variants.map(variant => `<article><img src="/assets/product-placeholder.svg" alt="${escape(variant.title)}"><h3>${escape(variant.title)}</h3><p>Retailer SKU: ${escape(variant.sku)}</p><p>${escape(variant.price.amount.toLocaleString('vi-VN'))} ${escape(variant.price.currency)} · ${escape(variant.availability?.status)}</p>${session ? `<form method="post" action="/commerce/action"><input type="hidden" name="csrf" value="${escape(session.csrf)}"><input type="hidden" name="key" value="${randomUUID()}"><input type="hidden" name="action" value="${cart ? 'update' : 'create'}">${cart ? `<input type="hidden" name="expectedRevision" value="${responseRevision(response ?? {}) ?? ''}"><input type="hidden" name="id" value="${cart}"><input type="hidden" name="kind" value="cart">${(current.line_items as any[]).filter(line => line.item.id !== variant.id).map(line => `<input type="hidden" name="quantity_${escape(line.item.id)}" value="${line.quantity}">`).join('')}` : ''}<label>${cart ? 'Total quantity in cart' : 'Quantity'} <input type="number" name="quantity_${escape(variant.id)}" value="${Math.min(20, (current?.line_items.find((line: any) => line.item.id === variant.id)?.quantity ?? 0) + 1)}" min="1" max="20" required></label><button>${cart ? 'Add to cart' : 'Create cart'}</button></form>` : commerce ? '<a href="/login">Sign in to create a cart</a>' : ''}</article>`).join('')}${inspector(call)}`, request));
 });
 const commerceInspector = (value: unknown) => `<details><summary>UCP exchange (credentials redacted)</summary><pre>${escape(JSON.stringify(redactExchange(value), null, 2))}</pre></details>`;
 if (journal) {
@@ -159,7 +159,7 @@ if (journal) {
     const messages = (resource.messages ?? []).map((message: any) => `<p>${escape(message.content)}</p>`).join('');
     const total = resource.totals.find((entry: any) => entry.type === 'total')?.amount;
     const editable = kind === 'cart' ? !(resource.messages ?? []).some((message: any) => ['cart_canceled','cart_checked_out'].includes(message.code)) : resource.status === 'requires_escalation';
-    return reply.type('text/html').send(page(kind, `<p><a href="/shopping">Requests and recovery</a> · <a href="/">Search</a>${kind === 'cart' && editable ? ` · <a href="/?cart=${id}">Add another product</a>` : ''}</p><h2>${escape(kind)} ${escape(id)}</h2><p>Status: ${escape(resource.status ?? 'cart')}</p><p>Total: ${escape(total?.toLocaleString('vi-VN'))} ${escape(resource.currency)}</p>${messages}${editable ? `<form method="post" action="/commerce/action"><input type="hidden" name="csrf" value="${escape(session.csrf)}"><input type="hidden" name="key" value="${randomUUID()}"><input type="hidden" name="kind" value="${kind}"><input type="hidden" name="id" value="${id}"><input type="hidden" name="expectedRevision" value="${responseRevision(response) ?? ''}">${items}<p><label>Voucher codes, separated by commas <input name="codes" maxlength="400" value="${escape((resource.discounts?.codes ?? []).join(','))}" placeholder="SAVE10"></label></p><button name="action" value="update">Update quantities and vouchers</button> <button name="action" value="cancel">Cancel ${kind}</button> ${kind === 'cart' ? shopCheckoutButtons(resource.line_items) : '<button name="action" value="complete">Ask checkout to complete</button>'}</form>` : ''}${resource.continue_url ? `<p><a href="/shopping/handoff/${id}" target="_blank" rel="noopener noreferrer">Open retailer page to confirm purchase (new tab)</a><br><small>Close the retailer tab (Ctrl+W) to return here, then refresh retailer status.</small></p>` : ''}${resource.order ? `<p>Order placed: ${escape(resource.order.id)} · <a href="${escape(resource.order.permalink_url)}" target="_blank" rel="noopener noreferrer">Retailer order (new tab)</a><br><small>Close the retailer tab (Ctrl+W) to return here, then refresh retailer status.</small></p>` : ''}<p><a href="/shopping/${kind}/${id}">Refresh retailer status</a></p>${commerceInspector(response)}`, request));
+    return reply.type('text/html').send(page(kind, `<p><a href="/shopping">Requests and recovery</a> · <a href="/">Search</a>${kind === 'cart' && editable ? ` · <a href="/?cart=${id}">Add another product</a>` : ''}</p><h2>${escape(kind)} ${escape(id)}</h2><p>Status: ${escape(resource.status ?? 'cart')}</p><p>Total: ${escape(total?.toLocaleString('vi-VN'))} ${escape(resource.currency)}</p>${messages}${editable ? `<form method="post" action="/commerce/action"><input type="hidden" name="csrf" value="${escape(session.csrf)}"><input type="hidden" name="key" value="${randomUUID()}"><input type="hidden" name="kind" value="${kind}"><input type="hidden" name="id" value="${id}"><input type="hidden" name="expectedRevision" value="${responseRevision(response) ?? ''}">${items}<button name="action" value="update">Update quantities</button> <button name="action" value="cancel">Cancel ${kind}</button> ${kind === 'cart' ? shopCheckoutButtons(resource.line_items) : '<button name="action" value="complete">Ask checkout to complete</button>'}</form>` : ''}${resource.continue_url ? `<p><a href="/shopping/handoff/${id}" target="_blank" rel="noopener noreferrer">Open retailer page to confirm purchase (new tab)</a><br><small>Close the retailer tab (Ctrl+W) to return here, then refresh retailer status.</small></p>` : ''}${resource.order ? `<p>Order placed: ${escape(resource.order.id)} · <a href="${escape(resource.order.permalink_url)}" target="_blank" rel="noopener noreferrer">Retailer order (new tab)</a><br><small>Close the retailer tab (Ctrl+W) to return here, then refresh retailer status.</small></p>` : ''}<p><a href="/shopping/${kind}/${id}">Refresh retailer status</a></p>${commerceInspector(response)}`, request));
   });
   // One checkout per shop: a cart holding several sellers' lines offers one button per seller.
   const shopCheckoutButtons = (lines: any[] = []) => {
@@ -177,6 +177,9 @@ if (journal) {
     if (url.protocol !== 'https:' || url.username || url.password) throw new Error('invalid_handoff');
     return reply.header('referrer-policy', 'no-referrer').redirect(url.href);
   });
+  // The answer to a cart action carries the redrawn cart, so the page does not ask for it in a second request.
+  const answer = ({ current, ...result }: ShoppingOutcome, session: ClientSession) => ({ ...result,
+    ...(current && options.guestShopping ? { panel: renderCartPanel(session.csrf, pending(session.owner), savedState(journal, session.owner)) } : {}) });
   app.post('/commerce/action', async (request, reply) => {
     const json = request.headers['x-shopping-action'] === 'json';
     let input; let csrf;
@@ -191,12 +194,11 @@ if (journal) {
       input = shoppingActionSchema.parse({action:seller ? 'checkout' : body.action,key:body.key,...(seller ? {sellerId:seller} : {}),
         ...(body.kind ? {kind:body.kind} : {}), ...(body.id ? {id:body.id} : {}),
         ...(body.expectedRevision ? {expectedRevision:Number(body.expectedRevision)} : {}),
-        items:Object.entries(body).filter(([name])=>name.startsWith('quantity_')).map(([name,value])=>({variantId:name.slice(9),quantity:Number(value)})),
-        codes:(body.codes??'').split(',').map(code=>code.trim()).filter(Boolean)});
+        items:Object.entries(body).filter(([name])=>name.startsWith('quantity_')).map(([name,value])=>({variantId:name.slice(9),quantity:Number(value)}))});
     }
     const session = requireSession(journal, request, csrf);
     const result = await performShoppingAction(journal, config, session, input);
-    if (json) return reply.code(result.httpStatus >= 400 ? result.httpStatus : 200).send(result);
+    if (json) return reply.code(result.httpStatus >= 400 ? result.httpStatus : 200).send(answer(result, session));
     return reply.code(result.state === 'pending' ? 502 : result.httpStatus >= 400 ? result.httpStatus : 200).type('text/html').send(page('Request result',
       `<h2 role="status">${escape(result.summary)}</h2><p><a href="/">Back to shop</a> · <a href="/shopping">Requests and recovery</a></p>`, request));
   });
@@ -204,7 +206,7 @@ if (journal) {
     const body = z.object({ csrf: z.string(), key: z.string().uuid() }).strict().parse(request.body);
     const session = requireSession(journal, request, body.csrf);
     const result = await recoverShoppingAction(journal, config, session, body.key);
-    if (request.headers['x-shopping-action'] === 'json') return reply.send(result);
+    if (request.headers['x-shopping-action'] === 'json') return reply.send(answer(result, session));
     return reply.redirect('/shopping');
   });
 }

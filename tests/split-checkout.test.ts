@@ -30,7 +30,7 @@ test('a multi-seller cart is checked out one seller at a time, each on its own s
     const ownerKey = 'split-owner';
     const run = (operation: Record<string, unknown>) => client.execute({ operationId: randomUUID(), ownerKey, ...operation } as never);
     const created = await run({ type: 'create_cart', items: [{ variantId: 'shirt-01-M', quantity: 1 }, { variantId: 'shirt-01-M~street-style', quantity: 2 },
-      { variantId: 'shirt-01-L~depot-24h', quantity: 1 }], codes: ['SAVE10'] });
+      { variantId: 'shirt-01-L~depot-24h', quantity: 1 }] });
     assert.equal(created.status, 'succeeded');
     const cart = (created as unknown as { cart: { id: string; revision: number; total: number } }).cart;
 
@@ -43,8 +43,7 @@ test('a multi-seller cart is checked out one seller at a time, each on its own s
     assert.deepEqual(pho.checkout.seller, { id: 'street-style', name: 'Street Style Shop' });
     assert.equal(pho.checkout.sourceCartId, cart.id); assert.notEqual(pho.checkout.cartId, cart.id);
     assert.deepEqual(pho.checkout.cart.items.map((line: { variantId: string }) => line.variantId), ['shirt-01-M~street-style']);
-    assert.equal(pho.checkout.cart.vouchers[0].status, 'accepted'); // The voucher carries over to each part of the bill.
-    // The rest stays in the open cart as it was, with a new revision. Pricing is per seller, so the parts add up to the cart exactly.
+    // The rest stays in the open cart as it was, with a new revision. The parts add up to the cart exactly.
     const rest = await client.getCart(cart.id, ownerKey) as Record<string, any>;
     assert.equal(rest.status, 'active'); assert.equal(rest.revision, 2);
     assert.deepEqual(rest.items.map((line: { variantId: string }) => line.variantId), ['shirt-01-M', 'shirt-01-L~depot-24h']);
@@ -100,8 +99,8 @@ test('a multi-seller cart is checked out one seller at a time, each on its own s
 });
 
 // Checking out one seller must not touch another seller's lines: a stale price or an out-of-stock line of seller B does not block
-// seller A's checkout, the lines left for B keep their price and total, and promotions never combine lines of different sellers.
-test('checking out one seller leaves the other sellers\' lines, prices and promotions as they were', { timeout: 120000 }, async () => {
+// seller A's checkout, the lines left for B keep their price and total.
+test('checking out one seller leaves the other sellers\' lines and prices as they were', { timeout: 120000 }, async () => {
   const pg = await localPostgres(); const retailerDb = database(pg.retailerUrl); const token = randomUUID() + randomUUID();
   const retailer = retailerServer(retailerDb, token, { hostedOrigin: 'https://retailer.example' });
   try {
@@ -111,17 +110,14 @@ test('checking out one seller leaves the other sellers\' lines, prices and promo
     const client = retailerOperations(origin, token, true, 'https://retailer.example');
     const ownerKey = 'independent-owner';
     const run = (operation: Record<string, unknown>) => client.execute({ operationId: randomUUID(), ownerKey, ...operation } as never) as Promise<Record<string, any>>;
-    // A top from the official shop and jeans from Fashion Depot 24h: different sellers, so no top + bottom combo between them.
-    // Jeans and a tee from Fashion Depot 24h do make a combo inside that seller.
-    const created = await run({ type: 'create_cart', codes: ['SAVE10'], items: [{ variantId: 'shirt-01-M', quantity: 1 },
+    const created = await run({ type: 'create_cart', items: [{ variantId: 'shirt-01-M', quantity: 1 },
       { variantId: 'jeans-01-M~depot-24h', quantity: 1 }, { variantId: 'shirt-01-L~depot-24h', quantity: 1 }] });
     assert.equal(created.status, 'succeeded', JSON.stringify(created));
     const cart = created.cart;
-    assert.deepEqual(cart.promotions.map((promotion: { code: string; amount: number }) => [promotion.code, promotion.amount]), [['TOP_BOTTOM_COMBO', 50000]]);
     const depotSubtotal = cart.items.filter((line: { variantId: string }) => line.variantId.endsWith('~depot-24h'))
       .reduce((sum: number, line: { quantity: number; unitPrice: number }) => sum + line.quantity * line.unitPrice, 0);
     const officialSubtotal = cart.subtotal - depotSubtotal;
-    assert.equal(cart.discount, 50000 + Math.floor((depotSubtotal - 50000) / 10) + Math.floor(officialSubtotal / 10));
+    assert.equal(cart.total, cart.subtotal);
 
     // The retailer changes Fashion Depot 24h's jeans price and runs out of its tee: only that seller's lines are stale.
     await seedRetailer(retailerDb, items.map(item => item.ma_bien_the === 'jeans-01-M~depot-24h' ? { ...item, gia_ban: String(Number(item.gia_ban) + 30000) } :
@@ -129,12 +125,11 @@ test('checking out one seller leaves the other sellers\' lines, prices and promo
     const official = await run({ type: 'create_checkout', cartId: cart.id, expectedRevision: 1, sellerId: 'smo-official' });
     assert.equal(official.status, 'succeeded', JSON.stringify(official));
     assert.deepEqual(official.checkout.cart.items.map((line: { variantId: string }) => line.variantId), ['shirt-01-M']);
-    assert.equal(official.checkout.total, officialSubtotal - Math.floor(officialSubtotal / 10));
-    // Fashion Depot 24h's lines stay in the open cart exactly as they were: same lines, prices, promotion and total.
+    assert.equal(official.checkout.total, officialSubtotal);
+    // Fashion Depot 24h's lines stay in the open cart exactly as they were: same lines, prices and total.
     const rest = await client.getCart(cart.id, ownerKey) as Record<string, any>;
     assert.equal(rest.status, 'active');
     assert.deepEqual(rest.items, cart.items.filter((line: { variantId: string }) => line.variantId.endsWith('~depot-24h')));
-    assert.deepEqual(rest.promotions, cart.promotions);
     assert.equal(rest.total, cart.total - official.checkout.total);
     // Its own checkout then reports its own stale line, and the official checkout is untouched by that.
     assert.equal((await run({ type: 'create_checkout', cartId: cart.id, expectedRevision: rest.revision, sellerId: 'depot-24h' })).error, 'out_of_stock');
@@ -147,7 +142,7 @@ test('checking out one seller leaves the other sellers\' lines, prices and promo
     assert.equal(canceled.cart.id, cart.id); assert.equal(canceled.cart.revision, rest.revision + 1);
     const back = await client.getCart(cart.id, ownerKey) as Record<string, any>;
     assert.deepEqual(back.items, [...rest.items, ...official.checkout.cart.items]);
-    assert.deepEqual(back.promotions, cart.promotions); assert.equal(back.total, cart.total);
+    assert.equal(back.total, cart.total);
   } finally {
     await retailer.close(); await retailerDb.end();
     await pg.postgres.stop(); await rm(pg.directory, { recursive: true, force: true });
@@ -262,13 +257,12 @@ test('a canceled checkout puts its items back: into the open cart, adding up the
     const ownerKey = 'return-owner';
     const run = (operation: Record<string, unknown>) => client.execute({ operationId: randomUUID(), ownerKey, ...operation } as never) as Promise<Record<string, any>>;
     // One shop only: its cart becomes the checkout, so there is no open cart left; canceling opens a new one with the same lines.
-    const single = (await run({ type: 'create_cart', items: [{ variantId: 'shirt-01-M~street-style', quantity: 2 }], codes: ['SAVE10'] })).cart;
+    const single = (await run({ type: 'create_cart', items: [{ variantId: 'shirt-01-M~street-style', quantity: 2 }] })).cart;
     const checkout = (await run({ type: 'create_checkout', cartId: single.id, expectedRevision: single.revision })).checkout;
     assert.equal(checkout.cartId, single.id);
     const canceled = await run({ type: 'cancel_checkout', checkoutId: checkout.id, expectedRevision: checkout.revision, returnToCart: true });
     assert.equal(canceled.checkout.status, 'canceled'); assert.notEqual(canceled.cart.id, single.id);
     assert.equal(canceled.cart.status, 'active'); assert.deepEqual(canceled.cart.items, single.items); assert.equal(canceled.cart.total, single.total);
-    assert.deepEqual(canceled.cart.vouchers, single.vouchers);
     // The shopper adds the same tee again and checks out a second time; after another cancel the quantities add up in the open cart.
     const reopened = canceled.cart;
     const again = (await run({ type: 'create_checkout', cartId: reopened.id, expectedRevision: reopened.revision })).checkout;

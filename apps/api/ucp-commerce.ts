@@ -30,7 +30,6 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
   const validated = new Map<string, ReturnType<Awaited<typeof validators>['compile']>>();
   const platform = ucp.platformProfile as { ucp?: { version?: string; capabilities?: Record<string, { version: string }[]>; services?: Record<string, { version: string; transport: string }[]> } };
   const negotiated = (name: string) => platform.ucp?.capabilities?.[name]?.some(entry => entry.version === version);
-  const discount = Boolean(negotiated('dev.ucp.shopping.discount'));
   const authorize = async (request: FastifyRequest, method: 'GET' | 'POST' | 'PUT', kind: 'cart' | 'checkout') => {
     const owner = guest ? await guestOwner(pool, scope, ucpGuestClient(ucp.platformProfileUrl), request.headers['x-shopping-session']) : await authenticate(request.headers.authorization, 'commerce:write');
     if (!guest && (owner.subject !== config.buyerSubject || !config.clients?.includes(owner.client))) throw new AppError('commerce_client_denied', 403);
@@ -60,23 +59,15 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
       // ShowMeOut extension: the seller of the line, so a client can split the bill into one checkout per seller.
       ...((seller => seller ? { seller: { id: seller.id, name: seller.name } } : {})(catalog.find(item => item.retailerVariantId === line.variantId)?.seller)),
       quantity: line.quantity, totals: [{ type: 'subtotal', amount: line.unitPrice * line.quantity }, { type: 'total', amount: line.unitPrice * line.quantity }] }));
-    const capabilities = [`dev.ucp.shopping.${kind}`, ...(discount ? ['dev.ucp.shopping.discount'] : []),
-      ...(kind === 'checkout' && negotiated('dev.ucp.shopping.cart') ? ['dev.ucp.shopping.cart'] : [])];
-    const feedback = (cart.vouchers as Row[]).filter(entry => entry.status === 'rejected').map(entry => ({ type: 'warning',
-      code: 'discount_code_not_applied', content: `Discount code ${entry.code} was rejected by the retailer.` }));
+    const capabilities = [`dev.ucp.shopping.${kind}`, ...(kind === 'checkout' && negotiated('dev.ucp.shopping.cart') ? ['dev.ucp.shopping.cart'] : [])];
     const status = resource.status === 'completed' ? 'completed' : resource.status === 'canceled' ? 'canceled' :
       resource.expiresAt && new Date(resource.expiresAt) <= new Date() ? 'incomplete' : 'requires_escalation';
     const retailerOrigin = resource.continueUrl ? new URL(resource.continueUrl).origin : origin;
     const response: Row = { ucp: { version, status: 'success', capabilities: Object.fromEntries(capabilities.map(name => [name, [{ version }]])),
       ...(kind === 'checkout' ? { payment_handlers: {} } : {}) }, id: resource.id, line_items: lines, currency: cart.currency,
-      totals: [{ type: 'subtotal', amount: cart.subtotal }, ...(Number(cart.discount) > 0 ? [{ type: 'discount', amount: -Number(cart.discount) }] : []), { type: 'total', amount: cart.total }],
-      messages: [...messages, ...feedback, ...(kind === 'cart' && resource.status !== 'active' ? [{ type: 'info',
-        code: `cart_${resource.status}`, content: `This cart is ${resource.status}. Create a new cart to shop again.` }] : [])],
-      // The retailer discount is its automatic bundle promotions plus the accepted voucher (the remainder).
-      ...(discount ? { discounts: { codes: (cart.vouchers as Row[]).map(entry => entry.code), applied: [
-        ...((cart.promotions ?? []) as Row[]).map(entry => ({ title: entry.title, amount: entry.amount, automatic: true })),
-        ...(cart.vouchers as Row[]).filter(entry => entry.status === 'accepted').map(entry => ({ code: entry.code, title: entry.code,
-          amount: entry.amount ?? cart.discount - ((cart.promotions ?? []) as Row[]).reduce((sum: number, promotion) => sum + promotion.amount, 0) }))] } } : {}) };
+      totals: [{ type: 'subtotal', amount: cart.subtotal }, { type: 'total', amount: cart.total }],
+      messages: [...messages, ...(kind === 'cart' && resource.status !== 'active' ? [{ type: 'info',
+        code: `cart_${resource.status}`, content: `This cart is ${resource.status}. Create a new cart to shop again.` }] : [])] };
     if (kind === 'checkout') {
       Object.assign(response, { status, links: [{ type: 'privacy_policy', url: `${retailerOrigin}/policies/privacy` },
         { type: 'terms_of_service', url: `${retailerOrigin}/policies/terms` }], expires_at: new Date(resource.expiresAt).toISOString() });
@@ -97,7 +88,7 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
         ...(resource.order.total < cart.total ? [{ type: 'items_discount', amount: resource.order.total - cart.total }] : []),
         { type: 'fulfillment', amount: resource.order.shippingFee }, { type: 'total', amount: resource.order.total + resource.order.shippingFee }];
     }
-    const validate = commerceResponseValidator(ajv, kind, discount);
+    const validate = commerceResponseValidator(ajv, kind);
     if (!validate(response)) throw new Error(`Invalid locked commerce response: ${JSON.stringify(validate.errors)}`);
     return response;
   };
@@ -122,8 +113,8 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
         if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AppError('invalid_request');
         if (action === 'cancel' && Object.keys(body as object).length) throw new AppError('invalid_request');
         if (['create','update','complete'].includes(action)) {
-          const schemaKey = `${kind}:${action}:${discount}`;
-          if (!validated.has(schemaKey)) validated.set(schemaKey, ajv.compile(requestSchema(ajv, kind, action as 'create' | 'update' | 'complete', discount)));
+          const schemaKey = `${kind}:${action}`;
+          if (!validated.has(schemaKey)) validated.set(schemaKey, ajv.compile(requestSchema(ajv, kind, action as 'create' | 'update' | 'complete')));
           if (!validated.get(schemaKey)!(body)) throw new AppError('invalid_request');
         }
         const input = body as Row;
@@ -196,8 +187,6 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
           }
           return result;
         };
-        const codes = (current?: Row) => z.array(z.string().trim().min(1).max(40)).max(10)
-          .parse(input.discounts?.codes ?? current?.vouchers?.map((entry: Row) => entry.code) ?? []);
         const run = async (operation: string, intent: () => Promise<RetailerIntent>) => {
           try { await getOperation(pool, scope, owner, operation); }
           catch (error) {
@@ -216,12 +205,12 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
           if (input.seller_id !== undefined && !input.cart_id) throw new AppError('invalid_request');
         if (kind === 'checkout' && action === 'create' && !input.cart_id) {
             if (!input.line_items.length) throw new AppError('empty_checkout', 409);
-            const cart = await run(operationId(`${opId}:cart`), async () => ({ type: 'create_cart', items: await mappedLines(), codes: codes() }));
+            const cart = await run(operationId(`${opId}:cart`), async () => ({ type: 'create_cart', items: await mappedLines() }));
             if (cart.status !== 'succeeded') throw new AppError(String(cart.error), 409);
             createdCart = cart.cart;
           }
           const outcome = await run(opId, async () => {
-            if (kind === 'cart' && action === 'create') return { type: 'create_cart', items: await mappedLines(), codes: codes() };
+            if (kind === 'cart' && action === 'create') return { type: 'create_cart', items: await mappedLines() };
             if (kind === 'checkout' && action === 'create') {
               const cart = createdCart ?? await readCart(pool, scope, owner, uuid.parse(input.cart_id), config.retailer);
               if (requiresRevision && expectedRevision === undefined) throw new AppError('precondition_required', 428);
@@ -232,9 +221,9 @@ export function registerUcpCommerce(app: FastifyInstance, pool: Pool, scope: Sco
             if (requiresRevision && expectedRevision === undefined) throw new AppError('precondition_required', 428);
             const revision = expectedRevision ?? current.revision as number;
             if (kind === 'cart') return action === 'cancel' ? { type: 'cancel_cart', cartId: id!, expectedRevision: revision } :
-              { type: 'replace_cart', cartId: id!, expectedRevision: revision, items: await mappedLines(), codes: codes(current) };
+              { type: 'replace_cart', cartId: id!, expectedRevision: revision, items: await mappedLines() };
             return action === 'cancel' ? { type: 'cancel_checkout', checkoutId: id!, expectedRevision: revision, ...(await fromShopperCart(id!) ? { returnToCart: true as const } : {}) } :
-              { type: 'update_checkout', checkoutId: id!, expectedRevision: revision, items: await mappedLines(), codes: codes(current.cart) };
+              { type: 'update_checkout', checkoutId: id!, expectedRevision: revision, items: await mappedLines() };
           });
           if (outcome.status === 'succeeded') {
             resource = kind === 'cart' ? outcome.cart : await currentCheckout(owner, outcome.checkout.id);

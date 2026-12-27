@@ -23,7 +23,6 @@ Trong chế độ riêng, ba shop khác đã có sẵn. Các shop tạo sẵn d�
 - Terminal in thư mục phiên `.cache/demo-shops/<chế độ>/<UUID>`, địa chỉ adapter và feed. Token adapter nằm trong `adapter-token.txt`. Tạo `push-key.txt` trong cùng thư mục, chỉ chứa khóa do TechZone cấp. Không đưa các tệp này lên slide hay Git. Thu hồi khóa Push trong Portal sau buổi diễn.
 - Gõ các từ lệnh `csv`, `csv-price`, `push`, `push-price`, `stock`, `feed` trực tiếp vào terminal đang chạy. Chúng thay đổi dữ liệu ở shop. Nếu Push lỗi sau khi đổi giá, gõ `push` để gửi lại toàn bộ, không tăng giá lần nữa.
 - Mỗi shop có 30 sản phẩm với hình minh họa SVG và giá VND. Điểm đánh giá mô phỏng từ các cột `rating`, `review_count`, `rating_updated_at` (ISO 8601) bị ẩn khi thiếu, sai, ở tương lai hoặc quá 30 ngày. Cột CSV dùng đúng ba tên này. Adapter cho chọn ba cột ở bước mapping.
-- Mỗi voucher giảm 10% trên phần còn lại sau khuyến mãi tự động, yêu cầu tạm tính shop từ 100.000đ, hạn 30 ngày từ khi tạo dữ liệu. SAVE10 có ưu tiên nếu nhập cùng lúc, nên bỏ mã đó trước khi thử mã shop. Sau 30 ngày, reset phiên demo để tạo bộ dữ liệu mới.
 
 Mở [kịch bản trình diễn](DEMO_SCRIPT.md) để thực hiện lần lượt cả bốn lượt. Các URL sản phẩm .example là dữ liệu mô phỏng. Trang xác nhận đơn dùng retailer mẫu.
 
@@ -70,7 +69,7 @@ Stack tự dựng 3 database shop trong cùng Postgres local, mỗi database có
 ## Giới hạn hiện tại
 
 - Mỗi shop chỉ giữ sản phẩm trong database riêng. Giỏ hàng, checkout và đơn hàng vẫn ở engine chung, tách theo shop.
-- Shop chỉ nhập file được tính giá theo lần nhập gần nhất, không có khuyến mãi mẫu.
+- Shop chỉ nhập file được tính giá theo lần nhập gần nhất.
 - Đơn COD không trừ tồn kho. Shop kiểm tra hàng rồi mới nhận đơn, hoặc từ chối kèm lý do.
 - Nguồn catalog của shop được khai báo khi khởi động stack, chưa nhập được từ portal.
 - Công tắc từng kênh AI và checkout policy vẫn là cài đặt chung của retailer. Mỗi shop chỉ tự bật hoặc tạm dừng việc hiển thị của mình.

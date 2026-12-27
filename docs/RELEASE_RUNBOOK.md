@@ -75,7 +75,7 @@ Before a hosted release, the operator still needs to provision the TLS front end
 
 ## Actions and evidence to record
 
-- Complete the remaining real UCP voucher → hosted confirmation → completed status, cancellation, journal restart and keyboard/pending-state acceptance in `GUEST_SHOPPING_TEST.md`.
+- Complete the remaining real UCP cart → hosted confirmation → completed status, cancellation, journal restart and keyboard/pending-state acceptance in `GUEST_SHOPPING_TEST.md`.
 - Capture explicit managed-identity tests with separate users/clients and provider revocation, using redacted outcomes. Automated local grant tests already pass; they do not substitute for provider behavior.
 - Provision a persistent HTTPS demo deployment and repeat isolation/restore/load checks in its actual topology. Polling is the selected status mechanism; callback signature/inbox processing is not an exposed capability and has no measured callback result.
 - Create a committed release revision and run CI when repository hosting is available. This working tree is still untracked; the evidence index records file hashes instead of inventing a commit.

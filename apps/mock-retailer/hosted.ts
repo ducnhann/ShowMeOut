@@ -63,7 +63,7 @@ async function newSession(db:PoolClient,id:string,subject:string){
   await db.query("INSERT INTO checkout_sessions(checkout_id,subject,token_hash,expires_at) VALUES($1,$2,$3,now()+interval '30 minutes')",[id,subject,hash(raw)]);return raw;
 }
 const sessionCookie=(checkoutId:string,raw:string)=>`${sessionName(checkoutId)}=${raw}; Path=/; Secure; HttpOnly; SameSite=Lax`;
-const sums=(cart:{subtotal:unknown;discount:unknown;total:unknown})=>({subtotal:Number(cart.subtotal),discount:Number(cart.discount),total:Number(cart.total)});
+const sums=(cart:{subtotal:unknown;total:unknown})=>({subtotal:Number(cart.subtotal),total:Number(cart.total)});
 const labels=()=>({name:tr('Recipient name','Tên người nhận'),phone:tr('Phone','Điện thoại'),address:tr('Shipping address','Địa chỉ giao hàng'),email:'Email',deliveryNote:tr('Delivery note','Ghi chú giao hàng')});
 const bounds={name:[2,100],phone:[7,20],address:[5,300],email:[0,254],deliveryNote:[0,500]} as const;
 const fieldMeta=()=>({name:{autocomplete:'name',placeholder:tr('Jane Doe','Nguyễn Văn A')},phone:{autocomplete:'tel',placeholder:'0901 234 567',type:'tel',inputmode:'tel'},address:{autocomplete:'street-address',placeholder:tr('Street, ward, district, city','Số nhà, đường, phường, quận, tỉnh thành'),wide:true},email:{autocomplete:'email',placeholder:'you@example.com',type:'email'},deliveryNote:{placeholder:tr('e.g. call before delivery','VD: gọi trước khi giao'),wide:true}}) as Record<string,{autocomplete?:string;placeholder:string;type?:string;inputmode?:string;wide?:boolean}>;
@@ -98,7 +98,7 @@ export function registerHostedCheckout(app:FastifyInstance,pool:Pool){
         if(used&&await session(pool,request,used.id).then(()=>true,()=>false)){secure(reply);return reply.code(303).header('location','/checkout/'+used.id).send();}
         throw new AppError('continuation_invalid',404);
       }
-      Object.assign(checkout,(await db.query('SELECT items,subtotal,discount,total FROM carts WHERE id=$1',[checkout.cart_id])).rows[0]);await db.query('COMMIT');
+      Object.assign(checkout,(await db.query('SELECT items,subtotal,total FROM carts WHERE id=$1',[checkout.cart_id])).rows[0]);await db.query('COMMIT');
     }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
     secure(reply);reply.header('set-cookie',`${preName(reference)}=${csrf}; Path=/; Secure; HttpOnly; SameSite=Lax`);
     const hidden=`<input type="hidden" name="token" value="${escape(reference)}">${csrfInput(csrf)}`;
@@ -143,7 +143,7 @@ export function registerHostedCheckout(app:FastifyInstance,pool:Pool){
       await db.query('UPDATE checkout_sessions SET csrf_hash=$1,reviewed_revision=$2,reviewed_policy_revision=$3 WHERE id=$4',[hash(csrf),review?active.revision:null,review?policy.revision:null,active.session_id]);
       if(!review)return page(tr('Checkout requirements','Yêu cầu đặt hàng'),recovery(id,active,policy,csrf),shopName(active));
       const recipient=storedRecipient(policy,active.recipient_information);
-      const cart=(await db.query('SELECT items,subtotal,discount,total FROM carts WHERE id=$1',[active.cart_id])).rows[0],items=cart?.items;
+      const cart=(await db.query('SELECT items,subtotal,total FROM carts WHERE id=$1',[active.cart_id])).rows[0],items=cart?.items;
       return page(tr('Review and confirm order','Xem lại và xác nhận đơn'),`<p>${tr('Synthetic order placement only. No payment is collected or processed.','Đơn mô phỏng, không thu tiền.')}</p>${itemsSummary(items)}<p class="total"><span>${tr('Total','Tổng cộng')}</span><strong>${escape(formatMoney(Number(active.total),active.currency,buyerLanguage()))}</strong></p><dl class="ledger recipient-facts">${Object.entries(recipient).map(([name,value])=>`<div><dt>${escape(labels()[name as keyof ReturnType<typeof labels>])}</dt><dd>${escape(value)}</dd></div>`).join('')}</dl><p class="muted">${tr('Policy revision ','Phiên bản chính sách ')}${policy.revision}</p>${policySummary((await sellerStorePolicies(db,active.seller_id)).policies,shopName(active))}<form method="post" action="/checkout/${id}/confirm">${csrfInput(csrf)}<button>${tr('Confirm order','Xác nhận đơn mô phỏng')}</button></form><a class="back" href="/checkout/${id}/requirements">${tr('Change recipient information','Đổi thông tin người nhận')}</a>`,shopName(active));
     });secure(reply);
     return reply.type('text/html').send(html);
@@ -177,7 +177,7 @@ export function registerHostedCheckout(app:FastifyInstance,pool:Pool){
         if(Number(active.reviewed_policy_revision)!==policy.revision)throw new AppError('checkout_policy_changed',409);
         if(active.reviewed_revision!==active.revision)throw new AppError('buyer_review_required',409);
         storedRecipient(policy,active.recipient_information);
-        const cart=(await db.query('SELECT items,subtotal,discount FROM carts WHERE id=$1',[active.cart_id])).rows[0],priced=await priceLines(db,cart.items);
+        const cart=(await db.query('SELECT items,subtotal FROM carts WHERE id=$1',[active.cart_id])).rows[0],priced=await priceLines(db,cart.items);
         if('error' in priced)throw new AppError(priced.error,409);if(priced.subtotal!==Number(cart.subtotal))throw new AppError('price_changed',409);
         order=(await db.query("INSERT INTO orders(checkout_id,owner_key,status,currency,total) VALUES($1,$2,'placed',$3,$4) RETURNING *",[id,active.owner_key,active.currency,active.total])).rows[0];
         await db.query("UPDATE checkouts SET status='completed',revision=revision+1,updated_at=now() WHERE id=$1",[id]);

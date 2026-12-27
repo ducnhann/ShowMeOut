@@ -26,25 +26,26 @@ import { dispatchCommerce, redactExchange, validateCommerceResponse } from '../a
 import { demoClient } from '../apps/demo-client/main.ts';
 import { requestSchema } from '../packages/contracts/ucp/commerce.ts';
 import { ucpValidator } from '../packages/contracts/ucp/validate.ts';
-import { handoff, completed, discountedCart } from '../packages/contracts/ucp/fixtures.ts';
+import { handoff, completed } from '../packages/contracts/ucp/fixtures.ts';
 import { AppError } from '../packages/contracts/errors.ts';
 import { setCommerceGrant } from '../apps/api/operations.ts';
 
 test('locked UCP mutation projections, independent fixtures and opt-in profiles', async () => {
   const ajv = await ucpValidator();
-  const create = ajv.compile(requestSchema(ajv, 'cart', 'create', true));
-  assert(create({ line_items: [{ item: { id: 'variant' }, quantity: 1 }], discounts: { codes: ['SAVE10'] } }));
+  const create = ajv.compile(requestSchema(ajv, 'cart', 'create'));
+  assert(create({ line_items: [{ item: { id: 'variant' }, quantity: 1 }] }));
+  assert(!create({ line_items: [{ item: { id: 'variant' }, quantity: 1 }], discounts: { codes: ['SAVE10'] } }), 'no discount codes');
   assert(!create({ line_items: [{ item: { id: 'variant', price: 1 }, quantity: 1 }] }));
   assert(!create({ line_items: [{ item: { id: 'variant' }, quantity: 0 }] }));
   assert(create({ line_items: [{ item: { id: 'variant', quantity_unit: { unit: 'C62', display_text: 'item', increment: 1 } }, quantity: 1 }] }));
   assert(!create({ line_items: [], operation_id: randomUUID() }));
-  assert(!ajv.compile(requestSchema(ajv, 'cart', 'update', false))({ line_items: [], discounts: { codes: [] } }));
-  const complete = ajv.compile(requestSchema(ajv, 'checkout', 'complete', true));
+  const complete = ajv.compile(requestSchema(ajv, 'checkout', 'complete'));
   assert(complete({ payment: {} })); assert(!complete({})); assert(!complete({ payment: {}, line_items: [] }));
   for (const fixture of [handoff, completed]) await validateCommerceResponse('checkout', fixture);
-  await validateCommerceResponse('cart', discountedCart);
-  await assert.rejects(validateCommerceResponse('cart', { ...discountedCart, totals: [{ type: 'subtotal', amount: 150000 },
-    { type: 'discount', amount: 15000 }, { type: 'total', amount: 135000 }] }), /invalid_commerce_response/);
+  const cart = { ucp: { version: handoff.ucp.version, status: 'success', capabilities: { 'dev.ucp.shopping.cart': [{ version: handoff.ucp.version }] } },
+    id: 'cart-synthetic-1', currency: 'VND', line_items: handoff.line_items, totals: handoff.totals };
+  await validateCommerceResponse('cart', cart);
+  await assert.rejects(validateCommerceResponse('cart', { ...cart, totals: [{ type: 'subtotal', amount: 150000 }] }), /invalid_commerce_response/);
   await assert.rejects(validateCommerceResponse('checkout', { ...handoff, status: 'paid' }), /invalid_commerce_response/);
   for (const [kind, profile] of [['business', businessProfile('https://business.example', true)], ['platform', platformProfile(true)]] as const) {
     const validate = ajv.getSchema(`https://ucp.dev/schemas/ucp.json#/$defs/${kind}_schema`)!;
@@ -140,20 +141,18 @@ test('UCP HTTP commerce, hosted confirmation, ownership and durable lost-respons
       assert.equal((await api!.inject({ method: 'POST', url: '/ucp/carts', headers: { ...headers(), 'request-id': 'bad' }, payload: { line_items: lines() } })).statusCode, 400);
       assert.equal((await retailerDb.query('SELECT count(*)::int AS n FROM carts')).rows[0].n, 0);
     });
-    await t.test('create/replay, full cart edits, voucher feedback and cross-client ownership', async () => {
-      const key = randomUUID(); const payload = { line_items: lines(2), discounts: { codes: ['SAVE10','SALE10'] } };
+    await t.test('create/replay, full cart edits and cross-client ownership', async () => {
+      const key = randomUUID(); const payload = { line_items: lines(2) };
       const first = await call('POST', '/carts', payload, key); assert.equal(first.status, 201, JSON.stringify(first));
-      cartId = first.body.id; assert.equal(first.body.totals.at(-1).amount, 270000);
-      assert.equal(first.body.messages[0].code, 'discount_code_not_applied');
+      cartId = first.body.id; assert.equal(first.body.totals.at(-1).amount, 300000);
+      assert.equal((await call('POST', '/carts', { ...payload, discounts: { codes: ['SAVE10'] } })).status, 400);
       assert.deepEqual(await call('POST', '/carts', payload, key), first);
       assert.equal((await call('POST', '/carts', { ...payload, line_items: lines(1) }, key)).status, 409);
       assert.equal((await call('GET', `/carts/${cartId}`, undefined, undefined, 'client-b')).status, 403);
       assert.equal((await call('GET', `/carts/${cartId}`, undefined, undefined, 'claude')).status, 403);
-      const retained = await call('PUT', `/carts/${cartId}`, { line_items: lines(1) });
-      assert.equal(retained.body.totals.at(-1).amount, 135000); assert.deepEqual(retained.body.discounts.codes, ['SAVE10','SALE10']);
-      const edited = await call('PUT', `/carts/${cartId}`, { line_items: lines(1), discounts: { codes: [] } });
+      const edited = await call('PUT', `/carts/${cartId}`, { line_items: lines(1) });
       assert.equal(edited.status, 200, JSON.stringify(edited)); assert.equal(edited.body.totals.at(-1).amount, 150000);
-      assert.equal(edited.body.discounts.applied.length, 0);
+      assert(!('discounts' in edited.body));
       const empty = await call('PUT', `/carts/${cartId}`, { line_items: [] });
       assert.equal(empty.body.line_items.length, 0); assert.equal(empty.body.totals.at(-1).amount, 0);
       assert.equal((await call('POST', '/checkout-sessions', { cart_id: cartId, line_items: [] })).status, 409);
@@ -161,7 +160,7 @@ test('UCP HTTP commerce, hosted confirmation, ownership and durable lost-respons
     });
     await t.test('checkout ignores overlapping cart payload; update and pre-review complete cannot place orders', async () => {
       const key = randomUUID();
-      const payload = { cart_id: cartId, line_items: lines(20), discounts: { codes: ['SAVE10'] },
+      const payload = { cart_id: cartId, line_items: lines(20),
         buyer: { first_name: 'Ignored buyer' }, context: { currency: 'USD', language: 'en' } };
       const checkout = await call('POST', '/checkout-sessions', payload, key);
       assert.equal(checkout.status, 201, JSON.stringify(checkout)); checkoutId = checkout.body.id;
@@ -171,21 +170,21 @@ test('UCP HTTP commerce, hosted confirmation, ownership and durable lost-respons
       assert.deepEqual(await call('POST', '/checkout-sessions', payload, key), checkout);
       assert.equal((await call('POST', '/checkout-sessions', { ...payload, line_items: lines() }, key)).status, 409);
       assert.equal((await call('POST', '/checkout-sessions', payload, undefined, 'client-b')).status, 403);
-      const reused = await call('POST', '/checkout-sessions', { cart_id: cartId, line_items: [], discounts: { codes: ['SALE10'] },
+      const reused = await call('POST', '/checkout-sessions', { cart_id: cartId, line_items: [],
         buyer: { first_name: 'Another ignored buyer' }, context: { currency: 'USD' } });
       assert.equal(reused.status, 201, JSON.stringify(reused));
       assert.equal(reused.body.id, checkoutId); assert.equal(reused.body.continue_url, checkout.body.continue_url);
       assert.equal(reused.body.expires_at, checkout.body.expires_at); assert.equal(reused.body.totals.at(-1).amount, 150000);
-      const edit = await call('PUT', `/checkout-sessions/${checkoutId}`, { line_items: lines(2), discounts: { codes: ['SAVE10'] } });
-      assert.equal(edit.status, 200, JSON.stringify(edit)); assert.equal(edit.body.totals.at(-1).amount, 270000);
+      const edit = await call('PUT', `/checkout-sessions/${checkoutId}`, { line_items: lines(2) });
+      assert.equal(edit.status, 200, JSON.stringify(edit)); assert.equal(edit.body.totals.at(-1).amount, 300000);
       const complete = await call('POST', `/checkout-sessions/${checkoutId}/complete`, { payment: {} });
       assert.equal(complete.body.status, 'requires_escalation');
       const empty = await call('PUT', `/checkout-sessions/${checkoutId}`, { line_items: [] });
-      assert.equal(empty.body.messages[0].code, 'empty_checkout'); assert.equal(empty.body.totals.at(-1).amount, 270000);
+      assert.equal(empty.body.messages[0].code, 'empty_checkout'); assert.equal(empty.body.totals.at(-1).amount, 300000);
       assert.equal((await retailerDb.query('SELECT count(*)::int AS n FROM orders')).rows[0].n, 0);
       const current = await call('POST', '/checkout-sessions', { cart_id: cartId, line_items: lines() });
       assert.equal(current.status, 201, JSON.stringify(current)); assert.equal(current.body.id, checkoutId);
-      assert.equal(current.body.totals.at(-1).amount, 270000); assert.equal(current.body.line_items[0].quantity, 2);
+      assert.equal(current.body.totals.at(-1).amount, 300000); assert.equal(current.body.line_items[0].quantity, 2);
       await retailerDb.query('UPDATE checkouts SET total=total+1 WHERE id=$1', [checkoutId]);
       assert.equal((await call('POST', '/checkout-sessions', { cart_id: cartId, line_items: [] })).status, 409);
       await retailerDb.query('UPDATE checkouts SET total=total-1 WHERE id=$1', [checkoutId]);
@@ -202,13 +201,13 @@ test('UCP HTTP commerce, hosted confirmation, ownership and durable lost-respons
       const cookie = String(login.headers['set-cookie']).split(';')[0]!;
       const review = await reviewWithRecipient(retailer,checkoutId,cookie);
       const reviewCsrf = /name="csrf" value="([^"]+)"/.exec(review.body)![1]!;
-      await call('PUT', `/checkout-sessions/${checkoutId}`, { line_items: lines(), discounts: { codes: ['SAVE10'] } });
+      await call('PUT', `/checkout-sessions/${checkoutId}`, { line_items: lines() });
       assert.equal((await retailer.inject({ method: 'POST', url: `/checkout/${checkoutId}/confirm`, headers: { cookie }, payload: { csrf: reviewCsrf } })).statusCode, 409);
       const rereview = await retailer.inject({ url: `/checkout/${checkoutId}`, headers: { cookie } });
       const nextCsrf = /name="csrf" value="([^"]+)"/.exec(rereview.body)![1]!;
       for (let attempt = 0; attempt < 2; attempt++) assert.equal((await retailer.inject({ method: 'POST', url: `/checkout/${checkoutId}/confirm`, headers: { cookie }, payload: { csrf: nextCsrf } })).statusCode, 303);
       const final = (await call('GET', `/checkout-sessions/${checkoutId}`)).body;
-      assert.equal(final.status, 'completed'); assert(final.order.id); assert.equal(final.totals.at(-1).amount, 135000);
+      assert.equal(final.status, 'completed'); assert(final.order.id); assert.equal(final.totals.at(-1).amount, 150000);
       assert(final.messages.some((message: any) => message.code === 'order_placed_unpaid'));
       assert.equal((await call('POST', '/checkout-sessions', { cart_id: cartId, line_items: [] })).status, 409);
       assert.equal((await retailerDb.query('SELECT count(*)::int AS n FROM orders')).rows[0].n, 1);
@@ -228,7 +227,7 @@ test('UCP HTTP commerce, hosted confirmation, ownership and durable lost-respons
         const url = step === 'create' ? '/carts' : step === 'replace' ? `/carts/${cart}` : step === 'cancel_cart' ? `/carts/${cart}/cancel` :
           step === 'checkout' ? '/checkout-sessions' : step === 'update_checkout' ? `/checkout-sessions/${checkout}` : `/checkout-sessions/${checkout}/cancel`;
         const payload = step === 'checkout' ? { cart_id: cart, line_items: lines() } : step.startsWith('cancel') ? {} :
-          { line_items: lines(step === 'replace' ? 2 : 1), discounts: { codes: ['SAVE10'] } };
+          { line_items: lines(step === 'replace' ? 2 : 1) };
         const key = randomUUID(); loseRetailerResponse = true;
         assert.equal((await call(method, url, payload, key, 'client-b')).status, 503, step);
         const recovered = await call(method, url, payload, key, 'client-b');
@@ -258,9 +257,7 @@ test('UCP HTTP commerce, hosted confirmation, ownership and durable lost-respons
         const cart = (await mutate({ type: 'create_cart', items: [{ variantId: variant.id, quantity: 1 }] })).cart;
         assert.equal((await call('GET', `/carts/${cart.id}`)).status, 403);
         assert.equal((await client.callTool({ name: 'get_cart', arguments: { id: cartId } })).isError, true);
-        const discounted = (await mutate({ type: 'set_vouchers', cartId: cart.id, expectedRevision: cart.revision, codes: ['SAVE10','SALE10'] })).cart;
-        assert.equal(discounted.total, 135000); assert.equal(discounted.vouchers.find((row: any) => row.code === 'SALE10').status, 'rejected');
-        const checkout = (await mutate({ type: 'create_checkout', cartId: cart.id, expectedRevision: discounted.revision })).checkout;
+        const checkout = (await mutate({ type: 'create_checkout', cartId: cart.id, expectedRevision: cart.revision })).checkout;
         const url = new URL(checkout.continueUrl); const begin = await retailer.inject({ url: url.pathname + url.search });
         const login = await retailer.inject({ method: 'POST', url: '/checkout/continue', headers: { cookie: String(begin.headers['set-cookie']).split(';')[0]! },
           payload: { token: url.searchParams.get('token'), csrf: /name="csrf" value="([^"]+)"/.exec(begin.body)![1], buyer: subject, secret } });
@@ -319,8 +316,8 @@ test('UCP HTTP commerce, hosted confirmation, ownership and durable lost-respons
       assert.equal((await call('POST', '/checkout-sessions', { cart_id: cart.body.id, line_items: lines() })).status, 409);
       await call('POST', `/carts/${cart.body.id}/cancel`, {});
       await seedRetailer(retailerDb, retailerItems, 4);
-      const direct = await call('POST', '/checkout-sessions', { line_items: lines(), discounts: { codes: ['SAVE10'] } });
-      assert.equal(direct.status, 201, JSON.stringify(direct)); assert.equal(direct.body.totals.at(-1).amount, 135000);
+      const direct = await call('POST', '/checkout-sessions', { line_items: lines() });
+      assert.equal(direct.status, 201, JSON.stringify(direct)); assert.equal(direct.body.totals.at(-1).amount, 150000);
       assert.equal((await call('POST', `/checkout-sessions/${direct.body.id}/cancel`, {})).body.status, 'canceled');
       const canceledCart = (await retailerDb.query('SELECT cart_id FROM checkouts WHERE id=$1', [direct.body.id])).rows[0].cart_id;
       assert.equal((await call('POST', '/checkout-sessions', { cart_id: canceledCart, line_items: [] })).status, 409);

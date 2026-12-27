@@ -61,7 +61,6 @@ test('actual MCP/UCP routes enforce trusted channel across discovery, mutations,
     for(const body of [
       {type:'create_cart',items:[{variantId:variant.id,quantity:1}]},
       {type:'replace_cart',cartId:cart.id,expectedRevision:cart.revision,items:[{variantId:variant.id,quantity:2}]},
-      {type:'set_vouchers',cartId:cart.id,expectedRevision:cart.revision,codes:[]},
       {type:'create_checkout',cartId:cart.id,expectedRevision:cart.revision},
     ])assert.match((await tool('prepare_mutation',{shoppingSession:session,...body})).text,/channel_disabled/);
     const forged=await tool('prepare_mutation',{shoppingSession:session,type:'create_checkout',cartId:cart.id,expectedRevision:cart.revision,channel:'web_agent'});assert(forged.error);

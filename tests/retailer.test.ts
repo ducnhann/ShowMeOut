@@ -20,11 +20,11 @@ import type { RetailerOperation } from '../packages/contracts/commerce.ts';
 test('retailer HTTP boundary rejects malformed resources, wrong linkage and unsafe handoffs', async () => {
   const cart = { id: randomUUID(), status: 'active', revision: 1, currency: 'VND',
     items: [{ variantId: 'variant', title: 'Product', quantity: 2, unitPrice: 100 }],
-    vouchers: [{ code: 'SAVE10', status: 'accepted' }], subtotal: 200, discount: 20, total: 180 };
-  const checkout = { id: randomUUID(), cartId: cart.id, status: 'requires_buyer', revision: 1, currency: 'VND', total: 180,
+    subtotal: 200, total: 200 };
+  const checkout = { id: randomUUID(), cartId: cart.id, status: 'requires_buyer', revision: 1, currency: 'VND', total: 200,
     expiresAt: new Date(Date.now() + 60000).toISOString(), cart: { ...cart, status: 'checked_out' },
     continueUrl: 'https://retailer.example/checkout/continue?token=private' };
-  const order = { id: randomUUID(), checkoutId: checkout.id, status: 'placed', revision: 1, currency: 'VND', total: 180,
+  const order = { id: randomUUID(), checkoutId: checkout.id, status: 'placed', revision: 1, currency: 'VND', total: 200,
     created_at: new Date().toISOString() };
   let body: unknown;
   const server = createServer((_request, response) => {
@@ -39,14 +39,14 @@ test('retailer HTTP boundary rejects malformed resources, wrong linkage and unsa
     body = cart; assert.deepEqual(await adapter.getCart(cart.id, 'owner'), cart);
     for (const invalid of [null, [], {}, { ...cart, id: randomUUID() }, { ...cart, status: 'paid' },
       { ...cart, revision: 1.5 }, { ...cart, revision: Number.MAX_SAFE_INTEGER + 1 }, { ...cart, currency: 'USD' },
-      { ...cart, total: 1 }, { ...cart, subtotal: 200.5 }, { ...cart, discount: -20 },
+      { ...cart, total: 1 }, { ...cart, subtotal: 200.5 }, { ...cart, total: 180 },
       { ...cart, items: [{ ...cart.items[0], quantity: 0 }] }, { ...cart, items: [{ ...cart.items[0], unitPrice: 100.5 }] },
-      { ...cart, items: [cart.items[0], cart.items[0]] }, { ...cart, vouchers: [{ code: 'SAVE10', status: 'invented' }] }]) {
+      { ...cart, items: [cart.items[0], cart.items[0]] }, { ...cart, items: [] }]) {
       body = invalid; await assert.rejects(adapter.getCart(cart.id, 'owner'), rejected);
     }
     body = checkout; assert.deepEqual(await adapter.getCheckout(checkout.id, 'owner'), checkout);
     for (const invalid of [{ ...checkout, id: randomUUID() }, { ...checkout, cartId: randomUUID() },
-      { ...checkout, total: 179 }, { ...checkout, expiresAt: 'tomorrow' }, { ...checkout, status: 'incomplete' },
+      { ...checkout, total: 199 }, { ...checkout, expiresAt: 'tomorrow' }, { ...checkout, status: 'incomplete' },
       { ...checkout, status: 'completed' }, { ...checkout, cart: undefined }, { ...checkout, orderId: order.id },
       ...['http://retailer.example/checkout', 'https://foreign.example/checkout', 'https://user:pass@retailer.example/checkout',
         'javascript:alert(1)', 'https://retailer.example/checkout#secret'].map(continueUrl => ({ ...checkout, continueUrl })),

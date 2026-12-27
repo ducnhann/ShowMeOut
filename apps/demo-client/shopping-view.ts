@@ -2,7 +2,6 @@ import { shoppingTheme, shoppingProductStyles } from '../../packages/contracts/s
 import {buyerLanguage,tr,formatMoney,languageCookie} from '../../packages/contracts/buyer-locale.ts';
 import {writtenLanguageSource} from '../../packages/contracts/written-language.ts';
 import { z } from 'zod';
-import {profiles} from '../../packages/contracts/shop-demo-data.ts';
 import {freshRating,ratingSchema} from '../../packages/contracts/catalog.ts';
 import { catalogUnavailable } from './ucp.ts';
 import type { AgentTurnResult } from './chat.ts';
@@ -156,8 +155,9 @@ export function renderCartPanel(csrf: string | undefined, pending: boolean, stat
   const checkouts = [...checkoutsOf(state ?? {})].reverse();
   const items = (state?.cart?.body.line_items ?? []) as any[];
   const count = items.reduce((sum: number, line: any) => sum + Number(line.quantity ?? 0), 0);
-  const shopCount = sellerGroups(items).length;
-  const waiting = checkouts.filter(checkout => checkout.body.status === 'requires_escalation').length;
+  // Checkouts the shopper still has to finish on another page, and orders that are placed.
+  const placed = checkouts.filter(checkout => checkout.body.status !== 'requires_escalation'), open = checkouts.filter(checkout => !placed.includes(checkout)).reverse();
+  const waiting = open.length, together = waiting > 1 && open.every(checkout => waitsForOrderPage(checkout.body));
   const sessionEnded = state?.unavailable && failureInfo?.step === 'shopping_session' && status === 401;
 
   // The cart button always opens the drawer, also when the cart is empty. Its badge is the number of items; a dot says that an
@@ -166,32 +166,23 @@ export function renderCartPanel(csrf: string | undefined, pending: boolean, stat
   const cartButton = '<button type="button" id="cart-button" class="cart-button" aria-expanded="false" aria-controls="cart-drawer" aria-label="' + tr('Cart, ','Giỏ hàng, ') +
     (count ? count + (count === 1 ? tr(' item',' sản phẩm') : tr(' items',' sản phẩm')) : tr('empty','trống')) + (waiting ? ', ' + waiting + (waiting === 1 ? tr(' order',' đơn') : tr(' orders',' đơn')) + tr(' waiting for your confirmation',' chờ bạn xác nhận') : attention ? tr(', needs attention',', cần kiểm tra') : '') + '">' + bagIcon +
     '<span class="cart-word">' + tr('Cart','Giỏ hàng') + '</span>' + (count ? '<span class="cart-badge">' + count + '</span>' : '') + (attention ? '<span class="cart-dot"></span>' : '') + '</button>';
-  // The drawer: a header with the item count, the checkouts waiting for confirmation (one per shop, each with its own retailer page),
-  // then one block per shop with its items, the total and the checkout button.
-  const open = checkouts.filter(checkout => checkout.body.status === 'requires_escalation'), together = open.length > 1 && open.every(checkout => waitsForOrderPage(checkout.body));
+  // The drawer: what is waiting for the shopper, then the cart with its one button, then the orders already placed.
   const commerce = '<aside id="cart-drawer" class="cart-drawer" aria-label="' + tr('Cart','Giỏ hàng') + '"><section id="shopping-state" class="cart-card" aria-labelledby="cart-title" data-csrf="' + escape(csrf) + '" data-revision="' + escape(revision) + '"' + (disabled ? ' data-blocked' : '') + '>' +
-    '<div class="cart-head"><div class="cart-heading"><h2 id="cart-title" tabindex="-1">' + tr('Your cart','Giỏ hàng của bạn') + '</h2>' +
-    (count ? '<p>' + count + (count === 1 ? tr(' item',' sản phẩm') : tr(' items',' sản phẩm')) + (shopCount > 1 ? tr(' from ',' từ ') + shopCount + tr(' shops',' shop') : '') + '</p>' : '') +
-    '</div><button type="button" class="icon-button" data-cart-close aria-label="' + tr('Close cart','Đóng giỏ') + '">' + closeIcon + '</button></div><div class="cart-scroll">' +
-    (count ? '<p class="cart-note">'+tr('Cart clears after ','Giỏ sẽ bị xóa sau ')+guestIdleMinutes()+tr(tr(' minutes without activity.',' phút không hoạt động.'),' phút không hoạt động.')+'</p>' : '') +
+    '<div class="cart-head"><h2 id="cart-title" tabindex="-1">' + tr('Your cart','Giỏ hàng của bạn') + (count ? ' <span class="cart-count" data-count>' + count + '</span>' : '') + '</h2>' +
+    '<button type="button" class="icon-button" data-cart-close aria-label="' + tr('Close cart','Đóng giỏ') + '">' + closeIcon + '</button></div><div class="cart-scroll">' +
     (state?.summary && !routineSummary(state.summary, checkouts) ? '<p class="cart-note" role="status">' + escape(summaryText(state.summary)) + '</p>' : '') +
     (sessionEnded ? '<p class="cart-alert" role="alert">' + tr('Your guest shopping session ended after ','Phiên khách đã kết thúc sau ') +
       guestIdleMinutes() + tr(' minutes without activity, so its cart was cleared. Refresh the page to start a new session.',' phút không hoạt động. Giỏ đã được xóa. Tải lại để bắt đầu phiên mới.') + '</p>' :
       state?.unavailable ? '<p class="cart-alert" role="alert">' + tr('Current shopping state is unavailable. Changes are disabled. Refresh to review confirmed state.','Chưa tải được giỏ. Tải lại để kiểm tra trước khi thay đổi.') +
       (failure ? ' ' + escape(failure + failureStatus) + '.' : '') + '</p>' : '') +
-    // After "Check out only <shop>", the drawer shows that shop's checkout alone (see the script): its page, or back to the cart or the shop.
-    '<div class="focus-bar" hidden><p class="focus-note"></p><div class="commerce-buttons"><button type="button" class="secondary" data-focus-cart>' + tr('Back to cart','Quay lại giỏ') + '</button><button type="button" class="link" data-focus-shop>' + tr('Back to shop','Tiếp tục mua') + '</button></div></div>' +
     '<p id="commerce-status" role="status" aria-live="polite">' + (pending ? tr('Outcome pending. Recover the original request before another change.','Chưa rõ kết quả. Kiểm tra thao tác trước khi thay đổi giỏ.') : '') + '</p>' +
     '<button id="recover-shopping" class="primary" data-key="' + escape(state?.pending?.key) + '"' + (pending ? '' : ' hidden') + '>' + tr('Recover original request','Kiểm tra thao tác trước') + '</button>' +
-    (checkouts.length ? '<div class="checkouts">' + (checkouts.length > 1 ? '<h3 class="split-note">' + tr('Your order is split into ','Đơn được chia thành ') + checkouts.length +
-      (together ? tr(' parts, one per shop. You fill in your address once, on one page.',' phần, mỗi shop một đơn. Bạn chỉ điền địa chỉ một lần, trên một trang.') :
-      tr(' parts, one confirmation page per shop. Confirm each page in turn.',' phần. Hãy xác nhận lần lượt trên trang của từng shop.')) + '</h3>' : '') +
-      checkouts.map(checkout => shoppingResource(checkout, 'checkout', disabled, images, together)).join('') + grandTotal(checkouts) +
-      (together ? handoff(open[0]!.body.id, tr('Open the order page','Mở trang đặt hàng')) : '') +
-      (items.length ? '<p class="remaining-note">' + tr('The rest is still in your cart. ','Các sản phẩm còn lại vẫn ở trong giỏ. ') + '<a class="remaining-cart" href="#cart-remaining">' + tr('View remaining cart','Xem phần còn lại') + '</a></p>' : '') + '</div>' : '') +
-    (shopCount > 1 ? '<p class="cart-note cart-split">' + tr('Each shop confirms its own order. Check out one shop, or all of them at once.','Mỗi shop có một đơn riêng. Bạn có thể đặt từng shop hoặc tất cả cùng lúc.') + '</p>' : '') +
-    (state?.cart && items.length ? shoppingResource(state.cart, 'cart', disabled, images) : checkouts.length || state?.unavailable ? '' :
-      '<div class="cart-empty"><span aria-hidden="true">' + bagIcon + '</span><p><strong>' + tr('Your cart is empty','Giỏ hàng đang trống') + '</strong></p><p>' + tr('Open a product, choose your options, then press Add to cart.','Mở sản phẩm, chọn phân loại rồi nhấn Thêm vào giỏ.') + '</p><button type="button" class="secondary" data-cart-close>' + tr('Keep shopping','Tiếp tục mua sắm') + '</button></div>') +
+    (waiting ? '<section class="orders" aria-labelledby="orders-waiting"><h3 id="orders-waiting">' + tr('Waiting for your confirmation','Chờ bạn xác nhận') + '</h3>' +
+      open.map(checkout => checkoutCard(checkout, disabled, images, !together)).join('') + (together ? sumRow(open) + handoff(open[0]!.body, items.length > 0) : '') + '</section>' : '') +
+    (items.length ? cartForm(state!.cart!, disabled, images) : checkouts.length || state?.unavailable ? '' :
+      '<div class="cart-empty"><span aria-hidden="true">' + bagIcon + '</span><p><strong>' + tr('Your cart is empty','Giỏ hàng đang trống') + '</strong></p><button type="button" class="secondary" data-cart-close>' + tr('Keep shopping','Tiếp tục mua sắm') + '</button></div>') +
+    (placed.length ? '<section class="orders" aria-labelledby="orders-placed"><h3 id="orders-placed">' + tr('Your orders','Đơn đã đặt') + '</h3>' +
+      placed.map(checkout => checkoutCard(checkout, disabled, images, false)).join('') + '</section>' : '') +
     '</div></section></aside>';
   const notices =
     (pending ? '<p class="notice" role="status">' + tr('A shopping request is pending. ','Có thao tác đang chờ xử lý. ') + '<button type="button" class="link" data-cart-open>' + tr('Recover the original request','Kiểm tra thao tác trước') + '</button>.</p>' : '') +
@@ -208,7 +199,10 @@ function previousResults(results:NonNullable<ChatMessage['results']>){
 }
 // Why a shop takes no order, in words. The API only gives the code.
 const refusals:Record<string,[en:string,vi:string]>={shop_checkout_not_ready:['This shop takes no orders at the moment.','Shop hiện chưa nhận đơn.'],shop_suspended:['This shop is suspended and takes no new orders.','Shop đang bị tạm ngưng nên không nhận đơn mới.'],
-  new_orders_closed:['ShowMeOut takes no new orders at the moment.','ShowMeOut đang tạm ngưng nhận đơn mới.'],buy_at_shop:['Buy this item on the shop’s own website.','Sản phẩm này mua trên web của shop.']};
+  new_orders_closed:['ShowMeOut takes no new orders at the moment.','ShowMeOut đang tạm ngưng nhận đơn mới.'],buy_at_shop:['Buy this item on the shop’s own website.','Sản phẩm này mua trên web của shop.'],
+  price_changed:['The price just changed. Check the new total, then order again.','Giá vừa thay đổi. Xem lại tổng mới rồi đặt lại nhé.'],out_of_stock:['An item is out of stock. Remove it or lower its quantity.','Có món đã hết hàng. Bỏ món đó hoặc giảm số lượng.'],
+  variant_unavailable:['An item is no longer sold. Remove it to go on.','Có món không còn bán. Bỏ món đó để tiếp tục.'],
+  variant_not_found:['An item is no longer sold. Remove it to go on.','Có món không còn bán. Bỏ món đó để tiếp tục.']};
 function summaryText(text:string){
   if(buyerLanguage()==='en')return Object.entries(refusals).find(([code])=>text.startsWith('Request rejected')&&text.includes(code))?.[1][0]??text;
   if(text.startsWith('Outcome pending'))return 'Chưa rõ kết quả. Kiểm tra thao tác trước khi tiếp tục.';
@@ -220,7 +214,7 @@ function summaryText(text:string){
   return text;
 }
 function routineSummary(summary: string, checkouts: NonNullable<ShoppingState['cart']>[]) {
-  return ['Added to the retailer cart.', 'Cart updated.', 'Cart canceled.'].includes(summary) ||
+  return ['Added to the retailer cart.', 'Cart updated.', 'Cart canceled.'].includes(summary) || summary.startsWith('Checkout canceled. Its items are back') ||
     checkouts.length > 0 && /^(Checkout created;|Created a checkout for each)/.test(summary) ||
     checkouts.some(checkout => checkout.body.status === 'completed') && ['Order placed. No payment was collected.', 'Request sent to the shop. You pay on delivery.'].includes(summary);
 }
@@ -271,7 +265,7 @@ function productDetail(product:Product,id:string,disabled:boolean){
     const description=[ratingText(v),!v.selectable?stockLabel(v):'',days(v),!sizeOf(v)&&!colorOf(v)?v.title:''].filter(Boolean).join(' · ');
     return `<button type="button" class="shop-row" data-size="${escape(sizeOf(v))}" data-color="${escape(colorOf(v))}"
       data-seller="${escape(v.sellerId||seller)}" data-variant="${escape(v.id)}" data-title="${escape(v.title)}"
-      data-image="${escape(v.image)}" data-note="${escape(atShopText(v))}" data-alt="${escape(photoAlt(product,v))}" data-stock="${escape(stockLabel(v))}"${v.buyAtShop?` data-shop-page="${escape(v.shopPage)}"`:''}
+      data-image="${escape(v.image)}" data-note="${escape(atShopText(v))}" data-alt="${escape(photoAlt(product,v))}" data-stock="${escape(stockLabel(v))}"${v.buyAtShop?` data-shop-page="${escape(v.shopPage)}" data-shop-link="${escape(shopSiteLabel(v))}"`:''}
       aria-pressed="${v===first}"${v.selectable||v.shopPage?'':' disabled'}${first&&sizeOf(v)===sizeOf(first)&&colorOf(v)===colorOf(first)?'':' hidden'}>
       <span class="shop-avatar" aria-hidden="true">${escape([...seller][0]?.toUpperCase())}</span>
       <span class="shop-info"><strong>${escape(seller)}</strong>${description?`<small>${escape(description)}</small>`:''}</span>
@@ -290,10 +284,11 @@ function productDetail(product:Product,id:string,disabled:boolean){
     <div class="detail-actions"><div class="quantity"${first?.buyAtShop?' hidden':''}><button type="button" data-adjust="-1" aria-label="${tr('Decrease quantity','Giảm số lượng')}">−</button>
     <input name="quantity" aria-label="${tr('Quantity','Số lượng')}" type="number" min="1" max="20" required value="1">
     <button type="button" data-adjust="1" aria-label="${tr('Increase quantity','Tăng số lượng')}">+</button></div>
-    <a class="shop-link" target="_blank" rel="noopener"${first?.shopPage?` href="${escape(first.shopPage)}"`:' hidden'}>${tr('Go to the shop’s page','Mua tại cửa hàng')}</a>
+    <a class="shop-link" target="_blank" rel="noopener"${first?.shopPage?` href="${escape(first.shopPage)}"`:' hidden'}>${escape(shopSiteLabel(first))}</a>
     <button class="add-button"${first?.buyAtShop?' hidden':''} data-variant="${escape(first?.id)}" data-title="${escape(first?.title)}" data-key="${randomUUID()}"${disabled?' data-blocked':''}${disabled||!first?.selectable||first.buyAtShop?' disabled':''}>${tr('Add to cart','Thêm vào giỏ')}</button>
     <span class="selection-status" role="status">${escape(atShopText(first))}</span></div></dialog>`;
 }
+const shopSiteLabel=(v?:Variant)=>tr('Buy on ','Mua trên web ')+(v?.seller??tr('the shop','cửa hàng'))+tr('’s website','')+' ↗';
 // Said beside the link: the order is made on the shop's page, where the shopper checks what they picked here.
 function atShopText(v?:Variant){
   if(v?.saleBlocked==='checkout_not_ready')return tr('This shop takes no orders at the moment.','Shop hiện chưa nhận đơn.');
@@ -310,7 +305,7 @@ function stockLabel(variant:Variant){
   return variant.availability==='out_of_stock'?tr('Out of stock','Hết hàng'):tr('Availability unknown','Chưa rõ tồn kho');
 }
 const statusLabels = ():Record<string,string> => ({ requires_escalation: tr('Waiting for your confirmation','Chờ bạn xác nhận'), completed: tr('Order placed','Đã đặt đơn mô phỏng'), incomplete: tr('Expired','Hết hạn'), canceled: tr('Canceled','Đã hủy') });
-const totalLabels = ():Record<string,string> => ({ subtotal: tr('Subtotal','Tạm tính'), discount: tr('Discount','Giảm giá'), items_discount: tr('Lowered by the shop','Shop đã giảm'), fulfillment: tr('Delivery fee','Phí giao'), total: tr('Total','Tổng cộng') });
+const totalLabels = ():Record<string,string> => ({ subtotal: tr('Subtotal','Tạm tính'), items_discount: tr('Lowered by the shop','Shop điều chỉnh'), fulfillment: tr('Delivery fee','Phí giao'), total: tr('Total','Tổng cộng') });
 // A drawn arrow, not the "↑" character: a glyph sits wherever its font puts it inside the line, so it never looks centred in a circle.
 const sendIcon = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>';
 const bagIcon ='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/></svg>';
@@ -319,86 +314,74 @@ const trashIcon = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="
 const openStages = codStages.filter(stage => !endedStages.includes(stage));
 function commerceMessage(message:{code?:string;content:string}){
   if(buyerLanguage()==='en')return message.content;
-  const said=[codReview,...Object.values(stageInChat).map(stage=>stage.about)].find(([en])=>en===message.content);
+  const said=[...Object.values(stageInChat).map(stage=>stage.about)].find(([en])=>en===message.content);
   if(said)return said[1];
   switch(message.code){
-    case 'buyer_review_required':return 'Xác nhận đơn mô phỏng trên trang của shop. Không thu tiền.';
     case 'checkout_expired':return 'Phiên đặt hàng đã hết hạn. Hãy tạo giỏ mới.';
-    case 'order_placed_unpaid':return 'Đã đặt đơn mô phỏng. Chưa thu tiền.';
     case 'items_returned_to_cart':return 'Sản phẩm đã trở lại giỏ.';
-    case 'discount_code_not_applied':{
-      const code=/^Discount code (.+) was rejected by the retailer[.]$/.exec(message.content)?.[1];
-      return code?'Shop không áp dụng mã '+code+'.':'Mã giảm giá không được áp dụng.';
-    }
     case 'cart_canceled':case 'cart_completed':case 'cart_expired':return 'Giỏ này đã đóng. Hãy tạo giỏ mới để tiếp tục.';
     default:return message.content;
   }
 }
 // A checkout that ends in an order paid on delivery. All of them share ShowMeOut's own order page.
 const waitsForOrderPage = (body: any) => body.status === 'requires_escalation' && !!body.continue_url && (body.messages ?? []).some((message: any) => message.content === codReview[0]);
-const handoff = (id: string, label: string) => '<p class="handoff"><a href="/shopping/handoff/' + escape(id) + '" class="cta-link" target="_blank" rel="noopener noreferrer">' + label + '<span class="sr">' + tr(' (new tab)',' (tab mới)') + '</span> <span aria-hidden="true">↗</span></a><small>' +
-  tr('Opens in a new tab. Come back here after you confirm: the status updates by itself. ','Mở trong tab mới. Quay lại đây sau khi xác nhận để xem trạng thái tự cập nhật. ') + '<a href="/" data-check-status>' + tr('Check now','Kiểm tra ngay') + '</a></small></p>';
-// together: the cards share one link, which stands below them.
-function shoppingResource(resource: NonNullable<ShoppingState['cart']>, kind: 'cart'|'checkout', disabled: boolean, images: Map<string, string>, together = false) {
-  const body = resource.body;
-  const cart = kind === 'cart';
-  const editable = cart || body.status === 'requires_escalation';
-  const stage = cart ? undefined : orderStage(body);
+// The one button that leaves this page. It says where it goes: ShowMeOut's order page, or the page of the shop.
+const arrow = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>';
+const handoff = (body: any, quiet = false) => '<p class="handoff"><a href="/shopping/handoff/' + escape(body.id) + '" class="cta-link' + (quiet ? ' quiet' : '') + '" target="_blank" rel="noopener noreferrer">' +
+  (waitsForOrderPage(body) ? tr('Continue on ShowMeOut','Tiếp tục trên ShowMeOut') : tr('Confirm on ','Xác nhận trên trang ') + escape(sellerOf(body)) + tr('’s page','')) +
+  '<span class="sr">' + tr(' (new tab)',' (tab mới)') + '</span>' + arrow + '</a></p>';
+const sellerOf = (body: any): string => sellerGroups(body.line_items)[0]?.name ?? tr('the shop','shop');
+const amountOf = (body: any) => Number((body.totals ?? []).find((entry: any) => entry.type === 'total')?.amount ?? 0);
+const totalRow = (type: string, label: string, amount: number, currency: string) => '<div class="total-' + escape(type) + '"><dt>' + escape(label) + '</dt><dd' + (type === 'total' ? ' data-total' : '') + '>' + escape(money({ amount, currency })) + '</dd></div>';
+// One total for the checkouts that are finished together on one page (same currency only).
+function sumRow(checkouts: NonNullable<ShoppingState['cart']>[]) {
+  const currency = checkouts[0]!.body.currency;
+  if (checkouts.some(checkout => checkout.body.currency !== currency)) return '';
+  return '<dl class="cart-totals">' + totalRow('total', totalLabels().total!, checkouts.reduce((sum, checkout) => sum + amountOf(checkout.body), 0), currency) + '</dl>';
+}
+const picture = (line: any, images: Map<string, string>) => '<img src="' + escape(images.get(line.item.id) ?? '/assets/product-placeholder.svg') + '" data-image-for="' + escape(line.item.id) + '" alt="" loading="lazy">';
+// The retailer adds the shop's name to a line's title. The shop stands above its lines here, so it is not said twice.
+const lineTitle = (line: any) => { const title = String(line.item.title), end = ' · ' + line.seller?.name; return escape(line.seller?.name && title.endsWith(end) ? title.slice(0, -end.length) : title); };
+const shopMark = (name?: string) => '<span class="shop-mark" aria-hidden="true">' + escape([...(name ?? 'Shop').trim()][0]?.toUpperCase() ?? 'S') + '</span>';
+const actionForm = (resource: NonNullable<ShoppingState['cart']>, kind: 'cart' | 'checkout') => '<form class="commerce-form" data-kind="' + kind + '" data-id="' + escape(resource.body.id) + '" data-revision="' + escape(responseRevision(resource)) + '" data-key="' + randomUUID() + '">';
+// The stages in which the shopper has something to do. The label says enough about the others.
+const needsBuyer: readonly string[] = ['cod_awaiting_buyer', 'cod_delivered'];
+
+// One shop's checkout: a page the shopper still has to finish, or an order that is placed.
+function checkoutCard(resource: NonNullable<ShoppingState['cart']>, disabled: boolean, images: Map<string, string>, ownPage: boolean) {
+  const body = resource.body, open = body.status === 'requires_escalation', stage = orderStage(body);
+  const seller = sellerGroups(body.line_items)[0];
   const pill = !stage ? body.status : lostStages.includes(stage) ? 'canceled' : endedStages.includes(stage) ? 'completed' : 'open';
-  const amount = (value: number) => escape(money({amount:value,currency:body.currency}));
+  const messages = (body.messages ?? []).filter((message: any) => !['buyer_review_required', 'order_placed_unpaid'].includes(message.code) && (!String(message.code).startsWith('cod_') || needsBuyer.includes(message.code)));
+  const order = body.order?.label ?? body.order?.id;
+  // The lines already show their prices, so the sums are only listed when they add something.
+  const extra = (body.totals ?? []).filter((entry: any) => !['subtotal', 'total'].includes(entry.type));
+  const totals = extra.length || body.line_items.length > 1 ? '<dl class="cart-totals">' + extra.map((entry: any) => totalRow(entry.type, totalLabels()[entry.type] ?? entry.type, entry.amount, body.currency)).join('') +
+    totalRow('total', totalLabels().total!, amountOf(body), body.currency) + '</dl>' : '';
+  return '<article class="owned-resource checkout-card" data-seller="' + escape(seller?.id) + '" data-status="' + escape(liveStatus(body)) + '" data-id="' + escape(body.id) + '">' + actionForm(resource, 'checkout') +
+    '<div class="shop-head">' + shopMark(seller?.name) + '<h4>' + escape(seller?.name ?? tr('Retailer','Shop')) + (order ? '<small>' + escape(order) + '</small>' : '') + '</h4>' +
+    (open ? '<button class="secondary danger" name="action" value="cancel"' + (disabled ? ' disabled' : '') + '>' + tr('Cancel checkout','Hủy đặt hàng') + '</button>' :
+      '<span class="pill pill-' + escape(pill) + '">' + escape(stage ? tr(...stageInChat[stage].label) : statusLabels()[body.status] ?? body.status) + '</span>') + '</div>' +
+    messages.map((message: any) => '<p class="cart-msg">' + escape(commerceMessage(message)) + '</p>').join('') +
+    body.line_items.map((line: any) => '<div class="order-line">' + picture(line, images) + '<span class="line-title">' + lineTitle(line) + (line.quantity > 1 ? ' <small>× ' + escape(line.quantity) + '</small>' : '') + '</span><span class="line-total">' +
+      escape(money({ amount: line.item.price * line.quantity, currency: body.currency })) + '</span></div>').join('') + totals + '</form>' + (open && ownPage && body.continue_url ? handoff(body) : '') + '</article>';
+}
+// The cart: the lines of each shop, one total and one button. A changed quantity shows at once and saves itself (see the script).
+function cartForm(resource: NonNullable<ShoppingState['cart']>, disabled: boolean, images: Map<string, string>) {
+  const body = resource.body, shops = sellerGroups(body.line_items);
+  const amount = (value: number) => escape(money({ amount: value, currency: body.currency }));
   const messages = (body.messages ?? []).map((message: any) => '<p class="cart-msg">' + escape(commerceMessage(message)) + '</p>').join('');
-  // One product card per line: picture, name, unit price, a quantity stepper and Remove. A quantity change saves itself (see the script).
-  const line = (line: any) => { const image = images.get(line.item.id); return '<div class="cart-line"><img src="' + escape(image ?? '/assets/product-placeholder.svg') + '" data-image-for="' + escape(line.item.id) + '" alt="" loading="lazy">' +
-    '<div class="line-info"><span class="line-title">' + escape(line.item.title) + '</span><span class="line-unit">' + amount(line.item.price) + tr(' each',' mỗi sản phẩm') + '</span>' +
-    (cart ? '<span class="stepper"><button type="button" data-step="-1" aria-label="' + tr('One less ','Giảm một ') + escape(line.item.title) + '"' + (line.quantity <= 1 ? ' disabled' : '') + '>−</button>' +
-      '<input class="line-qty" name="quantity_' + escape(line.item.id) + '" aria-label="' + tr('Quantity for ','Số lượng ') + escape(line.item.title) + '" type="number" min="0" max="20" value="' + line.quantity + '" required>' +
-      '<button type="button" data-step="1" aria-label="' + tr('One more ','Tăng một ') + escape(line.item.title) + '"' + (line.quantity >= 20 ? ' disabled' : '') + '>+</button></span>' :
-      '<span class="line-qty-read">× ' + escape(line.quantity) + '</span>') + '</div>' +
+  const line = (line: any) => { const title = escape(line.item.title), off = disabled ? ' disabled' : ''; return '<div class="cart-line" data-line="' + escape(line.item.id) + '" data-price="' + escape(line.item.price) + '">' + picture(line, images) +
+    '<div class="line-info"><span class="line-title">' + lineTitle(line) + '</span><span class="stepper"><button type="button" data-step="-1" aria-label="' + tr('One less ','Giảm một ') + title + '"' + (line.quantity <= 1 ? ' disabled' : off) + '>−</button>' +
+    '<input class="line-qty" name="quantity_' + escape(line.item.id) + '" aria-label="' + tr('Quantity for ','Số lượng ') + title + '" type="number" min="0" max="20" value="' + line.quantity + '" required' + off + '>' +
+    '<button type="button" data-step="1" aria-label="' + tr('One more ','Tăng một ') + title + '"' + (line.quantity >= 20 ? ' disabled' : off) + '>+</button></span></div>' +
     '<div class="line-side"><span class="line-total">' + amount(line.item.price * line.quantity) + '</span>' +
-    (cart ? '<button type="button" class="line-remove" data-remove="' + escape(line.item.id) + '" aria-label="' + tr('Remove ','Xóa ') + escape(line.item.title) + '">' + trashIcon + tr('Remove','Xóa') + '</button>' : '') + '</div></div>'; };
-  // The bill is split per shop (seller): one block per shop; with several shops in the cart each block has its own checkout.
-  const shops = sellerGroups(body.line_items);
-  function shopVoucher(id?:string){
-    const code=process.env.SHOP_DEMO_MODE&&profiles.find(p=>p.code===id)?.voucher;
-    if(!code)return '';
-    const selected=body.discounts?.codes?.includes(code);
-    const saved=body.discounts?.applied?.find((v:any)=>v.code===code)?.amount;
-    return '<button type="button" class="link" data-shop-voucher="'+code+'" aria-pressed="'+Boolean(selected)+'">'+
-      (selected?tr('Remove ','Bỏ mã '):tr('Apply ','Áp mã '))+code+' · '+(saved?'−'+amount(saved):tr('10% from ₫100,000','Giảm 10% từ 100.000đ'))+'</button>';
-  }
-  const shop = shops.length === 1 && shops[0]!.name ? shops[0]!.name : undefined;
-  // A checkout is one shop already (named in its head), so its lines are listed without a shop block.
-  const groups = !cart ? '<div class="checkout-lines">' + body.line_items.map(line).join('') + '</div>' : shops.map(group => '<section class="shop-group"' + (group.id ? ' data-seller="' + escape(group.id) + '" data-shop="' + escape(group.name ?? tr('this shop','shop này')) + '"' : '') + '><div class="shop-head"><span class="shop-mark" aria-hidden="true">' +
-    escape([...(group.name ?? 'Shop').trim()][0]?.toUpperCase() ?? 'S') + '</span><h4>' + escape(group.name ?? tr('Retailer','Shop')) + '</h4>' +
-    (shops.length > 1 ? '<span class="shop-subtotal">' + tr('Shop subtotal: ','Tạm tính tại shop · ') + amount(group.lines.reduce((sum: number, entry: any) => sum + entry.item.price * entry.quantity, 0)) + '</span>' : '') +
-    '</div>' + group.lines.map(line).join('') + shopVoucher(group.id) +
-    (cart && shops.length > 1 && group.id ? '<button class="primary shop-checkout" name="action" value="checkout:' + escape(group.id) + '">' + tr('Check out only ','Chỉ đặt tại ') + escape(group.name ?? tr('this shop','shop này')) + '</button>' : '') +
-    '</section>').join('');
-  const total = (body.totals ?? []).find((entry: any) => entry.type === 'total')?.amount;
-  const totals = '<dl class="cart-totals">' + (body.totals ?? []).map((entry: any) => '<div class="total-' + escape(entry.type) + '"><dt>' + escape(totalLabels()[entry.type] ?? entry.type) +
-    '</dt><dd>' + amount(entry.amount) + '</dd></div>').join('') + '</dl>';
-  const codes = escape((body.discounts?.codes ?? []).join(','));
-  const head = cart ? '' : '<div class="checkout-head"><h4>' + tr('Checkout','Đặt hàng') + (shop ? ' · ' + escape(shop) : '') + '</h4><span class="pill pill-' + escape(pill) + '">' +
-    escape(stage ? tr(...stageInChat[stage].label) : statusLabels()[body.status] ?? body.status) + '</span></div>';
-  const sellerId = !cart && shops.length === 1 ? shops[0]!.id : undefined;
-  return '<article class="owned-resource ' + (cart ? 'cart-body" id="cart-remaining' : 'checkout-card"' + (sellerId ? ' data-seller="' + escape(sellerId) + '" data-shop="' + escape(shop ?? tr('this shop','shop này')) + '"' : '') +
-    ' data-status="' + escape(liveStatus(body)) + '" data-id="' + escape(body.id)) + '">' + head + messages +
-    '<form class="commerce-form" id="form-' + escape(body.id) + '" data-kind="' + kind + '" data-id="' + escape(body.id) + '" data-revision="' + escape(responseRevision(resource)) + '" data-key="' + randomUUID() + '"><fieldset' + (disabled || !editable ? ' disabled' : '') + '><legend class="sr">' + tr('Retailer-confirmed items','Sản phẩm shop đã xác nhận') + (cart && shop ? tr(' from ',' từ ') + escape(shop) : '') + '</legend>' +
-    groups +
-    (cart ? '<details class="voucher"' + (codes ? ' open' : '') + '><summary>' + tr('Discount code','Mã giảm giá') + '</summary><div class="voucher-row"><input id="codes-' + escape(body.id) + '" name="codes" aria-label="' + tr('Discount codes, separated by commas','Mã giảm giá, cách nhau bằng dấu phẩy') + '" maxlength="400" value="' + codes + '" placeholder="SAVE10"><button class="secondary" name="action" value="update">' + tr('Apply','Áp dụng') + '</button>' +
-        (codes ? '<button type="button" class="link" data-clear-vouchers>' + tr('Remove','Xóa') + '</button>' : '') + '</div></details>' +
-      '<button class="link danger empty-cart" name="action" value="cancel">' + tr('Empty cart','Xóa hết giỏ') + '</button><div class="cart-pay">' + totals +
-      (shops.length <= 1 ? '<button class="primary" name="action" value="checkout">' + tr('Check out','Đặt hàng') + (total !== undefined ? ' · ' + amount(total) : '') + '</button>' :
-        shops.every(group => group.id) ? '<button class="primary" name="action" value="checkout_all">' + tr('Check out all ','Đặt tại cả ') + shops.length + tr(' shops',' shop') + (total !== undefined ? ' · ' + amount(total) : '') + '</button>' : '') +
-      '<p class="pay-note">' + tr('Next: enter your details and see the delivery fee on the order page.','Bước tiếp theo, điền thông tin và xem phí giao ở trang đặt hàng.') + '</p></div>' :
-      totals + '<input type="hidden" name="codes" value="' + codes + '">') +
-    '</fieldset></form>' +
-    (!together && kind === 'checkout' && body.status === 'requires_escalation' && body.continue_url ? handoff(body.id, waitsForOrderPage(body) ? tr('Open the order page','Mở trang đặt hàng') : tr('Confirm on ','Xác nhận tại ') + (shop ? escape(shop) + tr('’s','') : tr('the shop’s','shop')) + tr(' page','')) : '') +
-    // Cancelling belongs to the same form as its items, and sits after the page link because it is the rarer choice.
-    (!cart && editable ? '<button class="link danger" form="form-' + escape(body.id) + '" name="action" value="cancel"' + (disabled ? ' disabled' : '') + '>' + tr('Cancel checkout','Hủy đặt hàng') + '</button>' : '') +
-    (body.status === 'completed' && body.order && !stage ? '<p class="order-done" role="status">' + tr('Order placed: ','Đã đặt đơn mô phỏng · ') + escape(body.order.id) + tr('. No payment was collected.','. Chưa thu tiền.') + '</p>' : '') +
-    (stage && body.order?.label ? '<p class="order-done" role="status">' + tr('Order ','Mã đơn ') + '<strong>' + escape(body.order.label) + '</strong>' + tr('. Its link is in your email.','. Link theo dõi nằm trong email của bạn.') + '</p>' : '') +
-    '</article>';
+    '<button type="button" class="icon-button line-remove" data-remove="' + escape(line.item.id) + '" aria-label="' + tr('Remove ','Xóa ') + title + '"' + off + '>' + trashIcon + '</button></div></div>'; };
+  return '<article class="owned-resource cart-body" data-currency="' + escape(body.currency) + '">' + messages + actionForm(resource, 'cart') +
+    shops.map(group => '<section class="shop-group"' + (group.id ? ' data-seller="' + escape(group.id) + '"' : '') + '><div class="shop-head">' + shopMark(group.name) + '<h4>' + escape(group.name ?? tr('Retailer','Shop')) + '</h4></div>' + group.lines.map(line).join('') + '</section>').join('') +
+    '<div class="cart-pay"><dl class="cart-totals">' + totalRow('total', totalLabels().total!, amountOf(body), body.currency) + '</dl><div class="cart-actions">' +
+    '<button class="secondary danger" name="action" value="cancel"' + (disabled ? ' disabled' : '') + '>' + tr('Empty cart','Xóa giỏ') + '</button>' +
+    '<button class="primary" name="action" value="' + (shops.length > 1 && shops.every(group => group.id) ? 'checkout_all' : 'checkout') + '"' + (disabled ? ' disabled' : '') + '>' + tr('Order on ShowMeOut','Đặt hàng trên ShowMeOut') + arrow + '</button></div></div></form></article>';
 }
 
 // Shown the moment a message is sent: the shopper's own line appears at once (their message was received) and this bubble says the
@@ -433,13 +416,6 @@ const policyDialog = () => '<dialog id="policy-dialog" class="policy-sheet" aria
   '<p class="policy-foot">'+tr('ShowMeOut terms of ','Điều khoản ShowMeOut ngày ')+escape(platformPolicyVersion)+
   tr(". Each shop sets its own delivery, returns and contact terms; you read them on that shop's checkout page before you confirm.",'. Xem chính sách giao hàng, đổi trả và liên hệ trên trang của từng shop trước khi xác nhận.')+'</p>' +
   '</div></dialog>';
-
-// One total across the shops' checkouts (same currency only; otherwise each card's own total stands alone).
-function grandTotal(checkouts: NonNullable<ShoppingState['cart']>[]) {
-  if (checkouts.length < 2 || new Set(checkouts.map(checkout => checkout.body.currency)).size !== 1) return '';
-  const sum = checkouts.reduce((total, checkout) => total + Number((checkout.body.totals ?? []).find((entry: any) => entry.type === 'total')?.amount ?? 0), 0);
-  return '<dl class="cart-totals grand-total"><div class="total-total"><dt>' + tr('Grand total','Tổng các đơn') + '</dt><dd>' + escape(money({ amount: sum, currency: checkouts[0]!.body.currency })) + '</dd></div></dl>';
-}
 
 // Lines grouped by the seller the API names on each line (a ShowMeOut extension); lines without one form one group.
 function sellerGroups(items: any[] = []) {
@@ -505,7 +481,6 @@ ${shoppingProductStyles}
  .detail-top,.detail-actions{padding-inline:16px}.detail-layout{grid-template-columns:minmax(0,1fr);gap:14px;padding:0 16px 18px}
  .detail-image{position:static;max-height:36dvh}.detail-actions{gap:8px}.quantity input,.quantity button{width:35px}
 }
-.focus-bar{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--ink);border-radius:14px;background:var(--tint)}.focus-note{margin:0;font-size:13px}#shopping-state.focus-one .cart-body,#shopping-state.focus-one .cart-note,#shopping-state.focus-one .split-note,#shopping-state.focus-one .grand-total,#shopping-state.focus-one .remaining-note,#shopping-state.focus-one .checkout-card:not(.focused){display:none}
 #composer{flex:none;padding:8px 0 10px;z-index:3}.composer-box{display:flex;flex-direction:column;gap:6px;background:var(--card);border:1px solid var(--field);border-radius:20px;padding:14px 12px 10px;box-shadow:0 2px 14px rgba(34,38,36,.06)}
 /* The whole rounded box is the focus ring: an outline around the bare textarea drew a square inside the rounded border. */
 .composer-box:focus-within{border-color:var(--focus);box-shadow:0 0 0 3px var(--focus-glow)}.composer-box textarea:focus-visible{outline:none}
@@ -522,22 +497,22 @@ ${shoppingProductStyles}
 .cart-button{position:relative;display:flex;align-items:center;gap:8px;height:42px;padding:0 14px;border-radius:999px;font-size:14px;font-weight:600}.cart-button:hover,.cart-button[aria-expanded=true]{border-color:var(--ink)}.cart-badge{display:grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--ink);color:var(--on-ink);font-size:12px;line-height:1;font-variant-numeric:tabular-nums}.cart-dot{position:absolute;top:-1px;right:3px;width:12px;height:12px;border-radius:50%;background:var(--alert-dot);border:2px solid var(--paper)}
 /* Wide screens: the drawer stands beside the chat, so shopping goes on while it is open. Below that it slides over the page. */
 .cart-drawer{flex:none;width:420px;margin-right:-420px;visibility:hidden;background:var(--card);border-left:1px solid var(--line)}.cart-drawer.open{margin-right:0;visibility:visible}.cart-scrim{display:none}.app-shell{overflow:clip}
-.cart-card{height:100%;display:flex;flex-direction:column}.cart-head{flex:none;display:flex;align-items:center;gap:12px;padding:16px 16px 12px 20px;border-bottom:1px solid var(--line)}.cart-heading{flex:1;min-width:0}.cart-heading h2{margin:0;font-size:18px}.cart-heading p{margin:0;font-size:13px;color:var(--muted)}.icon-button{display:grid;place-items:center;width:38px;height:38px;padding:0;border-color:transparent;border-radius:50%}.icon-button:hover{background:var(--side)}
-.cart-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px 20px 0;display:flex;flex-direction:column;gap:14px}.cart-scroll::after{content:"";flex:none;height:1px}#commerce-status{margin:0;font-size:13px}#commerce-status:empty{display:none}
+.cart-card{height:100%;display:flex;flex-direction:column}.cart-head{flex:none;display:flex;align-items:center;gap:12px;padding:16px 16px 14px 20px;border-bottom:1px solid var(--line)}.cart-head h2{flex:1;margin:0;font-size:18px}.cart-count{color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}.icon-button{display:grid;place-items:center;width:38px;height:38px;padding:0;border-color:transparent;border-radius:50%}.icon-button:hover{background:var(--side)}
+.cart-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 20px 0;display:flex;flex-direction:column;gap:24px}.cart-scroll::after{content:"";flex:none;height:1px}#commerce-status{margin:0;font-size:14px}#commerce-status:empty{display:none}
 .cart-note{margin:0;padding:10px 12px;border-radius:10px;background:var(--note);font-size:13px}.cart-alert{margin:0;padding:10px 12px;border-radius:10px;background:var(--danger-bg);color:var(--danger);font-size:13px}.cart-empty{margin:auto;padding:0 12px 60px;text-align:center;font-size:14px;color:var(--muted)}.cart-empty>span{display:inline-grid;place-items:center;width:64px;height:64px;border-radius:50%;background:var(--side);margin-bottom:10px}.cart-empty svg{width:28px;height:28px}.cart-empty p{margin:2px 0}.cart-empty strong{color:var(--ink);font-size:16px}.cart-empty button{margin-top:16px}
 .toast{position:absolute;top:66px;right:20px;z-index:4;display:flex;align-items:center;gap:12px;max-width:min(360px,calc(100% - 40px));padding:10px 14px;border-radius:12px;background:var(--ink);color:var(--on-ink);font-size:14px;box-shadow:0 8px 24px rgba(34,38,36,.2)}.toast button{color:var(--on-ink);white-space:nowrap}
-.owned-resource{margin:0}.commerce-form fieldset{min-width:0;border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:12px}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-.shop-group{display:flex;flex-direction:column}.shop-head{display:flex;align-items:center;gap:10px;padding-bottom:4px}.shop-head h4{flex:1;margin:0;font-size:14px}.shop-mark{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:8px;background:var(--ink);color:var(--on-ink);font-size:12px;font-weight:650}.shop-subtotal{font-size:12px;color:var(--muted);white-space:nowrap}
-.cart-line{display:flex;gap:12px;padding:12px;margin-top:8px;border:1px solid var(--line);border-radius:12px}.cart-line img{flex:none;width:68px;height:76px;object-fit:contain;border-radius:8px;background:#f2f2ef}.line-info{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px}.line-title{font-size:14px;font-weight:600;line-height:1.35}.line-unit,.line-qty-read{font-size:12px;color:var(--muted)}
-.stepper{display:inline-flex;align-items:center;margin-top:6px;border:1px solid var(--line);border-radius:8px}.stepper button{width:32px;height:32px;padding:0;border:0;background:transparent;font-size:17px;line-height:1}.stepper button:hover:not(:disabled){background:var(--side)}.line-qty{width:34px;height:32px;padding:0;border:0;background:transparent;text-align:center;font-size:14px;appearance:textfield;-moz-appearance:textfield}.line-qty::-webkit-inner-spin-button{appearance:none}
-.line-side{flex:none;display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between}.line-total{font-size:14px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}.line-remove{display:flex;align-items:center;gap:4px;height:32px;border:0;background:transparent;font-size:13px;padding:0 4px;color:var(--muted)}.line-remove:hover{color:var(--danger)}
-/* The total and Check out stay in view however long the cart is. */
-.cart-pay{position:sticky;bottom:0;margin:0 -20px;padding:0 20px 14px;background:var(--card);border-top:1px solid var(--line)}.cart-pay .cart-totals{border:0}.cart-pay .primary{width:100%;padding:13px;margin-top:8px}.pay-note{margin:8px 0 0;font-size:12px;color:var(--muted);text-align:center}.empty-cart{align-self:flex-start;padding:0}
-.commerce-form .shop-checkout{width:100%;margin-top:8px;background:var(--card);color:var(--ink)}.commerce-form .shop-checkout:hover{background:var(--side)}.cart-totals{margin:0;padding:10px 0 0;border-top:1px solid var(--line)}.cart-totals div{display:flex;justify-content:space-between;padding:3px 0;font-size:13px;color:var(--muted)}.cart-totals dd{margin:0;font-variant-numeric:tabular-nums}.cart-totals .total-discount dd{color:var(--good)}.cart-totals .total-total{padding-top:6px;font-size:16px;color:var(--ink);font-weight:650}
-.voucher summary{cursor:pointer;font-size:13px;color:var(--muted)}.voucher-row{display:flex;gap:8px;margin-top:8px}.voucher-row input{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
-.commerce-buttons{display:flex;gap:8px;flex-wrap:wrap;align-items:center}button.primary{background:var(--ink);color:var(--on-ink);border-color:var(--ink);font-weight:600;padding:10px 14px}.commerce-buttons .primary{margin-left:auto}button.secondary{background:var(--note)}button.link{border:0;background:transparent;padding:6px 4px;text-decoration:underline;text-underline-offset:3px;font-size:13px}button.danger{color:var(--danger)}
-.checkouts{display:flex;flex-direction:column;gap:12px}.checkouts>h3{margin:4px 0 0;font-size:13px;font-weight:600}.checkout-card{border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px}.checkout-head{display:flex;align-items:center;gap:10px}.checkout-head h4{flex:1;margin:0;font-size:14px}.pill{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--notice);white-space:nowrap}.pill-completed{background:var(--good-bg);color:var(--good)}.pill-incomplete,.pill-canceled{background:var(--danger-pill);color:var(--danger)}
-.cart-msg{margin:0;font-size:12px;color:var(--muted)}.remaining-note{margin:0;padding:10px 12px;border-radius:10px;background:var(--note);font-size:13px}.grand-total{margin:0}.handoff{margin:0;display:flex;flex-direction:column;gap:6px}#shopping-state a.cta-link{display:block;text-align:center;background:var(--ink);color:var(--on-ink);text-decoration:none;font-weight:600;font-size:14px;padding:11px 14px;border-radius:10px}.handoff small{font-size:11px;text-align:center}.order-done{margin:0;padding:10px 12px;border-radius:10px;background:var(--good-bg);color:var(--good);font-size:13px}
+.owned-resource{margin:0}.commerce-form{margin:0}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.shop-head{display:flex;align-items:center;gap:10px}.shop-head h4{flex:1;min-width:0;margin:0;font-size:15px}.shop-head h4 small{display:block;font-size:13px;font-weight:400}.shop-mark{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:var(--ink);color:var(--on-ink);font-size:13px;font-weight:650}
+.shop-group+.shop-group{margin-top:22px}.cart-line{display:flex;gap:14px;padding:14px 0;border-bottom:1px solid var(--line)}.cart-line:last-child{border-bottom:0}.cart-line[hidden]{display:none}.cart-line img{flex:none;width:76px;height:84px;object-fit:contain;border-radius:12px;background:#f2f2ef}.line-info{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:10px}.line-title{font-size:15px;font-weight:550;line-height:1.35}
+.stepper{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px}.stepper button{width:34px;height:34px;padding:0;border:0;border-radius:50%;background:transparent;font-size:18px;line-height:1}.stepper button:hover:not(:disabled){background:var(--side)}.line-qty{width:30px;height:34px;padding:0;border:0;background:transparent;color:inherit;text-align:center;font-size:15px;font-weight:600;appearance:textfield;-moz-appearance:textfield}.line-qty::-webkit-inner-spin-button{appearance:none}
+.line-side{flex:none;display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between}.line-total{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}.line-remove{width:34px;height:34px;margin-right:-8px;color:var(--muted)}.line-remove:hover{color:var(--danger);background:var(--danger-bg)}
+/* The total and the order button stay in view however long the cart is. */
+.cart-pay{position:sticky;bottom:0;margin:0 -20px;padding:14px 20px 16px;background:var(--card);border-top:1px solid var(--line)}.cart-actions{display:flex;gap:10px;margin-top:12px}.cart-actions button{min-height:48px;border-radius:12px}.cart-actions .primary{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;font-size:15px}
+.cart-totals{margin:0}.cart-totals div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:3px 0;font-size:14px;color:var(--muted)}.cart-totals dd{margin:0;font-variant-numeric:tabular-nums}.cart-totals .total-total{color:var(--ink);font-size:15px;font-weight:600}.cart-totals .total-total dd{font-size:18px;font-weight:700}
+.commerce-buttons{display:flex;gap:8px;flex-wrap:wrap;align-items:center}button.primary{background:var(--ink);color:var(--on-ink);border-color:var(--ink);font-weight:600;padding:10px 14px}.commerce-buttons .primary{margin-left:auto}button.secondary{background:var(--note)}button.link{border:0;background:transparent;padding:6px 4px;text-decoration:underline;text-underline-offset:3px;font-size:13px}button.danger{color:var(--danger)}button.secondary.danger{background:transparent;font-size:14px;font-weight:550}button.secondary.danger:hover:not(:disabled){background:var(--danger-bg);border-color:var(--danger)}
+.orders{display:flex;flex-direction:column;gap:12px}.orders>h3{margin:0;font-size:15px}.checkout-card{border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:12px}.checkout-card .cart-totals{padding-top:10px;margin-top:10px;border-top:1px solid var(--line)}.checkout-card .total-total dd{font-size:15px}.order-line{display:flex;align-items:center;gap:12px;margin-top:12px}.order-line img{flex:none;width:48px;height:52px;object-fit:contain;border-radius:9px;background:#f2f2ef}.order-line .line-title{flex:1;min-width:0;font-size:14px}
+.pill{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--notice);white-space:nowrap}.pill-completed{background:var(--good-bg);color:var(--good)}.pill-incomplete,.pill-canceled{background:var(--danger-pill);color:var(--danger)}
+.cart-msg{margin:10px 0 0;font-size:14px;color:var(--muted)}.handoff{margin:0}#shopping-state a.cta-link{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;background:var(--ink);color:var(--on-ink);border:1px solid var(--ink);text-decoration:none;font-weight:600;font-size:15px;padding:10px 14px;border-radius:12px}#shopping-state a.cta-link.quiet{background:var(--card);color:var(--ink)}
 .typing-dots{display:inline-flex;gap:5px;align-items:center;background:var(--soft);padding:14px 16px;border-radius:18px 18px 18px 3px;margin:0}.typing-dots span{width:7px;height:7px;border-radius:50%;background:var(--muted);opacity:.45}
 /* The status line pulses while the shop is working, so a slow answer never looks like a frozen page. */
 #chat-status.working{display:flex;align-items:center}
@@ -586,7 +561,8 @@ ${shoppingProductStyles}
 }
 @media(max-width:400px){.sidebar .brand{font-size:0;gap:0}}
 
-@media(prefers-reduced-motion:no-preference){.cart-drawer{transition:margin-right .24s ease,transform .24s ease,visibility .24s}.cart-drawer.open{transition:margin-right .24s ease,transform .24s ease,visibility 0s}.cart-drawer.instant{transition:none}.cart-badge.bump{animation:bump .4s ease}@keyframes bump{40%{transform:scale(1.35)}}}
+button[data-working]{cursor:progress;opacity:1;display:inline-flex;align-items:center;justify-content:center;gap:8px}button[data-working] svg{display:none}button[data-working]::after{content:"";flex:none;display:inline-block;box-sizing:border-box;width:15px;height:15px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%}
+@media(prefers-reduced-motion:no-preference){button[data-working]::after{animation:turn .8s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}.cart-drawer{transition:margin-right .24s ease,transform .24s ease,visibility .24s}.cart-drawer.open{transition:margin-right .24s ease,transform .24s ease,visibility 0s}.cart-drawer.instant{transition:none}.cart-badge.bump{animation:bump .4s ease}@keyframes bump{40%{transform:scale(1.35)}}}
 `;
 
 export const shoppingScript = `'use strict';
@@ -630,11 +606,16 @@ const status=document.getElementById('chat-status');
 
 let shop=document.getElementById('shopping-state'),commerceStatus=document.getElementById('commerce-status'),recover=document.getElementById('recover-shopping');let commerceBusy=false;let chatBusy=false;let original;
 try{const saved=JSON.parse(sessionStorage.getItem('shopping-request')||'null');if(saved?.csrf===shop?.dataset.csrf)original=saved.input;else sessionStorage.removeItem('shopping-request');}catch{}
-function blockChanges(){document.querySelectorAll('.add-button,.commerce-form button').forEach(button=>button.disabled=true);document.querySelectorAll('.commerce-form input').forEach(input=>input.disabled=true);}
-async function refreshPanel(checkout=false,canApply=()=>true){
- const response=await fetch('/shopping/panel',{headers:{accept:'application/json'}});
- if(!response.ok)throw new Error('cart unavailable');
- const panel=await response.json();
+// While a quantity saves, the shopper can go on changing the cart; everything else waits for the answer.
+function blockChanges(live){document.querySelectorAll(live?'.add-button,.commerce-form [name=action]':'.add-button,.commerce-form button').forEach(button=>button.disabled=true);if(!live)document.querySelectorAll('.commerce-form input').forEach(input=>input.disabled=true);}
+// given: the redrawn cart that came with the answer to a cart action.
+async function refreshPanel(checkout=false,canApply=()=>true,given){
+ let panel=given;
+ if(!panel){
+  const response=await fetch('/shopping/panel',{headers:{accept:'application/json'}});
+  if(!response.ok)throw new Error('cart unavailable');
+  panel=await response.json();
+ }
  if(!canApply())return;
  const template=document.createElement('template');
  template.innerHTML=panel.cartButton+panel.commerce;
@@ -644,7 +625,7 @@ async function refreshPanel(checkout=false,canApply=()=>true){
  const images=new Map([...document.querySelectorAll('[data-image-for]')].map(img=>[img.dataset.imageFor,img.getAttribute('src')]));
  next.querySelectorAll('[data-image-for]').forEach(img=>{const src=images.get(img.dataset.imageFor);if(src)img.src=src;});
  const active=shop.contains(document.activeElement)?document.activeElement:null;
- const field=active?.name;
+ const field=active?.name,step=active?.dataset?.step,line=active?.closest?.('.cart-line')?.dataset.line;
  shop.replaceWith(next);shop=next;
  commerceStatus=shop.querySelector('#commerce-status');recover=shop.querySelector('#recover-shopping');
  cartButton.replaceChildren(...button.childNodes);
@@ -660,7 +641,8 @@ async function refreshPanel(checkout=false,canApply=()=>true){
  restoreImages();bindCart();
  if(!checkout)shop.querySelector('.cart-scroll').scrollTop=top;
  if(cartOpen()&&(active||checkout)){
-  const target=!checkout&&field&&[...shop.querySelectorAll('input')].find(input=>input.name===field);
+  const again=!checkout&&step&&[...shop.querySelectorAll('.cart-line')].find(node=>node.dataset.line===line)?.querySelector('[data-step="'+step+'"]');
+  const target=again&&!again.disabled?again:!checkout&&field&&[...shop.querySelectorAll('input')].find(input=>input.name===field);
   (target||shop.querySelector('#cart-title')).focus({preventScroll:true});
  }
 }
@@ -672,83 +654,117 @@ function panelFailed(){
  openCart();
 }
 if(original||recover?.dataset.key){blockChanges();recover.hidden=false;if(!commerceStatus.textContent)commerceStatus.textContent=tr('A prior request needs recovery before another change.','Kiểm tra thao tác trước khi thay đổi giỏ.');}
-async function change(input,recovery=false){
- if(commerceBusy)return;commerceBusy=true;blockChanges();const adding=input.action==='add';
- commerceStatus.textContent=recovery?tr('Checking the previous request…','Đang kiểm tra thao tác trước…'):adding?tr('Adding to your cart…','Đang thêm vào giỏ…'):String(input.action).startsWith('checkout')?tr('Preparing your order…','Đang chuẩn bị đơn…'):tr('Updating your cart…','Đang lưu giỏ…');
+// tab: the page the shopper goes on to, opened with their click and sent there once the checkout exists.
+async function change(input,recovery=false,tab){
+ if(commerceBusy){tab?.close();return;}
+ const live=input.action==='update',seen=edits;
+ commerceBusy=true;blockChanges(live);const adding=input.action==='add',ordering=String(input.action).startsWith('checkout');
+ commerceStatus.textContent=recovery?tr('Checking the previous request…','Đang kiểm tra thao tác trước…'):adding?tr('Adding to your cart…','Đang thêm vào giỏ…'):'';
  if(!recovery){original=input;try{sessionStorage.setItem('shopping-request',JSON.stringify({csrf:shop.dataset.csrf,input}));}catch{}}
+ let state;
  try{const response=await fetch(recovery?'/commerce/recover':'/commerce/action',{method:'POST',headers:{'content-type':'application/json','x-shopping-action':'json'},body:JSON.stringify({...input,csrf:shop.dataset.csrf})});const result=await response.json();
- commerceStatus.textContent=result.summary||tr('Request failed. Return to shop and review current state.','Yêu cầu gặp lỗi. Hãy kiểm tra lại giỏ.');
- if(result.state==='confirmed'||result.state==='rejected'){
+ state=result.state;
+ if(state==='confirmed'||state==='rejected'){
   try{sessionStorage.removeItem('shopping-request');}catch{}original=null;
-  try{await refreshPanel(String(input.action).startsWith('checkout')&&result.state==='confirmed');}
-  catch{panelFailed();return;}
+  // The shopper changed more while this was saving: keep what they see, and save that next.
+  if(live&&state==='confirmed'&&seen!==edits&&keepEdits(result.panel))return state;
+  dropEdits();
+  try{await refreshPanel(ordering&&state==='confirmed',undefined,result.panel);}
+  catch{panelFailed();return state;}
   if(adding&&!cartOpen()){
-   showToast(result.state==='confirmed'?tr('Added to your cart','Đã thêm vào giỏ'):tr(result.summary,'Chưa thêm được hàng. Kiểm tra lại giỏ.'));
+   showToast(state==='confirmed'?tr('Added to your cart','Đã thêm vào giỏ'):tr(result.summary,'Chưa thêm được hàng. Kiểm tra lại giỏ.'));
    document.querySelector('.cart-badge')?.classList.add('bump');
-  }else if(result.state==='rejected'&&!commerceStatus.textContent)commerceStatus.textContent=tr(result.summary,'Thao tác không thành công. Kiểm tra lại giỏ.');
+  }else if(state==='rejected'&&!shop.querySelector('.cart-note'))commerceStatus.textContent=tr(result.summary,'Thao tác không thành công. Kiểm tra lại giỏ.');
+  const next=ordering&&state==='confirmed'?shop.querySelector('.handoff a'):null;
+  if(tab&&next){tab.location.replace(next.href);tab=null;}
  }
- else{commerceStatus.textContent=(document.documentElement?.lang==='vi'?null:result.summary)||tr('Outcome pending. Recover the original request before another change.','Chưa rõ kết quả. Kiểm tra thao tác trước khi thay đổi giỏ.');recover.hidden=false;openCart();}
- }catch{commerceStatus.textContent=tr('Connection interrupted. Outcome pending. Recover the original request before another change.','Mất kết nối. Kiểm tra thao tác trước khi thay đổi giỏ.');recover.hidden=false;openCart();}
- finally{commerceBusy=false;recover.disabled=false;}
+ else{dropEdits();blockChanges();commerceStatus.textContent=(document.documentElement?.lang==='vi'?null:result.summary)||tr('Outcome pending. Recover the original request before another change.','Chưa rõ kết quả. Kiểm tra thao tác trước khi thay đổi giỏ.');recover.hidden=false;openCart();}
+ }catch{dropEdits();blockChanges();commerceStatus.textContent=tr('Connection interrupted. Outcome pending. Recover the original request before another change.','Mất kết nối. Kiểm tra thao tác trước khi thay đổi giỏ.');recover.hidden=false;openCart();}
+ finally{commerceBusy=false;recover.disabled=false;tab?.close();}
+ return state;
 }
-const DRAFT='shopping-draft';const FOCUS='shopping-focus';
+// Quantities the shopper changed and the shop does not know yet. They show at once and are saved together a moment later.
+let edits=0,saveTimer;
+const cartOf=()=>shop?.querySelector('.commerce-form[data-kind=cart]');
+const unsaved=()=>saveTimer!==undefined;
+function dropEdits(){clearTimeout(saveTimer);saveTimer=undefined;}
+const itemsOf=form=>[...form.querySelectorAll('[name^=quantity_]')].map(input=>({variantId:input.name.slice(9),quantity:Number(input.value)}));
+const request=(form,action,key)=>({action,key,kind:form.dataset.kind,id:form.dataset.id,expectedRevision:Number(form.dataset.revision),items:itemsOf(form)});
+function saveSoon(wait=350){clearTimeout(saveTimer);saveTimer=setTimeout(save,wait);}
+function save(){
+ if(commerceBusy){saveSoon();return Promise.resolve();}
+ dropEdits();const form=cartOf();
+ return form&&!original&&!recover.dataset.key?change(request(form,'update',crypto.randomUUID())):Promise.resolve();
+}
+function keepEdits(panel){
+ const template=document.createElement('template');template.innerHTML=panel?.commerce||'';
+ const next=template.content.querySelector('.commerce-form[data-kind=cart]'),form=cartOf();
+ if(!next||!form||panel.disabled||next.dataset.id!==form.dataset.id)return false;
+ form.dataset.revision=shop.dataset.revision=next.dataset.revision;
+ document.querySelectorAll('.commerce-form [name=action]').forEach(button=>button.disabled=false);
+ document.querySelectorAll('.product-detail').forEach(panel=>{panel.querySelector('.add-button').disabled=!panel.querySelector('.shop-row[aria-pressed=true]:enabled:not([data-shop-page])');});
+ if(!unsaved())saveSoon(0);
+ return true;
+}
+const amount=(value,currency)=>document.documentElement?.lang==='vi'&&currency==='VND'?new Intl.NumberFormat('vi-VN',{style:'currency',currency}).format(value):value.toLocaleString(document.documentElement?.lang==='vi'?'vi-VN':'en-US')+' '+currency;
+function setQuantity(line,quantity){
+ const body=line.closest('.cart-body'),currency=body.dataset.currency;
+ line.querySelector('.line-qty').value=String(quantity);line.hidden=quantity===0;
+ line.querySelector('[data-step="-1"]').disabled=quantity<=1;line.querySelector('[data-step="1"]').disabled=quantity>=20;
+ line.querySelector('.line-total').textContent=amount(Number(line.dataset.price)*quantity,currency);
+ let sum=0,count=0;
+ body.querySelectorAll('.cart-line').forEach(node=>{const n=Number(node.querySelector('.line-qty').value);sum+=n*Number(node.dataset.price);count+=n;});
+ body.querySelectorAll('.shop-group').forEach(group=>{group.hidden=[...group.querySelectorAll('.cart-line')].every(node=>node.hidden);});
+ body.querySelector('[data-total]').textContent=amount(sum,currency);
+ document.querySelectorAll('.cart-badge,[data-count]').forEach(node=>{node.textContent=String(count);});
+ edits++;
+}
+// Opened inside the click, or the browser blocks it. Without it the button stays in the cart and opens the page.
+function openTab(){
+ const tab=typeof window!=='undefined'&&window.open?window.open('about:blank','_blank'):null;
+ if(tab)try{tab.opener=null;tab.document.title='ShowMeOut';tab.document.body.textContent=tr('Opening the order page…','Đang mở trang đặt hàng…');}catch{}
+ return tab;
+}
+async function order(button){
+ const tab=openTab();
+ button.dataset.working='';button.disabled=true;
+ while(unsaved())if(await save()!=='confirmed'){tab?.close();return;}
+ const form=cartOf();
+ if(!form||commerceBusy||original){tab?.close();return;}
+ form.querySelector('[value^=checkout]').dataset.working='';
+ await change(request(form,button.value,form.dataset.key),false,tab);
+}
 let pollTimer,reads=0,checking=false;
 function bindCart(){
 recover?.addEventListener('click',()=>{if(original)change(original);else if(recover.dataset.key)change({key:recover.dataset.key},true);});
-// Each shop of a multi-shop cart is checked out on its own: unsaved quantity edits only block the checkout of the shop they belong
-// to (or every checkout when the voucher codes changed). Another shop's unsaved edits are kept as a draft.
-// One shop's checkout on its own: the cart and the other shops' checkouts step aside until the shopper goes back.
-try{const focus=JSON.parse(sessionStorage.getItem(FOCUS)||'null');
- const card=focus&&shop&&focus.csrf===shop.dataset.csrf?[...document.querySelectorAll('.checkout-card')].find(node=>node.dataset.seller===focus.seller&&node.dataset.status==='requires_escalation'):undefined;
- if(card){const bar=shop.querySelector('.focus-bar');card.classList.add('focused');shop.classList.add('focus-one');bar.hidden=false;bar.querySelector('.focus-note').textContent=tr('Checking out ','Chỉ đặt tại ')+(card.dataset.shop||tr('this shop','shop này'))+tr(' only. Open its page to confirm the order, or go back to the cart or the shop.','. Mở trang của shop để xác nhận, hoặc quay lại giỏ hay tiếp tục mua.');}
- else if(focus)sessionStorage.removeItem(FOCUS);}catch{}
 document.querySelectorAll('.commerce-form').forEach(form=>{
- try{const draft=JSON.parse(sessionStorage.getItem(DRAFT)||'null');if(draft?.csrf===shop?.dataset.csrf&&draft.cart===form.dataset.id){sessionStorage.removeItem(DRAFT);
-  for(const [variantId,value] of Object.entries(draft.quantities||{})){const input=form.querySelector('[name="quantity_'+CSS.escape(variantId)+'"]');if(input&&input.value!==String(value)){input.value=String(value);form.dataset.dirty='true';const group=input.closest('.shop-group');if(group)group.dataset.dirty='true';}}
-  if(form.dataset.dirty)commerceStatus.textContent=tr('Your unsaved quantity changes are kept. Press Enter in a quantity to save them.','Số lượng mới chưa lưu. Nhấn Enter trong ô số lượng để lưu.');}}catch{}
- // Enter in a quantity or voucher field saves the cart; it never checks out (the first submit button of a multi-shop cart is a shop's checkout).
- form.addEventListener('keydown',event=>{if(event.key!=='Enter'||!event.target.matches?.('input'))return;event.preventDefault();const update=form.querySelector('[value=update]');if(update)form.requestSubmit(update);});
- // A changed quantity saves itself shortly after the last tap.
- let saving;const saveSoon=()=>{clearTimeout(saving);saving=setTimeout(()=>{const update=form.querySelector('[value=update]');if(form.isConnected&&update&&!commerceBusy&&!original)form.requestSubmit(update);},700);};
- form.addEventListener('change',event=>{if(event.target.matches?.('.line-qty'))saveSoon();});
- form.querySelectorAll('[data-step]').forEach(button=>button.addEventListener('click',()=>{const input=button.parentElement.querySelector('.line-qty');const next=Math.min(20,Math.max(1,Number(input.value)+Number(button.dataset.step)));if(next===Number(input.value))return;
-  input.value=String(next);button.parentElement.querySelector('[data-step="-1"]').disabled=next<=1;button.parentElement.querySelector('[data-step="1"]').disabled=next>=20;input.dispatchEvent(new Event('input',{bubbles:true}));saveSoon();}));
- form.addEventListener('input',event=>{form.dataset.dirty='true';const group=event.target.closest?.('.shop-group');if(group)group.dataset.dirty='true';else if(event.target.name==='codes')form.dataset.codesDirty='true';});
- form.addEventListener('submit',event=>{event.preventDefault();clearTimeout(saving);if(commerceBusy||original||recover.dataset.key)return;const action=event.submitter?.value;if(!action||!form.reportValidity())return;
- const seller=action.startsWith('checkout:')?action.slice(9):undefined;
- const group=seller?[...form.querySelectorAll('.shop-group')].find(node=>node.dataset.seller===seller):undefined;
- if((action==='checkout'||action==='checkout_all')&&form.dataset.dirty){form.requestSubmit(form.querySelector('[value=update]'));commerceStatus.textContent=tr('Saving your changes first. Then press Check out again.','Đang lưu giỏ. Kiểm tra lại tổng rồi bấm Đặt hàng.');return;}
- if(seller&&(group?.dataset.dirty||form.dataset.codesDirty)){form.requestSubmit(form.querySelector('[value=update]'));commerceStatus.textContent=tr('Saving your changes first. Then press Check out again.','Đang lưu giỏ. Kiểm tra lại tổng rồi bấm Đặt hàng.');return;}
+ // Enter in a quantity saves the cart; it never orders.
+ form.addEventListener('keydown',event=>{if(event.key!=='Enter'||!event.target.matches?.('input'))return;event.preventDefault();event.target.blur();});
+ form.addEventListener('change',event=>{const input=event.target;if(!input.matches?.('.line-qty'))return;
+  const typed=input.value===''?1:Math.round(Number(input.value));setQuantity(input.closest('.cart-line'),Math.min(20,Math.max(0,Number.isFinite(typed)?typed:1)));saveSoon(0);});
+ form.querySelectorAll('[data-step]').forEach(button=>button.addEventListener('click',()=>{
+  const line=button.closest('.cart-line'),now=Number(line.querySelector('.line-qty').value),next=Math.min(20,Math.max(1,now+Number(button.dataset.step)));
+  if(next!==now){setQuantity(line,next);saveSoon();}}));
+ form.querySelectorAll('[data-remove]').forEach(button=>button.addEventListener('click',()=>{setQuantity(button.closest('.cart-line'),0);saveSoon(0);}));
+ form.addEventListener('submit',event=>{event.preventDefault();const button=event.submitter;if(commerceBusy||original||recover.dataset.key||!button?.value)return;
+ if(button.value.startsWith('checkout')){order(button);return;}
  // Emptying the cart takes a second press, because it cannot be undone.
- if(action==='cancel'&&form.dataset.kind==='cart'&&!event.submitter.dataset.sure){event.submitter.dataset.sure='true';event.submitter.textContent=tr('Press again to remove everything','Bấm lại để xóa tất cả');return;}
- // Checking out one shop shows that shop's checkout alone; checking out all shops lists every shop.
- try{if(seller)sessionStorage.setItem(FOCUS,JSON.stringify({csrf:shop.dataset.csrf,seller}));else if(action.startsWith('checkout'))sessionStorage.removeItem(FOCUS);}catch{}
- if(seller){const quantities={};form.querySelectorAll('.shop-group').forEach(node=>{if(node!==group&&node.dataset.dirty)node.querySelectorAll('[name^=quantity_]').forEach(input=>{quantities[input.name.slice(9)]=input.value;});});
-  try{if(Object.keys(quantities).length)sessionStorage.setItem(DRAFT,JSON.stringify({csrf:shop.dataset.csrf,cart:form.dataset.id,quantities}));}catch{}}
- change({action:seller?'checkout':action,...(seller?{sellerId:seller}:{}),key:form.dataset.key,kind:form.dataset.kind,id:form.dataset.id,expectedRevision:Number(form.dataset.revision),items:[...form.querySelectorAll('[name^=quantity_]')].map(input=>({variantId:input.name.slice(9),quantity:Number(input.value)})),codes:form.querySelector('[name=codes]').value.split(',').map(code=>code.trim()).filter(Boolean)});
+ if(form.dataset.kind==='cart'&&!button.dataset.sure){button.dataset.sure='true';button.textContent=tr('Remove all?','Xóa hết?');return;}
+ dropEdits();button.dataset.working='';change(request(form,button.value,form.dataset.key));
  });
- form.querySelectorAll('[data-remove]').forEach(button=>button.addEventListener('click',()=>{form.querySelector('[name="quantity_'+button.dataset.remove+'"]').value='0';form.requestSubmit(form.querySelector('[value=update]'));}));
- form.querySelectorAll('[data-shop-voucher]').forEach(button=>button.addEventListener('click',()=>{
-  const input=form.querySelector('[name=codes]'),code=button.dataset.shopVoucher;
-  const codes=new Set(input.value.split(',').map(s=>s.trim().toUpperCase()).filter(Boolean));
-  if(codes.has(code))codes.delete(code);else codes.add(code);
-  input.value=[...codes].join(',');form.requestSubmit(form.querySelector('[value=update]'));
- }));
- form.querySelector('[data-clear-vouchers]')?.addEventListener('click',()=>{form.querySelector('[name=codes]').value='';form.requestSubmit(form.querySelector('[value=update]'));});
 });
  reads=0;
  if(waitingCards().length){
   if(pollTimer===undefined)pollTimer=setInterval(check,4000);
  }else if(pollTimer!==undefined){clearInterval(pollTimer);pollTimer=undefined;}
 }
-function unfocus(){if(!shop)return;shop.classList.remove('focus-one');document.querySelectorAll('.checkout-card.focused').forEach(node=>node.classList.remove('focused'));const bar=shop.querySelector('.focus-bar');if(bar)bar.hidden=true;try{sessionStorage.removeItem(FOCUS);}catch{}}
 // Poll while a retailer confirmation is outstanding or an order paid on delivery goes on. Discard reads superseded by a cart change.
 const waitingCards=()=>[...document.querySelectorAll('.checkout-card')].filter(card=>/^(requires_escalation|completed:(${openStages.join('|')}))$/.test(card.dataset.status));
-const quiet=manual=>!commerceBusy&&!original&&!recover?.dataset.key&&(manual||!document.getElementById('prompt')?.value.trim())&&!chatBusy&&!document.querySelector('.commerce-form[data-dirty]');
-async function check(manual=false){
- if(checking||document.hidden||!waitingCards().length||(!manual&&reads>=225)||!quiet(manual))return;
+const quiet=()=>!commerceBusy&&!original&&!recover?.dataset.key&&!document.getElementById('prompt')?.value.trim()&&!chatBusy&&!unsaved();
+async function check(){
+ if(checking||document.hidden||!waitingCards().length||reads>=225||!quiet())return;
  checking=true;reads++;
- const current=shop,canApply=()=>current===shop&&quiet(manual);
+ const current=shop,canApply=()=>current===shop&&quiet();
  try{
   const response=await fetch('/shopping/status',{headers:{accept:'application/json'}});if(!response.ok)return;
   const known=Object.fromEntries(((await response.json()).checkouts||[]).map(entry=>[entry.id,entry.status]));
@@ -790,7 +806,7 @@ function chooseOffer(panel,button){
  add.disabled=away||selected.disabled||add.hasAttribute('data-blocked')||commerceBusy||!!original||!!recover?.dataset.key;
  add.hidden=away;panel.querySelector('.quantity').hidden=away;
  link.hidden=!offer.shopPage;
- if(offer.shopPage)link.href=offer.shopPage;else link.removeAttribute('href');
+ if(offer.shopPage){link.href=offer.shopPage;link.textContent=offer.shopLink;}else link.removeAttribute('href');
  panel.querySelector('.selection-status').textContent=offer.note||'';
 }
 function fallback(img){if(img instanceof HTMLImageElement&&!img.dataset.fallback){img.dataset.fallback='true';img.src='/assets/product-placeholder.svg';}}
@@ -807,7 +823,6 @@ document.addEventListener('click',event=>{
  if(categoryPopup&&!categoryPopup.hidden&&!event.target.closest?.('.category-tools'))toggleCategories(false);
  if(event.target.matches?.('dialog.product-detail')){event.target.close();return;}
  if(event.target.closest?.('[data-cart-close]')){closeCart();return;}
- if(event.target.closest?.('[data-check-status]')){event.preventDefault();check(true);return;}
  const button=event.target.closest('button');if(!button)return;
  if(button.hasAttribute('data-cart-open')){openCart();return;}
  if(button.hasAttribute('data-suggestion')){const prompt=document.getElementById('prompt');if(prompt&&composer&&!chatBusy){prompt.value=button.textContent;composer.requestSubmit();}return;}
@@ -827,8 +842,6 @@ document.addEventListener('click',event=>{
   if(button.dataset.adjust==='1')input.stepUp();else input.stepDown();
   return;
  }
- if(button.hasAttribute('data-focus-cart')){unfocus();document.getElementById('cart-remaining')?.scrollIntoView({block:'start'});}
- if(button.hasAttribute('data-focus-shop')){unfocus();closeCart();document.getElementById('shop-block')?.scrollIntoView({block:'start'});}
  if(button.classList.contains('add-button')&&button.dataset.variant&&!button.disabled&&!commerceBusy&&!original&&!recover.dataset.key){const panel=button.closest('.product-detail');const qty=panel?.querySelector('[name=quantity]');const note=panel?.querySelector('.selection-status');
  if(qty&&!qty.checkValidity()){qty.focus();note.textContent=tr('Choose a quantity from 1 to 20.','Chọn số lượng từ 1 đến 20.');return;}
  const selection={variantId:button.dataset.variant,quantity:qty?Number(qty.value):1};document.dispatchEvent(new CustomEvent('shopping:selection',{detail:selection}));if(note)note.textContent=tr('Adding ','Đang thêm ')+selection.quantity+' × '+button.dataset.title+tr(' to the cart…',' vào giỏ…');button.textContent=tr('Adding…','Đang thêm…');
@@ -836,7 +849,7 @@ document.addEventListener('click',event=>{
  panel?.close();
  if(!cartOpen())showToast(tr('Adding to your cart…','Đang thêm vào giỏ…'));
  const key=button.dataset.key;button.dataset.key=crypto.randomUUID();
- change({action:'add',key,items:[selection],...(shop.dataset.revision?{expectedRevision:Number(shop.dataset.revision)}:{})});}
+ (unsaved()?save():Promise.resolve()).then(()=>change({action:'add',key,items:[selection],...(shop.dataset.revision?{expectedRevision:Number(shop.dataset.revision)}:{})}));}
 });
 const chatHeaders={'content-type':'application/json','x-chat-view':'html'};
 const newChat=document.querySelector?.('.new-chat');
@@ -881,8 +894,8 @@ if(newChat){
    if(compactSidebar?.matches)sidebarBox.open=false;
    prompt.focus({preventScroll:true});
    const current=shop;
-   if(!original&&!recover.dataset.key&&!document.querySelector('.commerce-form[data-dirty]')&&document.querySelector('.checkout-card,.cart-note')){
-    refreshPanel(false,()=>current===shop&&!commerceBusy&&!original&&!document.querySelector('.commerce-form[data-dirty]')).catch(()=>{});
+   if(!original&&!recover.dataset.key&&!unsaved()&&document.querySelector('.checkout-card,.cart-note')){
+    refreshPanel(false,()=>current===shop&&!commerceBusy&&!original&&!unsaved()).catch(()=>{});
    }
   }catch{plainStatus(tr('Could not start a chat. Try again.','Chưa mở được cuộc trò chuyện. Vui lòng thử lại.'));}
   finally{chatBusy=false;button.disabled=false;}

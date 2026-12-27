@@ -58,13 +58,12 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
       const stale = await executeRetailerOperation(retailerDb, { operationId: randomUUID(), ownerKey, type: 'replace_cart',
         cartId: cart.id, expectedRevision: cart.revision + 1, items: create.items });
       assert.deepEqual(stale, { status: 'failed_confirmed', error: 'revision_conflict' });
-      const voucher = await executeRetailerOperation(retailerDb, { operationId: randomUUID(), ownerKey, type: 'set_vouchers',
-        cartId: cart.id, expectedRevision: cart.revision, codes: ['SAVE10', 'NOPE'] });
-      const discounted = voucher.cart as { revision: number; discount: number; total: number };
-      assert.deepEqual({ discount: discounted.discount, total: discounted.total }, { discount: 30000, total: 270000 });
+      const edited = (await executeRetailerOperation(retailerDb, { operationId: randomUUID(), ownerKey, type: 'replace_cart',
+        cartId: cart.id, expectedRevision: cart.revision, items: [{ ...create.items[0]!, quantity: 3 }] })).cart as { revision: number; subtotal: number; total: number };
+      assert.deepEqual({ subtotal: edited.subtotal, total: edited.total }, { subtotal: 450000, total: 450000 });
 
       const checkoutInputs = [randomUUID(), randomUUID()].map(id => ({ operationId: id, ownerKey, type: 'create_checkout' as const,
-        cartId: cart.id, expectedRevision: discounted.revision, buyerSubject: 'user-a' }));
+        cartId: cart.id, expectedRevision: edited.revision, buyerSubject: 'user-a' }));
       const checkoutResults = await Promise.all(checkoutInputs.map(input => executeRetailerOperation(retailerDb, input)));
       assert.equal(checkoutResults.filter(result => result.status === 'succeeded').length, 1);
       hostedCheckout = checkoutResults.find(result => result.status === 'succeeded')!.checkout as typeof hostedCheckout;
@@ -162,12 +161,12 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
 
       const other = { subject: 'user-other', client: owner.client };
       await setCommerceGrant(pool, scope, other, 'active');
-      await assert.rejects(prepareOperation(pool, scope, other, { type: 'set_vouchers', cartId: cart.id,
-        expectedRevision: cart.revision, codes: ['SAVE10'] }), /ownership_denied/);
+      await assert.rejects(prepareOperation(pool, scope, other, { type: 'replace_cart', cartId: cart.id,
+        expectedRevision: cart.revision, items: intent.items }), /ownership_denied/);
       const otherClient = { subject: owner.subject, client: 'claude-other' };
       await setCommerceGrant(pool, scope, otherClient, 'active');
-      await assert.rejects(prepareOperation(pool, scope, otherClient, { type: 'set_vouchers', cartId: cart.id,
-        expectedRevision: cart.revision, codes: ['SAVE10'] }), /ownership_denied/);
+      await assert.rejects(prepareOperation(pool, scope, otherClient, { type: 'replace_cart', cartId: cart.id,
+        expectedRevision: cart.revision, items: intent.items }), /ownership_denied/);
       await assert.rejects(getOperation(pool, scope, otherClient, prepared.id), /operation_not_found/);
 
       const cancel = await prepareOperation(pool, scope, owner, { type: 'cancel_cart', cartId: cart.id, expectedRevision: cart.revision });
@@ -286,10 +285,11 @@ test('real PostgreSQL + retailer HTTP + durable import + official MCP client', {
         const cart = created.outcome.cart as { id: string; revision: number; total: number };
         assert.equal(cart.total, variant.priceMinor);
         assert.equal((await call('get_cart', { id: cart.id })).id, cart.id);
-        const voucher = await call('prepare_mutation', { type: 'set_vouchers', cartId: cart.id, expectedRevision: cart.revision, codes: ['SAVE10','NOPE'] });
-        const discounted = (await call('execute_mutation', { id: voucher.id })).outcome.cart as { revision: number; total: number };
-        assert(discounted.total < cart.total);
-        const checkoutIntent = await call('prepare_mutation', { type: 'create_checkout', cartId: cart.id, expectedRevision: discounted.revision });
+        assert.equal((await commerceClient.callTool({ name: 'prepare_mutation', arguments: { shoppingSession, type: 'set_vouchers', cartId: cart.id, expectedRevision: cart.revision, codes: ['SAVE10'] } })).isError, true);
+        const change = await call('prepare_mutation', { type: 'replace_cart', cartId: cart.id, expectedRevision: cart.revision, items: [{ variantId: variant.id, quantity: 2 }] });
+        const edited = (await call('execute_mutation', { id: change.id })).outcome.cart as { revision: number; total: number };
+        assert.equal(edited.total, 2 * cart.total);
+        const checkoutIntent = await call('prepare_mutation', { type: 'create_checkout', cartId: cart.id, expectedRevision: edited.revision });
         const checkout = (await call('execute_mutation', { id: checkoutIntent.id })).outcome.checkout as { id: string; continueUrl: string };
         assert.equal((await call('get_checkout', { id: checkout.id })).checkout.status, 'requires_buyer');
         const continueUrl = new URL(checkout.continueUrl);

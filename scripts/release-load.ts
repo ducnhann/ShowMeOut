@@ -89,7 +89,7 @@ try {
         await call(client, 'POST', '/catalog/product', { id: variant.id });
         const lines = [{ item: { id: variant.id }, quantity: 1 }];
         const cart = await call(client, 'POST', '/carts', { line_items: lines });
-        await call(client, 'PUT', `/carts/${cart.id}`, { line_items: lines, discounts: { codes: ['SAVE10'] } });
+        await call(client, 'PUT', `/carts/${cart.id}`, { line_items: lines });
         const checkout = await call(client, 'POST', '/checkout-sessions', { cart_id: cart.id, line_items: lines });
         assert.equal(checkout.totals.at(-1).amount, 135000);
         const early = await call(client, 'POST', `/checkout-sessions/${checkout.id}/complete`, { payment: {} });

@@ -89,9 +89,9 @@ test('guest UCP and MCP shopping, browser recovery, late retailer identity and a
       assert.equal((await call('POST', '/carts', { line_items: lines(2) }, proof, key)).statusCode, 409);
       assert.equal((await call('GET', `/carts/${cartId}`, undefined, other)).statusCode, 403);
       assert.equal((await call('GET', `/carts/${cartId}`, undefined, guestToken())).statusCode, 401);
-      const voucher = await call('PUT', `/carts/${cartId}`, { line_items: lines(), discounts: { codes: ['SAVE10', 'SALE10'] } });
-      assert.equal(voucher.statusCode, 200); assert.equal(voucher.json().totals.at(-1).amount, 135000);
-      assert.equal(voucher.json().messages[0].code, 'discount_code_not_applied');
+      const edited = await call('PUT', `/carts/${cartId}`, { line_items: lines(2) });
+      assert.equal(edited.statusCode, 200); assert.equal(edited.json().totals.at(-1).amount, 300000);
+      assert.equal((await call('PUT', `/carts/${cartId}`, { line_items: lines() })).statusCode, 200);
       const conversionKey = randomUUID(); const conversion = { cart_id: cartId, line_items: [] };
       lose = true;
       assert.equal((await call('POST', '/checkout-sessions', conversion, proof, conversionKey)).statusCode, 503);

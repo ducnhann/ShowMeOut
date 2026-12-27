@@ -11,8 +11,7 @@
     "dev.ucp.shopping.catalog.search",
     "dev.ucp.shopping.catalog.lookup",
     "dev.ucp.shopping.cart",
-    "dev.ucp.shopping.checkout",
-    "dev.ucp.shopping.discount"
+    "dev.ucp.shopping.checkout"
   ],
   "googleCompatibility": "Not verified; Google program admission is outside capability set D",
   "artifacts": [
@@ -225,11 +224,6 @@
       "path": "artifacts/schemas/shopping/checkout.json",
       "upstreamPath": "source/schemas/shopping/checkout.json",
       "sha256": "828908a995182b192cba7cd1796ff2535d80947b5f5052fcbaa5db29b9239e5a"
-    },
-    {
-      "path": "artifacts/schemas/shopping/discount.json",
-      "upstreamPath": "source/schemas/shopping/discount.json",
-      "sha256": "560eecf8b240db7d45180ccab7bb8fbc851b0b12cde1e716154acdb818759082"
     },
     {
       "path": "artifacts/schemas/shopping/order.json",

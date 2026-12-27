@@ -77,9 +77,8 @@ pre{white-space:pre-wrap;word-break:break-word;margin:0;font-size:12px}
       seller: { id: o.sel[0], name: o.sel[1] }, delivery: { feeMinor: o.d[0], minDays: o.d[1], maxDays: o.d[2] }, title: o.t, quantity: l.quantity, unitPrice: o.p };
   }
   function cartView() {
-    return { v: 1, kind: 'cart', cart: { id: '33333333-3333-4333-8333-333333333333', status: cart.status, revision: rev, currency: 'VND', subtotal: cart.sub, discount: cart.disc,
-      total: cart.sub - cart.disc, items: cart.lines.map(line), vouchers: [],
-      promotions: cart.disc ? [{ code: 'TOP_BOTTOM_COMBO', title: 'Top + bottom combo: 50,000 VND off', amount: cart.disc }] : [] } };
+    return { v: 1, kind: 'cart', cart: { id: '33333333-3333-4333-8333-333333333333', status: cart.status, revision: rev, currency: 'VND', subtotal: cart.sub,
+      total: cart.sub, items: cart.lines.map(line) } };
   }
   function result(structured, text) { var r = { content: [{ type: 'text', text: text || '{}' }] }; if (structured) r.structuredContent = structured; return r; }
   function fail(code) { return { isError: true, content: [{ type: 'text', text: code }] }; }
@@ -109,19 +108,19 @@ pre{white-space:pre-wrap;word-break:break-word;margin:0;font-size:12px}
       if (o.type === 'create_cart' || o.type === 'replace_cart') {
         if (o.type === 'replace_cart' && cart && o.expectedRevision !== rev) return result({ v: 1, kind: 'status', state: 'failed_confirmed', error: 'revision_conflict' });
         rev++;
-        var sub = 0; var hasTop = false; var hasPants = false;
-        o.items.forEach(function (l) { sub += l.quantity * CAT[l.variantId].p; if (CAT[l.variantId].c === 'tops') hasTop = true; if (CAT[l.variantId].c === 'bottoms') hasPants = true; });
-        cart = { status: 'active', lines: o.items, sub: sub, disc: hasTop && hasPants ? 50000 : 0 };
+        var sub = 0;
+        o.items.forEach(function (l) { sub += l.quantity * CAT[l.variantId].p; });
+        cart = { status: 'active', lines: o.items, sub: sub };
         return result(cartView());
       }
       if (o.type === 'cancel_cart') { rev++; cart = null; return result({ v: 1, kind: 'cart' }); }
       if (o.type === 'create_checkout') {
         rev++; cart.status = 'checked_out';
-        return result({ v: 1, kind: 'checkout', checkout: { id: 'chk-1', status: 'requires_buyer', total: cart.sub - cart.disc, currency: 'VND', expiresAt: new Date(Date.now() + 86400000).toISOString(), continueUrl: 'https://retailer.example/checkout-demo' } });
+        return result({ v: 1, kind: 'checkout', checkout: { id: 'chk-1', status: 'requires_buyer', total: cart.sub, currency: 'VND', expiresAt: new Date(Date.now() + 86400000).toISOString(), continueUrl: 'https://retailer.example/checkout-demo' } });
       }
       return fail('not_found');
     }
-    if (name === 'get_checkout') return result({ v: 1, kind: 'checkout', checkout: { id: 'chk-1', status: 'completed', total: cart.sub - cart.disc, currency: 'VND' }, order: { id: 'ord-7f3a' } });
+    if (name === 'get_checkout') return result({ v: 1, kind: 'checkout', checkout: { id: 'chk-1', status: 'completed', total: cart.sub, currency: 'VND' }, order: { id: 'ord-7f3a' } });
     return fail('not_found');
   }
 

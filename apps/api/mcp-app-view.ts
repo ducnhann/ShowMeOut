@@ -11,7 +11,7 @@ import { shoppingTheme, shoppingProductStyles } from '../../packages/contracts/s
 // It makes no network request and loads no external script. Every value from a tool result is rendered with
 // textContent, so retailer text can never become markup.
 // Actions run directly: the view asks the host to proxy tools/call to the same MCP tools Claude uses (start_shopping_session,
-// get_active_cart, prepare_mutation, execute_mutation, recover_mutation, get_cart, get_checkout), so "add to cart", quantity, remove, voucher and
+// get_active_cart, prepare_mutation, execute_mutation, recover_mutation, get_cart, get_checkout), so "add to cart", quantity, remove and
 // "create checkout" change the retailer cart and redraw it without a chat message. The shopping session lives only in this
 // page's memory. Search opens the shop with an optional session from tool input. Subsequent tools return data
 // for this frame. Always read the open cart before merging changes because Claude can change it from chat too.
@@ -474,15 +474,13 @@ textarea,input[readonly]{width:100%;margin-top:6px}
   function act(label, fn, fallbackText, mutating) {
     if (S.busy) return;
     if (!fn || host.tools === 'no') { ask(fallbackText); return; }
-    S.busy = true; S.note = null; app.classList.add('busy'); setNotice(label, 'muted', true); schedule();
+    S.busy = true; app.classList.add('busy'); setNotice(label, 'muted', true); schedule();
     fn().then(function (data) {
-      // S.note: what a multi-step action (Buy now) wants said on its result screen, such as a rejected discount code.
-      var note = S.note; S.note = null;
       done(); host.tools = 'yes';
       if (mutating && data.kind === 'status' && data.error === 'revision_conflict' && S.session) { reload(); return; }
-      applyState(data); render(data, note); shareContext(data);
+      applyState(data); render(data); shareContext(data);
     }).catch(function (e) {
-      done(); S.note = null;
+      done();
       if (e && e.chat) { ask(fallbackText); return; }
       if (e && e.tool) { toolError(e); return; }
       // The prepared operation may have reached the retailer: never send a second one, check the first instead.
@@ -780,35 +778,16 @@ textarea,input[readonly]{width:100%;margin-top:6px}
       chosen.map(function (c) { return c.qty + ' × ' + c.title + ' (variantId: ' + c.id + ')'; }).join('; ') + '. Use the current shopping session.';
     act(t('Adding to cart'), function () { return addLines(chosen, 2); }, fallback, true);
   }
-  // "Buy now": add, apply the typed discount code (if any) with set_vouchers as the cart screen does, then create the checkout of the
-  // chosen offer's seller (the bill is split per seller; other sellers' lines stay in the cart). Each step uses the revision the
-  // previous one returned. A code the retailer rejects stops before checkout: the cart shows the feedback and the shopper decides.
-  function buyNow(chosen, typed) {
+  // "Buy now": add, then create the checkout of the chosen offer's seller (the bill is split per seller; other sellers' lines stay in
+  // the cart). Each step uses the revision the previous one returned.
+  function buyNow(chosen) {
     var fallback = 'Add to my existing cart: ' +
       chosen.map(function (c) { return c.qty + ' × ' + c.title + ' (variantId: ' + c.id + ')'; }).join('; ') +
-      (typed ? ', apply discount code ' + typed + ' to the cart (set_vouchers, keeping codes already applied); if the retailer rejects it, show me the cart and stop' : '') +
       ', then create a separate checkout for that item\'s seller. Use the current shopping session.';
-    var prior = [];
     act(t('Preparing checkout'), function () {
-      return addLines(chosen, 2, function (open) {
-        prior = (open && Array.isArray(open.vouchers) ? open.vouchers : []).filter(function (v) { return v.status === 'accepted'; }).map(function (v) { return v.code; });
-      }).then(function (d) {
+      return addLines(chosen, 2).then(function (d) {
         if (d.kind !== 'cart' || !d.cart) return d;
         applyState(d);
-        if (!typed && !prior.length) return d;
-        // Accepted codes the cart had before the add, plus the typed one: never just the typed one, which would drop the others.
-        var codes = prior.slice();
-        if (typed && codes.map(upper).indexOf(upper(typed)) < 0) codes.push(typed);
-        return mutate({ type: 'set_vouchers', cartId: d.cart.id, expectedRevision: d.cart.revision, codes: codes.slice(0, 10) }).then(function (v) {
-          if (v.kind !== 'cart' || !v.cart) return v;
-          applyState(v);
-          var mine = typed ? (v.cart.vouchers || []).filter(function (x) { return upper(x.code) === upper(typed); })[0] : null;
-          if (typed && (!mine || mine.status !== 'accepted'))
-            S.note = { text: t('The shop did not accept the code {code}, so no checkout was made. Your item is in the cart: try another code or check out.', { code: typed }), kind: 'bad' };
-          return v;
-        });
-      }).then(function (d) {
-        if (d.kind !== 'cart' || !d.cart || S.note) return d;
         var intent = { type: 'create_checkout', cartId: d.cart.id, expectedRevision: d.cart.revision };
         var shops = groupBySeller(d.cart.items || []);
         var line = (d.cart.items || []).filter(function (l) { return l.catalogId === chosen[0].id; })[0];
@@ -817,16 +796,13 @@ textarea,input[readonly]{width:100%;margin-top:6px}
       });
     }, fallback, true);
   }
-  function upper(code) { return String(code).toUpperCase(); }
   // Retailer answers that mean the open cart changed between reading it and adding: read it again and add once more.
   var RETRY = { revision_conflict: true, active_cart_exists: true };
   // One session, one cart: read the open cart first, merge into it with replace_cart, or create_cart when there is none.
   // A retried add is a new operation, but only after the retailer confirmed the previous one failed, so nothing is sent twice.
-  // seen (optional) gets the open cart as it was before the add, e.g. so Buy now can keep its accepted codes.
-  function addLines(chosen, retries, seen) {
+  function addLines(chosen, retries) {
     return ensureSession().then(activeCart).then(function (d) {
       var open = d.kind === 'cart' && d.cart && d.cart.status === 'active' ? d.cart : null;
-      if (seen) seen(open);
       var intent;
       if (open) {
         var merged = mergeLines(open.items, chosen);
@@ -836,9 +812,9 @@ textarea,input[readonly]{width:100%;margin-top:6px}
         intent = { type: 'create_cart', items: chosen.map(function (c) { return { variantId: c.id, quantity: c.qty }; }) };
       }
       return mutate(intent).then(function (data) {
-        return retries > 0 && data.kind === 'status' && RETRY[data.error] === true ? addLines(chosen, retries - 1, seen) : data;
+        return retries > 0 && data.kind === 'status' && RETRY[data.error] === true ? addLines(chosen, retries - 1) : data;
       }, function (e) {
-        if (retries > 0 && e && e.tool && RETRY[e.code] === true) return addLines(chosen, retries - 1, seen);
+        if (retries > 0 && e && e.tool && RETRY[e.code] === true) return addLines(chosen, retries - 1);
         throw e;
       });
     });
@@ -1040,7 +1016,7 @@ textarea,input[readonly]{width:100%;margin-top:6px}
   function detail(group, canGoBack) {
     var all = group.rows; var first = featuredOffer(all); var name = productName(first);
     var shops = shopsOf(all); var multi = shops.length > 1;
-    var state = { shop: null, page: 0, size: null, color: null, offer: null, qty: 1, zoom: false, refocus: false, code: '' };
+    var state = { shop: null, page: 0, size: null, color: null, offer: null, qty: 1, zoom: false, refocus: false };
     var hasBack = !!(canGoBack || (S.products && S.products.length > 1));
     function pool() { return state.shop === null ? all : all.filter(function (r) { return r.seller && r.seller.id === state.shop; }); }
     function startOn(row) { state.size = opt(row, 'size'); state.color = opt(row, 'color'); state.offer = row; }
@@ -1246,14 +1222,9 @@ textarea,input[readonly]{width:100%;margin-top:6px}
       var addBtn = button(t('Add to cart'), 'add-button', function () { if (ready) addToCart(chosen()); });
       addBtn.disabled = !ready; add(dock, addBtn);
       add(body, dock);
-      // Buy now skips the cart screen, so its discount code is typed here; the value lives in state because draw() runs again on every pick.
-      var code = el('input'); code.type = 'text'; code.maxLength = 40; code.value = state.code;
-      code.setAttribute('aria-label', t('Discount code for Buy now')); code.placeholder = t('Discount code (optional)');
-      code.addEventListener('input', function () { state.code = String(code.value || ''); });
-      add(body, add(el('div', 'form'), code));
-      var buy = button(t('Buy now'), 'cta ghost', function () { if (ready) buyNow(chosen(), String(code.value || '').trim().slice(0, 40)); });
+      var buy = button(t('Buy now'), 'cta ghost', function () { if (ready) buyNow(chosen()); });
       buy.disabled = !ready; add(body, buy);
-      add(body, el('p', 'muted note', t('Buy now adds this offer to your cart, applies your discount code if you typed one, and checks out its seller, together with that seller\'s items already in the cart. Other sellers stay in the cart. If the shop does not accept the code, you see the cart first and no checkout is made.')));
+      add(body, el('p', 'muted note', t('Buy now adds this offer to your cart and checks out its seller, together with that seller\'s items already in the cart. Other sellers stay in the cart.')));
       add(body, shopLink(false));
       if (state.zoom) add(body, lightbox(it, name));
     }
@@ -1393,7 +1364,6 @@ textarea,input[readonly]{width:100%;margin-top:6px}
   }
   function cart(c) {
     var items = Array.isArray(c.items) ? c.items : [];
-    var vouchers = Array.isArray(c.vouchers) ? c.vouchers : [];
     var direct = c.status === 'active' && !!S.session && host.tools !== 'no';
     var editable = direct && items.every(function (l) { return typeof l.catalogId === 'string'; });
     var where = 'cart ' + c.id + ' (revision ' + c.revision + ')';
@@ -1435,31 +1405,9 @@ textarea,input[readonly]{width:100%;margin-top:6px}
       }
       add(app, box);
     });
-    // Discounts the retailer applied: automatic bundle promotions with their amounts, then voucher codes.
-    var promotions = Array.isArray(c.promotions) ? c.promotions : [];
-    if (vouchers.length || promotions.length) {
-      var vr = el('div', 'rows');
-      promotions.forEach(function (p) { add(vr, row(t('Promotion {code}: {title}', { code: p.code, title: p.title }), '-' + vnd(p.amount), 'ok')); });
-      vouchers.forEach(function (v) { add(vr, row(t('Code {code}', { code: v.code }), v.status === 'accepted' ? t('Applied') : t('Rejected'), v.status === 'accepted' ? 'ok' : 'bad')); });
-      add(app, vr);
-    }
     var totals = el('div', 'rows');
-    add(totals, row(t('Subtotal'), vnd(c.subtotal)));
-    if (c.discount > 0) add(totals, row(t('Discount'), '-' + vnd(c.discount), 'ok'));
     add(totals, row(t('Total'), vnd(c.total), 'tot'));
     add(app, totals);
-    if (editable) {
-      var code = el('input'); code.type = 'text'; code.maxLength = 40; code.setAttribute('aria-label', t('Discount code')); code.placeholder = t('Add a discount code');
-      var apply = button(t('Apply code'), 'ghost', function () {
-        var typed = String(code.value || '').trim().slice(0, 40);
-        if (!typed) return;
-        var codes = vouchers.filter(function (v) { return v.status === 'accepted'; }).map(function (v) { return v.code; });
-        if (codes.indexOf(typed) < 0) codes.push(typed);
-        act(t('Applying code'), function () { return mutate({ type: 'set_vouchers', cartId: c.id, expectedRevision: c.revision, codes: codes.slice(0, 10) }); },
-          'Apply discount code ' + typed + ' to ' + where + '. Use the current shopping session.', true);
-      });
-      add(app, add(el('div', 'form'), code, apply));
-    }
     var acts = el('div', 'acts');
     if (direct) add(acts, button(t('Refresh cart'), 'ghost', function () { act(t('Loading cart'), read('get_cart', c.id), 'Show me ' + where + '. Use the current shopping session.'); }));
     if (acts.firstChild) add(app, acts);

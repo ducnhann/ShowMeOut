@@ -55,7 +55,7 @@ test('a shop may only lower an order; fewer goods need the buyer, a lower price 
   assert.equal((await adjust(3,price)).body.error,'adjust_nothing_changed');assert.equal((await adjust(0,price)).body.error,'adjust_nothing_left');
   const asked=(await adjust(2,price)).body;
   assert.deepEqual([asked.stage,asked.proposal.items[0].quantity,asked.items[0].quantity],['awaiting_buyer',2,3]);
-  assert.equal(asked.proposal.cod,asked.proposal.subtotal-asked.proposal.discount,'delivery stays free below the limit');assert(asked.proposal.cod<goods);
+  assert.equal(asked.proposal.cod,asked.proposal.subtotal,'delivery stays free below the limit');assert(asked.proposal.cod<goods);
   const offer=await f.newest(codBuyer.email);assert.match(offer.subject,/xin điều chỉnh/);assert.match(offer.text,/Hết hàng/);
   const page=plain((await f.get(link)).body);
   for(const part of [vnd(goods),vnd(asked.proposal.cod),'Hết hàng'])assert(page.includes(part),part);

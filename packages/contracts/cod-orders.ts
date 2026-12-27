@@ -40,7 +40,7 @@ export const LineSchema=z.strictObject({variantId:z.string().optional(),title:z.
 export type Line=z.infer<typeof LineSchema>;
 const named=z.strictObject({code:z.string(),name:z.string()});
 export const RecipientSchema=z.strictObject({name:z.string(),phone:z.string(),address:z.string(),email:z.string(),deliveryNote:z.string().optional(),street:z.string().optional(),province:named.optional(),ward:named.optional()});
-const Sums={items:z.array(LineSchema).max(50),subtotal:money,discount:money};
+const Sums={items:z.array(LineSchema).max(50),subtotal:money};
 
 // Disputes stand beside the order: an order can be completed while its complaint is still open.
 export const caseStates=['waiting_shop','waiting_buyer','needs_admin','reviewing','remedy_required','resolved','closed'] as const;
@@ -65,7 +65,6 @@ export type Case=z.infer<typeof CaseSchema>;
 export const eventKinds=['placed','confirmed','rejected','proposed','price_lowered','withdrawn','agreed','declined','canceled','shipped','delivered','failed','completed','nudged','upgraded'] as const;
 export type EventKind=typeof eventKinds[number];
 export const CodOrderSchema=z.strictObject({id:z.uuid(),code:z.string().max(20),sellerId:z.string().max(64),sellerName:z.string().max(120),channel:z.string().nullable(),stage:CodStageSchema,revision,...Sums,
-  // goods after the discount
   total:money,shippingFee:money,freeShipping:z.boolean(),cod:money,
   original:z.strictObject({...Sums,cod:money}).nullable(),
   proposal:z.strictObject({...Sums,cod:money,reason:ReasonSchema.nullable(),createdAt:time}).nullable(),
@@ -109,10 +108,10 @@ export const BuyerActionSchema=z.discriminatedUnion('action',[z.strictObject({ac
   z.strictObject({action:z.literal('cancel'),revision,reason:reasonOf(buyerReasons)})]);
 export type BuyerAction=z.infer<typeof BuyerActionSchema>;
 
-// A smaller or cheaper version of an order. Never a dearer one: the discount shrinks with the goods, rounded in the buyer's favour,
-// and the delivery fee, free delivery included, stays as it was agreed.
-export type Adjusted={kind:'price'|'items';items:Line[];subtotal:number;discount:number};
-export function adjusted(order:{items:readonly Line[];subtotal:number;discount:number},lines:readonly {quantity:number;unitPrice:number}[]):Adjusted|{error:'lines_mismatch'|'only_lower'|'nothing_changed'|'nothing_left'}{
+// A smaller or cheaper version of an order. Never a dearer one, and the delivery fee,
+// free delivery included, stays as it was agreed.
+export type Adjusted={kind:'price'|'items';items:Line[];subtotal:number};
+export function adjusted(order:{items:readonly Line[]},lines:readonly {quantity:number;unitPrice:number}[]):Adjusted|{error:'lines_mismatch'|'only_lower'|'nothing_changed'|'nothing_left'}{
   if(lines.length!==order.items.length)return {error:'lines_mismatch'};
   let kind:Adjusted['kind']|undefined;
   const items:Line[]=[];
@@ -125,8 +124,7 @@ export function adjusted(order:{items:readonly Line[];subtotal:number;discount:n
   }
   if(!items.length)return {error:'nothing_left'};
   if(!kind)return {error:'nothing_changed'};
-  const subtotal=items.reduce((sum,line)=>sum+line.quantity*line.unitPrice,0);
-  return {kind,items,subtotal,discount:order.subtotal?Math.min(subtotal,Number((BigInt(order.discount)*BigInt(subtotal)+BigInt(order.subtotal)-1n)/BigInt(order.subtotal))):0};
+  return {kind,items,subtotal:items.reduce((sum,line)=>sum+line.quantity*line.unitPrice,0)};
 }
 
 const words=(min:number)=>z.string().trim().min(min).max(1000);

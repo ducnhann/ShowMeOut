@@ -20,7 +20,7 @@ This implementation session did not change `.env`, Auth0 accounts, tunnels or ru
 ## UCP browser check
 
 1. Open the browser origin in a fresh browser session. It should say “Guest shopping” and offer product search without a sign-in link or redirect.
-2. Search `tee`, open a product and create a cart. Add another product, change quantity and apply `SAVE10`. Check that `SALE10` shows rejected feedback and cannot lower the total. Read the cart in a second browser/device without its cookie: ownership must be denied.
+2. Search `tee`, open a product and create a cart. Add another product, change quantity and check that the total follows. Read the cart in a second browser/device without its cookie: ownership must be denied.
 3. Continue to checkout. Open the retailer link. Its guest form requires recipient name, phone and address; the account alternative appears on the same page. Merely opening or previewing the link must not place an order or redeem it.
 4. Submit **synthetic** guest information, review the retailer's total and confirm. Double-submit/refresh must show one order. Return to the client, refresh checkout status and verify `completed` plus the minimal order reference, with no recipient/account details.
 5. Repeat with the optional seeded retailer account. This account can differ from any middleware identity. A mistyped account/secret must fail, without consuming the continuation.
@@ -40,7 +40,7 @@ Restart the API with the updated code, then remove the old OAuth-configured conn
 1. Search using `search_products` and retain the canonical variant UUID.
 2. Call `start_shopping_session` with `{}`. Keep its `shoppingSession` private; use the same capability for subsequent commerce tools and reconnect/recovery. It ends after `GUEST_IDLE_MINUTES` (default 30) minutes without a tool call; each call extends it.
 3. Call `prepare_mutation` with `shoppingSession`, a stable UUID `operationId`, `type: "create_cart"`, and `items: [{variantId, quantity: 1}]`. Use that same operation ID to retry preparation if its response is lost. Call `execute_mutation` with `shoppingSession` and `id` from preparation.
-4. Read/edit the cart using the returned revision. Prepare/execute `set_vouchers` with `codes: ["SAVE10"]`, then `create_checkout` with the current `cartId` and `expectedRevision`. The bill is split per seller: a cart with several sellers' lines is checked out once per seller with `sellerId` (each checkout has its own retailer page, branded with that shop).
+4. Read/edit the cart using the returned revision. Prepare/execute `replace_cart` with the new quantities, then `create_checkout` with the current `cartId` and `expectedRevision`. The bill is split per seller: a cart with several sellers' lines is checked out once per seller with `sellerId` (each checkout has its own retailer page, branded with that shop).
 5. Open the private `continueUrl`, complete the retailer form/account flow and explicit confirmation. Poll `get_checkout` using the same shopping session. Verify the same authoritative totals as UCP and one order.
 6. On `unknown_outcome`, call `recover_mutation` for the original ID, or `recent_operations`; do not generate another ID to bypass uncertainty. A different session, a UCP cookie proof, a cart UUID alone or expired proof must not authorize reads/writes.
 

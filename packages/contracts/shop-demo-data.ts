@@ -4,10 +4,10 @@ import type { SourceItem } from './catalog.ts';
 import type { DemoShop } from './demo-shops.ts';
 
 export const profiles = [
-  {code:'saigon-street', name:'Saigon Street Style', kind:'csv', product:'Áo thun oversize', price:189000, category:'Áo thun', voucher:'STREET10'},
-  {code:'techzone', name:'TechZone', kind:'push', product:'Tai nghe Bluetooth', price:479000, category:'Tai nghe', voucher:'TECH10'},
-  {code:'dailymart', name:'DailyMart', kind:'adapter', product:'Bình giữ nhiệt', price:239000, category:'Gia dụng', voucher:'DAILY10'},
-  {code:'beauty-house', name:'Beauty House', kind:'feed', product:'Kem chống nắng', price:299000, category:'Mỹ phẩm', voucher:'BEAUTY10'},
+  {code:'saigon-street', name:'Saigon Street Style', kind:'csv', product:'Áo thun oversize', price:189000, category:'Áo thun'},
+  {code:'techzone', name:'TechZone', kind:'push', product:'Tai nghe Bluetooth', price:479000, category:'Tai nghe'},
+  {code:'dailymart', name:'DailyMart', kind:'adapter', product:'Bình giữ nhiệt', price:239000, category:'Gia dụng'},
+  {code:'beauty-house', name:'Beauty House', kind:'feed', product:'Kem chống nắng', price:299000, category:'Mỹ phẩm'},
 ] as const;
 
 const ranges={

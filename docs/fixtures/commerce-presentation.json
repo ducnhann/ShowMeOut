@@ -9,11 +9,6 @@
           {
             "version": "2026-08-25"
           }
-        ],
-        "dev.ucp.shopping.discount": [
-          {
-            "version": "2026-08-25"
-          }
         ]
       }
     },
@@ -46,34 +41,11 @@
         "amount": 150000
       },
       {
-        "type": "discount",
-        "amount": -15000
-      },
-      {
         "type": "total",
-        "amount": 135000
+        "amount": 150000
       }
     ],
-    "discounts": {
-      "codes": [
-        "SAVE10",
-        "SALE10"
-      ],
-      "applied": [
-        {
-          "code": "SAVE10",
-          "title": "SAVE10",
-          "amount": 15000
-        }
-      ]
-    },
-    "messages": [
-      {
-        "type": "warning",
-        "code": "discount_code_not_applied",
-        "content": "SALE10 was rejected."
-      }
-    ]
+    "messages": []
   },
   "handoff": {
     "ucp": {

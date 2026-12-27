@@ -3,68 +3,45 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { catalogGroups, endedConversationPage, renderShoppingPage, shoppingScript, themeOf } from '../apps/demo-client/shopping-view.ts';
+import { codReview } from '../packages/contracts/cod-orders.ts';
 import { platformPolicy } from '../packages/contracts/platform-policy.ts';
 import { catalogSearchResponseFixture as found, handoff } from '../packages/contracts/ucp/fixtures.ts';
 
-test('a cart with several shops shows one section and one checkout per shop, and every checkout keeps its own retailer link',()=>{
-  const line=(id:string,seller:{id:string;name:string},price:number,quantity=1)=>({id,item:{id:'00000000-0000-4000-8000-00000000000'+id,title:'Item '+id,price},quantity,
-    totals:[{type:'subtotal',amount:price*quantity},{type:'total',amount:price*quantity}],seller});
-  const pho={id:'street-style',name:'Street Style Shop'},kho={id:'depot-24h',name:'Fashion Depot 24h'};
-  const cart={body:{id:'11111111-1111-4111-8111-111111111111',currency:'VND',line_items:[line('1',pho,140000,2),line('2',kho,165000)],
-    totals:[{type:'subtotal',amount:445000},{type:'total',amount:445000}],messages:[],discounts:{codes:[]}},etag:'"3"'};
-  const checkout=(id:string,seller:{id:string;name:string})=>({body:{...handoff,id,line_items:[line('3',seller,150000)]},etag:'"1"'});
-  const page=renderShoppingPage([],'csrf',false,true,{cart,checkouts:[checkout('22222222-2222-4222-8222-222222222222',pho),checkout('33333333-3333-4333-8333-333333333333',kho)]});
-  assert.equal((page.match(/<section class="shop-group" data-seller="[^"]+"/g)??[]).length,2); // One block per shop in the cart; a checkout is one shop already.
-  assert.match(page,/<button class="primary shop-checkout" name="action" value="checkout:street-style">Check out only Street Style Shop<\/button>/);
-  assert.match(page,/<button class="primary shop-checkout" name="action" value="checkout:depot-24h">Check out only Fashion Depot 24h<\/button>/);
-  // Or every shop at once, each still with its own checkout.
-  assert.match(page,/<button class="primary" name="action" value="checkout_all">Check out all 2 shops · 445,000 VND<\/button>/);
-  assert(!page.includes('value="checkout">'));
-  // Each checkout card names its shop, so the page can show one shop's checkout on its own; the focus bar waits hidden.
-  assert.match(page,/<article class="owned-resource checkout-card" data-seller="street-style" data-shop="Street Style Shop" data-status="requires_escalation" data-id="[0-9a-f-]{36}">/);
-  assert.match(page,/<div class="focus-bar" hidden>[\s\S]*data-focus-cart>Back to cart<\/button>[\s\S]*data-focus-shop>Back to shop<\/button>/);
-  // The cart is one drawer: header with the item count, the checkouts waiting for the shopper, then the items and the total.
-  assert.match(page,/<section id="shopping-state" class="cart-card"/);assert.match(page,/3 items from 2 shops/);
-  assert.match(page,/<span class="pill pill-requires_escalation">Waiting for your confirmation<\/span>/);
-  assert.match(page,/Shop subtotal: 280,000 VND/);
-  assert.match(page,/Your order is split into 2 parts, one confirmation page per shop\. Confirm each page in turn\./);
-  assert.match(page,/href="\/shopping\/handoff\/22222222-2222-4222-8222-222222222222"[^>]*>Confirm on Street Style Shop’s page/);
-  assert.match(page,/href="\/shopping\/handoff\/33333333-3333-4333-8333-333333333333"[^>]*>Confirm on Fashion Depot 24h’s page/);
-  // The client script turns checkout:<seller> into a checkout action for that seller.
-  assert.match(shoppingScript,/action\.startsWith\('checkout:'\)/);
+const lineOf=(id:string,seller:{id:string;name:string},price:number,quantity=1)=>({id,item:{id:'00000000-0000-4000-8000-00000000000'+id,title:'Item '+id+' · '+seller.name,price},quantity,
+  totals:[{type:'subtotal',amount:price*quantity},{type:'total',amount:price*quantity}],seller});
+const street={id:'street-style',name:'Street Style Shop'},depot={id:'depot-24h',name:'Fashion Depot 24h'};
+const cartWith=(...lines:ReturnType<typeof lineOf>[])=>{const amount=lines.reduce((sum,line)=>sum+line.item.price*line.quantity,0);
+  return {body:{id:'11111111-1111-4111-8111-111111111111',currency:'VND',line_items:lines,totals:[{type:'subtotal',amount},{type:'total',amount}],messages:[]},etag:'"3"'};};
+const checkoutAt=(id:string,seller:{id:string;name:string},total:number,orderPage=false)=>({body:{...handoff,id,line_items:[lineOf('3',seller,total)],totals:[{type:'subtotal',amount:total},{type:'total',amount:total}],
+  ...(orderPage?{messages:[{type:'error',code:'buyer_review_required',content:codReview[0],severity:'requires_buyer_review'}]}:{})},etag:'"1"'});
+const A='22222222-2222-4222-8222-222222222222',B='33333333-3333-4333-8333-333333333333';
+const drawer=(state:object)=>renderShoppingPage([],'csrf',false,true,state).match(/<aside id="cart-drawer"[\s\S]*?<\/aside>/)![0];
+const actions=(html:string)=>[...html.matchAll(/name="action" value="([^"]+)"/g)].map(match=>match[1]);
+
+test('the cart: a section per shop, one total and one button that says where it goes, without notes',()=>{
+  const two=drawer({cart:cartWith(lineOf('1',street,140000,2),lineOf('2',depot,165000))});
+  assert.deepEqual([...two.matchAll(/<section class="shop-group" data-seller="([^"]+)"/g)].map(match=>match[1]),['street-style','depot-24h']);
+  assert.deepEqual(actions(two),['cancel','checkout_all']);
+  assert.match(two,/value="checkout_all">Order on ShowMeOut/);assert.match(two,/<dd data-total>445,000 VND<\/dd>/);
+  assert.match(two,/data-count>3<\/span>/);assert.match(two,/<span class="line-title">Item 1<\/span>/,'the shop stands above its items, so it is not repeated in their names');
+  assert.doesNotMatch(two,/discount|voucher|promotion|\bcode\b|minutes|Subtotal|each shop/i);assert.doesNotMatch(two,/<p class="cart-(note|msg)/);
+  const one=drawer({cart:cartWith(lineOf('1',street,140000,2))});
+  assert.deepEqual(actions(one),['cancel','checkout']);assert.match(one,/value="checkout">Order on ShowMeOut/);
+  assert.match(renderShoppingPage([],'csrf',false,true,{cart:cartWith(lineOf('1',street,140000,2))}),/<span class="cart-badge">2<\/span>/);
 });
 
-test('several shops: cart notices, one grand total, a badge on the cart button and a way back to the shops still in the cart',()=>{
-  const line=(id:string,seller:{id:string;name:string},price:number,quantity=1)=>({id,item:{id:'00000000-0000-4000-8000-00000000000'+id,title:'Item '+id,price},quantity,
-    totals:[{type:'subtotal',amount:price*quantity},{type:'total',amount:price*quantity}],seller});
-  const pho={id:'street-style',name:'Street Style Shop'},kho={id:'depot-24h',name:'Fashion Depot 24h'},official={id:'smo-official',name:'Mây Studio'};
-  const cartOf=(...lines:any[])=>({body:{id:'11111111-1111-4111-8111-111111111111',currency:'VND',line_items:lines,
-    totals:[{type:'subtotal',amount:445000},{type:'total',amount:445000}],messages:[],discounts:{codes:[]}},etag:'"3"'});
-  const checkout=(id:string,seller:{id:string;name:string},total:number)=>({body:{...handoff,id,line_items:[line('3',seller,total)],
-    totals:[{type:'subtotal',amount:total},{type:'total',amount:total}]},etag:'"1"'});
-  const render=(state:object)=>renderShoppingPage([],'csrf',false,true,state);
-
-  // A cart holding two shops explains the split; the cart button carries the number of items.
-  const together=render({cart:cartOf(line('1',pho,140000,2),line('2',kho,165000))});
-  assert.match(together,/Each shop confirms its own order\. Check out one shop, or all of them at once\./);
-  assert.match(together,/<span class="cart-badge">3<\/span>/); assert.doesNotMatch(together,/class="cart-dot"/); assert.match(together,/3 items from 2 shops/);
-  assert.doesNotMatch(together,/View remaining cart/); // Nothing was split off yet.
-  assert.doesNotMatch(together,/Grand total/);
-
-  // One shop checked out, the other still in the cart: only that checkout has a retailer link, the rest is one click away.
-  const one=render({cart:cartOf(line('2',kho,165000)),checkouts:[checkout('22222222-2222-4222-8222-222222222222',pho,280000)]});
-  assert.equal((one.match(/\/shopping\/handoff\//g)??[]).length,1);
-  assert.match(one,/The rest is still in your cart\./); assert.match(one,/<a class="remaining-cart" href="#cart-remaining">View remaining cart<\/a>/);
-  assert.match(one,/<article class="owned-resource cart-body" id="cart-remaining">/);
-  // The drawer is closed on arrival, so the button itself says that an order still waits.
-  assert.match(one,/aria-label="Cart, 1 item, 1 order waiting for your confirmation"[\s\S]*?class="cart-dot"/);
-  assert.doesNotMatch(one,/Your order is split into/); assert.doesNotMatch(one,/Grand total/);
-
-  // Both shops checked out: one note and one grand total; nothing left in the cart to go back to.
-  const both=render({checkouts:[checkout('22222222-2222-4222-8222-222222222222',pho,280000),checkout('33333333-3333-4333-8333-333333333333',official,150000)]});
-  assert.equal((both.match(/\/shopping\/handoff\//g)??[]).length,2);
-  assert.match(both,/Your order is split into 2 parts/); assert.match(both,/Grand total[\s\S]{0,60}430,000 VND/);
-  assert.doesNotMatch(both,/View remaining cart/);});
+test('orders that wait for the shopper: one link for the page they share, else one per page, and a real button to cancel',()=>{
+  const shared=drawer({checkouts:[checkoutAt(A,street,280000,true),checkoutAt(B,depot,150000,true)]});
+  assert.equal((shared.match(/\/shopping\/handoff\//g)??[]).length,1);assert.match(shared,/>Continue on ShowMeOut</);assert.match(shared,/430,000 VND/);
+  assert.equal((shared.match(/<button class="secondary danger" name="action" value="cancel">Cancel checkout<\/button>/g)??[]).length,2);
+  const apart=drawer({checkouts:[checkoutAt(A,street,280000),checkoutAt(B,depot,150000)]});
+  assert.match(apart,new RegExp(`href="/shopping/handoff/${A}"[^>]*>Confirm on Street Style Shop’s page`));
+  assert.match(apart,new RegExp(`href="/shopping/handoff/${B}"[^>]*>Confirm on Fashion Depot 24h’s page`));
+  // What is still in the cart stands under it. The drawer is closed on arrival, so the button itself says that an order waits.
+  const both=renderShoppingPage([],'csrf',false,true,{cart:cartWith(lineOf('2',depot,165000)),checkouts:[checkoutAt(A,street,280000)]});
+  assert(both.indexOf('Waiting for your confirmation')<both.indexOf('class="owned-resource cart-body"'));
+  assert.match(both,/aria-label="Cart, 1 item, 1 order waiting for your confirmation"[\s\S]*?class="cart-dot"/);
+});
 
 test('each query has a labelled keyboard scroll region, including single and empty results',()=>{
   const page=renderShoppingPage([{role:'model',text:'Visible answer.',results:[{query:'shirt <script>label</script>',response:found},{query:'empty',response:{products:[]}}]}],'csrf',false,true);
@@ -111,7 +88,7 @@ test('hosted handoff preserves the shop with safe announced tab navigation', () 
   const page = renderShoppingPage([], 'csrf', false, true, {checkout:{body:handoff}});
   const link = page.match(/<a href="\/shopping\/handoff\/[^\"]+"[^>]*>/)?.[0];
   assert(link);assert.match(link,/target="_blank"/);assert.match(link,/rel="noopener noreferrer"/);
-  assert.match(page,/new tab/);assert.match(page,/the status updates by itself/);
+  assert.match(page,/new tab/);
   assert(!page.includes(handoff.continue_url));
 });
 
@@ -390,13 +367,13 @@ test('a card opens one dialog, with a single purchase action for the selected of
   assert.doesNotMatch(detail,/<script>/);
 });
 
-test('Enter in a cart field updates the cart instead of checking out',()=>{
-  assert.match(shoppingScript,/event\.key!=='Enter'[^}]*preventDefault\(\);const update=form\.querySelector\('\[value=update\]'\);if\(update\)form\.requestSubmit\(update\)/);
+test('Enter in a quantity saves the cart instead of ordering',()=>{
+  assert.match(shoppingScript,/event\.key!=='Enter'[^}]*event\.preventDefault\(\);event\.target\.blur\(\);/);
 });
 
 // The cart panel polls a checkout that waits for the shopper's confirmation on the retailer page, and updates in place once its status has
-// changed, but never under the shopper's hands (a message being typed, edited quantities).
-function pollingPage(options: { typed?: string; dirty?: boolean; answer: { id: string; status: string }[]; hidden?: boolean }) {
+// changed, but never under the shopper's hands (a message being typed; tests below cover quantities).
+function pollingPage(options: { typed?: string; answer: { id: string; status: string }[]; hidden?: boolean }) {
   const card = { dataset: { id: 'c-1', status: 'requires_escalation' } };
   const timers: (() => void)[] = []; const listeners = new Map<string, () => void>(); const reloads: number[] = []; const fetched: string[] = []; const stored = new Map<string, string>();
   const nodes: Record<string, unknown> = { 'shopping-state': { dataset: { csrf: 'csrf' } }, 'commerce-status': { textContent: '' }, 'recover-shopping': { hidden: true, dataset: {}, addEventListener: () => {} },
@@ -404,7 +381,7 @@ function pollingPage(options: { typed?: string; dirty?: boolean; answer: { id: s
     // A page whose chat is switched off (no model key) has a send button that stays disabled; that must not stop the refresh.
     composer: { dataset: {}, addEventListener: () => {}, querySelector: () => ({ disabled: true, value: '' }) }, 'chat-status': { textContent: '' } };
   const document = { hidden: Boolean(options.hidden), getElementById: (id: string) => nodes[id] ?? null, addEventListener: (name: string, handler: () => void) => listeners.set(name, handler),
-    querySelector: (selector: string) => selector === '.commerce-form[data-dirty]' && options.dirty ? {} : null,
+    querySelector: () => null,
     querySelectorAll: (selector: string) => selector === '.checkout-card[data-status="requires_escalation"]' || selector === '.checkout-card' ? [card] : [] };
   const updates:number[]=[];
   runInNewContext(shoppingScript+';refreshPanel=async()=>updates.push(1)', { updates, document, window: { location: { reload: () => reloads.push(1), assign: () => {} }, addEventListener: () => {} },
@@ -424,14 +401,13 @@ test('a checkout paid on the retailer page updates the cart panel by itself', as
   back.listeners.get('visibilitychange')!(); await new Promise(resolve => setImmediate(resolve)); await new Promise(resolve => setImmediate(resolve));
   assert.equal(back.reloads.length, 0); assert.equal(back.updates.length, 1);
 });
-test('the cart panel does not reload while nothing changed, the tab is hidden, or the shopper is typing or editing', async () => {
+test('the cart panel does not reload while nothing changed, the tab is hidden, or the shopper is typing', async () => {
   const same = pollingPage({ answer: [{ id: 'c-1', status: 'requires_escalation' }] }); await same.poll();
   assert.equal(same.fetched.length, 1); assert.equal(same.updates.length, 0);
   const unknown = pollingPage({ answer: [] }); await unknown.poll(); assert.equal(unknown.updates.length, 0, 'a checkout the poll could not read is left as it is');
   const hidden = pollingPage({ answer: [{ id: 'c-1', status: 'completed' }], hidden: true }); await hidden.poll();
   assert.equal(hidden.fetched.length, 0); assert.equal(hidden.updates.length, 0);
   const typing = pollingPage({ answer: [{ id: 'c-1', status: 'completed' }], typed: 'do you have a red cap' }); await typing.poll(); assert.equal(typing.updates.length, 0);
-  const editing = pollingPage({ answer: [{ id: 'c-1', status: 'completed' }], dirty: true }); await editing.poll(); assert.equal(editing.updates.length, 0);
 });
 
 // A popular product: twelve shops, one colour and size each, the third-from-last one out of stock.
@@ -457,7 +433,7 @@ test('an offer sold on the shop\'s own website gives a link to that product, in 
   const page=(facts:object)=>{const response=crowdedResponse(1);Object.assign(response.products[0]!.variants[0]!.metadata.showmeout,facts);
     return renderShoppingPage([{role:'model',text:'Here',results:[{query:'tote',response}]}],'csrf',false,true).match(/<dialog class="product-detail"[\s\S]*?<\/dialog>/)![0];};
   const there=page({buyAtShop:true,shopPage:'https://shop.example/p/tote?sku=A&utm_source=showmeout'});
-  assert.match(there,/<a class="shop-link" target="_blank" rel="noopener" href="https:\/\/shop\.example\/p\/tote\?sku=A&amp;utm_source=showmeout">Go to the shop’s page<\/a>/);
+  assert.match(there,/<a class="shop-link" target="_blank" rel="noopener" href="https:\/\/shop\.example\/p\/tote\?sku=A&amp;utm_source=showmeout">Buy on Shop 1’s website ↗<\/a>/);
   assert.match(there,/<button class="add-button" hidden[^>]* disabled>/);assert.match(there,/<div class="quantity" hidden>/);
   assert.match(there,/Check colour Cream, size One size there before you order\./);
   // Without a link on the shop's own site there is neither a link nor a cart, and the page says why.
@@ -535,7 +511,7 @@ test('the first screen is the question, the composer and a few examples; the car
   const page=renderShoppingPage([],'csrf',false,true);
   assert.match(page,/<main id="content" tabindex="-1" class="empty">/);assert.match(page,/<h1>What are you looking for today\?<\/h1>/);
   assert((page.match(/<button type="button" data-suggestion>/g)??[]).length>=3);
-  assert.match(page,/Your cart is empty[\s\S]*Open a product, choose your options/);assert.doesNotMatch(page,/<footer|Refresh status/);
+  assert.match(page,/Your cart is empty[\s\S]*Keep shopping/);assert.doesNotMatch(page,/<footer|Refresh status/);
   const chat=renderShoppingPage([{role:'user',text:'hi'}],'csrf',false,true);
   assert.doesNotMatch(chat,/class="empty"|data-suggestion>|class="onboarding"/);
   // A cart that could not be read is said on the page too, because the drawer is closed.
@@ -567,7 +543,7 @@ test('buyer language follows each request, including category browsing without c
   assert.match(vi,/Danh mục/);
   assert.match(en,/Your cart/);
   const checkout=await read('vi','/handoff');
-  assert.match(checkout,/Xác nhận đơn mô phỏng trên trang của shop/);
+  assert.match(checkout,/Chờ bạn xác nhận[\s\S]*Hủy đặt hàng[\s\S]*Xác nhận trên trang /);
   assert.doesNotMatch(checkout,/Please confirm at the shop| each<|>Retailer</);
   assert.match(items,/Cart<\/span><span>249\.000\s₫/);
   // What the shopper wrote in wins over the browser's preference.

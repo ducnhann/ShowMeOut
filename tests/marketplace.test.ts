@@ -66,7 +66,7 @@ test('every shipped product photo has a file and a credit, and only those produc
   assert.deepEqual(items.filter(item => !item.anh.endsWith('.jpg')).map(item => item.anh), [], 'every demo product shows a photograph');
 });
 
-test('marketplace retailer: offers priced per seller, bundle promotions, vouchers and grouped search', { timeout: 120000 }, async () => {
+test('marketplace retailer: offers priced per seller, carts that cost what their lines cost, and grouped search', { timeout: 120000 }, async () => {
   const pg = await localPostgres(); const pool = database(pg.databaseUrl); const retailerDb = database(pg.retailerUrl);
   const scope: Scope = { tenant: randomUUID(), environment: 'test' }; const token = randomUUID();
   const retailer = retailerServer(retailerDb, token, { hostedOrigin: 'https://retailer.example' });
@@ -124,43 +124,28 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     await assert.rejects(searchCatalog(pool, scope, '', 50, undefined, {}, Array(11).fill('shoes')), /invalid_search/);
     assert.equal((await searchCatalog(pool, scope, 'black hoodie', 1)).find(row => row.seller?.id === 'street-style' && row.options?.size === 'L')?.availability, 'out_of_stock');
 
-    // The retailer prices each offer from its own snapshot and applies the bundle before SAVE10.
+    // The retailer prices each offer from its own snapshot. The total is the sum of the lines, whatever they are.
     const ownerKey = `owner-${randomUUID()}`;
-    // Promotions are per seller, so the combo pairs a top and jeans from the same shop.
     const jeans = (await searchCatalog(pool, scope, 'blue jeans', 1)).find(row => row.seller?.id === 'depot-24h' && row.options?.size === 'M')!;
-    const create = { operationId: randomUUID(), ownerKey, type: 'create_cart' as const, codes: ['SAVE10'],
+    const create = { operationId: randomUUID(), ownerKey, type: 'create_cart' as const,
       items: [{ variantId: fast.retailerVariantId, quantity: 1 }, { variantId: jeans.retailerVariantId, quantity: 2 }] };
     const created = await executeRetailerOperation(retailerDb, create) as unknown as { status: string; cart: Record<string, any> };
     const cart = created.cart;
     assert.equal(cart.items[0].unitPrice, 165000); assert.match(cart.items[0].title, /Fashion Depot 24h/);
     assert.equal(cart.subtotal, 165000 + 2 * jeans.priceMinor!);
-    assert.deepEqual(cart.promotions, [{ code: 'TOP_BOTTOM_COMBO', title: 'Top + bottom combo: 50,000 VND off each set', amount: 50000 }]);
-    assert.equal(cart.discount, 50000 + Math.floor((cart.subtotal - 50000) / 10)); assert.equal(cart.total, cart.subtotal - cart.discount);
+    assert.equal(cart.total, cart.subtotal);
+    for (const gone of ['promotions', 'vouchers', 'discount']) assert(!(gone in cart), gone);
     assert.deepEqual(await executeRetailerOperation(retailerDb, create), created); // Idempotent replay.
-    // The middleware adapter validates the promotions it reads back.
+    // The middleware adapter validates the cart it reads back.
     const adapter = retailerOperations(origin, token, true);
-    assert.deepEqual((await adapter.getCart(cart.id, ownerKey)).promotions, cart.promotions);
-    // Two tops and two trousers make two sets; without trousers there is no bundle.
-    const two = await executeRetailerOperation(retailerDb, { operationId: randomUUID(), ownerKey, type: 'replace_cart', cartId: cart.id, expectedRevision: 1,
-      items: [{ variantId: fast.retailerVariantId, quantity: 2 }, { variantId: jeans.retailerVariantId, quantity: 2 }] }) as unknown as { cart: Record<string, any> };
-    assert.equal(two.cart.promotions[0].amount, 100000); assert.deepEqual(two.cart.vouchers, []);
-    const voucher = await executeRetailerOperation(retailerDb, { operationId: randomUUID(), ownerKey, type: 'set_vouchers', cartId: cart.id, expectedRevision: 2, codes: ['SAVE10'] }) as unknown as { cart: Record<string, any> };
-    assert.equal(voucher.cart.discount, 100000 + Math.floor((voucher.cart.subtotal - 100000) / 10));
-    const alone = await executeRetailerOperation(retailerDb, { operationId: randomUUID(), ownerKey, type: 'replace_cart', cartId: cart.id, expectedRevision: 3,
-      items: [{ variantId: fast.retailerVariantId, quantity: 1 }] }) as unknown as { cart: Record<string, any> };
-    assert.deepEqual(alone.cart.promotions, []); assert.equal(alone.cart.discount, 0);
-    const socks = (await searchCatalog(pool, scope, 'white sports socks', 1)).find(row => row.seller?.id === 'smo-official')!;
-    const pair = await executeRetailerOperation(retailerDb, { operationId: randomUUID(), ownerKey, type: 'replace_cart', cartId: cart.id, expectedRevision: 4,
-      items: [{ variantId: socks.retailerVariantId, quantity: 2 }] }) as unknown as { cart: Record<string, any> };
-    assert.deepEqual(pair.cart.promotions, [{ code: 'SOCKS_2_PLUS', title: 'Buy 2 or more pairs of socks: 10% off socks', amount: Math.floor(2 * socks.priceMinor! / 10) }]);
-
+    assert.deepEqual(await adapter.getCart(cart.id, ownerKey), cart);
     // Product photographs are public on the retailer, only those a row of the current snapshot names; unknown files are 404.
     const image = await retailer.inject({ url: new URL(shirt[0]!.imageUrl).pathname });
     assert.equal(image.statusCode, 200); assert.equal(image.headers['content-type'], 'image/jpeg');
     assert.equal((await retailer.inject({ url: '/assets/nope.svg' })).statusCode, 404);
     assert.equal((await retailer.inject({ url: '/assets/..%2Fsecret' })).statusCode, 404);
 
-    // UCP reports the same retailer discount: the automatic bundle and the voucher's remainder, valid against the locked schema.
+    // UCP reports the same retailer cart, valid against the locked schema.
     const platformUrl = 'https://platform.example/.well-known/ucp';
     api = apiServer(pool, { origin: 'https://business.example', issuer: 'https://identity.example/', scope, guestShopping: true,
       authenticate: async () => { throw new AppError('unauthorized', 401); },
@@ -237,12 +222,11 @@ test('marketplace retailer: offers priced per seller, bundle promotions, voucher
     assert.equal((await api.inject({ method: 'POST', url: '/ucp/shopping-sessions', headers: headers(), payload: {} })).statusCode, 200);
     assert(ucpGuestClient(platformUrl));
     const ucpCart = await api.inject({ method: 'POST', url: '/ucp/carts', headers: headers(), payload: JSON.stringify({
-      line_items: [{ item: { id: fast.id }, quantity: 1 }, { item: { id: jeans.id }, quantity: 1 }], discounts: { codes: ['SAVE10'] } }) });
+      line_items: [{ item: { id: fast.id }, quantity: 1 }, { item: { id: jeans.id }, quantity: 1 }] }) });
     assert.equal(ucpCart.statusCode, 201, ucpCart.body);
     const body = ucpCart.json();
-    const discount = -body.totals.find((total: { type: string }) => total.type === 'discount').amount;
-    assert.deepEqual(body.discounts.applied, [{ title: 'Top + bottom combo: 50,000 VND off each set', amount: 50000, automatic: true },
-      { code: 'SAVE10', title: 'SAVE10', amount: discount - 50000 }]);
+    assert.deepEqual(body.totals.map((total: { type: string; amount: number }) => [total.type, total.amount]),
+      [['subtotal', fast.priceMinor! + jeans.priceMinor!], ['total', fast.priceMinor! + jeans.priceMinor!]]); assert(!('discounts' in body));
   } finally {
     await api?.close(); await retailer.close(); await pool.end(); await retailerDb.end();
     await pg.postgres.stop(); await rm(pg.directory, { recursive: true, force: true });

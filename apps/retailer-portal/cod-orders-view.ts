@@ -54,8 +54,8 @@ function table({path,query,page}:CodPageData&{page:Extract<z.infer<typeof CodPag
     page.total>pageSize?`<nav class="pager" aria-label="${fill(t().page,{page:page.page,pages,n:page.total})}">${page.page>1?`<a href="${escape(link(path,{...query,page:String(page.page-1)}))}">${t().previous}</a>`:''}<span>${fill(t().page,{page:page.page,pages,n:page.total})}</span>${page.page<pages?`<a href="${escape(link(path,{...query,page:String(page.page+1)}))}">${t().nextPage}</a>`:''}</nav>`:''}`;
 }
 
-type Sums={items:readonly Line[];subtotal:number;discount:number};
-const totals=(sums:Sums,fee:number)=>`<dl class="sum"><dt>${t().goods}</dt><dd>${vnd(sums.subtotal)}</dd>${sums.discount?`<dt>${t().discount}</dt><dd>−${vnd(sums.discount)}</dd>`:''}<dt>${t().fee}</dt><dd>${fee?vnd(fee):t().free}</dd><dt class="collect">${t().collect}</dt><dd class="collect">${vnd(sums.subtotal-sums.discount+fee)}</dd></dl>`;
+type Sums={items:readonly Line[];subtotal:number};
+const totals=(sums:Sums,fee:number)=>`<dl class="sum"><dt>${t().goods}</dt><dd>${vnd(sums.subtotal)}</dd><dt>${t().fee}</dt><dd>${fee?vnd(fee):t().free}</dd><dt class="collect">${t().collect}</dt><dd class="collect">${vnd(sums.subtotal+fee)}</dd></dl>`;
 // The same lines in the same order: a line that is gone from the second list was left out.
 function compare(before:Sums,after:Sums,fee:number){
   const left=[...after.items],line=(entry:Line)=>`${entry.quantity} × <span class="nowrap">${vnd(entry.unitPrice)}</span>`;
@@ -63,9 +63,9 @@ function compare(before:Sums,after:Sums,fee:number){
     const at=left.findIndex(entry=>entry.variantId===was.variantId&&entry.title===was.title),now=at<0?undefined:left.splice(at,1)[0],same=now&&now.quantity===was.quantity&&now.unitPrice===was.unitPrice;
     return `<tr class="${same?'':'changed'}"><td>${escape(was.title)}</td><td>${line(was)}</td><td>${now?line(now):t().dropped}</td></tr>`;
   });
-  const sum=(label:string,a:number,b:number,sign='')=>`<tr class="${a===b?'':'changed'}"><th scope="row">${label}</th><td class="nowrap">${sign}${vnd(a)}</td><td class="nowrap">${sign}${vnd(b)}</td></tr>`;
-  const cod=(sums:Sums)=>sums.subtotal-sums.discount+fee;
-  return `<div class="table-scroll"><table class="compare"><thead><tr><th scope="col">${t().items}</th><th scope="col">${t().before}</th><th scope="col">${t().after}</th></tr></thead><tbody>${rows.join('')}${sum(t().goods,before.subtotal,after.subtotal)}${before.discount?sum(t().discount,before.discount,after.discount,'−'):''}<tr><th scope="row">${t().fee}</th><td>${fee?vnd(fee):t().free}</td><td>${fee?vnd(fee):t().free}</td></tr>${sum(t().collect,cod(before),cod(after))}</tbody></table></div><p class="muted">${t().kept}</p>`;
+  const sum=(label:string,a:number,b:number)=>`<tr class="${a===b?'':'changed'}"><th scope="row">${label}</th><td class="nowrap">${vnd(a)}</td><td class="nowrap">${vnd(b)}</td></tr>`;
+  const cod=(sums:Sums)=>sums.subtotal+fee;
+  return `<div class="table-scroll"><table class="compare"><thead><tr><th scope="col">${t().items}</th><th scope="col">${t().before}</th><th scope="col">${t().after}</th></tr></thead><tbody>${rows.join('')}${sum(t().goods,before.subtotal,after.subtotal)}<tr><th scope="row">${t().fee}</th><td>${fee?vnd(fee):t().free}</td><td>${fee?vnd(fee):t().free}</td></tr>${sum(t().collect,cod(before),cod(after))}</tbody></table></div><p class="muted">${t().kept}</p>`;
 }
 const reasonLine=(reason:Reason|null)=>{const text=saidReason(reason,language()==='vi');return text?escape(text):reason?.code==='other'?escape(said(reasonText.other)):''};
 

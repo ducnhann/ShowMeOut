@@ -28,7 +28,7 @@ Mã trong ngoặc là mã của bản audit UX ngày 14/12/2026.
 - Dừng giữa phiên `all` rồi chạy lại phải tiếp tục đúng.
 - Mỗi shop 30–50 sản phẩm, có ảnh được phép dùng, hàng còn và hết.
 - Kiểm tra tìm kiếm tiếng Việt, ảnh, giỏ và trang xác nhận trên máy tính và điện thoại.
-- Voucher theo shop, tách đơn, thử lại không nhân đôi, giá đổi phải báo trước khi xác nhận.
+- Tách đơn theo shop, thử lại không nhân đôi, giá đổi phải báo trước khi xác nhận.
 - Chạy trọn phiên `all` và cả bốn lệnh diễn riêng, rồi ma trận CSV / Push / Adapter / Feed.
 
 ## Kiểm chứng bên ngoài

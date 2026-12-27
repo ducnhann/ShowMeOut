@@ -22,7 +22,7 @@ export function platformProfile(commerce = false) {
       [lookup]: [{ version, spec: 'https://ucp.dev/2026-08-25/specification/shopping/catalog/lookup', schema: `${schemaRoot}catalog_lookup.json` }],
       ...(commerce ? Object.fromEntries(commerceCapabilities.map(name => [name, [{ version,
         spec: `https://ucp.dev/2026-08-25/specification/shopping/${name.split('.').at(-1)}`,
-        schema: `${schemaRoot}${name.split('.').at(-1)}.json`, ...(name.endsWith('.discount') ? { extends: ['dev.ucp.shopping.cart','dev.ucp.shopping.checkout'] } : {}) }]])) : {}),
+        schema: `${schemaRoot}${name.split('.').at(-1)}.json` }]])) : {}),
     }, payment_handlers: {} } };
 }
 export function negotiate(profile: Business, profileUrl: string) {
@@ -35,6 +35,19 @@ export function negotiate(profile: Business, profileUrl: string) {
   }
   return endpoint;
 }
+// The business profile says where and how to call; it hardly ever changes, while one cart action needs it several times. An app keeps
+// it for a minute, so an action costs its own requests and not a profile download before each of them.
+const PROFILE_TTL = 60000;
+const profiles = new WeakMap<object, { url: string; at: number; value: Promise<unknown> }>();
+export function businessProfile(config: { businessProfileUrl: string } & ClientTransport): Promise<unknown> {
+  const kept = profiles.get(config);
+  if (kept && kept.url === config.businessProfileUrl && Date.now() - kept.at < PROFILE_TTL) return kept.value;
+  const entry = { url: config.businessProfileUrl, at: Date.now(), value: (config.loadProfile ?? fetchUcpProfile)(config.businessProfileUrl, 'business') };
+  profiles.set(config, entry);
+  // A failed read is never kept: the next request asks again.
+  entry.value.catch(() => { if (profiles.get(config) === entry) profiles.delete(config); });
+  return entry.value;
+}
 export async function validateCatalogResponse(path: 'search' | 'lookup' | 'product', payload: unknown) {
   const schema = path === 'search' ? 'catalog_search.json#/$defs/search_response' :
     `catalog_lookup.json#/$defs/${path === 'lookup' ? 'lookup_response' : 'get_product_response'}`;
@@ -44,7 +57,7 @@ export async function validateCatalogResponse(path: 'search' | 'lookup' | 'produ
 }
 export async function catalogCall(config: { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport,
   path: 'search' | 'lookup' | 'product', body: unknown) {
-  const profile = await (config.loadProfile ?? fetchUcpProfile)(config.businessProfileUrl, 'business') as Business;
+  const profile = await businessProfile(config) as Business;
   const endpoint = negotiate(profile, config.businessProfileUrl);
   const capability = path === 'search' ? search : lookup;
   const requestId = randomUUID();
@@ -62,7 +75,7 @@ export async function catalogCall(config: { businessProfileUrl: string; platform
 }
 // The categories the business's catalog really has (ShowMeOut taxonomy): a ShowMeOut extension next to the negotiated UCP endpoint.
 export async function categoriesCall(config: { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport) {
-  const profile = await (config.loadProfile ?? fetchUcpProfile)(config.businessProfileUrl, 'business') as Business;
+  const profile = await businessProfile(config) as Business;
   const endpoint = negotiate(profile, config.businessProfileUrl);
   const response = await (config.transport ?? requestUcpJson)(`${endpoint}/categories`, 'GET',
     { 'ucp-agent': `profile="${config.platformProfileUrl}"`, 'request-id': randomUUID() }, undefined, 65536);

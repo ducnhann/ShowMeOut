@@ -32,8 +32,7 @@ The demo agent uses system instructions and validated structured tools under our
 | Product details | Relevant returned facts/specifications, available known variants, current selection, missing data and observed price/availability | Ask for a variant only when required to proceed; do not infer option combinations or fabricate specifications |
 | Product selection | Selected current variant IDs/quantities; distinguish selection from persisted retailer cart | Selection checkboxes do not mutate. Add selected products acts through the controller and confirms returned cart state |
 | Cart mutation | Only changes that actually succeeded, the authoritative current cart/quantities/retailer/total and revision or pending state | Refresh shared UI/chat state. Explain rejected parts from backend; never say “added” merely because a request was sent |
-| Voucher | Accepted/rejected status per code, backend discount amount/currency, revised total and backend-provided reason | Do not invent eligibility, expiry or savings. If reason absent say retailer rejected it without further explanation; retain current confirmed cart |
-| Checkout | Retailer, authoritative line items/variants/quantities, subtotal/discount/shipping/tax/total, missing/undetermined fees, state/expiry and supported next action | Explain handoff versus native sandbox. Request only required fields via supported UI. Reprice after updates, present review and require explicit confirmation |
+| Checkout | Retailer, authoritative line items/variants/quantities, subtotal/shipping/tax/total, missing/undetermined fees, state/expiry and supported next action | Explain handoff versus native sandbox. Request only required fields via supported UI. Reprice after updates, present review and require explicit confirmation |
 | Order/status | Retailer-confirmed order ID/status and distinct payment outcome when provided | Order placed does not mean paid/shipped. If payment unknown/uncollected, say so. No historical account order lookup without separate authorization |
 | Error/uncertain result | What is incomplete, evidence-based classification/cause, last confirmed state and safe recovery/next step | Recover original key or ask required missing input. No invented diagnosis, success or blind retry; diagnostics stay redacted |
 
@@ -61,7 +60,7 @@ Response rendering must qualify unsupported commerce claims if they conflict wit
 ## Verifiable response acceptance
 
 - Search/detail answers have a successful tool read or explicitly state that lookup failed; all prices/currencies/availability/variants match returned evidence.
-- A rejected voucher, stock loss, missing data or expired checkout yields no invented savings/alternative facts. HTTP 2xx with business messages is not blindly labeled success.
+- A stock loss, missing data or expired checkout yields no invented savings/alternative facts. HTTP 2xx with business messages is not blindly labeled success.
 - A checkbox click states selection; an add action states added only after confirmed cart response. User action → UCP traffic → returned state is observable.
 - UI edit followed by agent mutation uses current cart/revision; pending writes cannot create fresh-key duplicates.
 - Checkout revision/totals changes invalidate previous review. No card request or autonomous order completion appears in the agent flow.

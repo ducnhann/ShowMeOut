@@ -29,7 +29,7 @@ export function businessProfile(origin: string, commerce = false) {
       [lookup]: [{ version, spec: 'https://ucp.dev/2026-08-25/specification/shopping/catalog/lookup', schema: `${schemaRoot}catalog_lookup.json` }],
       ...(commerce ? Object.fromEntries(commerceCapabilities.map(name => [name, [{ version,
         spec: `https://ucp.dev/2026-08-25/specification/shopping/${name.split('.').at(-1)}`,
-        schema: `${schemaRoot}${name.split('.').at(-1)}.json`, ...(name.endsWith('.discount') ? { extends: ['dev.ucp.shopping.cart','dev.ucp.shopping.checkout'] } : {}) }]])) : {}),
+        schema: `${schemaRoot}${name.split('.').at(-1)}.json` }]])) : {}),
     }, payment_handlers: {} } };
 }
 function metadata(capability: string, status: 'success' | 'error' = 'success') {

@@ -49,7 +49,7 @@ export function basicFee(shipping:Shipping,place:Place):{amount:number;rule:FeeR
   return amount===null?undefined:{amount,rule:same?'same':'other'};
 }
 export type Quote={covered:false}|{covered:true;fee:number;before:number;rule:FeeRule;zone?:string;free:boolean};
-// goods: what this shop's items cost after its discounts.
+// goods: what this shop's items cost.
 export function quote(shipping:Shipping,place:Place,goods:number):Quote{
   if(!covers(shipping,place))return {covered:false};
   const basic=basicFee(shipping,place);

@@ -47,8 +47,8 @@ const listed=(rows:Line[],text:string,last=false):Shown=>({text,html:table(rows.
   return `<tr><td valign="${sum?'middle':'top'}" style="${look}${last&&!sum?`color:${muted};`:''}">${escape(label)}</td><td align="right" valign="${sum?'middle':'top'}" style="${look}padding-left:16px;white-space:nowrap;${sum?'font-size:23px;letter-spacing:-.3px;color:${cta};':''}">${escape(value)}</td></tr>`;
 }).join(''),'margin:0 0 18px')});
 const itemList=(items:CodOrder['items']):Shown=>{const rows=items.map((line):Line=>[`${line.quantity} × ${line.title}`,money(line.quantity*line.unitPrice)]);return listed(rows,rows.map(row=>row.join(': ')).join('\n'))};
-const priceList=(order:{subtotal:number;discount:number;cod:number},fee:number):Shown=>{
-  const rows:Line[]=[[tr('Goods','Tiền hàng'),money(order.subtotal)],...(order.discount?[[tr('Discount','Giảm giá'),'−'+money(order.discount)] as Line]:[]),
+const priceList=(order:{subtotal:number;cod:number},fee:number):Shown=>{
+  const rows:Line[]=[[tr('Goods','Tiền hàng'),money(order.subtotal)],
     [tr('Delivery','Phí giao'),fee?money(fee):tr('free','miễn phí')],[tr('Pay on delivery','Trả khi nhận hàng'),money(order.cod)]];
   return listed(rows,rows.map(row=>row.join(': ')).join('\n'),true);
 };

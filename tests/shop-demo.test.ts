@@ -131,10 +131,8 @@ test('four independent imports through moderation, search, cart and hosted confi
       assert.match(html,/★ \d\.\d · [\d,]+ reviews/);
       assert.doesNotMatch(html,/\(demo\)|\(mô phỏng\)/);
     }
-    const cart=(await call('carts',{line_items:[{item:{id:found.id},quantity:1}],discounts:{codes:[p.voucher,'BAD']}})).json();
-    assert.equal(cart.totals.at(-1).amount,p.price*0.9);
-    assert.equal(cart.discounts.applied[0].amount,p.price/10);
-    assert.equal(cart.messages[0].code,'discount_code_not_applied');
+    const cart=(await call('carts',{line_items:[{item:{id:found.id},quantity:1}]})).json();
+    assert.equal(cart.totals.at(-1).amount,p.price);
     const current=await call('carts/'+cart.id);
     const checkout=(await call('checkout-sessions',{cart_id:cart.id,line_items:[]},String(current.headers.etag))).json();
     assert.equal(checkout.line_items[0].seller.id,p.code);
@@ -156,16 +154,13 @@ test('four independent imports through moderation, search, cart and hosted confi
   }
   assert.equal((await db.query('SELECT * FROM orders')).rowCount,4);
   const buyer={ownerKey:'mixed-buyer',operationId:randomUUID()};
-  const mixed=await client.execute({...buyer,type:'create_cart',items:profiles.map(p=>({variantId:'sku-01-M@'+p.code,quantity:1})),
-    codes:profiles.map(p=>p.voucher)}) as Record<string,any>;
-  assert.equal(mixed.cart.discount,profiles.reduce((sum,p)=>sum+p.price/10,0));
+  const mixed=await client.execute({...buyer,type:'create_cart',items:profiles.map(p=>({variantId:'sku-01-M@'+p.code,quantity:1}))}) as Record<string,any>;
+  assert.equal(mixed.cart.total,profiles.reduce((sum,p)=>sum+p.price,0));
   const split=await client.execute({...buyer,operationId:randomUUID(),type:'create_checkout',cartId:mixed.cart.id,expectedRevision:1,sellerId:'techzone'}) as Record<string,any>;
-  assert.deepEqual(split.checkout.cart.vouchers,[{code:'TECH10',status:'accepted',amount:47900}]);
   const rest=await client.getCart(mixed.cart.id,buyer.ownerKey) as Record<string,any>;
   assert.equal(rest.total+split.checkout.total,mixed.cart.total);
-  assert.equal(rest.vouchers.length,3);
   const changed=await changeSource(shops,'stock');
   assert.equal(changed[0]!.ton_kho,'tam_het');
   assert.deepEqual(await client.execute({ownerKey:'new-buyer',operationId:randomUUID(),type:'create_cart',
-    items:[{variantId:'sku-01-M@dailymart',quantity:1}],codes:[]}),{status:'failed_confirmed',error:'out_of_stock'});
+    items:[{variantId:'sku-01-M@dailymart',quantity:1}]}),{status:'failed_confirmed',error:'out_of_stock'});
 })

@@ -55,7 +55,7 @@ const products = { v: 1, kind: 'products', items: [
 const cartOf = (lines: Record<string, unknown>[], extra: Record<string, unknown> = {}) => {
   const items = lines.map(line => ({ variantId: 'shirt-01-M', title: 'Tee', unitPrice: 150000, ...line })) as unknown as { quantity: number; unitPrice: number }[];
   const subtotal = items.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
-  return { v: 1, kind: 'cart', cart: { id: CART, status: 'active', revision: 1, currency: 'VND', subtotal, discount: 0, total: subtotal, items, vouchers: [], ...extra } };
+  return { v: 1, kind: 'cart', cart: { id: CART, status: 'active', revision: 1, currency: 'VND', subtotal, total: subtotal, items, ...extra } };
 };
 type View = ReturnType<typeof mountView>;
 const ok = (view: View, structured?: unknown, text = '{}') =>
@@ -181,19 +181,9 @@ test('MCP App view: a session from Claude is reused, and added products merge in
   assert(!(last(view.posted, 'ui/update-model-context').params!.content[0].text as string).includes(SESSION)); // Claude already has it.
 });
 
-test('MCP App view: voucher, checkout, and an uncertain execution is recovered instead of repeated', async () => {
+test('MCP App view: checkout, and an uncertain execution is recovered instead of repeated', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-input', { arguments: { shoppingSession: SESSION } });
-  view.notify('ui/notifications/tool-result', { structuredContent: cartOf([{ quantity: 1, catalogId: ITEM }], { vouchers: [{ code: 'OLD', status: 'accepted' }, { code: 'BAD', status: 'rejected' }] }) });
-  assert.match(view.text(), /Applied/); assert.match(view.text(), /Rejected/);
-  const code = view.app.find(node => node.type === 'text')!; code.value = ' NEW10 ';
-  button(view, 'Apply code').fire('click');
-  const vouchers = await nextCall(view, 'prepare_mutation');
-  assert.deepEqual({ type: vouchers.type, codes: vouchers.codes }, { type: 'set_vouchers', codes: ['OLD', 'NEW10'] });
-  ok(view); await nextCall(view, 'execute_mutation');
-  ok(view, { v: 1, kind: 'status', state: 'unknown' }); // Neither a cart nor a checkout came back.
-  await tick(); assert.match(view.text(), /Status: unknown/);
-
   view.notify('ui/notifications/tool-result', { structuredContent: cartOf([{ quantity: 1, catalogId: ITEM }]) });
   button(view, 'Create checkout').fire('click');
   const checkoutPrepare = await nextCall(view, 'prepare_mutation'); assert.equal(checkoutPrepare.type, 'create_checkout');
@@ -670,14 +660,13 @@ test('MCP App view: five shops fit on one page; a long list shows the first, las
   assert.equal(pages(), '‹ 1 … 5 6 7 … 12 ›'); assert.equal(shopNames(long)[0], 'Shop 26');
 });
 
-test('MCP App view: the cart shows retailer bundle promotions and accepted codes', async () => {
+test('MCP App view: the cart has one total and nothing about discounts, also when an older cart still names some', async () => {
   const view = mountView(); await connected(view);
   view.notify('ui/notifications/tool-input', { arguments: { shoppingSession: SESSION } });
   view.notify('ui/notifications/tool-result', { structuredContent: cartOf([{ quantity: 1, catalogId: ITEM }], {
-    discount: 60000, total: 90000, vouchers: [{ code: 'SAVE10', status: 'accepted' }],
-    promotions: [{ code: 'TOP_BOTTOM_COMBO', title: 'Top + bottom combo: 50,000 VND off each set', amount: 50000 }] }) });
-  assert.match(view.text(), /Promotion TOP_BOTTOM_COMBO/); assert.match(view.text(), /-50[.,\s ]?000/);
-  assert.match(view.text(), /Code SAVE10 Applied/); assert.match(view.text(), /Total 90[.,\s ]?000/);
+    discount: 0, vouchers: [{ code: 'SAVE10', status: 'accepted' }], promotions: [{ code: 'TOP_BOTTOM_COMBO', title: 'Combo', amount: 50000 }] }) });
+  assert.match(view.text(), /Total 150[.,\s ]?000/); assert.doesNotMatch(view.text(), /SAVE10|COMBO|discount|promotion|code/i);
+  assert.equal(view.app.find(node => node.type === 'text'), undefined, 'no field for a code');
   assert.match(view.text(), /does not include the sellers' delivery fees/);
 });
 
@@ -755,59 +744,13 @@ test('MCP App view: "Buy now" adds to the cart and creates the checkout of that 
   assert.match(view.text(), /Checkout/); assert.match(view.text(), /Tee/); assert(button(view, 'Open the confirmation page of the retailer'));
 });
 
-const buyCode = (view: View) => view.app.find(node => node.attributes['aria-label'] === 'Discount code for Buy now')!;
-const preparedCount = (view: View) => view.posted.filter(message => message.method === 'tools/call' && message.params!.name === 'prepare_mutation').length;
-
-test('MCP App view: "Buy now" with a discount code applies it (keeping the cart\'s accepted codes) before the checkout', async () => {
-  const view = mountView(); await connected(view);
-  view.notify('ui/notifications/tool-input', { arguments: { shoppingSession: SESSION } });
-  view.notify('ui/notifications/tool-result', { structuredContent: products });
-  openCard(view); assert(buyCode(view), 'the detail screen has a discount code field for Buy now');
-  buyCode(view).value = ' save10 '; button(view, 'Buy now').fire('click');
-  await nextCall(view, 'get_active_cart');
-  ok(view, cartOf([{ quantity: 1, catalogId: ITEM }], { revision: 3, vouchers: [{ code: 'OLD', status: 'accepted' }, { code: 'BAD', status: 'rejected' }] }));
-  assert.equal((await nextCall(view, 'prepare_mutation')).type, 'replace_cart'); ok(view);
-  await nextCall(view, 'execute_mutation'); ok(view, revised([{ quantity: 2, catalogId: ITEM }], 4)); // replace_cart drops the codes.
-  const vouchers = await nextCall(view, 'prepare_mutation');
-  assert.deepEqual({ type: vouchers.type, cartId: vouchers.cartId, expectedRevision: vouchers.expectedRevision, codes: vouchers.codes },
-    { type: 'set_vouchers', cartId: CART, expectedRevision: 4, codes: ['OLD', 'save10'] });
-  ok(view); await nextCall(view, 'execute_mutation');
-  ok(view, cartOf([{ quantity: 2, catalogId: ITEM }], { revision: 5, discount: 30000, vouchers: [{ code: 'OLD', status: 'accepted' }, { code: 'SAVE10', status: 'accepted' }] }));
-  const checkout = await nextCall(view, 'prepare_mutation');
-  assert.deepEqual({ type: checkout.type, expectedRevision: checkout.expectedRevision }, { type: 'create_checkout', expectedRevision: 5 });
-  ok(view); await nextCall(view, 'execute_mutation');
-  ok(view, { v: 1, kind: 'checkout', checkout: { id: ITEM, status: 'requires_buyer', total: 270000, currency: 'VND', expiresAt: '2026-10-20T12:00:00Z',
-    continueUrl: 'https://retailer.example/c?t=1' } }); await tick();
-  assert(button(view, 'Open the confirmation page of the retailer'));
-});
-
-test('MCP App view: "Buy now" with a code the shop rejects stops at the cart, says so, and makes no checkout', async () => {
-  const view = mountView(); await connected(view);
-  view.notify('ui/notifications/tool-input', { arguments: { shoppingSession: SESSION } });
-  view.notify('ui/notifications/tool-result', { structuredContent: products });
-  openCard(view); buyCode(view).value = 'NOPE'; buyCode(view).fire('input');
-  button(view, 'One more').fire('click'); button(view, 'One less').fire('click'); // The detail redraws on each pick.
-  assert.equal(buyCode(view).value, 'NOPE', 'a typed code survives a redraw'); button(view, 'Buy now').fire('click');
-  await nextCall(view, 'get_active_cart'); ok(view, { v: 1, kind: 'cart' });
-  assert.equal((await nextCall(view, 'prepare_mutation')).type, 'create_cart'); ok(view);
-  await nextCall(view, 'execute_mutation'); ok(view, revised([{ quantity: 1, catalogId: ITEM }], 4));
-  const vouchers = await nextCall(view, 'prepare_mutation');
-  assert.deepEqual({ type: vouchers.type, codes: vouchers.codes }, { type: 'set_vouchers', codes: ['NOPE'] });
-  ok(view); await nextCall(view, 'execute_mutation');
-  const before = preparedCount(view);
-  ok(view, cartOf([{ quantity: 1, catalogId: ITEM }], { revision: 5, vouchers: [{ code: 'NOPE', status: 'rejected' }] })); await tick();
-  assert.equal(preparedCount(view), before, 'no checkout is prepared after a rejected code');
-  assert.match(view.text(), /did not accept the code NOPE, so no checkout was made/); assert.match(view.text(), /Rejected/);
-  assert(button(view, 'Create checkout'), 'the shopper can still check out from the cart');
-});
-
-test('MCP App view: "Buy now" on a view that cannot call tools asks Claude, naming the discount code', async () => {
+test('MCP App view: "Buy now" on a view that cannot call tools asks Claude', async () => {
   const view = mountView(); view.reply('ui/initialize', {}); await tick(); // Host did not advertise serverTools.
   view.notify('ui/notifications/tool-result', { structuredContent: products });
-  openCard(view); buyCode(view).value = 'SAVE10'; button(view, 'Buy now').fire('click');
+  openCard(view); button(view, 'Buy now').fire('click');
   await nextCall(view, 'start_shopping_session');
   view.reply('tools/call', undefined, { code: -32601, message: 'Method not found' }); await tick();
-  assert.match(last(view.posted, 'ui/message').params!.content[0].text, /apply discount code SAVE10 to the cart \(set_vouchers/);
+  assert.match(last(view.posted, 'ui/message').params!.content[0].text, /then create a separate checkout for that item's seller/);
 });
 
 test('MCP App view: a completed order shows what was bought, the sellers and the delivery estimate', async () => {
@@ -966,8 +909,8 @@ test('MCP App view: one "Check out" on a two-seller cart makes one checkout per 
 });
 
 test('MCP App view: every result the server builds renders (never the "no view" fallback), including a multi-seller checkout', async () => {
-  const cartLike = (id: string, variantId: string) => ({ id, status: 'checked_out', revision: 2, currency: 'VND', subtotal: 150000, discount: 0, total: 150000,
-    items: [{ variantId, title: 'Tee', quantity: 1, unitPrice: 150000 }], vouchers: [] });
+  const cartLike = (id: string, variantId: string) => ({ id, status: 'checked_out', revision: 2, currency: 'VND', subtotal: 150000, total: 150000,
+    items: [{ variantId, title: 'Tee', quantity: 1, unitPrice: 150000 }] });
   const checkoutLike = (id: string, seller: string, cart?: ReturnType<typeof cartLike>) => ({ id, cartId: cart?.id ?? CART, status: 'requires_buyer', revision: 1,
     currency: 'VND', total: 150000, expiresAt: '2099-01-01T00:00:00Z', continueUrl: `https://retailer.example/checkout/continue?token=${seller}`,
     seller: { id: seller, name: seller }, ...(cart ? { cart } : {}) });

@@ -18,18 +18,6 @@ export const completed = {
   order: { id: 'order-synthetic-1', permalink_url: 'https://retailer.example/orders/order-synthetic-1' },
 };
 export const canceled = { ...handoff, status: 'canceled', messages: [] };
-export const discountedCart = {
-  ucp: { version: '2026-08-25', status: 'success', capabilities: {
-    'dev.ucp.shopping.cart': [{ version: '2026-08-25' }], 'dev.ucp.shopping.discount': [{ version: '2026-08-25' }],
-  } },
-  id: 'cart-independent-1', currency: 'VND',
-  line_items: [{ id: 'line-1', item: { id: 'variant-independent-m', title: 'Blue tee M', price: 150000 }, quantity: 1,
-    totals: [{ type: 'subtotal', amount: 150000 }, { type: 'total', amount: 150000 }] }],
-  totals: [{ type: 'subtotal', amount: 150000 }, { type: 'discount', amount: -15000 }, { type: 'total', amount: 135000 }],
-  discounts: { codes: ['SAVE10', 'SALE10'], applied: [{ code: 'SAVE10', title: 'SAVE10', amount: 15000 }] },
-  messages: [{ type: 'warning', code: 'discount_code_not_applied', content: 'SALE10 was rejected.' }],
-};
-
 const catalogMetadata = (capability: string) => ({
   version: '2026-08-25', status: 'success', capabilities: { [capability]: [{ version: '2026-08-25' }] },
 });

@@ -14,7 +14,7 @@ const money=(amount:number)=>formatMoney(amount,'VND',buyerLanguage());
 export const maskedEmail=(email:string)=>email.replace(/^(.)(.*)(@.*)$/,(_,first:string,rest:string,domain:string)=>first+'•'.repeat(Math.min(Math.max(rest.length,2),6))+domain);
 const line=(label:string,value:string)=>`<div><dt>${label}</dt><dd>${value}</dd></div>`;
 // A lost order asks for no money, so its figure is only called a total.
-const amounts=(order:CodOrder)=>`<dl class="ledger">${line(tr('Goods','Tiền hàng'),money(order.subtotal))}${order.discount?line(tr('Discount','Giảm giá'),'−'+money(order.discount)):''}${line(tr('Delivery','Phí giao'),order.shippingFee?money(order.shippingFee):tr('Free','Miễn phí'))}</dl>`+
+const amounts=(order:CodOrder)=>`<dl class="ledger">${line(tr('Goods','Tiền hàng'),money(order.subtotal))}${line(tr('Delivery','Phí giao'),order.shippingFee?money(order.shippingFee):tr('Free','Miễn phí'))}</dl>`+
   `<p class="total"><span>${lostStages.includes(order.stage)?tr('Order total','Tổng đơn'):tr('Pay on delivery','Trả khi nhận hàng')}</span><strong>${money(order.cod)}</strong></p>`;
 const topicText=():Record<string,string>=>({confirm:tr('Confirming','Xác nhận đơn'),delivery:tr('Delivery time','Thời gian giao'),inspection:tr('Checking the parcel','Kiểm hàng'),cancel:tr('Canceling','Hủy đơn'),returns:tr('Returns','Đổi trả'),refund:tr('Refunds','Hoàn tiền'),complaint:tr('Complaints','Khiếu nại')});
 // The shop's own terms, folded away so that they never push the order button down the page.
@@ -23,13 +23,13 @@ export const policyList=(policies:Record<string,string>,shop:{name:string;suppor
   `<div class="policy-fact"><h3>${tr('Contact','Liên hệ')}</h3><p>${escape([shop.support,shop.phone,shop.email].filter(Boolean).join('\n'))}</p></div><p class="muted">${tr('Written by the shop.','Nội dung do shop cung cấp.')}</p></details>`;
 const itemsOf=(items:CodOrder['items'])=>`<ul class="items">${items.map(entry=>`<li><span>${entry.quantity} × ${escape(entry.title)}</span><span>${money(entry.quantity*entry.unitPrice)}</span></li>`).join('')}</ul>`;
 // Before and after, line by line. A line that is missing afterwards was dropped.
-export function comparison(before:{items:CodOrder['items'];subtotal:number;discount:number;cod:number},after:typeof before,fee:number){
+export function comparison(before:{items:CodOrder['items'];subtotal:number;cod:number},after:typeof before,fee:number){
   const left=[...after.items],match=(entry:CodOrder['items'][number])=>{const at=left.findIndex(other=>entry.variantId?other.variantId===entry.variantId:other.title===entry.title);return at<0?undefined:left.splice(at,1)[0]};
   const cell=(entry?:CodOrder['items'][number])=>entry?`${entry.quantity} × <span>${money(entry.unitPrice)}</span>`:`<strong>${tr('removed','bỏ món')}</strong>`;
   const rows=before.items.map(entry=>{const now=match(entry),changed=!now||now.quantity!==entry.quantity||now.unitPrice!==entry.unitPrice;return `<tr${changed?' class="changed"':''}><th scope="row">${escape(entry.title)}</th><td>${cell(entry)}</td><td>${cell(now)}</td></tr>`}).join('');
   const sum=(label:string,a:string,b:string,strong=false)=>`<tr${strong?' class="sum"':''}><th scope="row">${label}</th><td><span>${a}</span></td><td><span>${b}</span></td></tr>`;
   return `<div class="compare"><table><caption>${tr('What changes','Nội dung thay đổi')}</caption><thead><tr><th scope="col">${tr('Item','Sản phẩm')}</th><th scope="col">${tr('Before','Trước')}</th><th scope="col">${tr('After','Sau')}</th></tr></thead><tbody>${rows}`+
-    `${before.discount||after.discount?sum(tr('Discount','Giảm giá'),'−'+money(before.discount),'−'+money(after.discount)):''}${sum(tr('Delivery','Phí giao'),fee?money(fee):tr('free','miễn phí'),fee?money(fee):tr('free','miễn phí'))}${sum(tr('Pay on delivery','Trả khi nhận hàng'),money(before.cod),money(after.cod),true)}</tbody></table></div>`;
+    `${sum(tr('Delivery','Phí giao'),fee?money(fee):tr('free','miễn phí'),fee?money(fee):tr('free','miễn phí'))}${sum(tr('Pay on delivery','Trả khi nhận hàng'),money(before.cod),money(after.cod),true)}</tbody></table></div>`;
 }
 
 function headline(order:CodOrder):[string,string]{

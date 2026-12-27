@@ -20,7 +20,7 @@ test('350,000 with delivery of 20, 30 and 40 thousand is 370, 380 and 390 thousa
   assert.deepEqual([total(at(hcm)),total(at(hcm,1)),total(at(hanoi))],[370000,380000,390000]);
   assert.equal(basicFee(settings,at(hcm,1))!.rule,'zone','a zone wins over the same-province price');
 });
-test('free delivery starts exactly at the limit, on the goods after the discount',()=>{
+test('free delivery starts exactly at the limit, on the price of the goods',()=>{
   const settings=shipping({freeFrom:500000}),fee=(goods:number)=>{const answer=quote(settings,at(hcm),goods);assert.ok(answer.covered);return [answer.fee,answer.free]};
   assert.deepEqual([fee(499999),fee(500000),fee(500001)],[[20000,false],[0,true],[0,true]]);
 });
@@ -46,11 +46,11 @@ test('settings cannot be used while a covered place has no price, zones overlap 
   assert.deepEqual(problemsOf({},false),['order_email','cod','profile','origin','coverage','fee','policies']);
   assert.equal(activeFrom(draft({})).shipping.freeFrom,null);
 });
-test('an order can only get smaller or cheaper, and the discount shrinks with it',()=>{
-  const order={items:[{title:'A',quantity:2,unitPrice:200000},{title:'B',quantity:1,unitPrice:150000}],subtotal:550000,discount:55001};
-  assert.deepEqual(adjusted(order,[{quantity:2,unitPrice:200000},{quantity:0,unitPrice:150000}]),{kind:'items',items:[order.items[0]],subtotal:400000,discount:40001});
+test('an order can only get smaller or cheaper',()=>{
+  const order={items:[{title:'A',quantity:2,unitPrice:200000},{title:'B',quantity:1,unitPrice:150000}]};
+  assert.deepEqual(adjusted(order,[{quantity:2,unitPrice:200000},{quantity:0,unitPrice:150000}]),{kind:'items',items:[order.items[0]],subtotal:400000});
   const cheaper=adjusted(order,[{quantity:2,unitPrice:190000},{quantity:1,unitPrice:150000}]);assert.ok('kind' in cheaper&&cheaper.kind==='price');
   const bad=(lines:[number,number][])=>{const answer=adjusted(order,lines.map(([quantity,unitPrice])=>({quantity,unitPrice})));return 'error' in answer?answer.error:''};
   assert.deepEqual([bad([[3,200000],[1,150000]]),bad([[2,200001],[1,150000]]),bad([[2,200000],[1,150000]]),bad([[0,0],[0,0]]),bad([[2,1]])],['only_lower','only_lower','nothing_changed','nothing_left','lines_mismatch']);
-  for(let price=200000;price>0;price-=7919){const answer=adjusted(order,[{quantity:2,unitPrice:price},{quantity:1,unitPrice:149999}]);assert.ok('kind' in answer&&answer.subtotal-answer.discount<=550000-55001)}
+  for(let price=200000;price>0;price-=7919){const answer=adjusted(order,[{quantity:2,unitPrice:price},{quantity:1,unitPrice:149999}]);assert.ok('kind' in answer&&answer.subtotal<550000)}
 });

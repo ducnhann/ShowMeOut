@@ -2,6 +2,8 @@
 
 Goal: find out whether the MCP Apps interface (product cards, cart, the button that moves to the checkout page) works on real Claude, and how far the host supports it. All data is synthetic and no money is taken.
 
+Discount codes and promotions were removed on 2026-12-27. Steps and results below that name them describe earlier versions.
+
 ## Preparation (once)
 
 1. Install `cloudflared` (free tunnel, no account needed): `winget install --id Cloudflare.cloudflared`, then open a new terminal.

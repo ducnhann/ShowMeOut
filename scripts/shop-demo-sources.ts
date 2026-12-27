@@ -34,10 +34,6 @@ export async function shopSources(adminUrl:string,origin:string,token:string){
         });
       }
     }
-    for(const p of profiles){
-      const created=(await shops.stores.get(p.code)!.query('SELECT min(created_at) AS start FROM snapshots')).rows[0].start;
-      shops.catalogs[p.code]!.voucher={code:p.voucher,minimum:100000,expires:created.getTime()+30*86400000};
-    }
     const columns=[...fileFields,'tien_te','revision',...ratings];
     const select=columns.map(key=>key==='kich_co'||key==='mau'?
       "item->'thuoc_tinh'->>'"+key+"' AS "+key:"item->>'"+key+"' AS "+key);

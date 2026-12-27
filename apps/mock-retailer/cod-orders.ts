@@ -20,6 +20,8 @@ const milliseconds="*interval '1 millisecond'";
 const liveLink=`(o.ended_at IS NULL OR greatest(o.ended_at,l.created_at)+${codTimes.link}${milliseconds}>now())`;
 const maxWaitingOrders=10;
 export const openCase=`EXISTS(SELECT 1 FROM cod_cases c WHERE c.order_id=o.order_id AND c.state IN (${openCaseStates.map(state=>`'${state}'`).join()}))`;
+// What the goods cost. Orders and proposals from before discounts were removed may still hold one.
+const goods=(row:Row)=>Number(row.subtotal)-Number(row.discount??0);
 // After the last try the shop is told in the Portal that the buyer got no email.
 const retryAfter=[1,5,30,180];
 export const inScope='($1::text IS NULL OR o.seller_id=$1) AND ($2::text[] IS NULL OR o.seller_id<>ALL($2))';
@@ -31,7 +33,7 @@ export type CodOptions={mailer:Mailer;hostedOrigin:string;
   shopOpen?:(seller:string)=>Promise<boolean>;
   // Off: no new orders at any shop.
   newOrders?:boolean};
-export type Placement={orderId:string;purchaseId:string;channel:string|null;seller:{id:string;name:string};cart:{items:unknown;subtotal:number;discount:number};
+export type Placement={orderId:string;purchaseId:string;channel:string|null;seller:{id:string;name:string};cart:{items:unknown;subtotal:number};
   recipient:Record<string,unknown>&{name:string;phone:string;email:string};fee:Extract<Quote,{covered:true}>;settings:ShopCheckout;version:number};
 export type CodOrders=ReturnType<typeof codOrders>;
 // Everything a step writes besides the order itself, in the same transaction.
@@ -53,7 +55,7 @@ export function codOrders(pool:Pool,options:CodOptions){
   const noted=(db:PoolClient,order:string,revision:number,by:Actor,kind:EventKind,reason?:{code?:ReasonCode;text?:string},actor?:string)=>db.query(
     'INSERT INTO cod_events(order_id,revision,actor,actor_hash,kind,reason_code,reason) VALUES($1,$2,$3,$4,$5,$6,$7)',[order,revision,by,actor?hash(actor):null,kind,reason?.code??null,reason?.text||null]);
 
-  type Step={kind:EventKind;reason?:{code?:ReasonCode;text?:string};actor?:string;message?:string;amounts?:{items:unknown;subtotal:number;discount:number}};
+  type Step={kind:EventKind;reason?:{code?:ReasonCode;text?:string};actor?:string;message?:string;amounts?:{items:unknown;subtotal:number}};
   // One step of an order. Its caller has locked the row and checked that the step is allowed.
   async function step(db:PoolClient,order:Row,stage:CodStage,by:Actor,{kind,reason,actor,message,amounts}:Step){
     const ended=endedStages.includes(stage),wait=stage==='awaiting_buyer'?codTimes.buyerAnswer:stage==='delivered'?codTimes.complete:null;
@@ -65,10 +67,10 @@ export function codOrders(pool:Pool,options:CodOptions){
       shop_message=coalesce($4,shop_message),reason_code=$5,reason=$6,ended_by=$7,ended_at=CASE WHEN $8 THEN now() END,nudged_at=NULL,
       shipped_at=CASE WHEN $2='shipped' THEN now() ELSE shipped_at END,delivered_at=CASE WHEN $2='delivered' THEN now() ELSE delivered_at END,reminded_at=CASE WHEN $2='delivered' THEN NULL ELSE reminded_at END,
       original=CASE WHEN $9::jsonb IS NULL THEN original ELSE coalesce(original,jsonb_build_object('items',items,'subtotal',subtotal,'discount',discount)) END,
-      items=coalesce($9,items),subtotal=coalesce($10,subtotal),discount=coalesce($11,discount) WHERE order_id=$1 RETURNING revision`,
-    [order.order_id,stage,wait,message||null,reason?.code??null,reason?.text||null,ended?by:null,ended,amounts?JSON.stringify(amounts.items):null,amounts?.subtotal??null,amounts?.discount??null])).rows[0];
+      items=coalesce($9,items),subtotal=coalesce($10,subtotal),discount=CASE WHEN $10::bigint IS NULL THEN discount ELSE 0 END WHERE order_id=$1 RETURNING revision`,
+    [order.order_id,stage,wait,message||null,reason?.code??null,reason?.text||null,ended?by:null,ended,amounts?JSON.stringify(amounts.items):null,amounts?.subtotal??null])).rows[0];
     await noted(db,order.order_id,row.revision,by,kind,reason,actor);
-    await db.query('UPDATE orders SET status=$2,total=coalesce($3,total),revision=revision+1 WHERE id=$1',[order.order_id,lostStages.includes(stage)?'canceled':'placed',amounts?amounts.subtotal-amounts.discount:null]);
+    await db.query('UPDATE orders SET status=$2,total=coalesce($3,total),revision=revision+1 WHERE id=$1',[order.order_id,lostStages.includes(stage)?'canceled':'placed',amounts?.subtotal??null]);
   }
 
   // The buyer's order, in the same transaction that completes the checkout. Everything it was agreed on is copied into it.
@@ -79,7 +81,7 @@ export function codOrders(pool:Pool,options:CodOptions){
     const code=shortCode('SM');
     await db.query(`INSERT INTO cod_orders(order_id,code,seller_id,seller_name,language,items,subtotal,discount,recipient,shipping_fee,purchase_id,channel,terms,search,due_at)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,now()+${codTimes.shopAnswer}${milliseconds})`,
-    [made.orderId,code,made.seller.id,made.seller.name,buyerLanguage(),JSON.stringify(made.cart.items),made.cart.subtotal,made.cart.discount,recipient,fee.fee,made.purchaseId,made.channel,
+    [made.orderId,code,made.seller.id,made.seller.name,buyerLanguage(),JSON.stringify(made.cart.items),made.cart.subtotal,0,recipient,fee.fee,made.purchaseId,made.channel,
       {version:made.version,shipping:settings.shipping,rule:fee.rule,...(fee.zone?{zone:fee.zone}:{}),freeShipping:fee.free,feeBefore:fee.before,policies:settings.policies,support:settings.profile.support,phone:settings.profile.phone,email:settings.profile.email},
       normalizeSearch([code,recipient.name,recipient.phone.replace(/\D/g,'')].join(' '))]);
     await noted(db,made.orderId,1,'buyer','placed');
@@ -100,7 +102,7 @@ export function codOrders(pool:Pool,options:CodOptions){
       case 'agree':{
         const proposal=await settle(db,order.order_id,'accepted');
         if(!proposal)throw conflict();
-        await step(db,order,to,'buyer',{kind:'agreed',amounts:{items:proposal.items,subtotal:Number(proposal.subtotal),discount:Number(proposal.discount)}});
+        await step(db,order,to,'buyer',{kind:'agreed',amounts:{items:proposal.items,subtotal:goods(proposal)}});
         await tell.mail(db,order.order_id,['shop_agreed']);await tell.notice(db,'shop',order,'order_agreed');return;
       }
       case 'decline':
@@ -129,13 +131,13 @@ export function codOrders(pool:Pool,options:CodOptions){
       case 'confirm':await step(db,order,'preparing','shop',{kind:'confirmed',actor,message:input.message});await tell.mail(db,id,['confirmed']);break;
       case 'reject':await step(db,order,'rejected','shop',{kind:'rejected',actor,reason:input.reason});await tell.mail(db,id,['rejected']);break;
       case 'adjust':{
-        const next=adjusted({items:order.items,subtotal:Number(order.subtotal),discount:Number(order.discount)},input.lines);
+        const next=adjusted({items:order.items},input.lines);
         if('error' in next)throw new AppError('adjust_'+next.error,409);
         if(next.kind==='price'){
           // Only cheaper: nothing to ask, the buyer is told.
           await step(db,order,'preparing','shop',{kind:'price_lowered',actor,reason:input.reason,amounts:next});await tell.mail(db,id,['price_lowered']);
         }else{
-          await db.query('INSERT INTO cod_proposals(order_id,revision,items,subtotal,discount,reason_code,reason) VALUES($1,$2,$3,$4,$5,$6,$7)',[id,order.revision+1,JSON.stringify(next.items),next.subtotal,next.discount,input.reason.code,input.reason.text||null]);
+          await db.query('INSERT INTO cod_proposals(order_id,revision,items,subtotal,discount,reason_code,reason) VALUES($1,$2,$3,$4,$5,$6,$7)',[id,order.revision+1,JSON.stringify(next.items),next.subtotal,0,input.reason.code,input.reason.text||null]);
           await step(db,order,'awaiting_buyer','shop',{kind:'proposed',actor,reason:input.reason});await tell.mail(db,id,['proposal']);
         }
         break;
@@ -159,13 +161,13 @@ export function codOrders(pool:Pool,options:CodOptions){
   const iso=(value:Date|null)=>value?.toISOString()??null;
   const canNudge=(row:Row)=>['awaiting_buyer','delivered'].includes(row.stage)&&(!row.nudged_at||Date.now()-row.nudged_at.getTime()>=codTimes.nudgeEvery);
   const lines=(items:Row[])=>items.map(line=>({...(line.variantId?{variantId:line.variantId}:{}),title:line.title,quantity:line.quantity,unitPrice:Number(line.unitPrice)}));
-  const sums=(row:Row,fee:number)=>({items:lines(row.items),subtotal:Number(row.subtotal),discount:Number(row.discount),cod:Number(row.subtotal)-Number(row.discount)+fee});
+  const sums=(row:Row,fee:number)=>({items:lines(row.items),subtotal:goods(row),cod:goods(row)+fee});
   async function read(db:Pool|PoolClient,id:string):Promise<CodOrder|undefined>{
     const row=(await db.query(`SELECT o.*,EXISTS(SELECT 1 FROM cod_mail m WHERE m.order_id=o.order_id AND m.kind NOT LIKE 'shop\\_%' AND m.kind NOT LIKE 'admin\\_%' AND m.sent_at IS NULL AND m.attempts>1) AS mail_failed FROM cod_orders o WHERE order_id=$1`,[id])).rows[0] as Row|undefined;
     if(!row)return undefined;
     const events=(await db.query('SELECT * FROM cod_events WHERE order_id=$1 ORDER BY id LIMIT 200',[id])).rows,proposal=(await db.query("SELECT * FROM cod_proposals WHERE order_id=$1 AND state='pending'",[id])).rows[0],cases=await readCases(db,{order:id});
     const fee=Number(row.shipping_fee),{cod,...now}=sums(row,fee),ended=row.ended_at as Date|null,terms=row.terms as Row|null;
-    return CodOrderSchema.parse({id,code:row.code,sellerId:row.seller_id,sellerName:row.seller_name,channel:row.channel,stage:row.stage,revision:row.revision,...now,total:now.subtotal-now.discount,shippingFee:fee,freeShipping:!!terms?.freeShipping,cod,
+    return CodOrderSchema.parse({id,code:row.code,sellerId:row.seller_id,sellerName:row.seller_name,channel:row.channel,stage:row.stage,revision:row.revision,...now,total:now.subtotal,shippingFee:fee,freeShipping:!!terms?.freeShipping,cod,
       original:row.original?sums(row.original,fee):null,proposal:proposal?{...sums(proposal,fee),reason:reasonIn(proposal),createdAt:iso(proposal.created_at)}:null,
       shopMessage:row.shop_message,reason:reasonIn(row),endedBy:row.ended_by,recipient:row.recipient,
       terms:terms?{version:terms.version,policies:terms.policies,support:terms.support,phone:terms.phone,email:terms.email}:null,
@@ -192,7 +194,7 @@ export function codOrders(pool:Pool,options:CodOptions){
       FROM cod_orders o WHERE ${base}${query.tab?` AND ${tabSql[query.tab]}`:''} ORDER BY ${order},o.order_id LIMIT ${pageSize} OFFSET ${(page-1)*pageSize}`,values)).rows;
     const channels=(await pool.query(`SELECT DISTINCT o.channel FROM cod_orders o WHERE ${inScope} AND o.channel IS NOT NULL ORDER BY 1 LIMIT 20`,values.slice(0,2))).rows.map(row=>row.channel);
     return OrderPageSchema.parse({total,page,counts,channels,orders:rows.map(row=>({id:row.order_id,code:row.code,sellerName:row.seller_name,buyer:row.recipient.name,phone:row.recipient.phone,pieces:row.items.reduce((sum:number,line:Row)=>sum+line.quantity,0),
-      cod:Number(row.subtotal)-Number(row.discount)+Number(row.shipping_fee),stage:row.stage,revision:row.revision,channel:row.channel,createdAt:iso(row.created_at),dueAt:iso(row.due_at),openCase:row.open_case,mailFailed:row.mail_failed,canNudge:canNudge(row)}))});
+      cod:goods(row)+Number(row.shipping_fee),stage:row.stage,revision:row.revision,channel:row.channel,createdAt:iso(row.created_at),dueAt:iso(row.due_at),openCase:row.open_case,mailFailed:row.mail_failed,canNudge:canNudge(row)}))});
   }
   // What ShowMeOut keeps of an order for its own reports: no recipient, no items.
   const changes=async(after:number)=>(await pool.query(`SELECT o.change,o.stage,o.seller_id,o.seller_name,r.* FROM cod_orders o JOIN orders r ON r.id=o.order_id WHERE o.change>$1 ORDER BY o.change LIMIT 200`,[after])).rows

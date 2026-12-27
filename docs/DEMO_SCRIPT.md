@@ -16,7 +16,7 @@ Mỗi lượt đều đi qua các bước sau.
 1. Chủ shop đăng nhập Auth0, chọn đăng ký shop, nhập tên và mã trong bảng, điền liên hệ, đồng ý điều khoản rồi gửi. Website mẫu là `https://<mã-shop>.example`.
 2. Superadmin duyệt hồ sơ mới. Trở lại tài khoản chủ shop, chọn **Kết nối sản phẩm** và thao tác ở cột thứ ba. Xem trước dữ liệu và xác nhận nhập.
 3. Superadmin duyệt sản phẩm của đúng shop. Chủ shop lưu chính sách giao hàng và đổi trả, kiểm tra điều kiện rồi bật hiển thị với AI.
-4. Người mua tìm món đặc trưng. Thử cập nhật, chờ worker báo thành công và tìm lại trong lượt chat mới. Chọn đúng shop, áp voucher, điền thông tin nhận hàng, nhập mã trong email rồi gửi yêu cầu. Khi chưa cài SMTP, đọc email ở `http://127.0.0.1:3104`.
+4. Người mua tìm món đặc trưng. Thử cập nhật, chờ worker báo thành công và tìm lại trong lượt chat mới. Chọn đúng shop, thêm vào giỏ, bấm Đặt hàng trên ShowMeOut, điền thông tin nhận hàng, nhập mã trong email rồi gửi yêu cầu. Khi chưa cài SMTP, đọc email ở `http://127.0.0.1:3104`.
 5. Mở Đơn hàng trên Portal của shop, nhập phí giao và nhận đơn. Khách mở link trong email để đồng ý giá cuối, rồi quay lại Web Agent xem trạng thái đổi theo. Shop báo đã gửi, khách bấm **Đã nhận hàng**. Chuyển hồ sơ trình duyệt sang chủ shop tiếp theo.
 
 **Kết thúc** Tìm “Bình giữ nhiệt Coast” để so sánh hai kết quả riêng của Saigon Street Style và DailyMart. Chọn một món mỗi shop, áp bốn mã, checkout riêng một shop rồi thanh toán các shop còn lại. Khách trả tiền khi nhận hàng.

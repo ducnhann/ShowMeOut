@@ -13,10 +13,10 @@ import { executeOperation, getOperation, listRecentOperations, operationInput, p
 
 const line = z.object({ variantId: z.string().uuid(), quantity: z.number().int().min(1).max(20) }).strict();
 const input = z.object({
-  type: z.enum(['create_cart','replace_cart','set_vouchers','cancel_cart','create_checkout','cancel_checkout']),
+  type: z.enum(['create_cart','replace_cart','cancel_cart','create_checkout','cancel_checkout']),
   items: z.array(line).min(1).max(50).optional(), cartId: z.string().uuid().optional(),
   checkoutId: z.string().uuid().optional(), expectedRevision: z.number().int().positive().optional(),
-  codes: z.array(z.string().trim().min(1).max(40)).max(10).optional(), sellerId: SellerIdSchema.optional(),
+  sellerId: SellerIdSchema.optional(),
 }).strict();
 const id = z.object({ id: z.string().uuid() }).strict();
 
@@ -39,8 +39,7 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
   const intentFor = async (raw: z.infer<typeof input>): Promise<RetailerIntent> => {
     const allowed = raw.type === 'create_cart' ? ['type','items'] : raw.type === 'cancel_checkout' ?
       ['type','checkoutId','expectedRevision'] : raw.type === 'replace_cart' ?
-      ['type','cartId','expectedRevision','items'] : raw.type === 'set_vouchers' ?
-      ['type','cartId','expectedRevision','codes'] : raw.type === 'create_checkout' ?
+      ['type','cartId','expectedRevision','items'] : raw.type === 'create_checkout' ?
       ['type','cartId','expectedRevision','sellerId'] : ['type','cartId','expectedRevision'];
     if (Object.keys(raw).some(key => !allowed.includes(key))) throw new AppError('invalid_mutation_input');
     const lines = async () => {
@@ -63,14 +62,13 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
     }
     if (!raw.cartId || !raw.expectedRevision) throw new AppError('cart_revision_required');
     if (raw.type === 'replace_cart') return { type: raw.type, cartId: raw.cartId, expectedRevision: raw.expectedRevision, items: await lines() };
-    if (raw.type === 'set_vouchers') return { type: raw.type, cartId: raw.cartId, expectedRevision: raw.expectedRevision, codes: raw.codes ?? [] };
     if (raw.type === 'create_checkout') return { type: raw.type, cartId: raw.cartId, expectedRevision: raw.expectedRevision,
       ...(raw.sellerId ? { sellerId: raw.sellerId } : {}) };
     return { type: raw.type, cartId: raw.cartId, expectedRevision: raw.expectedRevision };
   };
   server.registerTool('prepare_mutation', {
     title: 'Prepare cart or checkout change', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    description: 'For guest shopping, pass the private shoppingSession returned by start_shopping_session to every commerce tool. Supply a stable operationId UUID to replay preparation after a lost response. Prepare one synthetic cart, voucher or checkout change. Use canonical variant UUIDs from search_products; no charge or order is placed here. Then call execute_mutation with the returned operation ID. A pending slot is reused for the same request and conflicts for a changed one. One session has at most one open cart: call get_active_cart first; when it returns a cart, add items with replace_cart (all existing lines plus the new ones, its revision as expectedRevision), otherwise create_cart. create_cart fails with active_cart_exists while a cart is open. A revision_conflict outcome means the cart changed: read get_active_cart again and retry. Checkout is per seller: when the cart holds lines from several sellers (seller.id on each line), call create_checkout once per seller with its sellerId; each checkout gets its own retailer page, and the lines of the other sellers stay in the open cart (with a new revision). Without sellerId, create_checkout checks out the seller of the first line. Vouchers live on the cart and carry into the checkout, so a code must be applied before create_checkout: when the shopper buys right away ("buy now") without opening the cart, ask once whether they have a discount code; if they give one, run set_vouchers with all codes already accepted on the cart plus the new one, on the revision the add returned, then create_checkout on the revision set_vouchers returned. If the retailer rejects the code, show the cart and let the shopper decide before checking out. replace_cart does not keep codes: apply them again with set_vouchers after changing lines.',
+    description: 'For guest shopping, pass the private shoppingSession returned by start_shopping_session to every commerce tool. Supply a stable operationId UUID to replay preparation after a lost response. Prepare one synthetic cart or checkout change. Use canonical variant UUIDs from search_products; no charge or order is placed here. Then call execute_mutation with the returned operation ID. A pending slot is reused for the same request and conflicts for a changed one. One session has at most one open cart: call get_active_cart first; when it returns a cart, add items with replace_cart (all existing lines plus the new ones, its revision as expectedRevision), otherwise create_cart. create_cart fails with active_cart_exists while a cart is open. A revision_conflict outcome means the cart changed: read get_active_cart again and retry. Checkout is per seller: when the cart holds lines from several sellers (seller.id on each line), call create_checkout once per seller with its sellerId; each checkout gets its own retailer page, and the lines of the other sellers stay in the open cart (with a new revision). Without sellerId, create_checkout checks out the seller of the first line. Vouchers live on the cart and carry into the checkout, so a code must be applied before create_checkout: when the shopper buys right away ("buy now") without opening the cart, ask once whether they have a discount code; if they give one, run set_vouchers with all codes already accepted on the cart plus the new one, on the revision the add returned, then create_checkout on the revision set_vouchers returned. If the retailer rejects the code, show the cart and let the shopper decide before checking out. replace_cart does not keep codes: apply them again with set_vouchers after changing lines.',
     inputSchema: mutationSchema,
   }, args => result(async () => {
     const owner = await ownerFor(args, true);
@@ -128,11 +126,11 @@ export function registerMcpCommerce(server: McpServer, pool: Pool, scope: Scope,
     title: 'Read operation', annotations: read }, args => result(async () => getOperation(pool, scope, await ownerFor(args), args.id)));
   server.registerTool('recent_operations', { description: 'List recent owned operations after a lost result or reconnect.', inputSchema: recentSchema,
     title: 'Recent operations', annotations: read }, args => result(async () => listRecentOperations(pool, scope, await ownerFor(args))));
-  server.registerTool('get_active_cart', { description: 'Read the one open cart of this shopping session from the retailer (current revision, lines, authoritative total and vouchers), or cart: null when the session has none. Call it before adding items to decide between replace_cart and create_cart.',
+  server.registerTool('get_active_cart', { description: 'Read the one open cart of this shopping session from the retailer (current revision, lines, authoritative total), or cart: null when the session has none. Call it before adding items to decide between replace_cart and create_cart.',
     inputSchema: recentSchema, title: 'Show open cart', annotations: read, ...dataTool },
   args => result(async () => ({ cart: await readActiveCart(pool, scope, await ownerFor(args), retailer) }),
     async value => value.cart ? cartView(value.cart) : { v: 1, kind: 'cart' }));
-  server.registerTool('get_cart', { description: 'Read an owned cart from the retailer, including its current revision, authoritative total and voucher feedback.', inputSchema: ownedSchema,
+  server.registerTool('get_cart', { description: 'Read an owned cart from the retailer, including its current revision, authoritative total.', inputSchema: ownedSchema,
     title: 'Show cart', annotations: read, ...dataTool }, args => result(async () => readCart(pool, scope, await ownerFor(args), args.id, retailer), cartView));
   server.registerTool('get_checkout', { description: 'Poll an owned checkout and its retailer-confirmed order, if the buyer has completed the hosted flow. A prepared checkout is not an order.', inputSchema: ownedSchema,
     title: 'Checkout status', annotations: read, ...dataTool }, args => result(async () => syncCheckout(pool, scope, await ownerFor(args), args.id, retailer), checkoutView));

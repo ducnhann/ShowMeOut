@@ -33,13 +33,15 @@ test('the chat says where an order paid on delivery stands, and never who it goe
   await call('POST','/shopping-sessions',{});
   const variant=(await searchCatalog(pool,scope,'tee'))[0]!,made=await call('POST','/checkout-sessions',{line_items:[{item:{id:variant.id},quantity:2}]}),read=()=>call('GET','/checkout-sessions/'+made.id);
   const before=card(made);
-  assert(before.includes('tổng tiền gồm phí giao trước khi đặt')&&before.includes('trả tiền khi nhận hàng')&&!before.includes('mô phỏng'),before);
+  assert(before.includes('Tiếp tục trên ShowMeOut')&&before.includes('Hủy đặt hàng')&&!before.includes('mô phỏng')&&!before.includes('cart-msg'),before);
 
   const {orderId,link}=await store.request({},{id:made.id,start:new URL(made.continue_url).pathname+new URL(made.continue_url).search});
   const goods=made.totals.at(-1).amount as number,code=(await store.read(orderId)).code;
   const at=async(stage:keyof typeof stageInChat)=>{const body=await read();assert.equal(body.messages.at(-1).code,'cod_'+stage);
-    const shown=card(body);assert(shown.includes(stageInChat[stage].label[1])&&shown.includes(stageInChat[stage].about[1])&&shown.includes(code),shown);
-    const english=card(body,'en');assert(english.includes(stageInChat[stage].label[0])&&english.includes(stageInChat[stage].about[0]));
+    const shown=card(body);assert(shown.includes(stageInChat[stage].label[1])&&shown.includes(code),shown);
+    // The label says enough, except where the shopper has something to do.
+    const toDo=stage==='awaiting_buyer'||stage==='delivered';assert.equal(shown.includes(stageInChat[stage].about[1]),toDo,shown);
+    const english=card(body,'en');assert(english.includes(stageInChat[stage].label[0]));assert.equal(english.includes(stageInChat[stage].about[0]),toDo);
     for(const secret of [codBuyer.name,codBuyer.phone,codBuyer.street,codBuyer.email,link])assert(!JSON.stringify(body).includes(secret)&&!shown.includes(secret));return body};
   const requested=await at('requested'),fee=20000;
   assert.deepEqual(requested.totals.slice(-2),[{type:'fulfillment',amount:fee},{type:'total',amount:goods+fee}],'the whole amount, before the shop has answered');

@@ -12,7 +12,7 @@ const source = path.join(upstream, 'source');
 const destination = 'packages/contracts/ucp';
 const pending = [
   'services/shopping/rest.openapi.json', 'schemas/ucp.json',
-  ...['catalog_search', 'catalog_lookup', 'cart', 'checkout', 'discount'].map(name => `schemas/shopping/${name}.json`),
+  ...['catalog_search', 'catalog_lookup', 'cart', 'checkout'].map(name => `schemas/shopping/${name}.json`),
 ];
 const artifacts: { path: string; sha256: string; upstreamPath: string }[] = [];
 const seen = new Set<string>();
@@ -51,7 +51,7 @@ await writeFile(path.join(destination, 'manifest.json'), JSON.stringify({
   sourceVersionPolicy: 'The official release build injects release versions for dev.ucp schemas. Individual third-party versions are never inferred.',
   authentication: 'Anonymous catalog; private guest commerce requires ownership proof scoped to the configured platform profile. Auth0 protects operators only.',
   extensions: ['/ucp/shopping-sessions', 'X-Shopping-Session'],
-  capabilities: ['dev.ucp.shopping.catalog.search', 'dev.ucp.shopping.catalog.lookup', 'dev.ucp.shopping.cart', 'dev.ucp.shopping.checkout', 'dev.ucp.shopping.discount'],
+  capabilities: ['dev.ucp.shopping.catalog.search', 'dev.ucp.shopping.catalog.lookup', 'dev.ucp.shopping.cart', 'dev.ucp.shopping.checkout'],
   googleCompatibility: 'Not verified; Google program admission is outside capability set D',
   artifacts: artifacts.sort((a, b) => a.path.localeCompare(b.path)),
 }, null, 2) + '\n');

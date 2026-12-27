@@ -72,13 +72,10 @@ const itemOutput = z.object({ id: z.string(), title: z.string(), priceMinor: z.n
   // Shown, but not for sale at the moment, and why.
   saleBlocked: z.string().optional(), ...lookFields });
 const cartOutput = z.object({ id: z.string(), status: z.string(), revision: z.number(), currency: z.string(),
-  subtotal: z.number(), discount: z.number(), total: z.number(),
+  subtotal: z.number(), total: z.number(),
   // catalogId is the canonical catalog id the view needs to send replace_cart; absent when it could not be resolved.
   items: z.array(z.object({ variantId: z.string(), catalogId: z.string().optional(), title: z.string(), quantity: z.number(), unitPrice: z.number(),
-    productId: z.string().optional(), ...lookFields })),
-  vouchers: z.array(z.object({ code: z.string(), status: z.string() })),
-  // Automatic bundle promotions the retailer applied; they are part of discount.
-  promotions: z.array(z.object({ code: z.string(), title: z.string(), amount: z.number() })).optional() });
+    productId: z.string().optional(), ...lookFields })) });
 const checkoutOutput = z.object({ id: z.string(), status: z.string(), total: z.number(), currency: z.string(), expiresAt: z.string(),
   continueUrl: z.string().optional(), seller: z.object({ id: z.string(), name: z.string() }).optional(),
   // The buyer pays on delivery: that page sends the shop a request, and the order then has a stage.
@@ -108,9 +105,8 @@ type ItemLike = Look & { id: string; title: string; priceMinor: number | null; c
   productId?: string; retailerUrl?: string; buyAtShop?: boolean; shopPage?: string; saleBlocked?: string; rating?: z.infer<typeof ratingSchema> };
 // What the catalog knows about a cart line (see catalogLinesByRetailerVariant); structurally a CatalogLine.
 export type LineInfo = Look & { id: string; productId?: string };
-type CartLike = { id: string; status: string; revision: number; currency: string; subtotal: number; discount: number; total: number;
-  items: { variantId: string; title: string; quantity: number; unitPrice: number }[]; vouchers: { code: string; status: string }[];
-  promotions?: { code: string; title: string; amount: number }[] };
+type CartLike = { id: string; status: string; revision: number; currency: string; subtotal: number; total: number;
+  items: { variantId: string; title: string; quantity: number; unitPrice: number }[] };
 type CheckoutLike = { id: string; status: string; total: number; currency: string; expiresAt: string; continueUrl?: string; orderId?: string;
   payOnDelivery?: true; seller?: { id: string; name: string }; cart?: CartLike };
 
@@ -137,12 +133,10 @@ const item = (value: ItemLike) => {
     ...(value.buyAtShop ? { buyAtShop: true, ...(value.shopPage ? { shopPage: value.shopPage } : {}) } : {}), ...(value.saleBlocked ? { saleBlocked: value.saleBlocked } : {}), ...facts };
 };
 const cart = (value: CartLike, lines?: ReadonlyMap<string, LineInfo>) => ({ id: value.id, status: value.status, revision: value.revision, currency: value.currency,
-  subtotal: value.subtotal, discount: value.discount, total: value.total,
+  subtotal: value.subtotal, total: value.total,
   items: value.items.map(line => { const info = lines?.get(line.variantId);
     return { variantId: line.variantId, ...(info ? { catalogId: info.id, ...(info.productId ? { productId: info.productId } : {}), ...look(info) } : {}),
-      title: line.title, quantity: line.quantity, unitPrice: line.unitPrice }; }),
-  vouchers: value.vouchers.map(voucher => ({ code: voucher.code, status: voucher.status })),
-  ...(value.promotions?.length ? { promotions: value.promotions.map(promotion => ({ code: promotion.code, title: promotion.title, amount: promotion.amount })) } : {}) });
+      title: line.title, quantity: line.quantity, unitPrice: line.unitPrice }; }) });
 
 // After a search that finds nothing the model must report it, not retry: every retry would add another card to the chat.
 export const NO_MATCH_NOTICE = 'No product matched. This shop does not sell it. Tell the shopper that and stop: do not search again with other words or synonyms and do not suggest other products unless the shopper asks. The shopping card has its own search box.';

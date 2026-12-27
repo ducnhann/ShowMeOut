@@ -139,8 +139,8 @@ test('release controls, two-instance limits and isolated cold restore with dispa
       const ownedCart = result.outcome!.cart as { id: string; revision: number };
       await setCommerceControl(pool, scope, { capability: 'checkout', writesEnabled: false }, 'release-operator');
       await assert.rejects(prepareOperation(pool, scope, checkoutOwner, { type: 'create_checkout', cartId: ownedCart.id, expectedRevision: ownedCart.revision }), /checkout_writes_disabled/);
-      const voucher = await prepareOperation(pool, scope, checkoutOwner, { type: 'set_vouchers', cartId: ownedCart.id, expectedRevision: ownedCart.revision, codes: ['SAVE10'] });
-      assert.equal((await executeOperation(pool, scope, checkoutOwner, voucher.id, adapter())).state, 'succeeded');
+      const edit = await prepareOperation(pool, scope, checkoutOwner, { type: 'replace_cart', cartId: ownedCart.id, expectedRevision: ownedCart.revision, items: [{ variantId: retailerItems[0]!.ma_bien_the, quantity: 2 }] });
+      assert.equal((await executeOperation(pool, scope, checkoutOwner, edit.id, adapter())).state, 'succeeded');
       const current = await readCart(pool, scope, checkoutOwner, ownedCart.id, adapter());
       await setCommerceControl(pool, scope, { capability: 'checkout', writesEnabled: true }, 'release-operator');
       blockedCheckoutId = (await prepareOperation(pool, scope, checkoutOwner, { type: 'create_checkout', cartId: ownedCart.id, expectedRevision: Number(current.revision) })).id;

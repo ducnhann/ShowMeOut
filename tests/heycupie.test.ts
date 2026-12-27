@@ -168,14 +168,14 @@ test('ShowMeOut lists HeyCupie, sends buyers to the exact page, and follows the 
   await registerHeycupie(pool, setup, origin, refresh);
   assert.equal((await find()).find(item => item.id === wanted.id)!.shopPage, wanted.shopPage);
 
-  // The same shop taking orders through ShowMeOut instead: sold at the price it imported, without the demo shops' promotions.
+  // The same shop taking orders through ShowMeOut instead: sold at the price it imported.
   assert.equal((await act({ mode: 'showmeout' })).json().error, 'shop_checkout_incomplete', 'not before its delivery settings are in use');
   await scoped(pool, scope, db => db.query('UPDATE shops SET hosted_ready=true'));
   assert.deepEqual((await act({ mode: 'showmeout' })).json(), { mode: 'showmeout', website: 'heycupie.cv' });
   assert.equal((await find())[0]!.buyAtShop, undefined);
   const prepared = await add(); assert(!prepared.error, prepared.error);
   const { outcome } = await rpc('execute_mutation', { shoppingSession, id: prepared.id });
-  assert.equal(outcome.cart.total, 177000); assert.deepEqual(outcome.cart.promotions, []);
+  assert.equal(outcome.cart.total, 177000);
 });
 
 test('the shop itself writes to the buyer at every step, once, and tries again after a failure', async t => {

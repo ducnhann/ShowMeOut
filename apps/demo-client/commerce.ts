@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { commerceResponseValidator, requestSchema } from '../../packages/contracts/ucp/commerce.ts';
 import { ucpValidator } from '../../packages/contracts/ucp/validate.ts';
-import { fetchUcpProfile, requestUcpJson, UcpHttpError, UcpProfileError } from '../../packages/contracts/ucp/remote.ts';
-import { negotiate, type ClientTransport } from './ucp.ts';
+import { requestUcpJson, UcpHttpError, UcpProfileError } from '../../packages/contracts/ucp/remote.ts';
+import { businessProfile, negotiate, type ClientTransport } from './ucp.ts';
 import { CommerceJournal, type JournalEntry } from './journal.ts';
 
 type Transport = typeof requestUcpJson;
@@ -14,7 +14,7 @@ export class CommerceReadError extends Error {
 }
 async function profile(config: { businessProfileUrl: string } & ClientTransport) {
   try {
-    const value = await (config.loadProfile ?? fetchUcpProfile)(config.businessProfileUrl, 'business') as Parameters<typeof negotiate>[0];
+    const value = await businessProfile(config) as Parameters<typeof negotiate>[0];
     return { endpoint: negotiate(value, config.businessProfileUrl) };
   } catch (error) {
     if (error instanceof CommerceReadError) throw error;
@@ -49,14 +49,24 @@ export async function readActiveCommerce(config: { businessProfileUrl: string; p
   catch { throw new CommerceReadError({ step: 'active_cart', category: 'invalid_response' }); }
   return { cart, ...(response.etag ? { etag: response.etag } : {}) };
 }
-export async function bootstrapGuest(config: { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport, value: string) {
+// Opens the guest's session at the API, or keeps it alive. Every other commerce request keeps it alive too, so a guest opened moments
+// ago is not opened again before each action. again: the API said it does not know the guest.
+const BOOTSTRAP_TTL = 30000;
+const opened = new WeakMap<object, Map<string, number>>();
+export async function bootstrapGuest(config: { businessProfileUrl: string; platformProfileUrl: string } & ClientTransport, value: string, again = false) {
   if (!value.startsWith('Guest ')) return;
+  let guests = opened.get(config);
+  if (!guests) opened.set(config, guests = new Map());
+  if (!again && Date.now() - (guests.get(value) ?? 0) < BOOTSTRAP_TTL) return;
+  guests.delete(value);
   const { endpoint } = await profile(config);
   const response = await requestRead(config, `${endpoint}/shopping-sessions`, 'POST', { ...credentials(value), 'ucp-agent': `profile="${config.platformProfileUrl}"` }, {}, 4096, 'shopping_session');
   if (response.status !== 200) throw new CommerceReadError({ step: 'shopping_session', category: 'http_error', httpStatus: response.status });
+  if (guests.size >= 2000) guests.clear();
+  guests.set(value, Date.now());
 }
-export async function validateCommerceResponse(kind: 'cart' | 'checkout', body: unknown, discount = true) {
-  const validate = commerceResponseValidator(await ucpValidator(), kind, discount);
+export async function validateCommerceResponse(kind: 'cart' | 'checkout', body: unknown) {
+  const validate = commerceResponseValidator(await ucpValidator(), kind);
   if (!validate(body)) throw new Error('ucp_invalid_commerce_response');
 }
 export function redactExchange(value: unknown): unknown {
@@ -97,15 +107,15 @@ export async function prepareCommerce(journal: CommerceJournal, config: { busine
   if (!/^\/(carts|checkout-sessions)(\/[0-9a-f-]{36}(\/(cancel|complete))?)?$/.test(path)) throw new Error('invalid_commerce_path');
   const existing = journal.get(owner, key);
   if (existing) return journal.prepare({ key, owner, endpoint: existing.endpoint, method, path, body, expectedRevision, actionInput });
-  const profile = await (config.loadProfile ?? fetchUcpProfile)(config.businessProfileUrl, 'business') as Parameters<typeof negotiate>[0];
+  const profile = await businessProfile(config) as Parameters<typeof negotiate>[0];
   const endpoint = negotiate(profile, config.businessProfileUrl);
   const kind = path.startsWith('/carts') ? 'cart' : 'checkout';
-  if (![`dev.ucp.shopping.${kind}`, 'dev.ucp.shopping.discount'].every(name => profile.ucp.capabilities?.[name]?.some(entry => entry.version === '2026-08-25')))
+  if (!profile.ucp.capabilities?.[`dev.ucp.shopping.${kind}`]?.some(entry => entry.version === '2026-08-25'))
     throw new Error('ucp_commerce_not_negotiated');
   if (!path.endsWith('/cancel')) {
     const action = path.endsWith('/complete') ? 'complete' : method === 'PUT' ? 'update' : 'create';
     const ajv = await ucpValidator();
-    if (!ajv.compile(requestSchema(ajv, kind, action, true))(body)) throw new Error('invalid_commerce_request');
+    if (!ajv.compile(requestSchema(ajv, kind, action))(body)) throw new Error('invalid_commerce_request');
   }
   return journal.prepare({ key, owner, endpoint, method, path, body, expectedRevision, actionInput });
 }
