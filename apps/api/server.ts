@@ -96,6 +96,8 @@ export type ApiConfig = {
   // Seeds for the operators table: these subjects start approved, the super admins with the right to approve the others.
   operatorSubjects?: string[];
   superAdminSubjects?: string[];
+  // Hands a sample store to the person who signs in with its address. Only the demo stack sets it.
+  claimDemoStore?:(authorization:string,subject:string)=>Promise<boolean>;
   ucp?: UcpConfig;
   catalogSource?: CatalogSource;
   // Set by a deployed API. Tests and the private live stack read their own feed over loopback.
@@ -341,7 +343,10 @@ export function apiServer(pool: Pool, config: ApiConfig) {
   app.get('/admin/access', async request => {
     const principal = adminPrincipal(request);
     z.object({}).strict().parse(request.query);
-    const standing = access.get(request);
+    let standing = access.get(request);
+    // A sample store's owner signs in for the first time: the store becomes theirs (apps/api/demo-store-owners.ts).
+    if ((!standing || standing.state === 'pending' && !standing.sellerId) && await config.claimDemoStore?.(request.headers.authorization!, principal.subject))
+      standing = await operatorAccess(pool, config.scope, principal.subject);
     // Someone may have registered a shop, been refused, and work for another shop now: only the shop they stand for belongs here.
     const own = standing?.sellerId ? await ownShop(pool, config.scope, principal.subject) : undefined;
     const registration = own?.sellerId === standing?.sellerId ? own : undefined;

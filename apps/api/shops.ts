@@ -50,7 +50,7 @@ export async function registerShop(pool: Pool, scope: Scope, subject: string, in
     if (mine && mine.state !== 'rejected') throw new AppError('already_registered', 409);
     // A code is a shop's identity everywhere (search, orders, policies): it cannot be one a shop in the feed or another registration uses.
     const taken = async (code: string) => Boolean((await db.query(`SELECT 1 FROM shops WHERE seller_id=$1 AND owner_subject<>$2
-      UNION ALL SELECT 1 FROM variants WHERE item->'seller'->>'id'=$1 LIMIT 1`, [code, subject])).rowCount);
+      UNION ALL SELECT 1 FROM variants WHERE item->'seller'->>'id'=$1 AND tombstone_revision IS NULL LIMIT 1`, [code, subject])).rowCount);
     // A code the owner chose is theirs to change; one made from the name takes the next free number.
     let code = form.shopCode ?? shopCodeFrom(form.shopName);
     if (form.shopCode) { if (await taken(code)) throw new AppError('shop_code_taken', 409); }

@@ -166,7 +166,8 @@ test('retailer operators and the super admin see different tabs', () => {
   for (const tab of ['/catalog', '/imports', '/checkout', '/channels', '/policies']) assert(retailer.includes(`href="${tab}"`), tab);
   for (const tab of ['/platform', '/platform/catalog', '/platform/audit']) assert(!retailer.includes(`href="${tab}"`), tab);
   const admin = page('super_admin', '/platform');
-  for (const tab of ['/platform', '/platform/catalog', '/platform/orders', '/platform/health', '/platform/audit', '/access']) assert(admin.includes(`href="${tab}"`), tab);
+  for (const tab of ['/platform', '/platform/catalog', '/platform/health', '/platform/audit', '/access']) assert(admin.includes(`href="${tab}"`), tab);
+  assert(!admin.includes('/platform/orders'), 'the super admin handles no order');
   for (const tab of ['/catalog', '/imports', '/checkout', '/channels', '/policies']) assert(!admin.includes(`href="${tab}"`), tab);
   assert.match(admin, /QUẢN TRỊ HỆ THỐNG/); assert.match(admin, /Nhà bán hàng không tải được/);
 });

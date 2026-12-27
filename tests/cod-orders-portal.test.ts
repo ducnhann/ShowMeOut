@@ -37,16 +37,15 @@ test('a shop handles its orders in the Portal, and nobody else reads its buyers'
   assert(!page.includes(other.code)&&!page.includes('Trần Bình')&&!page.includes('12 Lê Lợi'),'the list has no address');
   const drawer=plain(await shop.page('/orders?order='+own.orderId));
   for(const text of ['role="dialog"','12 Lê Lợi','gọi trước khi giao','Thu khi giao','220.002 ₫'])assert(drawer.includes(text),text);
-  const platform=await boss.page('/platform/orders');
-  assert(platform.includes(other.code)&&platform.includes('Trần Bình'));
-  assert(!platform.includes(order.code)&&!platform.includes('Nguyễn Văn A'),'the super admin does not read a registered shop’s buyers');
-  const peek=await boss.page('/platform/orders?order='+own.orderId);assert(peek.includes('Không tìm thấy đơn này')&&!peek.includes('12 Lê Lợi'));
+  // The super admin has no order page, neither under its old address nor the shops' one.
+  assert.equal((await boss.get('/platform/orders')).statusCode,404);
+  assert.equal((await boss.get('/orders?order='+own.orderId)).headers.location,'/platform');
   const both=await staff.page('/orders');assert(both.includes(order.code)&&both.includes(other.code));
 
   const at=(step:string)=>`/orders?order=${own.orderId}&done=${step}`;
   const send=async(who:typeof shop,act:string,form:Record<string,string>={})=>who.send('cod-order',{id:own.orderId,revision:String((await store.read(own.orderId)).revision),act,...form});
   assert.equal((await shop.send('cod-order',{id:own.orderId,revision:'1',act:'confirm'},'wrong')).statusCode,403);
-  const denied=await send(boss,'confirm');assert.equal(denied.statusCode,409);assert(!denied.body.includes('12 Lê Lợi'));
+  const denied=await send(boss,'confirm');assert.equal(denied.statusCode,303);assert.equal(denied.headers.location,'/platform');
 
   // Two to one: shown before and after, then sent, and the buyer decides.
   assert((await shop.page(`/orders?order=${own.orderId}&act=adjust`)).includes('name="q0"'));
@@ -74,8 +73,8 @@ test('a shop handles its orders in the Portal, and nobody else reads its buyers'
   await store.press(own.link,'received');
   const ended=await shop.page('/orders?tab=completed');assert(ended.includes(order.code)&&ended.includes('Hoàn tất'));
 
-  // The super admin looks after the shared feed’s sellers.
-  assert.equal((await boss.send('cod-order',{id:shared.orderId,revision:'1',act:'reject',reason:'out_of_stock'})).headers.location,`/platform/orders?order=${shared.orderId}&done=reject`);
+  // The retailer’s own staff look after the shared feed’s sellers.
+  assert.equal((await staff.send('cod-order',{id:shared.orderId,revision:'1',act:'reject',reason:'out_of_stock'})).headers.location,`/orders?order=${shared.orderId}&done=reject`);
   assert.match((await store.newest(codBuyer.email)).text,/Hết hàng/);
 
   // ShowMeOut’s own list and sales follow, although no buyer came back to the chat.

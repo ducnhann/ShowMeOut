@@ -48,19 +48,19 @@ export function registerCommercePages(app:FastifyInstance,{call,checkAccess,cont
   const boss=(who:Who)=>who.standing.role==='super_admin';
 
   // Orders: the table, with the chosen order in a drawer over it, and the report of ShowMeOut's channels below.
-  const pageOf=(who:Who)=>boss(who)?'/platform/orders':'/orders';
   async function ordersPage(reply:FastifyReply,who:Who,query:TableQuery,report:Record<string,string|undefined>={},id?:string,more:Partial<CodPageData>={}){
-    const {accessToken}=who.session,path=pageOf(who);
+    const {accessToken}=who.session,path='/orders';
     const search=(values:Record<string,string|undefined>)=>new URLSearchParams(Object.entries(values).filter((entry):entry is [string,string]=>!!entry[1]));
     const [page,found,orders]=await Promise.all([optional(accessToken,'/admin/cod-orders?'+search(toQuery(query)),CodPageSchema),
       id?call(accessToken,'/admin/cod-orders/'+id,'GET',undefined,big).then(body=>CodOrderSchema.parse(body)).catch(error=>{checkAccess(error);return null}):undefined,
       optional(accessToken,'/admin/orders?'+search({days:'7',...report}),ordersSchema)]);
     return show(reply,who,path,{cod:{path,query,page,...(found?{order:found}:found===null?{missing:true}:{}),...more}},orders);
   }
-  for(const route of ['/orders','/platform/orders'] as const)app.get(route,async(request,reply)=>{
+  // Orders belong to the shops. ShowMeOut's super admin has no order page.
+  app.get('/orders',async(request,reply)=>{
     const who=await enter(request,reply);
     if(!who)return reply;
-    if(pageOf(who)!==route)return reply.redirect(boss(who)?'/platform':'/');
+    if(boss(who))return reply.redirect('/platform');
     const {order,act:move,done,error,days,channel,status,seller,...table}=z.object({...z.object({...tableShape,act:word,done:word,error:word}).partial().shape,order:z.uuid().optional(),days:z.enum(['7','30','90']).optional(),channel:z.enum(['','claude','web_agent','unknown']).optional(),status:z.enum(['','placed','canceled']).optional(),seller:z.string().regex(/^(|unknown|[a-z0-9][a-z0-9_-]{0,63})$/).optional()}).strict().parse(request.query);
     return ordersPage(reply,who,listed(new URLSearchParams(table as Record<string,string>).toString(),tableFields),{days,channel,status,seller},order,{act:move,done,error});
   });
@@ -68,6 +68,7 @@ export function registerCommercePages(app:FastifyInstance,{call,checkAccess,cont
   app.post('/actions/cod-order',{bodyLimit:131072},async(request,reply)=>{
     const body=z.record(z.string(),z.string().max(2000)).parse(request.body);
     return act(request,body.csrf,async who=>{
+      if(boss(who))return reply.redirect('/platform',303);
       const {csrf:_,back,id:rawId,revision,act:move='',step,...typed}=body,id=z.uuid().parse(rawId),query=listed(back,tableFields),token=who.session.accessToken;
       const again=(error?:string,status=409,more:Partial<CodPageData>={})=>{reply.code(status);return ordersPage(reply,who,query,{},id,{act:move,typed,error,...more})};
       const needs=move in shopReasons?shopReasons[move as keyof typeof shopReasons] as readonly string[]:undefined;
@@ -88,7 +89,7 @@ export function registerCommercePages(app:FastifyInstance,{call,checkAccess,cont
       const action=ShopActionSchema.safeParse({action:move,revision:Number(revision),...reason,...(lines?{lines}:{}),...(typed.message?.trim()?{message:typed.message}:{})});
       if(!action.success)return again('invalid_input',400);
       try{await call(token,'/admin/cod-orders/'+id,'POST',action.data,big)}catch(error){return again(refusal(error).code)}
-      return reply.redirect(link(pageOf(who),query,{order:id,done:move}),303);
+      return reply.redirect(link('/orders',query,{order:id,done:move}),303);
     });
   });
 

@@ -31,6 +31,10 @@ import {smtpMailer} from '../apps/mock-retailer/mailer.ts';
 import {mailboxPort,testMailbox} from '../apps/mock-retailer/mailbox.ts';
 import {shopEmail,shopOpen} from '../apps/api/shops.ts';
 import {heycupieCode} from '../packages/contracts/heycupie-shop.ts';
+import {demoStores,demoStoreShops,isDemoStore} from '../packages/contracts/demo-stores.ts';
+import {demoStoreClaim,demoStoreEmails} from '../apps/api/demo-store-owners.ts';
+import {registerDemoStores,retireSharedFeed,setStoreEmails} from './demo-store-setup.ts';
+import {seedDemoCheckouts} from '../apps/mock-retailer/shop-checkout.ts';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createHmac} from 'node:crypto';
@@ -56,6 +60,7 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
   })();
   const hostedOrigin = process.env.RETAILER_HOSTED_ORIGIN?.trim();
   const heycupie = heycupieAddress();
+  const storeEmails = demoStoreEmails(process.env.DEMO_STORE_EMAILS);
   if (anyCommerce && !hostedOrigin) {
     throw new Error('Commerce demo requires RETAILER_HOSTED_ORIGIN');
   }
@@ -114,7 +119,11 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
     // its catalog from its own database, and checkout prices its lines from there.
     const adapterToken=createHmac('sha256',retailerToken).update('dailymart').digest('hex');
     const manual=shopMode?await shopSources(pg.adminUrl,hostedOrigin!,adapterToken):undefined;
-    const shops = manual??(process.env.LIVE_SHOPS === '0' ? undefined : await startShopDatabases(pg.adminUrl, shopsAt(heycupie)));
+    // The demo sells from stores that each have an owner, never from the retailer's shared feed, which nobody signs in for.
+    const ownStores = !shopMode && !emptyCatalog && scope.environment === 'demo' && process.env.LIVE_SHOPS !== '0' &&
+      !process.env.CATALOG_SOURCE_ORIGIN?.trim() && !process.env.CATALOG_SOURCE_TOKEN?.trim();
+    const shops = manual??(process.env.LIVE_SHOPS === '0' ? undefined : await startShopDatabases(pg.adminUrl,
+      ownStores ? [...shopsAt(heycupie), ...demoStoreShops(anyCommerce ? hostedOrigin : undefined)] : shopsAt(heycupie)));
     const registry=registryResolver(pool,scope,sourceKeys,shops?.sources);
     // Orders at shops without a website are confirmed by email (ADR 0016). Without SMTP settings the emails stay on this computer.
     const smtp=anyCommerce?smtpMailer(process.env):undefined,cupieMailer=manual||!shops?undefined:heycupieMailer(process.env),
@@ -143,7 +152,10 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
       signal?.throwIfAborted();
       if (mailbox) { await mailbox.listen(); console.log(`Test mailbox: http://127.0.0.1:${mailboxPort} shows the emails to buyers and shops. Fill in SMTP_HOST in .env to send real email.`); }
       // The shops that come with the demo have nobody to fill in their delivery settings. A shop that someone registers does it in the Portal.
-      if (anyCommerce) await seedShopSettings(retailerDb, manual && Object.fromEntries(Object.entries(manual.catalogs).filter(([code]) => shopMode !== 'all' && shopMode !== code)));
+      if (anyCommerce && ownStores) {
+        await seedDemoCheckouts(retailerDb, demoStores.map(store => ({ id: store.code, name: store.name, fee: store.fee })));
+        await setStoreEmails(pool, retailerDb, { scope }, storeEmails);
+      } else if (anyCommerce) await seedShopSettings(retailerDb, manual && Object.fromEntries(Object.entries(manual.catalogs).filter(([code]) => shopMode !== 'all' && shopMode !== code)));
       const retailerOrigin = await retailer.listen({ host: '127.0.0.1', port: anyCommerce ? 3101 : 0 });
       if(manual&&shopMode){
         await writeFile(join(dataRoot,'adapter-token.txt'),adapterToken,{mode:0o600});
@@ -166,11 +178,23 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
         if(localShops)console.log('Local fixtures ready. Portal login, shop connections and Web Agent require the configured HTTPS tunnels. Add --tunnels to start ngrok.');
       }
       const source=catalogSource({CATALOG_SOURCE_ORIGIN:process.env.CATALOG_SOURCE_ORIGIN,CATALOG_SOURCE_TOKEN:process.env.CATALOG_SOURCE_TOKEN,RETAILER_ORIGIN:retailerOrigin,RETAILER_TOKEN:retailerToken})!;
-      const runJob = (jobId?:string) => runSourceJob(pool,scope,{jobId,shared:source,fixtures:shops?.sources,allowLocal:true,registry});
+      const runJob = (jobId?:string) => runSourceJob(pool,scope,{jobId,shared:ownStores?undefined:source,fixtures:shops?.sources,allowLocal:true,registry});
       // A saved database keeps the mapping the operator approved in the portal; the bootstrap mapping is only for an empty scope.
       const kept = fresh || ('created' in pg && pg.created) ? undefined
         : await scoped(pool, scope, async db => (await db.query('SELECT id FROM mappings WHERE seller_id IS NULL ORDER BY approved_at DESC LIMIT 1')).rows[0]?.id as string | undefined);
-      const mapping = kept ?? (emptyCatalog ? undefined : await approveMapping(pool, scope, mappingDefinition, 'local-live-bootstrap'));
+      const mapping = ownStores ? undefined : kept ?? (emptyCatalog ? undefined : await approveMapping(pool, scope, mappingDefinition, 'local-live-bootstrap'));
+      if (ownStores) {
+        const retired = await retireSharedFeed(pool, { scope });
+        if (retired) console.log(`[catalog] Withdrew ${retired} offers of the old shared feed; the sample stores sell from their own databases now.`);
+        // Prices from the last run have expired: every store is read again before the Web Agent is checked.
+        const importAll = async () => { await scheduleDue(pool, scope, registry); while (await runSourceJob(pool, scope, { fixtures: shops!.sources, allowLocal: true, registry })); };
+        const registered = await registerDemoStores(pool, { scope, sourceKeys, shopSources: shops!.sources, storePolicies: retailerStorePolicies(retailerOrigin, retailerToken, true),
+          codOrders: anyCommerce ? retailerCodOrders(retailerOrigin, retailerToken, true) : undefined }, storeEmails, importAll);
+        if (registered.length) console.log('[catalog] Sample stores registered: ' + registered.join(', '));
+        await importAll();
+        for (const store of demoStores) console.log(`[stores] ${store.name}: ${storeEmails.has(store.code) ? 'owner address set' : 'no owner address yet (DEMO_STORE_EMAILS)'}`);
+        if (demoChannels.web_agent || demoChannels.claude) await enableDemoChannels(pool, scope, demoChannels);
+      }
       if (mapping) {
         // Older shop jobs may have been superseded by the new demo endpoints.
         const imported = await runJob(await enqueueImport(pool, scope, mapping));
@@ -188,7 +212,7 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
         await site.listen({ host: '127.0.0.1', port: heycupiePort });
         console.log(`HeyCupie website: http://127.0.0.1:${heycupiePort}, for ${heycupie}. Product links in ShowMeOut lead to that address.`);
         // A catalog that starts empty is filled from the Portal, this shop included.
-        if (mapping && await registerHeycupie(pool, { scope, sourceKeys, shopSources: shops!.sources, storePolicies: retailerStorePolicies(retailerOrigin, retailerToken, true), websiteRead: siteReader(site) }, heycupie,
+        if ((mapping || ownStores) && await registerHeycupie(pool, { scope, sourceKeys, shopSources: shops!.sources, storePolicies: retailerStorePolicies(retailerOrigin, retailerToken, true), websiteRead: siteReader(site) }, heycupie,
           async () => { await scheduleDue(pool, scope, registry); while (await runJob()); })) console.log('[catalog] HeyCupie is registered and shown to AI channels.');
       }
       if (demoChannels.claude || (shopMode === 'ready' && commerceEnabled))
@@ -204,6 +228,7 @@ export async function runLive(signal?: AbortSignal,shopMode?:string,localShops=f
       api = apiServer(pool, { origin: PUBLIC_ORIGIN, issuer: AUTH_ISSUER, scope, sourceKeys, operatorSubjects, superAdminSubjects, authenticate, ucp, catalogSource:source, shopSources: shops?.sources, guestShopping: anyCommerce,
         checkoutPolicy:retailerCheckoutPolicy(retailerOrigin,retailerToken,true),storePolicies:retailerStorePolicies(retailerOrigin,retailerToken,true),codOrders:anyCommerce?retailerCodOrders(retailerOrigin,retailerToken,true):undefined,
         commerce: commerceEnabled ? { retailer: commerceRetailer! } : undefined,
+        claimDemoStore: ownStores ? demoStoreClaim(pool, scope, AUTH_ISSUER, storeEmails) : undefined,
         ucpCommerce: ucpCommerceEnabled ? { retailer: commerceRetailer!, clients: [] } : undefined,
         webCatalogReady: seededDemo ? async () => verified && demoCatalogAvailable(pool, scope) : undefined,
         requestLog: entry => console.log(JSON.stringify(signal ? { service: 'api', ...entry } : entry)) });

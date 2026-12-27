@@ -19,28 +19,24 @@ const hashOf=(actor:string)=>createHash('sha256').update(actor).digest('hex');
 // The decision stands even when its consequence for the shop could not be carried out, and the page then says so.
 export const CaseAnswerSchema=z.strictObject({case:CaseSchema,sanctionFailed:z.boolean()});
 // Orders paid on delivery (ADR 0016) stay with the retailer. The API decides whose orders a signed-in person may see and answer: these
-// hold a buyer's name, phone and address, so a registered shop's orders are not open to the super admin, who only looks after the shops
-// of the shared feed that nobody signs in for. A complaint is open to the super admin at every shop, without the buyer's street and phone.
+// hold a buyer's name, phone and address, so no order list is open to the super admin (apps/api/admin-gate.ts), who handles none. A
+// complaint is open to the super admin at every shop, without the buyer's street and phone.
 export function registerCodOrders(app:FastifyInstance,pool:Pool,scope:Scope,standingOf:(request:FastifyRequest)=>Access,client?:Client,changed:()=>void=()=>{}){
   const boss=(request:FastifyRequest)=>standingOf(request).role==='super_admin';
-  async function range(request:FastifyRequest):Promise<CodScope>{
-    const standing=standingOf(request);
-    if(!boss(request))return standing.sellerId?{seller:standing.sellerId}:{};
-    return {except:await scoped(pool,scope,async db=>(await db.query("SELECT seller_id FROM shops WHERE state='active' ORDER BY seller_id LIMIT 1000")).rows.map(row=>row.seller_id as string))};
-  }
+  const range=(request:FastifyRequest):CodScope=>{const {sellerId}=standingOf(request);return sellerId?{seller:sellerId}:{}};
   const open=()=>{if(!client)throw new AppError('cod_orders_not_configured',409);return client};
   const idOf=(request:FastifyRequest)=>z.strictObject({id:z.uuid()}).parse(request.params).id,nameOf=(request:FastifyRequest)=>standingOf(request).email??standingOf(request).subject;
   app.get('/admin/cod-orders',async request=>{
-    const query=OrderQuerySchema.parse(request.query),whose=await range(request);
+    const query=OrderQuerySchema.parse(request.query),whose=range(request);
     return client?{state:'connected',...await client.list(query,whose)}:{state:'not_configured'};
   });
-  app.get('/admin/cod-orders/:id',async request=>open().read(idOf(request),await range(request)));
+  app.get('/admin/cod-orders/:id',async request=>open().read(idOf(request),range(request)));
   app.post('/admin/cod-orders/:id',async request=>{
-    const action=ShopActionSchema.parse(request.body),order=await open().act(idOf(request),await range(request),action,standingOf(request).subject);
+    const action=ShopActionSchema.parse(request.body),order=await open().act(idOf(request),range(request),action,standingOf(request).subject);
     changed();
     return order;
   });
-  app.get('/admin/case-photos/:id',async request=>({image:await open().photo(idOf(request),boss(request)?{admin:true}:{scope:await range(request)})}));
+  app.get('/admin/case-photos/:id',async request=>({image:await open().photo(idOf(request),boss(request)?{admin:true}:{scope:range(request)})}));
 
   // Complaints. A shop answers its own from its order; ShowMeOut has a list of all of them.
   app.get('/admin/complaints',async request=>open().cases(CaseQuerySchema.parse(request.query)));
@@ -50,7 +46,7 @@ export function registerCodOrders(app:FastifyInstance,pool:Pool,scope:Scope,stan
     const forShop=(shopCaseActions as readonly string[]).includes(action.action);
     if(!boss(request)){
       if(!forShop)throw new AppError('case_not_allowed',403);
-      return CaseAnswerSchema.parse({case:await open().caseAct(id,action,nameOf(request),await range(request)),sanctionFailed:false});
+      return CaseAnswerSchema.parse({case:await open().caseAct(id,action,nameOf(request),range(request)),sanctionFailed:false});
     }
     if(action.action==='decide'&&action.sanction==='hide_product'&&!products.length)throw new AppError('sanction_products_required',400);
     // Checked before the decision is made, so that nobody is told of a product that is not in this order.

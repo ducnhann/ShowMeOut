@@ -3,6 +3,7 @@ import { scoped } from '../apps/api/db.ts';
 import { channelPolicy, setChannelPolicy } from '../apps/api/retailer-settings.ts';
 import { VISIBLE_OFFER } from '../apps/api/platform-admin.ts';
 import { catalogCall, categoriesCall, type ClientTransport } from '../apps/demo-client/ucp.ts';
+import { demoStores } from '../packages/contracts/demo-stores.ts';
 import type { Scope } from '../packages/contracts/catalog.ts';
 
 // Only the bundled catalog opts in. A dedicated retailer or an empty tenant keeps its own policy.
@@ -27,10 +28,10 @@ export async function enableDemoChannels(pool: Pool, scope: Scope, requested: { 
 // Keep subsequent /ready checks local. A shop import alone must not mask missing mock data.
 export async function demoCatalogAvailable(pool: Pool, scope: Scope) {
   return scoped(pool, scope, async db => (await db.query(`SELECT 1 FROM variants
-    WHERE tombstone_revision IS NULL AND NOT starts_with(source_id,'shop:')
+    WHERE tombstone_revision IS NULL AND (NOT starts_with(source_id,'shop:') OR split_part(source_id,':',2)=ANY($1::text[]))
     AND descriptive_expires_at > now() AND commercial_expires_at > now()
     AND EXISTS (SELECT 1 FROM retailer_settings WHERE web_agent)
-    AND ${VISIBLE_OFFER} LIMIT 1`)).rowCount === 1);
+    AND ${VISIBLE_OFFER} LIMIT 1`, [demoStores.map(store => store.code)])).rowCount === 1);
 }
 
 // Exercise the same negotiated HTTPS paths as chat without spending a model turn.

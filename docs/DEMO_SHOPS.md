@@ -31,6 +31,14 @@ Mở [kịch bản trình diễn](DEMO_SCRIPT.md) để thực hiện lần lư�
 
 ShowMeOut có một super admin quản lý chung. Mỗi retailer tự đăng ký ("Become a seller"), có workspace riêng, và giữ sản phẩm trong database riêng của mình. Giỏ hàng, checkout và đơn hàng vẫn chạy trên engine chung, nhưng được tách theo shop (phương án A).
 
+## Ba cửa hàng có tài khoản riêng
+
+`pnpm dev`, `dev:full` và `dev:live` tự dựng Mây Studio (`may-studio`), Street Style Shop (`street-style`) và Saigon Basics (`saigon-basics`). Mỗi cửa hàng có database và tài khoản riêng, tự nhập hàng và hiển thị sẵn. Super admin không thấy đơn của cửa hàng nào, chỉ duyệt shop, sản phẩm và khiếu nại.
+
+1. Trong `.env`, đặt `DEMO_STORE_EMAILS=may-studio=...,street-style=...,saigon-basics=...` với ba email khác nhau và khác email super admin, rồi khởi động lại stack.
+2. Mở Portal bằng hồ sơ trình duyệt riêng, đăng ký hoặc đăng nhập Auth0 bằng email đó. Nếu tạo bằng mật khẩu, bấm link xác thực trong thư của Auth0 trước.
+3. Portal mở thẳng cửa hàng. Đơn mới được gửi về email đó khi đã cài SMTP.
+
 ## Khi chạy `pnpm dev:live`
 
 Stack tự dựng 3 database shop trong cùng Postgres local, mỗi database có dữ liệu riêng:

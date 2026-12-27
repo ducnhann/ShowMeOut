@@ -66,7 +66,7 @@ export async function retailerPortal(options:{origin:string;middlewareOrigin:str
   });
   app.addHook('onRequest',(request,_reply,done)=>withPreferences(request.headers.cookie,done));
   const returnTo=z.union([z.enum(['/','/access','/catalog','/imports','/orders','/channels','/checkout','/policies','/readiness','/selling','/notices','/terms','/signed-out',
-    '/platform','/platform/orders','/platform/catalog','/platform/health','/platform/complaints','/platform/audit']),z.templateLiteral(['/catalog?method=',WizardMethod])]);
+    '/platform','/platform/catalog','/platform/health','/platform/complaints','/platform/audit']),z.templateLiteral(['/catalog?method=',WizardMethod])]);
   const next=z.string().refine(value=>safeNext(value)===value).optional();
   const preference=z.union([
     z.strictObject({csrf:z.string(),returnTo,next,language:z.enum(languages)}),

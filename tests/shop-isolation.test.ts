@@ -64,17 +64,18 @@ test('two shops on one platform: each operator sees and changes only their own s
       assert.deepEqual({ count: sales.orderCount, amount: sales.orderAmountMinor, sellers: sales.bySeller.map((entry: { sellerId: string }) => entry.sellerId) },
         { count: 1, amount, sellers: [seller] });
     }
-    // The retailer's own staff still see everything.
-    assert.equal((await api(f.readToken, '/admin/sales?days=7')).body.orderCount, 3);
+    // The super admin runs the platform: no order, sale or store policy is theirs to read.
+    for (const route of ['/admin/orders?days=7', '/admin/sales?days=7', '/admin/cod-orders', '/admin/store-policies'])
+      assert.equal((await api(tokens.boss, route)).body.error, 'admin_route_forbidden', route);
 
     // Store policies: a shop writes its own text, never the marketplace text other shops fall back to.
     const before = (await api(tokens.a, '/admin/store-policies')).body;
     assert.equal(before.own, false);
-    const marketplace = (await api(f.readToken, '/admin/store-policies')).body.policies;
+    const marketplace = (await api(tokens.b, '/admin/store-policies')).body.policies;
     const saved = await api(tokens.a, '/admin/store-policies', 'PUT', { expectedRevision: before.policies.revision, shipping: 'Shop A ships in 2 days', returns: 'Shop A returns', contact: 'a@shop.example', faq: [] });
     assert.equal(saved.status, 200, JSON.stringify(saved.body)); assert.equal(saved.body.own, true);
     assert.equal((await api(tokens.b, '/admin/store-policies')).body.policies.shipping, marketplace.shipping);
-    assert.deepEqual((await api(f.readToken, '/admin/store-policies')).body.policies, marketplace);
+    assert.deepEqual((await api(tokens.b, '/admin/store-policies')).body.policies, marketplace);
 
     // Every setting shared by the shops is closed to a shop; its catalog reads are empty until it has a source.
     assert.deepEqual((await api(tokens.a, '/admin/source')).body, { state: 'not_configured', fields: [] });

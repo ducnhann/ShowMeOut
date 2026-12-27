@@ -1,4 +1,5 @@
 import {lockedCatalog,validateApproval,checkActor,type Approval} from './source-approval.ts';
+import {isDemoStore} from '../../packages/contracts/demo-stores.ts';
 import {lockShop,sourceAudit} from './catalog-sources.ts';
 import {stagedActivation,finishStage} from '../worker/staged.ts';
 import {logRun,type RowError} from './sync-runs.ts';
@@ -100,7 +101,7 @@ export async function activate(pool: Pool, scope: Scope, mappingId: string, expe
       seen.add(sourceId);
       let item: CatalogItem | null;
       try { item = mapItem(input,approved); } catch { item = null; }
-      if (item && locked) item = { ...item, productId: shopOfferId(item.productId, locked.shop.id), variantId: shopOfferId(item.variantId, locked.shop.id), seller: locked.shop };
+      if (item && locked) item = { ...item, productId: scope.environment==='demo' && isDemoStore(locked.shop.id) ? item.productId : shopOfferId(item.productId, locked.shop.id), variantId: shopOfferId(item.variantId, locked.shop.id), seller: locked.shop };
       if (item && item.sourceRevision > snapshot.revision) throw new AppError('inconsistent_revision');
       return { sourceId, item };
     });

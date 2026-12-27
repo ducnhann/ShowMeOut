@@ -68,6 +68,7 @@ export async function shopFixture(t:TestContext,project:(row:typeof retailerItem
       csrf,
       raw:async(url:string,payload:Buffer,type:string)=>f.portal!.inject({method:'POST',url,headers:{...headers,origin:'https://operator.example','content-type':type},payload}),
       page:async(url:string)=>(await f.portal!.inject({url,headers})).body,
+      get:async(url:string)=>f.portal!.inject({url,headers}),
       send:async(action:string,fields:Record<string,string>,proof=csrf)=>f.portal!.inject({method:'POST',url:'/actions/'+action,
         headers:{...headers,origin:'https://operator.example','content-type':'application/x-www-form-urlencoded'},payload:new URLSearchParams({csrf:proof,...fields}).toString()})
     };

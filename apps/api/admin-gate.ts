@@ -39,9 +39,10 @@ export const ADMIN_ROUTES: Record<string, Kind[]> = {
   // Staff: a shop's owner sees and decides their own shop's staff; the super admin everyone's.
   'GET /admin/operators': ['shop', 'super'], 'GET /admin/operators/history': ['shop', 'super'], 'PUT /admin/operators': ['shop', 'super'],
   // Scoped to the shop for a shop operator (orders, sales and store policies of that shop only; an empty catalog until P3).
-  'GET /admin/orders': ALL, 'GET /admin/sales': ALL, 'GET /admin/store-policies': ALL, 'PUT /admin/store-policies': ['shop', 'staff'],
-  // Orders paid on delivery: a shop's own, the staff's all, and for the super admin those of shops that nobody signs in for.
-  'GET /admin/cod-orders': ALL, 'GET /admin/cod-orders/:id': ALL, 'POST /admin/cod-orders/:id': ALL,
+  'GET /admin/orders': ['shop', 'staff'], 'GET /admin/sales': ['shop', 'staff'], 'GET /admin/store-policies': ['shop', 'staff'], 'PUT /admin/store-policies': ['shop', 'staff'],
+  // Orders paid on delivery: a shop's own, and the staff's all. The super admin runs the platform and handles no order; what reaches
+  // them about one is a complaint.
+  'GET /admin/cod-orders': ['shop', 'staff'], 'GET /admin/cod-orders/:id': ['shop', 'staff'], 'POST /admin/cod-orders/:id': ['shop', 'staff'],
   // Complaints: the super admin's list and decisions. A shop answers its own, and sees the photos of its own.
   'GET /admin/complaints': PLATFORM, 'GET /admin/complaints/:id': PLATFORM, 'POST /admin/complaints/:id': ALL, 'GET /admin/case-photos/:id': ALL,
   'GET /admin/notices': ALL, 'POST /admin/notices/read': ALL,
